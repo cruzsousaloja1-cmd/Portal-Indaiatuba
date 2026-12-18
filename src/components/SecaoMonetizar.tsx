@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  AlertCircle,
   Camera,
   Check,
   CheckCircle2,
@@ -133,13 +134,67 @@ export const SecaoMonetizar: React.FC<SecaoMonetizarProps> = ({
   const [cidade, setCidade] = useState('Indaiatuba');
   const [senha, setSenha] = useState('');
   const [foto, setFoto] = useState('');
-  const [codigoIndicador, setCodigoIndicador] = useState(codigoIndicadorInicial);
+  const [codigoIndicador, setCodigoIndicador] = useState(() => {
+    const inicial = (codigoIndicadorInicial || '').trim().toUpperCase();
+    if (inicial) return inicial;
+    try {
+      return (
+        localStorage.getItem('portal_indaiatuba_ref_v1') ||
+        sessionStorage.getItem('portal_indaiatuba_ref_v1') ||
+        ''
+      )
+        .trim()
+        .toUpperCase();
+    } catch {
+      return '';
+    }
+  });
+  const [statusCodigoRef, setStatusCodigoRef] = useState<
+    'vazio' | 'validando' | 'valido' | 'invalido'
+  >('vazio');
 
   useEffect(() => {
     if (codigoIndicadorInicial) {
-      setCodigoIndicador((atual) => atual || codigoIndicadorInicial);
+      const limpo = codigoIndicadorInicial.trim().toUpperCase();
+      setCodigoIndicador((atual) => atual || limpo);
     }
   }, [codigoIndicadorInicial]);
+
+  useEffect(() => {
+    const limpo = codigoIndicador.trim().toUpperCase();
+    if (!limpo) {
+      setStatusCodigoRef('vazio');
+      return;
+    }
+    if (!/^[A-Z0-9_-]{4,30}$/.test(limpo)) {
+      setStatusCodigoRef('invalido');
+      return;
+    }
+    let ativo = true;
+    setStatusCodigoRef('validando');
+    const timer = window.setTimeout(async () => {
+      try {
+        const resp = await fetch(
+          `/api/indicacoes/validar?codigo=${encodeURIComponent(limpo)}`
+        );
+        if (!ativo) return;
+        if (resp.ok) {
+          const data = (await resp.json().catch(() => ({}))) as { valido?: boolean };
+          setStatusCodigoRef(data.valido ? 'valido' : 'invalido');
+        } else {
+          setStatusCodigoRef('invalido');
+        }
+      } catch {
+        if (!ativo) return;
+        // mantém neutro em caso de falha de rede momentânea; o servidor revalida no envio
+        setStatusCodigoRef('vazio');
+      }
+    }, 250);
+    return () => {
+      ativo = false;
+      window.clearTimeout(timer);
+    };
+  }, [codigoIndicador]);
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState('');
   const [copiouCodigo, setCopiouCodigo] = useState(false);
@@ -191,6 +246,10 @@ export const SecaoMonetizar: React.FC<SecaoMonetizarProps> = ({
       setErro(
         'Preencha nome, login (mínimo 3 caracteres), WhatsApp, e-mail, cidade e senha (mínimo 4 caracteres).'
       );
+      return;
+    }
+    if (codigoIndicador.trim() && statusCodigoRef === 'invalido') {
+      setErro('Código de indicação inválido');
       return;
     }
     setSalvando(true);
@@ -471,15 +530,44 @@ export const SecaoMonetizar: React.FC<SecaoMonetizarProps> = ({
 
                 <div>
                   <label className="block text-sm font-extrabold text-slate-900 mb-1">
-                    Código de quem te indicou (opcional)
+                    Código de Indicação (opcional)
                   </label>
                   <input
                     type="text"
                     value={codigoIndicador}
-                    onChange={(e) => setCodigoIndicador(e.target.value.toUpperCase())}
-                    placeholder="Ex: IND-JOS646"
-                    className="w-full min-h-[48px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950 uppercase"
+                    onChange={(e) => {
+                      const val = e.target.value.toUpperCase();
+                      setCodigoIndicador(val);
+                      if (erro === 'Código de indicação inválido') {
+                        setErro('');
+                      }
+                    }}
+                    placeholder="Ex: IND-JOS481"
+                    className={`w-full min-h-[48px] px-3.5 rounded-xl border text-base text-slate-950 uppercase ${
+                      statusCodigoRef === 'invalido'
+                        ? 'border-red-500 bg-red-50/40'
+                        : statusCodigoRef === 'valido'
+                        ? 'border-emerald-500 bg-emerald-50/40'
+                        : 'border-slate-300'
+                    }`}
                   />
+                  {codigoIndicador.trim() && statusCodigoRef === 'valido' && (
+                    <p className="mt-1.5 text-sm font-bold text-emerald-700 flex items-center gap-1.5">
+                      <CheckCircle2 className="w-4 h-4 shrink-0" />
+                      <span>Você foi indicado por {codigoIndicador.trim().toUpperCase()}</span>
+                    </p>
+                  )}
+                  {codigoIndicador.trim() && statusCodigoRef === 'invalido' && (
+                    <p className="mt-1.5 text-sm font-bold text-red-700 flex items-center gap-1.5">
+                      <AlertCircle className="w-4 h-4 shrink-0" />
+                      <span>Código de indicação inválido</span>
+                    </p>
+                  )}
+                  {codigoIndicador.trim() && statusCodigoRef === 'validando' && (
+                    <p className="mt-1.5 text-xs font-semibold text-slate-600">
+                      Verificando código {codigoIndicador.trim().toUpperCase()}...
+                    </p>
+                  )}
                 </div>
               </div>
             )}

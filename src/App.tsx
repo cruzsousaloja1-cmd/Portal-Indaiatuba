@@ -112,7 +112,57 @@ function carregarReacoesLocais(): ReacoesUsuario {
   return { curtidas: [], amadas: [], apoiadas: [] };
 }
 
+const CHAVE_REF_INDICACAO = 'portal_indaiatuba_ref_v1';
+
+function lerRefDaUrlOuStorage(): { codigo: string; veioDaUrl: boolean } {
+  try {
+    const href = window.location.href || '';
+    let ref = '';
+    const params = new URLSearchParams(window.location.search);
+    ref = (params.get('ref') || '').trim();
+    if (!ref && window.location.hash.includes('ref=')) {
+      const hashQuery = window.location.hash.split('?')[1] || window.location.hash.replace(/^#/, '');
+      ref = (new URLSearchParams(hashQuery).get('ref') || '').trim();
+    }
+    if (!ref) {
+      const match = href.match(/[?&#]ref=([A-Za-z0-9_-]+)/i);
+      if (match?.[1]) ref = match[1].trim();
+    }
+    ref = ref.toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 30);
+    if (ref) {
+      try {
+        localStorage.setItem(CHAVE_REF_INDICACAO, ref);
+      } catch {
+        // ignora
+      }
+      try {
+        sessionStorage.setItem(CHAVE_REF_INDICACAO, ref);
+      } catch {
+        // ignora
+      }
+      return { codigo: ref, veioDaUrl: true };
+    }
+    const salvo = (
+      localStorage.getItem(CHAVE_REF_INDICACAO) ||
+      sessionStorage.getItem(CHAVE_REF_INDICACAO) ||
+      ''
+    )
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9_-]/g, '')
+      .slice(0, 30);
+    return { codigo: salvo, veioDaUrl: false };
+  } catch {
+    return { codigo: '', veioDaUrl: false };
+  }
+}
+
 export default function App() {
+  const refInicial = useRef<{ codigo: string; veioDaUrl: boolean } | null>(null);
+  if (refInicial.current === null) {
+    refInicial.current = lerRefDaUrlOuStorage();
+  }
+
   const [dados, setDados] = useState<PortalData>(() => {
     try {
       const salvo = localStorage.getItem(CHAVE_CACHE_PORTAL);
@@ -134,7 +184,9 @@ export default function App() {
     return DADOS_INICIAIS;
   });
 
-  const [secaoAtiva, setSecaoAtiva] = useState<SecaoAtiva>('inicio');
+  const [secaoAtiva, setSecaoAtiva] = useState<SecaoAtiva>(() =>
+    refInicial.current?.veioDaUrl ? 'monetizar' : 'inicio'
+  );
   const [comercioModal, setComercioModal] = useState<Comercio | null>(null);
   const [reacoes, setReacoes] = useState<ReacoesUsuario>(carregarReacoesLocais);
   const [menuTresPontosAberto, setMenuTresPontosAberto] = useState(false);
@@ -200,23 +252,9 @@ export default function App() {
     PortalData['publicacoes'][number] | null
   >(null);
   const [chavePublicacoes, setChavePublicacoes] = useState(0);
-  const [codigoRefUrl] = useState<string>(() => {
-    try {
-      const params = new URLSearchParams(window.location.search);
-      let ref = (params.get('ref') || '').trim().toUpperCase();
-      if (!ref && window.location.hash.includes('ref=')) {
-        const hashQuery = window.location.hash.split('?')[1] || window.location.hash.replace(/^#/, '');
-        ref = (new URLSearchParams(hashQuery).get('ref') || '').trim().toUpperCase();
-      }
-      if (ref) {
-        sessionStorage.setItem('portal_indaiatuba_ref_v1', ref);
-        return ref;
-      }
-      return (sessionStorage.getItem('portal_indaiatuba_ref_v1') || '').trim().toUpperCase();
-    } catch {
-      return '';
-    }
-  });
+  const [codigoRefUrl, setCodigoRefUrl] = useState<string>(
+    () => refInicial.current?.codigo || ''
+  );
 
   const filaVisualizacoesRef = useRef<Set<string>>(new Set());
   const timerVisualizacoesRef = useRef<number | null>(null);
@@ -1276,6 +1314,17 @@ export default function App() {
       if (payload.tokenUsuario) {
         setTokenUsuario(payload.tokenUsuario);
       }
+      try {
+        localStorage.removeItem(CHAVE_REF_INDICACAO);
+      } catch {
+        // ignora
+      }
+      try {
+        sessionStorage.removeItem(CHAVE_REF_INDICACAO);
+      } catch {
+        // ignora
+      }
+      setCodigoRefUrl('');
       setComercioLogado(null);
       setMonetizador(payload.monetizador);
       if (Array.isArray(payload.topGanhadores)) {

@@ -20,6 +20,7 @@ import {
   listarTopGanhadoresSupabase,
   listarUsuariosSupabase,
   obterStatusSupabase,
+  marcarIndicacaoBonificadaSupabase,
   registrarIndicacaoSupabase,
   salvarCupomConfigSupabase,
   salvarCupomResgateSupabase,
@@ -3051,6 +3052,33 @@ async function startServer() {
   app.put('/api/usuarios/perfil', atualizarPerfilUsuarioHandler);
   app.post('/api/usuarios/perfil', atualizarPerfilUsuarioHandler);
 
+  app.get('/api/indicacoes/validar', async (req, res) => {
+    const codigoBruto = String(req.query.codigo || '').trim().toUpperCase();
+    if (!codigoBruto || !/^[A-Z0-9_-]{4,30}$/.test(codigoBruto)) {
+      return res.status(404).json({
+        valido: false,
+        erro: 'Código de indicação inválido',
+      });
+    }
+    const listaMon = obterListaMonetizadores();
+    const listaCom = obterListaComerciosAuth();
+    const indicadorSupa = await buscarUsuarioPorCodigoIndicacaoSupabase(codigoBruto);
+    const indicadorLocal =
+      listaMon.find((m) => (m.codigoIndicacao || '').toUpperCase() === codigoBruto) ||
+      listaCom.find((c) => (c.codigoIndicacao || '').toUpperCase() === codigoBruto);
+    const encontrado = indicadorSupa?.codigo_indicacao || indicadorLocal?.codigoIndicacao;
+    if (!encontrado) {
+      return res.status(404).json({
+        valido: false,
+        erro: 'Código de indicação inválido',
+      });
+    }
+    return res.json({
+      valido: true,
+      codigo: encontrado.toUpperCase(),
+    });
+  });
+
   app.post('/api/monetizadores/cadastrar', async (req, res) => {
     const { nome, login, whatsapp, email, cidade, senha, foto, codigoIndicador } = req.body ?? {};
     const nomeLimpo = String(nome || '').trim().slice(0, 100);
@@ -3115,18 +3143,32 @@ async function startServer() {
       .padEnd(3, 'X');
     const sufixo = Math.floor(100 + Math.random() * 900);
     const codigoIndicacao = `IND-${prefixo}${sufixo}`;
+    const listaCom = obterListaComerciosAuth();
     const refLimpa = String(codigoIndicador || '').trim().toUpperCase();
-    const indicadorSupa = refLimpa
-      ? await buscarUsuarioPorCodigoIndicacaoSupabase(refLimpa)
-      : null;
-    const indicadorLocal = refLimpa
-      ? lista.find((m) => m.codigoIndicacao === refLimpa)
-      : undefined;
-    const codigoIndicadorFinal =
-      indicadorSupa?.codigo_indicacao ||
-      indicadorLocal?.codigoIndicacao ||
-      (refLimpa.length >= 4 && refLimpa !== codigoIndicacao ? refLimpa.slice(0, 30) : undefined);
-    const indicadorIdFinal = indicadorSupa?.id || indicadorLocal?.id;
+    let codigoIndicadorFinal: string | undefined;
+    let indicadorIdFinal: string | undefined;
+    if (refLimpa) {
+      if (!/^[A-Z0-9_-]{4,30}$/.test(refLimpa) || refLimpa === codigoIndicacao) {
+        return res.status(400).json({
+          erro: 'Código de indicação inválido',
+          campo: 'codigoIndicador',
+        });
+      }
+      const indicadorSupa = await buscarUsuarioPorCodigoIndicacaoSupabase(refLimpa);
+      const indicadorLocal =
+        lista.find((m) => (m.codigoIndicacao || '').toUpperCase() === refLimpa) ||
+        listaCom.find((c) => (c.codigoIndicacao || '').toUpperCase() === refLimpa);
+      codigoIndicadorFinal =
+        indicadorSupa?.codigo_indicacao?.toUpperCase() ||
+        indicadorLocal?.codigoIndicacao?.toUpperCase();
+      indicadorIdFinal = indicadorSupa?.id || indicadorLocal?.id;
+      if (!codigoIndicadorFinal || !indicadorIdFinal) {
+        return res.status(400).json({
+          erro: 'Código de indicação inválido',
+          campo: 'codigoIndicador',
+        });
+      }
+    }
 
     const senhaHash = hashSenha(senhaStr);
     const fotoLimpa = validacaoFoto.valor || undefined;
@@ -3417,6 +3459,9 @@ async function startServer() {
         data_missoes: alvo.dataMissoes,
         indicacao_bonificada: Boolean(alvo.indicacaoBonificada),
       });
+      if (bonificouIndicacaoAgora) {
+        await marcarIndicacaoBonificadaSupabase(alvo.id);
+      }
     }
 
     if (achadoMon) {

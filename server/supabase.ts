@@ -573,6 +573,27 @@ export async function registrarIndicacaoSupabase(
   }
 }
 
+export async function marcarIndicacaoBonificadaSupabase(
+  indicadoId: string
+): Promise<boolean> {
+  if (!supabaseAdmin) return false;
+  const idLimpo = String(indicadoId || '').trim();
+  if (!idLimpo) return false;
+  try {
+    const { error } = await supabaseAdmin
+      .from('indicacoes')
+      .update({ bonificada: true })
+      .eq('indicado_id', idLimpo);
+    if (error) {
+      registrarAvisoSupabase('marcarIndicacaoBonificada', error.message);
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function listarIndicacoesSupabase(): Promise<IndicacaoSupabaseRow[] | null> {
   if (!supabaseAdmin) return null;
   try {
