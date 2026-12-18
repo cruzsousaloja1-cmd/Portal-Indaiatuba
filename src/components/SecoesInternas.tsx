@@ -30,6 +30,7 @@ import {
 } from '../types';
 import { lerImagemComprimida, lerVideoComoDataUrl } from '../utils/midiaHelper';
 import { AvatarUsuario } from './AvatarUsuario';
+import { MinhasPublicacoes } from './MinhasPublicacoes';
 import { PublicacaoCard } from './PublicacaoCard';
 
 interface BarraVoltarProps {
@@ -786,6 +787,11 @@ export const TelaCadastro: React.FC<{
   onEditarCadastro?: () => void;
   onSairConta?: () => void;
   mensagemSucessoConta?: string;
+  tokenUsuario?: string;
+  chavePublicacoes?: number;
+  onEditarPublicacao?: (pub: Publicacao) => void;
+  onExcluirPublicacao?: (id: string) => Promise<void>;
+  onIrPostar?: () => void;
 }> = ({
   onVoltar,
   onSalvarComercio,
@@ -795,6 +801,11 @@ export const TelaCadastro: React.FC<{
   onEditarCadastro,
   onSairConta,
   mensagemSucessoConta,
+  tokenUsuario,
+  chavePublicacoes,
+  onEditarPublicacao,
+  onExcluirPublicacao,
+  onIrPostar,
 }) => {
   const [modo, setModo] = useState<'cadastro' | 'login'>('cadastro');
   const [nome, setNome] = useState('');
@@ -977,6 +988,17 @@ export const TelaCadastro: React.FC<{
               </div>
             </div>
           </div>
+        )}
+
+        {comercioLogado && tokenUsuario && onEditarPublicacao && onExcluirPublicacao && (
+          <MinhasPublicacoes
+            usuarioId={comercioLogado.id}
+            tokenUsuario={tokenUsuario}
+            chaveAtualizacao={chavePublicacoes}
+            onEditar={onEditarPublicacao}
+            onExcluir={onExcluirPublicacao}
+            onIrPostar={onIrPostar}
+          />
         )}
 
         <form

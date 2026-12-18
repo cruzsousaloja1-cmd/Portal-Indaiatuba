@@ -199,6 +199,7 @@ export default function App() {
   const [publicacaoEditando, setPublicacaoEditando] = useState<
     PortalData['publicacoes'][number] | null
   >(null);
+  const [chavePublicacoes, setChavePublicacoes] = useState(0);
   const [codigoRefUrl] = useState<string>(() => {
     try {
       const params = new URLSearchParams(window.location.search);
@@ -240,8 +241,14 @@ export default function App() {
       if (!res.ok) return;
       const remoto = (await res.json()) as PortalData | null;
       if (remoto && Array.isArray(remoto.publicacoes)) {
+        const publicacoesOrdenadas = [...remoto.publicacoes].sort((a, b) => {
+          const ta = Date.parse(a.criadoEm || '') || 0;
+          const tb = Date.parse(b.criadoEm || '') || 0;
+          return tb - ta;
+        });
         const normalizado: PortalData = {
           ...remoto,
+          publicacoes: publicacoesOrdenadas,
           tempoRealIA:
             Array.isArray(remoto.tempoRealIA) && remoto.tempoRealIA.length > 0
               ? remoto.tempoRealIA
@@ -919,6 +926,7 @@ export default function App() {
         tempoRealIA: payload.tempoRealIA || dados.tempoRealIA,
       };
       persistirDadosLocal(novoPortal);
+      setChavePublicacoes((n) => n + 1);
 
       let ganhouMissaoHoje = false;
       let pontosMissao = 0;
@@ -1027,6 +1035,7 @@ export default function App() {
         ...dados,
         publicacoes: dados.publicacoes.map((p) => (p.id === id ? payload.publicacao! : p)),
       });
+      setChavePublicacoes((n) => n + 1);
       setPublicacaoEditando(null);
       setAvisoFeed('Publicação atualizada com sucesso!');
       setSecaoAtiva('inicio');
@@ -1058,6 +1067,7 @@ export default function App() {
         ...dados,
         publicacoes: dados.publicacoes.filter((p) => p.id !== id),
       });
+      setChavePublicacoes((n) => n + 1);
       setAvisoFeed('Publicação excluída com sucesso.');
     },
     [dados, tokenUsuario, contaAtiva?.id, persistirDadosLocal]
@@ -1105,6 +1115,7 @@ export default function App() {
         tempoReal: payload.tempoReal || dados.tempoReal,
         tempoRealIA: payload.tempoRealIA || dados.tempoRealIA,
       });
+      setChavePublicacoes((n) => n + 1);
       if (contaAtiva?.id && tokenUsuario) {
         const jaPostouHoje = monetizador
           ? monetizador.missoesConcluidasHoje.includes('postar')
@@ -1187,6 +1198,7 @@ export default function App() {
         tempoReal: payload.tempoReal || dados.tempoReal,
         tempoRealIA: payload.tempoRealIA || dados.tempoRealIA,
       });
+      setChavePublicacoes((n) => n + 1);
     },
     [dados, tokenUsuario, persistirDadosLocal]
   );
@@ -1201,6 +1213,9 @@ export default function App() {
       return;
     }
     setSecaoAtiva(secao);
+    if (secao === 'inicio') {
+      void carregarDadosPortal();
+    }
     if (secao === 'meu_saldo' || secao === 'monetizar' || secao === 'cadastro') {
       void atualizarMonetizadorEmMemoria();
     }
@@ -1841,7 +1856,9 @@ export default function App() {
               )}
 
               <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm">
-                {dados.publicacoes.map((pub) => (
+                {[...dados.publicacoes]
+                  .sort((a, b) => (Date.parse(b.criadoEm || '') || 0) - (Date.parse(a.criadoEm || '') || 0))
+                  .map((pub) => (
                   <PublicacaoCard
                     key={pub.id}
                     publicacao={pub}
@@ -1961,6 +1978,10 @@ export default function App() {
             onEditarCadastro={() => abrirSecao('editar_cadastro')}
             mensagemSucessoConta={mensagemSucessoConta}
             onSairConta={sairConta}
+            tokenUsuario={tokenUsuario}
+            chavePublicacoes={chavePublicacoes}
+            onEditarPublicacao={iniciarEdicaoPublicacao}
+            onExcluirPublicacao={excluirPublicacao}
           />
         )}
 
@@ -2008,6 +2029,11 @@ export default function App() {
             onEditarCadastro={() => abrirSecao('editar_cadastro')}
             mensagemSucessoConta={mensagemSucessoConta}
             onSairConta={sairConta}
+            tokenUsuario={tokenUsuario}
+            chavePublicacoes={chavePublicacoes}
+            onEditarPublicacao={iniciarEdicaoPublicacao}
+            onExcluirPublicacao={excluirPublicacao}
+            onIrPostar={() => abrirSecao('anuncio')}
           />
         )}
 

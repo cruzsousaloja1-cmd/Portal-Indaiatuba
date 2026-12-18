@@ -28,7 +28,9 @@ import {
 } from '../types';
 import { lerImagemComprimida } from '../utils/midiaHelper';
 import { AvatarUsuario } from './AvatarUsuario';
+import { MinhasPublicacoes } from './MinhasPublicacoes';
 import { BarraVoltar } from './SecoesInternas';
+import type { Publicacao } from '../types';
 
 export interface TopGanhadorItem {
   id: string;
@@ -60,6 +62,10 @@ interface SecaoMonetizarProps {
   onAbrirMeuSaldo?: () => void;
   onEditarCadastro?: () => void;
   mensagemSucessoConta?: string;
+  tokenUsuario?: string;
+  chavePublicacoes?: number;
+  onEditarPublicacao?: (pub: Publicacao) => void;
+  onExcluirPublicacao?: (id: string) => Promise<void>;
 }
 
 const BENEFICIOS_MONETIZAR = [
@@ -113,6 +119,10 @@ export const SecaoMonetizar: React.FC<SecaoMonetizarProps> = ({
   onAbrirMeuSaldo,
   onEditarCadastro,
   mensagemSucessoConta,
+  tokenUsuario,
+  chavePublicacoes,
+  onEditarPublicacao,
+  onExcluirPublicacao,
 }) => {
   const [modo, setModo] = useState<'cadastro' | 'login'>('cadastro');
   const [nome, setNome] = useState('');
@@ -798,6 +808,17 @@ export const SecaoMonetizar: React.FC<SecaoMonetizarProps> = ({
                 ))}
               </div>
             </div>
+
+            {tokenUsuario && onEditarPublicacao && onExcluirPublicacao && (
+              <MinhasPublicacoes
+                usuarioId={monetizador.id}
+                tokenUsuario={tokenUsuario}
+                chaveAtualizacao={chavePublicacoes}
+                onEditar={onEditarPublicacao}
+                onExcluir={onExcluirPublicacao}
+                onIrPostar={onIrPostar}
+              />
+            )}
           </div>
         )}
 

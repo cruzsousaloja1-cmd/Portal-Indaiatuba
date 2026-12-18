@@ -604,7 +604,7 @@ export async function salvarPublicacaoSupabaseResultado(
     const { error } = await supabaseAdmin.from('publicacoes').upsert(
       {
         id: pub.id,
-        usuario_id: usuarioId || pub.comercioId || null,
+        usuario_id: usuarioId || pub.usuarioId || pub.comercioId || null,
         tipo: pub.tipo,
         comercio_id: pub.comercioId || null,
         autor_nome: pub.autorNome,
@@ -701,6 +701,154 @@ export async function excluirPublicacaoSupabaseResultado(
     const msg = err instanceof Error ? err.message : 'Erro desconhecido';
     return { ok: false, erro: traduzirErroSupabase(msg) };
   }
+}
+
+export interface PublicacaoSupabaseRow {
+  id: string;
+  usuario_id?: string | null;
+  tipo: Publicacao['tipo'];
+  comercio_id?: string | null;
+  autor_nome: string;
+  categoria?: string | null;
+  profissao?: string | null;
+  bairro?: string | null;
+  subtipo_voz?: string | null;
+  whatsapp?: string | null;
+  endereco?: string | null;
+  titulo?: string | null;
+  texto: string;
+  preco_promocao?: string | null;
+  midia_tipo?: string | null;
+  midia_url?: string | null;
+  video_url?: string | null;
+  video_roteiro?: string[] | null;
+  curtidas?: number | null;
+  amei?: number | null;
+  apoiar?: number | null;
+  visualizacoes?: number | null;
+  comentarios?: Publicacao['comentarios'] | null;
+  criado_em: string;
+}
+
+export function converterRowParaPublicacao(row: PublicacaoSupabaseRow): Publicacao {
+  const midiaTipo: Publicacao['midiaTipo'] =
+    row.midia_tipo === 'video'
+      ? 'video'
+      : row.midia_tipo === 'foto'
+      ? 'foto'
+      : row.video_url
+      ? 'video'
+      : row.midia_url
+      ? 'foto'
+      : 'nenhum';
+
+  return {
+    id: row.id,
+    tipo: row.tipo,
+    usuarioId: row.usuario_id || undefined,
+    comercioId: row.comercio_id || undefined,
+    autorNome: row.autor_nome,
+    categoria: row.categoria || undefined,
+    profissao: row.profissao || undefined,
+    bairro: row.bairro || undefined,
+    subtipoVoz:
+      row.subtipo_voz === 'Reclamação' || row.subtipo_voz === 'Elogio'
+        ? row.subtipo_voz
+        : undefined,
+    whatsapp: row.whatsapp || undefined,
+    endereco: row.endereco || undefined,
+    titulo: row.titulo || undefined,
+    texto: row.texto,
+    precoPromocao: row.preco_promocao || undefined,
+    midiaTipo,
+    midiaUrl: row.midia_url || undefined,
+    videoUrl: row.video_url || undefined,
+    videoRoteiro: Array.isArray(row.video_roteiro) ? row.video_roteiro : undefined,
+    curtidas: Math.max(0, Number(row.curtidas || 0)),
+    amei: Math.max(0, Number(row.amei || 0)),
+    apoiar: Math.max(0, Number(row.apoiar || 0)),
+    visualizacoes: Math.max(0, Number(row.visualizacoes || 0)),
+    comentarios: Array.isArray(row.comentarios) ? row.comentarios : [],
+    criadoEm: row.criado_em,
+  };
+}
+
+export async function listarPublicacoesSupabase(): Promise<Publicacao[] | null> {
+  if (!supabaseAdmin) return null;
+  try {
+    const { data, error } = await supabaseAdmin
+      .from('publicacoes')
+      .select('*')
+      .order('criado_em', { ascending: false });
+    if (error || !Array.isArray(data)) {
+      if (error) registrarAvisoSupabase('listarPublicacoes', error.message);
+      return null;
+    }
+    return (data as PublicacaoSupabaseRow[]).map(converterRowParaPublicacao);
+  } catch {
+    return null;
+  }
+}
+
+export async function listarPublicacoesPorUsuarioSupabase(
+  usuarioId: string
+): Promise<Publicacao[] | null> {
+  if (!supabaseAdmin || !usuarioId) return null;
+  try {
+    const { data, error } = await supabaseAdmin
+      .from('publicacoes')
+      .select('*')
+      .eq('usuario_id', usuarioId)
+      .order('criado_em', { ascending: false });
+    if (error || !Array.isArray(data)) {
+      if (error) registrarAvisoSupabase('listarPublicacoesPorUsuario', error.message);
+      return null;
+    }
+    return (data as PublicacaoSupabaseRow[]).map(converterRowParaPublicacao);
+  } catch {
+    return null;
+  }
+}
+
+export async function buscarPublicacaoPorIdSupabase(id: string): Promise<Publicacao | null> {
+  if (!supabaseAdmin || !id) return null;
+  try {
+    const { data, error } = await supabaseAdmin
+      .from('publicacoes')
+      .select('*')
+      .eq('id', id)
+      .maybeSingle();
+    if (error || !data) return null;
+    return converterRowParaPublicacao(data as PublicacaoSupabaseRow);
+  } catch {
+    return null;
+  }
+}
+
+export async function buscarPerfisAutoresSupabase(
+  ids: string[]
+): Promise<Record<string, { nome?: string; foto?: string }>> {
+  const mapa: Record<string, { nome?: string; foto?: string }> = {};
+  if (!supabaseAdmin) return mapa;
+  const idsUnicos = Array.from(new Set(ids.filter((id) => Boolean(id))));
+  if (idsUnicos.length === 0) return mapa;
+  try {
+    const { data, error } = await supabaseAdmin
+      .from('usuarios')
+      .select('id, nome, foto')
+      .in('id', idsUnicos);
+    if (error || !Array.isArray(data)) return mapa;
+    for (const row of data as Array<{ id: string; nome?: string | null; foto?: string | null }>) {
+      if (!row?.id) continue;
+      mapa[row.id] = {
+        nome: row.nome || undefined,
+        foto: row.foto || undefined,
+      };
+    }
+  } catch {
+    // mantém mapa parcial
+  }
+  return mapa;
 }
 
 export async function salvarCupomResgateSupabase(

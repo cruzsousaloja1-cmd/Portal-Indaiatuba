@@ -24,7 +24,11 @@ import {
   salvarCupomConfigSupabase,
   salvarCupomResgateSupabase,
   atualizarPublicacaoSupabaseResultado,
+  buscarPerfisAutoresSupabase,
+  buscarPublicacaoPorIdSupabase,
   excluirPublicacaoSupabaseResultado,
+  listarPublicacoesPorUsuarioSupabase,
+  listarPublicacoesSupabase,
   salvarPublicacaoSupabase,
   salvarPublicacaoSupabaseResultado,
   salvarSorteioConfigSupabase,
@@ -887,24 +891,92 @@ async function startServer() {
     return {};
   };
 
-  const enriquecerPublicacoesComAutorFoto = (pubs: Publicacao[]): Publicacao[] =>
-    pubs.map((p) => {
+  const IDS_PUBLICACOES_SEED = new Set(DADOS_INICIAIS.publicacoes.map((p) => p.id));
+
+  const enriquecerPublicacoesComAutorFoto = async (
+    pubs: Publicacao[]
+  ): Promise<Publicacao[]> => {
+    const idsFaltandoFoto: string[] = [];
+    const prelim = pubs.map((p) => {
       if (p.autorFoto) return p;
       const donoId = p.usuarioId || p.comercioId;
       const perfil = resolverPerfilAutorLocal(donoId);
       if (perfil.foto) {
         return { ...p, autorFoto: perfil.foto };
       }
+      if (donoId) idsFaltandoFoto.push(donoId);
       return p;
     });
+
+    if (idsFaltandoFoto.length === 0 || !supabaseAtivo()) {
+      return prelim;
+    }
+
+    const perfisSupa = await buscarPerfisAutoresSupabase(idsFaltandoFoto);
+    return prelim.map((p) => {
+      if (p.autorFoto) return p;
+      const donoId = p.usuarioId || p.comercioId;
+      const perfil = donoId ? perfisSupa[donoId] : undefined;
+      if (perfil?.foto) {
+        return {
+          ...p,
+          autorFoto: perfil.foto,
+          autorNome: p.autorNome || perfil.nome || 'Morador de Indaiatuba',
+        };
+      }
+      return p;
+    });
+  };
+
+  const sincronizarPublicacoesComSupabase = async (): Promise<Publicacao[]> => {
+    const locaisPorId = new Map(dbCache.publicacoes.map((p) => [p.id, p]));
+    const ordenarMaisNovas = (lista: Publicacao[]) =>
+      [...lista].sort(
+        (a, b) => new Date(b.criadoEm).getTime() - new Date(a.criadoEm).getTime()
+      );
+
+    if (!supabaseAtivo()) {
+      return ordenarMaisNovas(dbCache.publicacoes);
+    }
+
+    const remotas = await listarPublicacoesSupabase();
+    if (!remotas) {
+      return ordenarMaisNovas(dbCache.publicacoes);
+    }
+
+    const idsRemotos = new Set<string>();
+    const mescladas: Publicacao[] = remotas.map((rem) => {
+      idsRemotos.add(rem.id);
+      const local = locaisPorId.get(rem.id);
+      return {
+        ...rem,
+        blocos100ViewsCreditados: local?.blocos100ViewsCreditados ?? 0,
+      };
+    });
+
+    // Mantém publicações iniciais (seed) caso ainda não estejam na tabela publicacoes do Supabase
+    for (const local of dbCache.publicacoes) {
+      if (IDS_PUBLICACOES_SEED.has(local.id) && !idsRemotos.has(local.id)) {
+        mescladas.push(local);
+      }
+    }
+
+    const ordenadas = ordenarMaisNovas(mescladas);
+    dbCache.publicacoes = ordenadas;
+    return ordenadas;
+  };
 
   app.get('/api/portal', async (_req, res) => {
     if (garantirDiaAtualSorteio()) {
       saveDb(dbCache);
     }
+    const publicacoesSincronizadas = await sincronizarPublicacoesComSupabase();
+    const publicacoesEnriquecidas = await enriquecerPublicacoesComAutorFoto(
+      publicacoesSincronizadas
+    );
     res.json({
       comercios: dbCache.comercios,
-      publicacoes: enriquecerPublicacoesComAutorFoto(dbCache.publicacoes),
+      publicacoes: publicacoesEnriquecidas,
       tempoReal: dbCache.tempoReal,
       tempoRealIA: dbCache.tempoRealIA,
       visitas: obterResumoVisitas(0),
@@ -916,6 +988,35 @@ async function startServer() {
       topGanhadores: await obterTopGanhadoresComSupabase(),
       supabaseStatus: obterStatusSupabase(),
     });
+  });
+
+  app.get('/api/publicacoes/minhas', async (req, res) => {
+    const sessao = extrairSessaoUsuario(req);
+    if (!sessao?.usuarioId) {
+      return res.status(401).json({ erro: 'Faça login para ver suas publicações.' });
+    }
+
+    let lista: Publicacao[] = [];
+    if (supabaseAtivo()) {
+      const remotas = await listarPublicacoesPorUsuarioSupabase(sessao.usuarioId);
+      if (remotas) {
+        lista = remotas;
+      } else {
+        lista = dbCache.publicacoes.filter(
+          (p) => (p.usuarioId || p.comercioId) === sessao.usuarioId
+        );
+      }
+    } else {
+      lista = dbCache.publicacoes.filter(
+        (p) => (p.usuarioId || p.comercioId) === sessao.usuarioId
+      );
+    }
+
+    const ordenadas = [...lista].sort(
+      (a, b) => new Date(b.criadoEm).getTime() - new Date(a.criadoEm).getTime()
+    );
+    const enriquecidas = await enriquecerPublicacoesComAutorFoto(ordenadas);
+    return res.json({ publicacoes: enriquecidas });
   });
 
   app.post('/api/cupom-do-dia/resgatar', async (req, res) => {
@@ -1486,7 +1587,10 @@ async function startServer() {
     }
 
     const { id } = req.params;
-    const pub = dbCache.publicacoes.find((p) => p.id === id);
+    let pub = dbCache.publicacoes.find((p) => p.id === id);
+    if (!pub && supabaseAtivo()) {
+      pub = (await buscarPublicacaoPorIdSupabase(id)) || undefined;
+    }
     if (!pub) {
       return res.status(404).json({ erro: 'Publicação não encontrada.' });
     }
@@ -1556,16 +1660,13 @@ async function startServer() {
     const idx = dbCache.publicacoes.findIndex((p) => p.id === id);
     if (idx >= 0) {
       dbCache.publicacoes[idx] = atualizada;
+    } else {
+      dbCache.publicacoes = [atualizada, ...dbCache.publicacoes];
     }
     saveDb(dbCache);
 
-    const perfilAutor = resolverPerfilAutorLocal(donoId);
-    const resposta: Publicacao = {
-      ...atualizada,
-      ...(perfilAutor.foto ? { autorFoto: perfilAutor.foto } : {}),
-    };
-
-    return res.json({ publicacao: resposta });
+    const [resposta] = await enriquecerPublicacoesComAutorFoto([atualizada]);
+    return res.json({ publicacao: resposta || atualizada });
   });
 
   app.delete('/api/publicacoes/:id', async (req, res) => {
@@ -1575,7 +1676,10 @@ async function startServer() {
     }
 
     const { id } = req.params;
-    const pub = dbCache.publicacoes.find((p) => p.id === id);
+    let pub = dbCache.publicacoes.find((p) => p.id === id);
+    if (!pub && supabaseAtivo()) {
+      pub = (await buscarPublicacaoPorIdSupabase(id)) || undefined;
+    }
     if (!pub) {
       return res.status(404).json({ erro: 'Publicação não encontrada.' });
     }
