@@ -23,6 +23,7 @@ import {
   montarMensagemIndicacao,
   type Publicacao,
 } from '../types';
+import { AvatarUsuario } from './AvatarUsuario';
 import { TextoComLinks, truncarTextoSemCortarLink } from './TextoComLinks';
 import { VideoReelPlayer } from './VideoReelPlayer';
 
@@ -34,11 +35,17 @@ interface PublicacaoCardProps {
   onCurtir: (id: string) => void;
   onAmei: (id: string) => void;
   onApoiar?: (id: string) => void;
-  onComentar: (id: string, autor: string, texto: string) => Promise<void>;
+  onComentar: (
+    id: string,
+    texto: string
+  ) => Promise<{ ganhouMissaoHoje?: boolean; pontosMissao?: number } | void>;
   onVisualizar: (id: string) => void;
   mostrarBotaoApoiar?: boolean;
   codigoIndicacaoUsuario?: string;
   usuarioLogadoId?: string;
+  usuarioLogadoNome?: string;
+  usuarioLogadoFoto?: string;
+  onSolicitarLogin?: () => void;
   onEditar?: (publicacao: Publicacao) => void;
   onExcluir?: (id: string) => Promise<void>;
 }
@@ -65,13 +72,17 @@ export const PublicacaoCard: React.FC<PublicacaoCardProps> = ({
   mostrarBotaoApoiar = false,
   codigoIndicacaoUsuario,
   usuarioLogadoId,
+  usuarioLogadoNome,
+  usuarioLogadoFoto,
+  onSolicitarLogin,
   onEditar,
   onExcluir,
 }) => {
   const [comentariosAbertos, setComentariosAbertos] = useState(false);
-  const [autorComentario, setAutorComentario] = useState('');
   const [textoComentario, setTextoComentario] = useState('');
   const [enviandoComentario, setEnviandoComentario] = useState(false);
+  const [erroComentario, setErroComentario] = useState('');
+  const [avisoComentario, setAvisoComentario] = useState('');
   const [compartilhadoAviso, setCompartilhadoAviso] = useState(false);
   const [erroImagem, setErroImagem] = useState(false);
   const [erroAvatar, setErroAvatar] = useState(false);
@@ -83,6 +94,7 @@ export const PublicacaoCard: React.FC<PublicacaoCardProps> = ({
   const [erroExclusao, setErroExclusao] = useState('');
 
   const cardRef = useRef<HTMLElement | null>(null);
+  const inputComentarioRef = useRef<HTMLInputElement | null>(null);
   const visualizouRef = useRef(false);
 
   useEffect(() => {
@@ -162,15 +174,41 @@ export const PublicacaoCard: React.FC<PublicacaoCardProps> = ({
 
   const enviarComentario = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!textoComentario.trim() || enviandoComentario) return;
+    const textoLimpo = textoComentario.trim();
+    if (!textoLimpo || enviandoComentario) return;
+    if (!usuarioLogadoId) {
+      if (onSolicitarLogin) {
+        onSolicitarLogin();
+      } else {
+        setErroComentario('Faça login para comentar nas publicações.');
+      }
+      return;
+    }
+
+    setErroComentario('');
+    setAvisoComentario('');
     setEnviandoComentario(true);
     try {
-      await onComentar(
-        publicacao.id,
-        autorComentario.trim() || 'Morador de Indaiatuba',
-        textoComentario.trim()
-      );
+      const resultado = await onComentar(publicacao.id, textoLimpo);
       setTextoComentario('');
+      // Solta o foco do campo para fechar o teclado no celular e destravar a rolagem imediatamente
+      inputComentarioRef.current?.blur();
+      if (resultado?.ganhouMissaoHoje) {
+        setAvisoComentario(
+          `Comentário publicado! Missão 2 concluída hoje (+${resultado.pontosMissao || 10} pontos).`
+        );
+      } else {
+        setAvisoComentario('Comentário publicado!');
+      }
+      window.setTimeout(() => {
+        setAvisoComentario('');
+      }, 4000);
+    } catch (err) {
+      setErroComentario(
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível publicar o comentário. Tente novamente.'
+      );
     } finally {
       setEnviandoComentario(false);
     }
@@ -572,49 +610,97 @@ export const PublicacaoCard: React.FC<PublicacaoCardProps> = ({
           ) : (
             <div className="space-y-2.5">
               {publicacao.comentarios.map((c) => (
-                <div key={c.id} className="bg-white border border-slate-200 rounded-xl px-3.5 py-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-sm font-extrabold text-slate-950">{c.autor}</span>
-                    <span className="text-xs sm:text-sm font-medium text-slate-600">
-                      {tempoRelativoPt(c.criadoEm)}
-                    </span>
+                <div
+                  key={c.id}
+                  className="bg-white border border-slate-200 rounded-xl px-3 py-2.5 flex items-start gap-2.5"
+                >
+                  <AvatarUsuario
+                    nome={c.autor}
+                    foto={c.autorFoto}
+                    tamanho="sm"
+                    className="w-8 h-8 text-xs mt-0.5"
+                  />
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-sm font-extrabold text-slate-950 truncate">
+                        {c.autor}
+                      </span>
+                      <span className="text-xs sm:text-sm font-medium text-slate-600 shrink-0">
+                        {tempoRelativoPt(c.criadoEm)}
+                      </span>
+                    </div>
+                    <p className="text-sm sm:text-base text-slate-800 mt-1 whitespace-pre-line break-words">
+                      <TextoComLinks texto={c.texto} />
+                    </p>
                   </div>
-                  <p className="text-sm sm:text-base text-slate-800 mt-1 whitespace-pre-line break-words">
-                    <TextoComLinks texto={c.texto} />
-                  </p>
                 </div>
               ))}
             </div>
           )}
 
-          <form onSubmit={enviarComentario} className="space-y-2">
-            <div className="flex flex-col sm:flex-row gap-2">
-              <input
-                type="text"
-                value={autorComentario}
-                onChange={(e) => setAutorComentario(e.target.value)}
-                placeholder="Seu nome (opcional)"
-                className="sm:w-48 min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-sm sm:text-base text-slate-950 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-700"
-              />
-              <div className="flex-1 flex gap-2">
+          {usuarioLogadoId ? (
+            <form onSubmit={enviarComentario} className="space-y-2">
+              <div className="flex items-center gap-2">
+                <AvatarUsuario
+                  nome={usuarioLogadoNome || 'Usuário'}
+                  foto={usuarioLogadoFoto}
+                  tamanho="sm"
+                  className="w-9 h-9 text-sm shrink-0"
+                />
                 <input
+                  ref={inputComentarioRef}
                   type="text"
                   value={textoComentario}
-                  onChange={(e) => setTextoComentario(e.target.value)}
+                  onChange={(e) => {
+                    setTextoComentario(e.target.value);
+                    if (erroComentario) setErroComentario('');
+                  }}
                   placeholder="Escreva um comentário..."
-                  className="flex-1 min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-sm sm:text-base text-slate-950 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-700"
+                  disabled={enviandoComentario}
+                  className="flex-1 min-w-0 min-h-[46px] px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-sm sm:text-base text-slate-950 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-700 disabled:opacity-70"
                 />
                 <button
                   type="submit"
                   disabled={enviandoComentario || !textoComentario.trim()}
-                  className="min-h-[44px] px-4 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-sm sm:text-base font-bold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer shrink-0"
+                  className="min-h-[46px] px-4 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-sm sm:text-base font-bold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer shrink-0"
                 >
                   <Send className="w-4 h-4" />
-                  <span>Enviar</span>
+                  <span>{enviandoComentario ? 'Enviando...' : 'Enviar'}</span>
                 </button>
               </div>
+              {erroComentario && (
+                <p
+                  role="alert"
+                  className="text-xs sm:text-sm font-bold text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2"
+                >
+                  {erroComentario}
+                </p>
+              )}
+              {avisoComentario && (
+                <p
+                  role="status"
+                  className="text-xs sm:text-sm font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2"
+                >
+                  {avisoComentario}
+                </p>
+              )}
+            </form>
+          ) : (
+            <div className="flex flex-wrap items-center justify-between gap-2 bg-white border border-slate-200 rounded-xl px-3.5 py-3">
+              <p className="text-sm font-semibold text-slate-700">
+                Entre na sua conta para comentar nesta publicação.
+              </p>
+              {onSolicitarLogin && (
+                <button
+                  type="button"
+                  onClick={onSolicitarLogin}
+                  className="min-h-[40px] px-4 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-sm font-extrabold cursor-pointer"
+                >
+                  Entrar / Cadastrar
+                </button>
+              )}
             </div>
-          </form>
+          )}
         </div>
       )}
     </article>

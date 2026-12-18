@@ -81,7 +81,9 @@ export interface Comercio {
 
 export interface Comentario {
   id: string;
+  usuarioId?: string;
   autor: string;
+  autorFoto?: string;
   texto: string;
   criadoEm: string;
 }

@@ -743,76 +743,91 @@ export default function App() {
   );
 
   const enviarComentario = useCallback(
-    async (id: string, autor: string, texto: string) => {
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (tokenUsuario) {
-        headers.Authorization = `Bearer ${tokenUsuario}`;
-        headers['X-Requested-With'] = 'XMLHttpRequest';
+    async (
+      id: string,
+      texto: string
+    ): Promise<{ ganhouMissaoHoje?: boolean; pontosMissao?: number }> => {
+      if (!tokenUsuario || !contaAtiva?.id) {
+        setSecaoAtiva('cadastro_escolha');
+        throw new Error('Entre na sua conta para comentar nas publicações.');
       }
-      const resp = await fetch(`/api/publicacoes/${id}/comentar`, {
-        method: 'POST',
-        credentials: 'include',
-        headers,
-        body: JSON.stringify({ autor, texto }),
+
+      const controller = new AbortController();
+      const timeoutId = window.setTimeout(() => controller.abort(), 20000);
+      let resp: Response;
+      try {
+        resp = await fetch(`/api/publicacoes/${id}/comentar`, {
+          method: 'POST',
+          credentials: 'include',
+          signal: controller.signal,
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${tokenUsuario}`,
+            'X-Requested-With': 'XMLHttpRequest',
+          },
+          body: JSON.stringify({ texto }),
+        });
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          throw new Error('A conexão demorou demais. Tente enviar o comentário novamente.');
+        }
+        throw new Error('Erro de conexão ao enviar o comentário. Tente novamente.');
+      } finally {
+        window.clearTimeout(timeoutId);
+      }
+
+      const payload = (await resp.json().catch(() => ({}))) as {
+        erro?: string;
+        comentario?: PortalData['publicacoes'][number]['comentarios'][number];
+        publicacao?: PortalData['publicacoes'][number];
+        missaoProcessada?: boolean;
+        ganhouMissaoHoje?: boolean;
+        pontosMissao?: number;
+        monetizador?: MonetizadorPerfil;
+        contaSaldo?: ContaUsuarioSaldo;
+        topGanhadores?: TopGanhadorItem[];
+      };
+
+      if (!resp.ok || !payload.comentario) {
+        throw new Error(payload.erro || 'Não foi possível publicar o comentário.');
+      }
+
+      const comentarioNovo = payload.comentario;
+      const pubAtualizada = payload.publicacao;
+
+      setDados((prev) => {
+        const atualizado: PortalData = {
+          ...prev,
+          publicacoes: prev.publicacoes.map((p) => {
+            if (p.id !== id) return p;
+            if (pubAtualizada) return pubAtualizada;
+            const jaExiste = p.comentarios.some((c) => c.id === comentarioNovo.id);
+            return jaExiste ? p : { ...p, comentarios: [...p.comentarios, comentarioNovo] };
+          }),
+        };
+        try {
+          localStorage.setItem(CHAVE_CACHE_PORTAL, JSON.stringify(atualizado));
+        } catch {
+          // ignora limite de armazenamento
+        }
+        return atualizado;
       });
 
-      if (!resp.ok) {
-        const err = (await resp.json().catch(() => ({}))) as { erro?: string };
-        throw new Error(err.erro || 'Não foi possível publicar o comentário.');
+      if (payload.monetizador) {
+        setMonetizador(payload.monetizador);
+      } else if (payload.contaSaldo) {
+        setComercioLogado(payload.contaSaldo);
+      }
+      if (Array.isArray(payload.topGanhadores)) {
+        setTopGanhadores(payload.topGanhadores);
       }
 
-      const payload = (await resp.json()) as {
-        comentario: PortalData['publicacoes'][number]['comentarios'][number];
+      return {
+        ganhouMissaoHoje: Boolean(payload.ganhouMissaoHoje),
+        pontosMissao: Number(payload.pontosMissao || 0),
       };
-
-      const atualizado: PortalData = {
-        ...dados,
-        publicacoes: dados.publicacoes.map((p) =>
-          p.id === id ? { ...p, comentarios: [...p.comentarios, payload.comentario] } : p
-        ),
-      };
-      persistirDadosLocal(atualizado);
-      if (contaAtiva?.id && tokenUsuario) {
-        const jaComentouHoje = monetizador
-          ? monetizador.missoesConcluidasHoje.includes('comentar')
-          : false;
-        if (!jaComentouHoje) {
-          fetch(`/api/monetizadores/${contaAtiva.id}/missao`, {
-            method: 'POST',
-            credentials: 'include',
-            headers: {
-              'Content-Type': 'application/json',
-              'X-Requested-With': 'XMLHttpRequest',
-              Authorization: `Bearer ${tokenUsuario}`,
-            },
-            body: JSON.stringify({ missaoId: 'comentar' }),
-          })
-            .then((r) => (r.ok ? r.json() : null))
-            .then(
-              (
-                resPayload: {
-                  monetizador?: MonetizadorPerfil;
-                  contaSaldo?: ContaUsuarioSaldo;
-                  topGanhadores?: TopGanhadorItem[];
-                } | null
-              ) => {
-                if (resPayload?.monetizador) {
-                  setMonetizador(resPayload.monetizador);
-                } else if (resPayload?.contaSaldo) {
-                  setComercioLogado(resPayload.contaSaldo);
-                }
-                if (Array.isArray(resPayload?.topGanhadores)) {
-                  setTopGanhadores(resPayload.topGanhadores);
-                }
-              }
-            )
-            .catch(() => {
-              // ignora
-            });
-        }
-      }
     },
-    [dados, contaAtiva?.id, monetizador, tokenUsuario, persistirDadosLocal]
+    [contaAtiva?.id, tokenUsuario]
   );
 
   const salvarComercio = useCallback(
@@ -1874,6 +1889,9 @@ export default function App() {
                       usuarioLogado ? contaAtiva?.codigoIndicacao : undefined
                     }
                     usuarioLogadoId={usuarioLogado ? contaAtiva?.id : undefined}
+                    usuarioLogadoNome={usuarioLogado ? contaAtiva?.nome : undefined}
+                    usuarioLogadoFoto={usuarioLogado ? contaAtiva?.foto : undefined}
+                    onSolicitarLogin={() => abrirSecao('cadastro_escolha')}
                     onEditar={iniciarEdicaoPublicacao}
                     onExcluir={excluirPublicacao}
                   />
@@ -1910,6 +1928,9 @@ export default function App() {
             onVisualizar={registrarVisualizacao}
             codigoIndicacaoUsuario={usuarioLogado ? contaAtiva?.codigoIndicacao : undefined}
             usuarioLogadoId={usuarioLogado ? contaAtiva?.id : undefined}
+            usuarioLogadoNome={usuarioLogado ? contaAtiva?.nome : undefined}
+            usuarioLogadoFoto={usuarioLogado ? contaAtiva?.foto : undefined}
+            onSolicitarLogin={() => abrirSecao('cadastro_escolha')}
             onEditar={iniciarEdicaoPublicacao}
             onExcluir={excluirPublicacao}
           />
@@ -1939,6 +1960,9 @@ export default function App() {
             onVisualizar={registrarVisualizacao}
             codigoIndicacaoUsuario={usuarioLogado ? contaAtiva?.codigoIndicacao : undefined}
             usuarioLogadoId={usuarioLogado ? contaAtiva?.id : undefined}
+            usuarioLogadoNome={usuarioLogado ? contaAtiva?.nome : undefined}
+            usuarioLogadoFoto={usuarioLogado ? contaAtiva?.foto : undefined}
+            onSolicitarLogin={() => abrirSecao('cadastro_escolha')}
             onEditar={iniciarEdicaoPublicacao}
             onExcluir={excluirPublicacao}
           />
@@ -1959,6 +1983,9 @@ export default function App() {
             onVisualizar={registrarVisualizacao}
             codigoIndicacaoUsuario={usuarioLogado ? contaAtiva?.codigoIndicacao : undefined}
             usuarioLogadoId={usuarioLogado ? contaAtiva?.id : undefined}
+            usuarioLogadoNome={usuarioLogado ? contaAtiva?.nome : undefined}
+            usuarioLogadoFoto={usuarioLogado ? contaAtiva?.foto : undefined}
+            onSolicitarLogin={() => abrirSecao('cadastro_escolha')}
             onEditar={iniciarEdicaoPublicacao}
             onExcluir={excluirPublicacao}
           />

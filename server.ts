@@ -896,35 +896,74 @@ async function startServer() {
   const enriquecerPublicacoesComAutorFoto = async (
     pubs: Publicacao[]
   ): Promise<Publicacao[]> => {
-    const idsFaltandoFoto: string[] = [];
+    const idsFaltandoFoto = new Set<string>();
+
     const prelim = pubs.map((p) => {
-      if (p.autorFoto) return p;
       const donoId = p.usuarioId || p.comercioId;
-      const perfil = resolverPerfilAutorLocal(donoId);
-      if (perfil.foto) {
-        return { ...p, autorFoto: perfil.foto };
+      let autorFoto = p.autorFoto;
+      if (!autorFoto && donoId) {
+        const perfil = resolverPerfilAutorLocal(donoId);
+        if (perfil.foto) {
+          autorFoto = perfil.foto;
+        } else {
+          idsFaltandoFoto.add(donoId);
+        }
       }
-      if (donoId) idsFaltandoFoto.push(donoId);
-      return p;
+
+      const comentariosEnriquecidos = Array.isArray(p.comentarios)
+        ? p.comentarios.map((c) => {
+            if (c.autorFoto || !c.usuarioId) return c;
+            const perfilCom = resolverPerfilAutorLocal(c.usuarioId);
+            if (perfilCom.foto) {
+              return { ...c, autorFoto: perfilCom.foto };
+            }
+            idsFaltandoFoto.add(c.usuarioId);
+            return c;
+          })
+        : [];
+
+      return {
+        ...p,
+        ...(autorFoto ? { autorFoto } : {}),
+        comentarios: comentariosEnriquecidos,
+      };
     });
 
-    if (idsFaltandoFoto.length === 0 || !supabaseAtivo()) {
+    if (idsFaltandoFoto.size === 0 || !supabaseAtivo()) {
       return prelim;
     }
 
-    const perfisSupa = await buscarPerfisAutoresSupabase(idsFaltandoFoto);
+    const perfisSupa = await buscarPerfisAutoresSupabase(Array.from(idsFaltandoFoto));
     return prelim.map((p) => {
-      if (p.autorFoto) return p;
       const donoId = p.usuarioId || p.comercioId;
       const perfil = donoId ? perfisSupa[donoId] : undefined;
-      if (perfil?.foto) {
-        return {
-          ...p,
-          autorFoto: perfil.foto,
-          autorNome: p.autorNome || perfil.nome || 'Morador de Indaiatuba',
-        };
-      }
-      return p;
+      const comentariosAtualizados = Array.isArray(p.comentarios)
+        ? p.comentarios.map((c) => {
+            if (c.autorFoto || !c.usuarioId) return c;
+            const perfilCom = perfisSupa[c.usuarioId];
+            if (perfilCom?.foto) {
+              return {
+                ...c,
+                autorFoto: perfilCom.foto,
+                autor: c.autor || perfilCom.nome || 'Usuário',
+              };
+            }
+            return c;
+          })
+        : [];
+
+      return {
+        ...p,
+        ...(p.autorFoto
+          ? {}
+          : perfil?.foto
+            ? {
+                autorFoto: perfil.foto,
+                autorNome: p.autorNome || perfil.nome || 'Morador de Indaiatuba',
+              }
+            : {}),
+        comentarios: comentariosAtualizados,
+      };
     });
   };
 
@@ -1726,26 +1765,205 @@ async function startServer() {
     return res.json({ publicacao: pub });
   });
 
+  const concluirMissaoComentarHoje = async (usuarioId: string) => {
+    const hoje = dataHojeIndaiatuba();
+    const lista = obterListaMonetizadores();
+    const listaComAuth = obterListaComerciosAuth();
+    let achadoMon = lista.find((m) => m.id === usuarioId);
+    let achadoCom = listaComAuth.find((c) => c.id === usuarioId);
+    let comDados = dbCache.comercios.find((c) => c.id === usuarioId);
+    let rowSupaCache: UsuarioSupabaseRow | null = null;
+
+    if (!achadoMon && !achadoCom && supabaseAtivo()) {
+      const rowSupa = await buscarUsuarioPorIdSupabase(usuarioId);
+      if (rowSupa) {
+        rowSupaCache = rowSupa;
+        if (rowSupa.tipo === 'Monetizador') {
+          achadoMon = hidratarMonetizadorLocal(converterRowParaMonetizador(rowSupa, hoje));
+        } else {
+          comDados = comDados || converterRowParaComercio(rowSupa);
+          achadoCom = {
+            id: rowSupa.id,
+            tipo: rowSupa.tipo === 'Colunista' ? 'Colunista' : 'Comercio',
+            login: rowSupa.login || undefined,
+            email: rowSupa.email,
+            senhaHash: rowSupa.senha,
+            foto: rowSupa.foto || undefined,
+            codigoIndicacao: rowSupa.codigo_indicacao,
+            indicadoPor: rowSupa.indicado_por || undefined,
+            indicacaoBonificada: Boolean(rowSupa.indicacao_bonificada),
+            indicadosCount: Number(rowSupa.indicados_count || 0),
+            saldo: Number(rowSupa.saldo || 0),
+            saldoPendente: 0,
+            pontosMes: 0,
+            missoesConcluidasHoje: [],
+            dataMissoes: hoje,
+            extrato: [],
+          };
+          listaComAuth.unshift(achadoCom);
+        }
+      }
+    }
+
+    const alvo = achadoMon || achadoCom;
+    if (!alvo) {
+      return {
+        ganhouMissaoHoje: false,
+        pontosMissao: 0,
+        jaConcluidaHoje: false,
+      };
+    }
+
+    if (alvo.dataMissoes !== hoje) {
+      alvo.dataMissoes = hoje;
+      alvo.missoesConcluidasHoje = [];
+    }
+    if (!Array.isArray(alvo.missoesConcluidasHoje)) {
+      alvo.missoesConcluidasHoje = [];
+    }
+
+    const jaEstavaConcluida = alvo.missoesConcluidasHoje.includes('comentar');
+    let pontosAdicionados = 0;
+
+    if (!jaEstavaConcluida) {
+      const pontos = 10;
+      alvo.missoesConcluidasHoje.push('comentar');
+      alvo.pontosMes = Math.max(0, Math.floor(Number(alvo.pontosMes || 0))) + pontos;
+      pontosAdicionados = pontos;
+      adicionarMovimentoExtrato(alvo, {
+        origem: 'Views',
+        descricao: 'Missão Diária: 1º comentário do dia (+10 pontos)',
+        valor: 0,
+        pontos,
+        unidade: 'pontos',
+        status: 'liberado',
+      });
+      saveDb(dbCache);
+      await atualizarUsuarioSupabase(alvo.id, {
+        missoes_concluidas_hoje: alvo.missoesConcluidasHoje,
+        data_missoes: alvo.dataMissoes,
+        indicacao_bonificada: Boolean(alvo.indicacaoBonificada),
+      });
+    }
+
+    const topGanhadores = await obterTopGanhadoresComSupabase();
+
+    if (achadoMon) {
+      return {
+        ganhouMissaoHoje: !jaEstavaConcluida && pontosAdicionados > 0,
+        pontosMissao: pontosAdicionados,
+        jaConcluidaHoje: jaEstavaConcluida,
+        monetizador: sanitizarMonetizador(achadoMon),
+        topGanhadores,
+      };
+    }
+
+    return {
+      ganhouMissaoHoje: !jaEstavaConcluida && pontosAdicionados > 0,
+      pontosMissao: pontosAdicionados,
+      jaConcluidaHoje: jaEstavaConcluida,
+      contaSaldo: comDados
+        ? montarContaSaldoComercio(comDados, achadoCom!, rowSupaCache)
+        : undefined,
+      topGanhadores,
+    };
+  };
+
   app.post('/api/publicacoes/:id/comentar', async (req, res) => {
+    const sessao = extrairSessaoUsuario(req);
+    if (!sessao?.usuarioId) {
+      return res.status(401).json({ erro: 'Faça login para comentar nas publicações.' });
+    }
+
     const { id } = req.params;
-    const { autor, texto } = req.body ?? {};
-    const pub = dbCache.publicacoes.find((p) => p.id === id);
+    const { texto } = req.body ?? {};
+    const textoLimpo = typeof texto === 'string' ? texto.trim() : '';
+    if (!textoLimpo) {
+      return res.status(400).json({ erro: 'Escreva um comentário antes de enviar.' });
+    }
+
+    let pub = dbCache.publicacoes.find((p) => p.id === id);
+    if (!pub && supabaseAtivo()) {
+      const remota = await buscarPublicacaoPorIdSupabase(id);
+      if (remota) {
+        pub = remota;
+        dbCache.publicacoes.push(remota);
+      }
+    }
     if (!pub) {
       return res.status(404).json({ erro: 'Publicação não encontrada.' });
     }
-    if (!texto || !String(texto).trim()) {
-      return res.status(400).json({ erro: 'Escreva um comentário antes de enviar.' });
+
+    let perfilAutor = resolverPerfilAutorLocal(sessao.usuarioId);
+    if ((!perfilAutor.nome || !perfilAutor.foto) && supabaseAtivo()) {
+      const rowUsuario = await buscarUsuarioPorIdSupabase(sessao.usuarioId);
+      if (rowUsuario) {
+        perfilAutor = {
+          nome: perfilAutor.nome || rowUsuario.nome || rowUsuario.login || 'Usuário',
+          foto: perfilAutor.foto || rowUsuario.foto || undefined,
+        };
+      }
     }
-    const comentario = {
-      id: `comen-${Date.now()}`,
-      autor: String(autor || 'Morador de Indaiatuba').trim().slice(0, 60),
-      texto: String(texto).trim().slice(0, 400),
+
+    const nomeAutor = (perfilAutor.nome || 'Usuário').trim().slice(0, 80);
+    const fotoAutor = perfilAutor.foto;
+
+    const comentarioPersistido = {
+      id: `comen-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      usuarioId: sessao.usuarioId,
+      autor: nomeAutor,
+      texto: textoLimpo.slice(0, 400),
       criadoEm: new Date().toISOString(),
     };
-    pub.comentarios.push(comentario);
+
+    if (!Array.isArray(pub.comentarios)) {
+      pub.comentarios = [];
+    }
+    pub.comentarios.push(comentarioPersistido);
+
+    if (supabaseAtivo()) {
+      const salvoSupa = await salvarPublicacaoSupabaseResultado(pub);
+      if (!salvoSupa.ok) {
+        pub.comentarios.pop();
+        return res.status(500).json({
+          erro:
+            salvoSupa.erro ||
+            'Não foi possível salvar seu comentário no Supabase. Tente novamente.',
+        });
+      }
+    }
+
     saveDb(dbCache);
-    await salvarPublicacaoSupabase(pub);
-    return res.status(201).json({ comentario, publicacao: pub });
+
+    const resultadoMissao = await concluirMissaoComentarHoje(sessao.usuarioId);
+
+    const comentarioResposta = {
+      ...comentarioPersistido,
+      ...(fotoAutor ? { autorFoto: fotoAutor } : {}),
+    };
+
+    const [pubEnriquecida] = await enriquecerPublicacoesComAutorFoto([
+      {
+        ...pub,
+        comentarios: pub.comentarios.map((c) =>
+          c.id === comentarioPersistido.id ? comentarioResposta : c
+        ),
+      },
+    ]);
+
+    return res.status(201).json({
+      comentario: comentarioResposta,
+      publicacao: pubEnriquecida,
+      missaoProcessada: true,
+      ganhouMissaoHoje: resultadoMissao.ganhouMissaoHoje,
+      pontosMissao: resultadoMissao.pontosMissao,
+      jaConcluidaHoje: resultadoMissao.jaConcluidaHoje,
+      ...(resultadoMissao.monetizador ? { monetizador: resultadoMissao.monetizador } : {}),
+      ...(resultadoMissao.contaSaldo ? { contaSaldo: resultadoMissao.contaSaldo } : {}),
+      ...(Array.isArray(resultadoMissao.topGanhadores)
+        ? { topGanhadores: resultadoMissao.topGanhadores }
+        : {}),
+    });
   });
 
   app.post('/api/publicacoes/visualizar', async (req, res) => {

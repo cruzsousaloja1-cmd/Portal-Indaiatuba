@@ -556,9 +556,16 @@ interface VozDoPovoDestaqueProps {
   onCurtir: (id: string) => void;
   onAmei: (id: string) => void;
   onApoiar: (id: string) => void;
-  onComentar: (id: string, autor: string, texto: string) => Promise<void>;
+  onComentar: (
+    id: string,
+    texto: string
+  ) => Promise<{ ganhouMissaoHoje?: boolean; pontosMissao?: number } | void>;
   onVisualizar: (id: string) => void;
   onAbrirVozDoPovo: () => void;
+  usuarioLogadoId?: string;
+  usuarioLogadoNome?: string;
+  usuarioLogadoFoto?: string;
+  onSolicitarLogin?: () => void;
 }
 
 export const VozDoPovoDestaque: React.FC<VozDoPovoDestaqueProps> = ({
@@ -572,6 +579,10 @@ export const VozDoPovoDestaque: React.FC<VozDoPovoDestaqueProps> = ({
   onComentar,
   onVisualizar,
   onAbrirVozDoPovo,
+  usuarioLogadoId,
+  usuarioLogadoNome,
+  usuarioLogadoFoto,
+  onSolicitarLogin,
 }) => {
   const destaque = useMemo(() => {
     const comMidia = publicacoes.filter(
@@ -626,6 +637,10 @@ export const VozDoPovoDestaque: React.FC<VozDoPovoDestaqueProps> = ({
         onApoiar={onApoiar}
         onComentar={onComentar}
         onVisualizar={onVisualizar}
+        usuarioLogadoId={usuarioLogadoId}
+        usuarioLogadoNome={usuarioLogadoNome}
+        usuarioLogadoFoto={usuarioLogadoFoto}
+        onSolicitarLogin={onSolicitarLogin}
       />
     </section>
   );

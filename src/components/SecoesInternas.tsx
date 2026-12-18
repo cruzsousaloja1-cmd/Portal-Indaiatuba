@@ -73,10 +73,16 @@ interface AcoesPublicacaoProps {
   onCurtir: (id: string) => void;
   onAmei: (id: string) => void;
   onApoiar: (id: string) => void;
-  onComentar: (id: string, autor: string, texto: string) => Promise<void>;
+  onComentar: (
+    id: string,
+    texto: string
+  ) => Promise<{ ganhouMissaoHoje?: boolean; pontosMissao?: number } | void>;
   onVisualizar: (id: string) => void;
   codigoIndicacaoUsuario?: string;
   usuarioLogadoId?: string;
+  usuarioLogadoNome?: string;
+  usuarioLogadoFoto?: string;
+  onSolicitarLogin?: () => void;
   onEditar?: (publicacao: Publicacao) => void;
   onExcluir?: (id: string) => Promise<void>;
 }
@@ -99,6 +105,9 @@ export const SecaoVideos: React.FC<
   onVisualizar,
   codigoIndicacaoUsuario,
   usuarioLogadoId,
+  usuarioLogadoNome,
+  usuarioLogadoFoto,
+  onSolicitarLogin,
   onEditar,
   onExcluir,
 }) => (
@@ -139,6 +148,9 @@ export const SecaoVideos: React.FC<
             onVisualizar={onVisualizar}
             codigoIndicacaoUsuario={codigoIndicacaoUsuario}
             usuarioLogadoId={usuarioLogadoId}
+            usuarioLogadoNome={usuarioLogadoNome}
+            usuarioLogadoFoto={usuarioLogadoFoto}
+            onSolicitarLogin={onSolicitarLogin}
             onEditar={onEditar}
             onExcluir={onExcluir}
           />
@@ -319,6 +331,9 @@ export const SecaoColunistas: React.FC<
   onVisualizar,
   codigoIndicacaoUsuario,
   usuarioLogadoId,
+  usuarioLogadoNome,
+  usuarioLogadoFoto,
+  onSolicitarLogin,
   onEditar,
   onExcluir,
 }) => {
@@ -481,6 +496,9 @@ export const SecaoColunistas: React.FC<
             onVisualizar={onVisualizar}
             codigoIndicacaoUsuario={codigoIndicacaoUsuario}
             usuarioLogadoId={usuarioLogadoId}
+            usuarioLogadoNome={usuarioLogadoNome}
+            usuarioLogadoFoto={usuarioLogadoFoto}
+            onSolicitarLogin={onSolicitarLogin}
             onEditar={onEditar}
             onExcluir={onExcluir}
           />
@@ -517,6 +535,9 @@ export const SecaoVozDoPovo: React.FC<
   onVisualizar,
   codigoIndicacaoUsuario,
   usuarioLogadoId,
+  usuarioLogadoNome,
+  usuarioLogadoFoto,
+  onSolicitarLogin,
   onEditar,
   onExcluir,
 }) => {
@@ -759,6 +780,9 @@ export const SecaoVozDoPovo: React.FC<
             mostrarBotaoApoiar
             codigoIndicacaoUsuario={codigoIndicacaoUsuario}
             usuarioLogadoId={usuarioLogadoId}
+            usuarioLogadoNome={usuarioLogadoNome}
+            usuarioLogadoFoto={usuarioLogadoFoto}
+            onSolicitarLogin={onSolicitarLogin}
             onEditar={onEditar}
             onExcluir={onExcluir}
           />
