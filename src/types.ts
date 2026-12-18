@@ -220,6 +220,7 @@ export interface FundoMonetizacaoConfig {
 
 export interface MovimentoSaldo {
   id: string;
+  chaveUnica?: string;
   data: string;
   origem: OrigemExtrato;
   descricao: string;
@@ -251,6 +252,7 @@ export interface ContaUsuarioSaldo {
   codigoIndicacao: string;
   saldo: number;
   saldoPendente?: number;
+  pontosHoje?: number;
   pontosMes?: number;
   saldoEstimadoMes?: number;
   mesReferencia?: string;
@@ -272,6 +274,7 @@ export interface MonetizadorPerfil {
   indicacaoBonificada?: boolean;
   saldo: number;
   saldoPendente?: number;
+  pontosHoje?: number;
   pontosMes?: number;
   saldoEstimadoMes?: number;
   mesReferencia?: string;

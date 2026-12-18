@@ -37,6 +37,8 @@ create table if not exists public.usuarios (
 
 alter table public.usuarios add column if not exists login text;
 alter table public.usuarios add column if not exists foto text;
+alter table public.usuarios add column if not exists pontos_mes integer not null default 0;
+alter table public.usuarios add column if not exists extrato jsonb not null default '[]'::jsonb;
 alter table public.usuarios drop constraint if exists usuarios_tipo_check;
 alter table public.usuarios add constraint usuarios_tipo_check check (tipo in ('Monetizador', 'Comercio', 'Colunista'));
 

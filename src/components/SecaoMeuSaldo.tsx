@@ -11,6 +11,7 @@ import {
   Info,
   LogOut,
   ReceiptText,
+  Sparkles,
   Ticket,
   TrendingUp,
   UserPlus,
@@ -101,6 +102,7 @@ export const SecaoMeuSaldo: React.FC<SecaoMeuSaldoProps> = ({
   const saldoLiberado = Number(contaLogada?.saldo || 0);
   const saldoPendente = Number(contaLogada?.saldoPendente || 0);
   const saldoTotal = Number((saldoLiberado + saldoPendente).toFixed(2));
+  const pontosHoje = Math.max(0, Math.floor(Number(contaLogada?.pontosHoje || 0)));
   const pontosMes = Math.max(0, Math.floor(Number(contaLogada?.pontosMes || 0)));
   const saldoEstimadoMes = Number(contaLogada?.saldoEstimadoMes || 0);
 
@@ -275,7 +277,20 @@ export const SecaoMeuSaldo: React.FC<SecaoMeuSaldoProps> = ({
             </p>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="rounded-2xl bg-emerald-100 text-slate-950 p-4 border-2 border-emerald-400 shadow-xs">
+              <div className="flex items-center gap-2 text-emerald-950">
+                <Sparkles className="w-5 h-5 shrink-0" />
+                <span className="text-sm font-extrabold">Pontos de hoje</span>
+              </div>
+              <p className="text-2xl sm:text-3xl font-black text-emerald-900 tabular-nums mt-1">
+                {pontosHoje.toLocaleString('pt-BR')} pts
+              </p>
+              <p className="text-xs font-semibold text-slate-700 mt-0.5">
+                Somados automaticamente nas missões e ganhos do dia
+              </p>
+            </div>
+
             <div className="rounded-2xl bg-amber-100 text-slate-950 p-4 border-2 border-amber-400 shadow-xs">
               <div className="flex items-center gap-2 text-amber-950">
                 <Coins className="w-5 h-5 shrink-0" />
@@ -301,7 +316,9 @@ export const SecaoMeuSaldo: React.FC<SecaoMeuSaldoProps> = ({
                 Previsão proporcional pelos seus pontos no mês
               </p>
             </div>
+          </div>
 
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="rounded-2xl bg-white text-slate-950 p-4 border-2 border-emerald-400 shadow-xs">
               <div className="flex items-center gap-2 text-emerald-800">
                 <CheckCircle2 className="w-5 h-5 shrink-0" />

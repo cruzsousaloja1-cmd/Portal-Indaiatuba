@@ -325,6 +325,7 @@ async function startServer() {
     indicadosCount?: number;
     saldo: number;
     saldoPendente?: number;
+    pontosHoje?: number;
     pontosMes?: number;
     missoesConcluidasHoje?: string[];
     dataMissoes?: string;
@@ -573,6 +574,11 @@ async function startServer() {
         : com.foto || undefined;
     const fundo = obterFundoMonetizacao();
     const pontosMes = Math.max(0, Math.floor(Number(auth?.pontosMes || 0)));
+    const extratoAtual = Array.isArray(auth?.extrato) ? auth.extrato : [];
+    const pontosHoje =
+      typeof auth?.pontosHoje === 'number'
+        ? Math.max(0, Math.floor(auth.pontosHoje))
+        : calcularPontosHojeDeExtrato(extratoAtual);
 
     return {
       id: com.id,
@@ -591,17 +597,67 @@ async function startServer() {
         typeof auth?.saldo === 'number' ? auth.saldo : rowSupa?.saldo || 0
       ),
       saldoPendente: Number(auth?.saldoPendente || 0),
+      pontosHoje,
       pontosMes,
       saldoEstimadoMes: calcularSaldoEstimadoMes(pontosMes, fundo),
       mesReferencia: fundo.mesReferencia,
       totalPontosMes: fundo.totalPontosMes,
-      extrato: Array.isArray(auth?.extrato) ? auth.extrato : [],
+      extrato: extratoAtual,
     };
+  };
+
+  const dataIndaiatubaDeIso = (iso?: string): string => {
+    if (!iso) return dataHojeIndaiatuba();
+    const dt = new Date(iso);
+    if (Number.isNaN(dt.getTime())) return dataHojeIndaiatuba();
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Sao_Paulo',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(dt);
+  };
+
+  const formatarDiaMesCurto = (yyyyMmDd: string): string => {
+    const partes = yyyyMmDd.split('-');
+    if (partes.length === 3) return `${partes[2]}/${partes[1]}`;
+    return yyyyMmDd;
+  };
+
+  const calcularPontosHojeDeExtrato = (extrato?: MovimentoSaldo[]): number => {
+    if (!Array.isArray(extrato)) return 0;
+    const hoje = dataHojeIndaiatuba();
+    let total = 0;
+    for (const mov of extrato) {
+      if (mov.unidade !== 'pontos' && !(typeof mov.pontos === 'number' && mov.pontos > 0)) {
+        continue;
+      }
+      if (dataIndaiatubaDeIso(mov.data) === hoje) {
+        total += Math.max(0, Math.floor(Number(mov.pontos || 0)));
+      }
+    }
+    return total;
+  };
+
+  const identificarChaveMovimento = (mov: MovimentoSaldo): string | undefined => {
+    if (mov.chaveUnica) return mov.chaveUnica;
+    const desc = String(mov.descricao || '').toLowerCase();
+    const dia = dataIndaiatubaDeIso(mov.data);
+    if (mov.unidade === 'pontos' || (typeof mov.pontos === 'number' && mov.pontos > 0)) {
+      if (desc.includes('1ª postagem') || desc.includes('publicou hoje') || desc.includes('publicou em')) {
+        return `missao:postar:${dia}`;
+      }
+      if (desc.includes('1º comentário') || desc.includes('comentou hoje') || desc.includes('comentou em')) {
+        return `missao:comentar:${dia}`;
+      }
+    }
+    return undefined;
   };
 
   const adicionarMovimentoExtrato = (
     conta: { extrato?: MovimentoSaldo[] },
     mov: {
+      chaveUnica?: string;
       origem: OrigemExtrato;
       descricao: string;
       valor: number;
@@ -614,8 +670,24 @@ async function startServer() {
     if (!Array.isArray(conta.extrato)) {
       conta.extrato = [];
     }
+    if (mov.chaveUnica) {
+      const idx = conta.extrato.findIndex(
+        (item) => identificarChaveMovimento(item) === mov.chaveUnica
+      );
+      if (idx >= 0) {
+        conta.extrato[idx] = {
+          ...conta.extrato[idx],
+          chaveUnica: mov.chaveUnica,
+          descricao: mov.descricao.trim().slice(0, 140),
+          ...(typeof mov.pontos === 'number' ? { pontos: Math.floor(mov.pontos) } : {}),
+          ...(mov.unidade ? { unidade: mov.unidade } : {}),
+        };
+        return;
+      }
+    }
     conta.extrato.unshift({
       id: `mov-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      ...(mov.chaveUnica ? { chaveUnica: mov.chaveUnica } : {}),
       data: mov.data || new Date().toISOString(),
       origem: mov.origem,
       descricao: mov.descricao.trim().slice(0, 140),
@@ -625,6 +697,294 @@ async function startServer() {
       status: mov.status,
     });
     conta.extrato = conta.extrato.slice(0, 200);
+  };
+
+  let cacheReconciliacao: {
+    expiraEm: number;
+    publicacoes: Publicacao[];
+    indicacoes: Array<{
+      id: string;
+      indicador_id: string;
+      indicador_codigo: string;
+      indicado_id: string;
+      indicado_nome: string;
+      bonificada: boolean;
+      criado_em: string;
+    }>;
+  } | null = null;
+
+  const invalidarCacheReconciliacaoPontos = () => {
+    cacheReconciliacao = null;
+  };
+
+  const obterDadosReconciliacaoSupabase = async () => {
+    const agora = Date.now();
+    if (cacheReconciliacao && cacheReconciliacao.expiraEm > agora) {
+      return cacheReconciliacao;
+    }
+    let pubsSupa: Publicacao[] = [];
+    let indSupa: Array<{
+      id: string;
+      indicador_id: string;
+      indicador_codigo: string;
+      indicado_id: string;
+      indicado_nome: string;
+      bonificada: boolean;
+      criado_em: string;
+    }> = [];
+    if (supabaseAtivo()) {
+      const [p, i] = await Promise.all([
+        listarPublicacoesSupabase().catch(() => null),
+        listarIndicacoesSupabase().catch(() => null),
+      ]);
+      if (Array.isArray(p)) pubsSupa = p;
+      if (Array.isArray(i)) indSupa = i;
+    }
+    const mapaPubs = new Map<string, Publicacao>();
+    for (const pub of dbCache.publicacoes || []) {
+      if (pub?.id) mapaPubs.set(pub.id, pub);
+    }
+    for (const pub of pubsSupa) {
+      if (pub?.id) mapaPubs.set(pub.id, pub);
+    }
+    cacheReconciliacao = {
+      expiraEm: agora + 10_000,
+      publicacoes: Array.from(mapaPubs.values()),
+      indicacoes: indSupa,
+    };
+    return cacheReconciliacao;
+  };
+
+  const reconciliarPontosComDados = (
+    alvo: {
+      id: string;
+      codigoIndicacao?: string;
+      indicadosCount?: number;
+      pontosHoje?: number;
+      pontosMes?: number;
+      missoesConcluidasHoje?: string[];
+      dataMissoes?: string;
+      extrato?: MovimentoSaldo[];
+    },
+    publicacoes: Publicacao[],
+    indicacoes: Array<{
+      id: string;
+      indicador_id: string;
+      indicador_codigo: string;
+      indicado_id: string;
+      indicado_nome: string;
+      bonificada: boolean;
+      criado_em: string;
+    }>,
+    opcoes?: { marcarMissoesDePublicacoes?: boolean }
+  ) => {
+    const hoje = dataHojeIndaiatuba();
+    const mesAtual = mesAtualIndaiatuba();
+    const marcarMissoes = opcoes?.marcarMissoesDePublicacoes !== false;
+
+    if (alvo.dataMissoes !== hoje) {
+      alvo.dataMissoes = hoje;
+      alvo.missoesConcluidasHoje = [];
+    }
+    if (!Array.isArray(alvo.missoesConcluidasHoje)) {
+      alvo.missoesConcluidasHoje = [];
+    }
+
+    const porChave = new Map<string, MovimentoSaldo>();
+    const semChave: MovimentoSaldo[] = [];
+    for (const mov of Array.isArray(alvo.extrato) ? alvo.extrato : []) {
+      const chave = identificarChaveMovimento(mov);
+      if (chave) {
+        const existente = porChave.get(chave);
+        if (!existente) {
+          porChave.set(chave, { ...mov, chaveUnica: chave });
+        }
+      } else {
+        semChave.push(mov);
+      }
+    }
+
+    const garantirMov = (
+      chave: string,
+      mov: {
+        origem: OrigemExtrato;
+        descricao: string;
+        pontos: number;
+        data: string;
+      },
+      atualizarSeMaior = false
+    ) => {
+      const existente = porChave.get(chave);
+      if (!existente) {
+        porChave.set(chave, {
+          id: `rec-${chave.replace(/[^a-zA-Z0-9_-]/g, '-')}`,
+          chaveUnica: chave,
+          data: mov.data,
+          origem: mov.origem,
+          descricao: mov.descricao,
+          valor: 0,
+          pontos: mov.pontos,
+          unidade: 'pontos',
+          status: 'liberado',
+        });
+      } else if (atualizarSeMaior && mov.pontos > Number(existente.pontos || 0)) {
+        porChave.set(chave, {
+          ...existente,
+          descricao: mov.descricao,
+          pontos: mov.pontos,
+        });
+      }
+    };
+
+    // 1. Missões concluídas hoje já salvas no cadastro (Supabase / local)
+    if (alvo.missoesConcluidasHoje.includes('postar')) {
+      garantirMov(`missao:postar:${hoje}`, {
+        origem: 'Views',
+        descricao: 'Publicou hoje',
+        pontos: 50,
+        data: new Date().toISOString(),
+      });
+    }
+    if (alvo.missoesConcluidasHoje.includes('comentar')) {
+      garantirMov(`missao:comentar:${hoje}`, {
+        origem: 'Views',
+        descricao: 'Comentou hoje',
+        pontos: 10,
+        data: new Date().toISOString(),
+      });
+    }
+
+    // 2. Publicações, comentários e visualizações reais no Supabase
+    const usuariosQuePublicaram = new Set<string>();
+    const postouNoDia = new Map<string, string>();
+    const comentouNoDia = new Map<string, string>();
+
+    for (const pub of publicacoes) {
+      if (pub.usuarioId) {
+        usuariosQuePublicaram.add(pub.usuarioId);
+      }
+      if (pub.usuarioId === alvo.id) {
+        const dia = dataIndaiatubaDeIso(pub.criadoEm);
+        if (dia.startsWith(mesAtual)) {
+          const prev = postouNoDia.get(dia);
+          if (!prev || new Date(pub.criadoEm).getTime() < new Date(prev).getTime()) {
+            postouNoDia.set(dia, pub.criadoEm);
+          }
+        }
+        const views = Math.max(0, Math.floor(Number(pub.visualizacoes || 0)));
+        const blocos = Math.floor(views / 100);
+        if (blocos >= 1) {
+          garantirMov(
+            `views:pub:${pub.id}`,
+            {
+              origem: 'Views',
+              descricao: `Visualizações em "${(pub.titulo || pub.texto || 'Publicação').slice(0, 42)}" (${views} views)`,
+              pontos: blocos * 20,
+              data: pub.criadoEm || new Date().toISOString(),
+            },
+            true
+          );
+        }
+      }
+      for (const com of Array.isArray(pub.comentarios) ? pub.comentarios : []) {
+        if (com.usuarioId === alvo.id) {
+          const dia = dataIndaiatubaDeIso(com.criadoEm);
+          if (dia.startsWith(mesAtual)) {
+            const prev = comentouNoDia.get(dia);
+            if (!prev || new Date(com.criadoEm).getTime() < new Date(prev).getTime()) {
+              comentouNoDia.set(dia, com.criadoEm);
+            }
+          }
+        }
+      }
+    }
+
+    for (const [dia, iso] of postouNoDia.entries()) {
+      garantirMov(`missao:postar:${dia}`, {
+        origem: 'Views',
+        descricao: dia === hoje ? 'Publicou hoje' : `Publicou em ${formatarDiaMesCurto(dia)}`,
+        pontos: 50,
+        data: iso,
+      });
+      if (marcarMissoes && dia === hoje && !alvo.missoesConcluidasHoje.includes('postar')) {
+        alvo.missoesConcluidasHoje.push('postar');
+      }
+    }
+
+    for (const [dia, iso] of comentouNoDia.entries()) {
+      garantirMov(`missao:comentar:${dia}`, {
+        origem: 'Views',
+        descricao: dia === hoje ? 'Comentou hoje' : `Comentou em ${formatarDiaMesCurto(dia)}`,
+        pontos: 10,
+        data: iso,
+      });
+      if (marcarMissoes && dia === hoje && !alvo.missoesConcluidasHoje.includes('comentar')) {
+        alvo.missoesConcluidasHoje.push('comentar');
+      }
+    }
+
+    // 3. Indicações reais bonificadas (ou com amigo que já publicou)
+    for (const ind of indicacoes) {
+      if (
+        ind.indicador_id === alvo.id ||
+        (alvo.codigoIndicacao &&
+          ind.indicador_codigo?.toUpperCase() === alvo.codigoIndicacao.toUpperCase())
+      ) {
+        const amigoPublicou = usuariosQuePublicaram.has(ind.indicado_id);
+        if (ind.bonificada || amigoPublicou) {
+          const diaInd = dataIndaiatubaDeIso(ind.criado_em);
+          if (diaInd.startsWith(mesAtual)) {
+            garantirMov(`indicacao:${ind.id}`, {
+              origem: 'Indicação',
+              descricao: `Amigo indicado (${ind.indicado_nome}) publicou`,
+              pontos: 200,
+              data: ind.criado_em || new Date().toISOString(),
+            });
+          }
+        }
+      }
+    }
+
+    const extratoFinal = [...Array.from(porChave.values()), ...semChave]
+      .sort((a, b) => new Date(b.data).getTime() - new Date(a.data).getTime())
+      .slice(0, 200);
+
+    let totalMes = 0;
+    let totalHoje = 0;
+    for (const mov of extratoFinal) {
+      const ehPts =
+        mov.unidade === 'pontos' || (typeof mov.pontos === 'number' && mov.pontos > 0);
+      if (!ehPts) continue;
+      const pts = Math.max(0, Math.floor(Number(mov.pontos || 0)));
+      const dia = dataIndaiatubaDeIso(mov.data);
+      if (dia.startsWith(mesAtual)) {
+        totalMes += pts;
+      }
+      if (dia === hoje) {
+        totalHoje += pts;
+      }
+    }
+
+    alvo.extrato = extratoFinal;
+    alvo.pontosMes = totalMes;
+    alvo.pontosHoje = totalHoje;
+  };
+
+  const reconciliarPontosUsuarioAsync = async (
+    alvo: {
+      id: string;
+      codigoIndicacao?: string;
+      indicadosCount?: number;
+      pontosHoje?: number;
+      pontosMes?: number;
+      missoesConcluidasHoje?: string[];
+      dataMissoes?: string;
+      extrato?: MovimentoSaldo[];
+    },
+    opcoes?: { marcarMissoesDePublicacoes?: boolean }
+  ) => {
+    const dados = await obterDadosReconciliacaoSupabase();
+    reconciliarPontosComDados(alvo, dados.publicacoes, dados.indicacoes, opcoes);
   };
 
   const hidratarMonetizadorLocal = (monSupa: MonetizadorArmazenado): MonetizadorArmazenado => {
@@ -746,14 +1106,20 @@ async function startServer() {
       limpo.missoesConcluidasHoje = [];
     }
     const fundo = obterFundoMonetizacao();
+    const extratoFinal = Array.isArray(limpo.extrato) ? limpo.extrato : [];
     const pontosMes = Math.max(0, Math.floor(Number(limpo.pontosMes || 0)));
+    const pontosHoje =
+      typeof limpo.pontosHoje === 'number'
+        ? Math.max(0, Math.floor(limpo.pontosHoje))
+        : calcularPontosHojeDeExtrato(extratoFinal);
     limpo.saldo = Number(limpo.saldo || 0);
     limpo.saldoPendente = Number(limpo.saldoPendente || 0);
+    limpo.pontosHoje = pontosHoje;
     limpo.pontosMes = pontosMes;
     limpo.saldoEstimadoMes = calcularSaldoEstimadoMes(pontosMes, fundo);
     limpo.mesReferencia = fundo.mesReferencia;
     limpo.totalPontosMes = fundo.totalPontosMes;
-    limpo.extrato = Array.isArray(limpo.extrato) ? limpo.extrato : [];
+    limpo.extrato = extratoFinal;
     return limpo;
   };
 
@@ -1757,6 +2123,7 @@ async function startServer() {
     };
 
     dbCache.publicacoes = [nova, ...dbCache.publicacoes];
+    invalidarCacheReconciliacaoPontos();
     if (tipo === 'voz_do_povo') {
       const temMidia = Boolean(nova.midiaUrl) || Boolean(nova.videoUrl);
       const rotuloMidia =
@@ -2025,11 +2392,11 @@ async function startServer() {
     if (!jaEstavaConcluida && !penalizadoHoje) {
       const pontos = 10;
       alvo.missoesConcluidasHoje.push('comentar');
-      alvo.pontosMes = Math.max(0, Math.floor(Number(alvo.pontosMes || 0))) + pontos;
       pontosAdicionados = pontos;
       adicionarMovimentoExtrato(alvo, {
+        chaveUnica: `missao:comentar:${hoje}`,
         origem: 'Views',
-        descricao: 'Missão Diária: 1º comentário do dia (+10 pontos)',
+        descricao: 'Comentou hoje',
         valor: 0,
         pontos,
         unidade: 'pontos',
@@ -2043,6 +2410,8 @@ async function startServer() {
       });
     }
 
+    invalidarCacheReconciliacaoPontos();
+    await reconciliarPontosUsuarioAsync(alvo);
     const topGanhadores = await obterTopGanhadoresComSupabase();
 
     if (achadoMon) {
@@ -2364,15 +2733,16 @@ async function startServer() {
         const novosBlocos = blocosAtuais - blocosCreditados;
         const pontosGanhos = novosBlocos * 20;
         pub.blocos100ViewsCreditados = blocosAtuais;
-        alvoDono.pontosMes = Math.max(0, Math.floor(Number(alvoDono.pontosMes || 0))) + pontosGanhos;
         adicionarMovimentoExtrato(alvoDono, {
+          chaveUnica: `views:pub:${pub.id}`,
           origem: 'Views',
-          descricao: `Alcance na publicação (${pub.titulo || pub.autorNome}): ${novosBlocos * 100} visualizações válidas`,
+          descricao: `Visualizações em "${(pub.titulo || pub.autorNome || 'Publicação').slice(0, 42)}" (${pub.visualizacoes} views)`,
           valor: 0,
-          pontos: pontosGanhos,
+          pontos: blocosAtuais * 20,
           unidade: 'pontos',
           status: 'liberado',
         });
+        invalidarCacheReconciliacaoPontos();
       }
     }
 
@@ -2704,9 +3074,9 @@ async function startServer() {
       const topGanhadores = await obterTopGanhadoresComSupabase();
 
       if (buscaSupa.row.tipo === 'Monetizador') {
-        const monLimpo = sanitizarMonetizador(
-          hidratarMonetizadorLocal(converterRowParaMonetizador(buscaSupa.row, hoje))
-        );
+        const monHidratado = hidratarMonetizadorLocal(converterRowParaMonetizador(buscaSupa.row, hoje));
+        await reconciliarPontosUsuarioAsync(monHidratado);
+        const monLimpo = sanitizarMonetizador(monHidratado);
         return res.json({
           tokenUsuario,
           tipo: 'Monetizador',
@@ -2735,6 +3105,7 @@ async function startServer() {
         };
         listaComAuth.push(authLocalCom);
       }
+      await reconciliarPontosUsuarioAsync(authLocalCom);
       const contaCom = montarContaSaldoComercio(com, authLocalCom, buscaSupa.row);
       return res.json({
         tokenUsuario,
@@ -2809,12 +3180,12 @@ async function startServer() {
     if (rowSupa) {
       const tokenUsuario = criarTokenUsuario(rowSupa.id, rowSupa.tipo);
       if (rowSupa.tipo === 'Monetizador') {
+        const monEu = hidratarMonetizadorLocal(converterRowParaMonetizador(rowSupa, hoje));
+        await reconciliarPontosUsuarioAsync(monEu);
         return res.json({
           tokenUsuario,
           tipo: 'Monetizador',
-          monetizador: sanitizarMonetizador(
-            hidratarMonetizadorLocal(converterRowParaMonetizador(rowSupa, hoje))
-          ),
+          monetizador: sanitizarMonetizador(monEu),
           topGanhadores,
         });
       }
@@ -2839,6 +3210,7 @@ async function startServer() {
         };
         listaComAuth.push(authComSupa);
       }
+      await reconciliarPontosUsuarioAsync(authComSupa);
       const contaSupa = montarContaSaldoComercio(comSupa, authComSupa, rowSupa);
       return res.json({
         tokenUsuario,
@@ -3264,15 +3636,18 @@ async function startServer() {
     const rowSupa = await buscarUsuarioPorIdSupabase(req.params.id);
     if (rowSupa) {
       if (rowSupa.tipo === 'Monetizador') {
+        const monId = hidratarMonetizadorLocal(converterRowParaMonetizador(rowSupa, hoje));
+        await reconciliarPontosUsuarioAsync(monId);
         return res.json({
-          monetizador: sanitizarMonetizador(
-            hidratarMonetizadorLocal(converterRowParaMonetizador(rowSupa, hoje))
-          ),
+          monetizador: sanitizarMonetizador(monId),
           topGanhadores: await obterTopGanhadoresComSupabase(),
         });
       }
       const comSupa = converterRowParaComercio(rowSupa);
       const authComSupa = obterListaComerciosAuth().find((u) => u.id === comSupa.id);
+      if (authComSupa) {
+        await reconciliarPontosUsuarioAsync(authComSupa);
+      }
       return res.json({
         contaSaldo: montarContaSaldoComercio(comSupa, authComSupa, rowSupa),
         topGanhadores: await obterTopGanhadoresComSupabase(),
@@ -3380,14 +3755,11 @@ async function startServer() {
 
     if (!jaEstavaConcluida && !bloqueadoMissaoComentario) {
       alvo.missoesConcluidasHoje.push(chaveMissao);
-      alvo.pontosMes = Math.max(0, Math.floor(Number(alvo.pontosMes || 0))) + pontos;
       pontosAdicionados = pontos;
       adicionarMovimentoExtrato(alvo, {
+        chaveUnica: `missao:${chaveMissao}:${hoje}`,
         origem: 'Views',
-        descricao:
-          chaveMissao === 'postar'
-            ? 'Missão Diária: 1ª postagem do dia (+50 pontos)'
-            : 'Missão Diária: 1º comentário do dia (+10 pontos)',
+        descricao: chaveMissao === 'postar' ? 'Publicou hoje' : 'Comentou hoje',
         valor: 0,
         pontos,
         unidade: 'pontos',
@@ -3437,8 +3809,9 @@ async function startServer() {
         padrinho.pontosMes = Math.max(0, Math.floor(Number(padrinho.pontosMes || 0))) + 200;
         padrinho.indicadosCount = (padrinho.indicadosCount || 0) + 1;
         adicionarMovimentoExtrato(padrinho, {
+          chaveUnica: `indicacao:amigo:${alvo.id}`,
           origem: 'Indicação',
-          descricao: `Amigo indicado (${nomeAlvo}) se cadastrou e publicou pela 1ª vez (+200 pontos)`,
+          descricao: `Amigo indicado (${nomeAlvo}) publicou`,
           valor: 0,
           pontos: 200,
           unidade: 'pontos',
@@ -3463,6 +3836,9 @@ async function startServer() {
         await marcarIndicacaoBonificadaSupabase(alvo.id);
       }
     }
+
+    invalidarCacheReconciliacaoPontos();
+    await reconciliarPontosUsuarioAsync(alvo);
 
     if (achadoMon) {
       return res.json({
@@ -3722,6 +4098,14 @@ async function startServer() {
         ];
       }
       indicacoesSupabase = await listarIndicacoesSupabase();
+    }
+
+    const dadosRecAdm = await obterDadosReconciliacaoSupabase();
+    for (const m of obterListaMonetizadores()) {
+      reconciliarPontosComDados(m, dadosRecAdm.publicacoes, dadosRecAdm.indicacoes);
+    }
+    for (const cAuth of obterListaComerciosAuth()) {
+      reconciliarPontosComDados(cAuth, dadosRecAdm.publicacoes, dadosRecAdm.indicacoes);
     }
 
     const fundoMonetizacao = obterFundoMonetizacao();

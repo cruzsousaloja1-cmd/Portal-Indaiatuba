@@ -201,6 +201,8 @@ export interface UsuarioSupabaseRow {
   indicacao_bonificada?: boolean | null;
   missoes_concluidas_hoje?: string[] | null;
   data_missoes?: string | null;
+  pontos_mes?: number | null;
+  extrato?: unknown[] | null;
   data_cadastro: string;
 }
 

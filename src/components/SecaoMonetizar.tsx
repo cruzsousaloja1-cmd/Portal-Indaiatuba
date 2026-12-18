@@ -689,16 +689,22 @@ export const SecaoMonetizar: React.FC<SecaoMonetizarProps> = ({
               </div>
 
               <div className="relative bg-white/90 rounded-2xl p-4 border border-amber-400 space-y-3">
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-center">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 items-center">
+                  <div>
+                    <p className="text-xs sm:text-sm font-bold text-slate-700">Pontos de hoje</p>
+                    <p className="text-2xl sm:text-3xl font-black text-emerald-700 tabular-nums leading-tight mt-0.5">
+                      {(monetizador.pontosHoje || 0).toLocaleString('pt-BR')} pts
+                    </p>
+                  </div>
                   <div>
                     <p className="text-xs sm:text-sm font-bold text-slate-700">Pontos do mês</p>
-                    <p className="text-3xl sm:text-4xl font-black text-amber-700 tabular-nums leading-tight mt-0.5">
+                    <p className="text-2xl sm:text-3xl font-black text-amber-700 tabular-nums leading-tight mt-0.5">
                       {(monetizador.pontosMes || 0).toLocaleString('pt-BR')} pts
                     </p>
                   </div>
                   <div>
-                    <p className="text-xs sm:text-sm font-bold text-slate-700">Saldo estimado do mês</p>
-                    <p className="text-2xl sm:text-3xl font-black text-emerald-700 tabular-nums leading-tight mt-0.5">
+                    <p className="text-xs sm:text-sm font-bold text-slate-700">Saldo estimado</p>
+                    <p className="text-xl sm:text-2xl font-black text-emerald-800 tabular-nums leading-tight mt-0.5">
                       {formatarMoedaBRL(monetizador.saldoEstimadoMes || 0)}
                     </p>
                   </div>
@@ -712,6 +718,64 @@ export const SecaoMonetizar: React.FC<SecaoMonetizarProps> = ({
                 <p className="text-xs font-bold text-slate-700 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
                   Valor final calculado no fechamento do mês conforme receita dos planos Ouro/Rubi
                 </p>
+
+                {/* Extrato simples de ganhos em pontos */}
+                <div className="border-t border-amber-200 pt-3 space-y-2">
+                  <p className="text-xs sm:text-sm font-black text-slate-900">
+                    Extrato de pontos
+                  </p>
+                  {(() => {
+                    const itensPontos = (monetizador.extrato || []).filter(
+                      (m) =>
+                        m.unidade === 'pontos' ||
+                        (typeof m.pontos === 'number' && m.pontos > 0)
+                    );
+                    if (itensPontos.length === 0) {
+                      return (
+                        <p className="text-xs font-semibold text-slate-600">
+                          Nenhum ponto registrado ainda neste mês. Conclua uma missão hoje para somar pontos!
+                        </p>
+                      );
+                    }
+                    return (
+                      <div className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white overflow-hidden">
+                        {itensPontos.slice(0, 10).map((mov) => {
+                          const dataFmt = (() => {
+                            try {
+                              return new Date(mov.data).toLocaleDateString('pt-BR', {
+                                timeZone: 'America/Sao_Paulo',
+                                day: '2-digit',
+                                month: '2-digit',
+                              });
+                            } catch {
+                              return '';
+                            }
+                          })();
+                          return (
+                            <div
+                              key={mov.id}
+                              className="px-3 py-2 flex items-center justify-between gap-2 text-xs sm:text-sm"
+                            >
+                              <div className="min-w-0 flex-1 flex items-center gap-2">
+                                {dataFmt && (
+                                  <span className="font-bold text-slate-500 tabular-nums shrink-0">
+                                    {dataFmt}
+                                  </span>
+                                )}
+                                <span className="font-bold text-slate-900 truncate">
+                                  {mov.descricao}
+                                </span>
+                              </div>
+                              <span className="font-black text-emerald-700 tabular-nums shrink-0">
+                                +{Math.max(0, Math.floor(Number(mov.pontos || 0)))} pts
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    );
+                  })()}
+                </div>
               </div>
 
               {onAbrirMeuSaldo && (
