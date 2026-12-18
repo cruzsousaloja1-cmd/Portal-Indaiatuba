@@ -32,6 +32,7 @@ import { lerImagemComprimida, lerVideoComoDataUrl } from '../utils/midiaHelper';
 import { AvatarUsuario } from './AvatarUsuario';
 import { MinhasPublicacoes } from './MinhasPublicacoes';
 import { PublicacaoCard } from './PublicacaoCard';
+import { TextoComLinks } from './TextoComLinks';
 
 interface BarraVoltarProps {
   titulo: string;
@@ -1821,7 +1822,9 @@ export const ModalAnuncio: React.FC<{
           {comercio.anuncioTitulo && (
             <div className="p-4 rounded-2xl bg-amber-50 border border-amber-300 space-y-1.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-base font-extrabold text-slate-950">{comercio.anuncioTitulo}</p>
+                <p className="text-base font-extrabold text-slate-950">
+                  <TextoComLinks texto={comercio.anuncioTitulo} />
+                </p>
                 {comercio.anuncioPreco && (
                   <span className="text-base font-extrabold text-emerald-900 tabular-nums shrink-0">
                     {comercio.anuncioPreco}
@@ -1829,12 +1832,16 @@ export const ModalAnuncio: React.FC<{
                 )}
               </div>
               {comercio.anuncioTexto && (
-                <p className="text-sm sm:text-base text-slate-800">{comercio.anuncioTexto}</p>
+                <p className="text-sm sm:text-base text-slate-800 whitespace-pre-line break-words">
+                  <TextoComLinks texto={comercio.anuncioTexto} />
+                </p>
               )}
             </div>
           )}
 
-          <p className="text-base text-slate-800 leading-relaxed">{comercio.descricao}</p>
+          <p className="text-base text-slate-800 leading-relaxed whitespace-pre-line break-words">
+            <TextoComLinks texto={comercio.descricao} />
+          </p>
 
           <p className="text-sm text-slate-700 font-medium flex items-center gap-1.5">
             <MapPin className="w-4 h-4 text-emerald-800 shrink-0" />

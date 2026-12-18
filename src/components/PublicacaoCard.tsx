@@ -23,6 +23,7 @@ import {
   montarMensagemIndicacao,
   type Publicacao,
 } from '../types';
+import { TextoComLinks, truncarTextoSemCortarLink } from './TextoComLinks';
 import { VideoReelPlayer } from './VideoReelPlayer';
 
 interface PublicacaoCardProps {
@@ -121,8 +122,13 @@ export const PublicacaoCard: React.FC<PublicacaoCardProps> = ({
   const textoCompleto = publicacao.titulo
     ? `${publicacao.titulo} — ${publicacao.texto}`
     : publicacao.texto;
-  const precisaTruncar = textoCompleto.length > 115 && !textoExpandido;
-  const textoExibido = precisaTruncar ? textoCompleto.slice(0, 112).trimEnd() : textoCompleto;
+  const resultadoTruncamento = textoExpandido
+    ? { textoExibido: textoCompleto, truncado: false }
+    : textoCompleto.length > 115
+      ? truncarTextoSemCortarLink(textoCompleto, 112)
+      : { textoExibido: textoCompleto, truncado: false };
+  const precisaTruncar = resultadoTruncamento.truncado;
+  const textoExibido = resultadoTruncamento.textoExibido;
 
   const compartilhar = async () => {
     const linkPublico = montarLinkIndicacaoPublico(codigoIndicacaoUsuario);
@@ -370,7 +376,7 @@ export const PublicacaoCard: React.FC<PublicacaoCardProps> = ({
       {/* Linha 3: texto da publicação "... mais" em cinza */}
       <div className="px-3.5 pb-3 space-y-1.5">
         <p className="text-base sm:text-[17px] text-slate-950 leading-relaxed whitespace-pre-line break-words">
-          {textoExibido}
+          <TextoComLinks texto={textoExibido} />
           {precisaTruncar && (
             <>
               {' ... '}
@@ -573,7 +579,9 @@ export const PublicacaoCard: React.FC<PublicacaoCardProps> = ({
                       {tempoRelativoPt(c.criadoEm)}
                     </span>
                   </div>
-                  <p className="text-sm sm:text-base text-slate-800 mt-1">{c.texto}</p>
+                  <p className="text-sm sm:text-base text-slate-800 mt-1 whitespace-pre-line break-words">
+                    <TextoComLinks texto={c.texto} />
+                  </p>
                 </div>
               ))}
             </div>

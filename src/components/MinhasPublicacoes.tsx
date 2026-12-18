@@ -9,6 +9,7 @@ import {
   Video,
 } from 'lucide-react';
 import type { Publicacao } from '../types';
+import { TextoComLinks, truncarTextoSemCortarLink } from './TextoComLinks';
 
 interface MinhasPublicacoesProps {
   usuarioId: string;
@@ -188,8 +189,17 @@ export const MinhasPublicacoes: React.FC<MinhasPublicacoesProps> = ({
                 <div className="flex-1 min-w-0 flex flex-col justify-between gap-2.5">
                   <div className="space-y-1">
                     <h4 className="text-base sm:text-lg font-black text-slate-950 leading-snug break-words">
-                      {pub.titulo || pub.texto.slice(0, 60)}
+                      <TextoComLinks
+                        texto={
+                          pub.titulo || truncarTextoSemCortarLink(pub.texto, 60).textoExibido
+                        }
+                      />
                     </h4>
+                    {pub.titulo && pub.texto && (
+                      <p className="text-sm text-slate-700 leading-snug line-clamp-2 whitespace-pre-line break-words">
+                        <TextoComLinks texto={pub.texto} />
+                      </p>
+                    )}
                     <p className="text-xs sm:text-sm font-semibold text-slate-600">
                       {formatarDataPt(pub.criadoEm)}
                       {pub.categoria ? ` · ${pub.categoria}` : ''}
