@@ -24,6 +24,7 @@ import {
   salvarCupomConfigSupabase,
   salvarCupomResgateSupabase,
   salvarPublicacaoSupabase,
+  salvarPublicacaoSupabaseResultado,
   salvarSorteioConfigSupabase,
   salvarSorteioParticipacaoSupabase,
   salvarUsuarioSupabase,
@@ -865,13 +866,43 @@ async function startServer() {
     res.json(obterStatusSupabase());
   });
 
+  const resolverPerfilAutorLocal = (
+    usuarioId?: string
+  ): { nome?: string; foto?: string } => {
+    if (!usuarioId) return {};
+    const mon = obterListaMonetizadores().find((m) => m.id === usuarioId);
+    if (mon) {
+      return { nome: mon.nome, foto: mon.foto || undefined };
+    }
+    const com = dbCache.comercios.find((c) => c.id === usuarioId);
+    const comAuth = obterListaComerciosAuth().find((c) => c.id === usuarioId);
+    if (com || comAuth) {
+      return {
+        nome: com?.nome,
+        foto: comAuth?.foto || com?.foto || undefined,
+      };
+    }
+    return {};
+  };
+
+  const enriquecerPublicacoesComAutorFoto = (pubs: Publicacao[]): Publicacao[] =>
+    pubs.map((p) => {
+      if (p.autorFoto) return p;
+      const donoId = p.usuarioId || p.comercioId;
+      const perfil = resolverPerfilAutorLocal(donoId);
+      if (perfil.foto) {
+        return { ...p, autorFoto: perfil.foto };
+      }
+      return p;
+    });
+
   app.get('/api/portal', async (_req, res) => {
     if (garantirDiaAtualSorteio()) {
       saveDb(dbCache);
     }
     res.json({
       comercios: dbCache.comercios,
-      publicacoes: dbCache.publicacoes,
+      publicacoes: enriquecerPublicacoesComAutorFoto(dbCache.publicacoes),
       tempoReal: dbCache.tempoReal,
       tempoRealIA: dbCache.tempoRealIA,
       visitas: obterResumoVisitas(0),
@@ -1239,49 +1270,110 @@ async function startServer() {
   });
 
   app.post('/api/publicacoes', async (req, res) => {
+    const sessaoPub = extrairSessaoUsuario(req);
+    if (!sessaoPub?.usuarioId) {
+      return res.status(401).json({
+        erro: 'Você precisa entrar ou fazer seu cadastro antes de publicar no Portal.',
+      });
+    }
+
     const body = req.body ?? {};
+    const modoPublicacao = body.modoPublicacao === 'publicacao' ? 'publicacao' : 'comercio';
     const tipo = body.tipo;
     const tiposPermitidos = ['comercio', 'anuncio', 'video', 'colunista', 'voz_do_povo'];
     if (!tiposPermitidos.includes(tipo)) {
       return res.status(400).json({ erro: 'Tipo de publicação inválido.' });
     }
-    if (!body.autorNome || !body.texto) {
-      return res.status(400).json({ erro: 'Informe o nome e o texto da publicação.' });
+
+    const perfilAutor = resolverPerfilAutorLocal(sessaoPub.usuarioId);
+    let nomeAutorResolvido = perfilAutor.nome || '';
+    let fotoAutorResolvida = perfilAutor.foto || '';
+    if ((!nomeAutorResolvido || !fotoAutorResolvida) && supabaseAtivo()) {
+      const rowAutor = await buscarUsuarioPorIdSupabase(sessaoPub.usuarioId);
+      if (rowAutor) {
+        nomeAutorResolvido = nomeAutorResolvido || rowAutor.nome || '';
+        fotoAutorResolvida = fotoAutorResolvida || rowAutor.foto || '';
+      }
     }
 
-    const sessaoPub = extrairSessaoUsuario(req);
+    const autorNomeFinal =
+      modoPublicacao === 'publicacao'
+        ? (nomeAutorResolvido || String(body.autorNome || '').trim() || 'Morador de Indaiatuba').slice(0, 100)
+        : String(body.autorNome || '').trim().slice(0, 100);
+
+    if (!autorNomeFinal || !body.texto || !String(body.texto).trim()) {
+      return res.status(400).json({
+        erro:
+          modoPublicacao === 'publicacao'
+            ? 'Preencha a descrição da sua publicação.'
+            : 'Informe o nome e a descrição do anúncio.',
+      });
+    }
+
+    if (modoPublicacao === 'publicacao' && !String(body.titulo || '').trim()) {
+      return res.status(400).json({ erro: 'Preencha o título da sua publicação.' });
+    }
+
+    const urlMidia =
+      typeof body.midiaUrl === 'string' && body.midiaUrl.trim() ? body.midiaUrl.trim() : '';
+    const urlVideo =
+      typeof body.videoUrl === 'string' && body.videoUrl.trim() ? body.videoUrl.trim() : '';
+    const midiaTipoResolvido: 'foto' | 'video' | 'nenhum' =
+      body.midiaTipo === 'video' && (urlMidia || urlVideo)
+        ? 'video'
+        : urlVideo
+        ? 'video'
+        : urlMidia
+        ? 'foto'
+        : 'nenhum';
 
     const nova: Publicacao = {
       id: `pub-${Date.now()}`,
-      tipo,
-      usuarioId: sessaoPub?.usuarioId || undefined,
-      comercioId: body.comercioId ? String(body.comercioId) : undefined,
-      autorNome: String(body.autorNome).trim().slice(0, 100),
+      tipo:
+        modoPublicacao === 'publicacao'
+          ? midiaTipoResolvido === 'video'
+            ? 'video'
+            : 'anuncio'
+          : tipo,
+      usuarioId: sessaoPub.usuarioId,
+      comercioId:
+        modoPublicacao === 'publicacao'
+          ? undefined
+          : body.comercioId
+          ? String(body.comercioId)
+          : undefined,
+      autorNome: autorNomeFinal,
       categoria: body.categoria ? String(body.categoria).trim().slice(0, 60) : undefined,
       profissao: body.profissao ? String(body.profissao).trim().slice(0, 80) : undefined,
       bairro: body.bairro ? String(body.bairro).trim().slice(0, 80) : undefined,
-      subtipoVoz: body.subtipoVoz === 'Reclamação' || body.subtipoVoz === 'Elogio' ? body.subtipoVoz : undefined,
-      whatsapp: body.whatsapp ? String(body.whatsapp).trim().slice(0, 30) : undefined,
-      endereco: body.endereco ? String(body.endereco).trim().slice(0, 180) : undefined,
+      subtipoVoz:
+        body.subtipoVoz === 'Reclamação' || body.subtipoVoz === 'Elogio'
+          ? body.subtipoVoz
+          : undefined,
+      whatsapp:
+        modoPublicacao === 'publicacao'
+          ? undefined
+          : body.whatsapp
+          ? String(body.whatsapp).trim().slice(0, 30)
+          : undefined,
+      endereco:
+        modoPublicacao === 'publicacao'
+          ? undefined
+          : body.endereco
+          ? String(body.endereco).trim().slice(0, 180)
+          : undefined,
       titulo: body.titulo ? String(body.titulo).trim().slice(0, 140) : undefined,
       texto: String(body.texto).trim().slice(0, 1200),
-      precoPromocao: body.precoPromocao ? String(body.precoPromocao).trim().slice(0, 60) : undefined,
-      midiaTipo:
-        body.midiaTipo === 'video'
-          ? 'video'
-          : body.midiaUrl
-          ? 'foto'
-          : body.videoUrl
-          ? 'video'
-          : 'nenhum',
-      midiaUrl:
-        typeof body.midiaUrl === 'string' && body.midiaUrl
-          ? body.midiaUrl
-          : typeof body.videoUrl === 'string' && body.videoUrl && body.midiaTipo === 'video'
-          ? body.videoUrl
+      precoPromocao:
+        modoPublicacao === 'publicacao'
+          ? undefined
+          : body.precoPromocao
+          ? String(body.precoPromocao).trim().slice(0, 60)
           : undefined,
-      videoUrl:
-        typeof body.videoUrl === 'string' && body.videoUrl ? body.videoUrl : undefined,
+      midiaTipo: midiaTipoResolvido,
+      midiaUrl:
+        urlMidia || (urlVideo && midiaTipoResolvido === 'video' ? urlVideo : undefined),
+      videoUrl: urlVideo || (midiaTipoResolvido === 'video' ? urlMidia : undefined),
       videoRoteiro: Array.isArray(body.videoRoteiro) ? body.videoRoteiro.slice(0, 4) : undefined,
       curtidas: 0,
       amei: 0,
@@ -1292,6 +1384,15 @@ async function startServer() {
       criadoEm: new Date().toISOString(),
     };
 
+    if (supabaseAtivo()) {
+      const resSupa = await salvarPublicacaoSupabaseResultado(nova, sessaoPub.usuarioId);
+      if (!resSupa.ok) {
+        return res.status(502).json({
+          erro: resSupa.erro || 'Não foi possível salvar sua publicação no Supabase.',
+        });
+      }
+    }
+
     const visitanteAutor =
       typeof body.visitanteId === 'string' && body.visitanteId.trim().length >= 4
         ? body.visitanteId.trim().slice(0, 80)
@@ -1300,7 +1401,7 @@ async function startServer() {
       obterMapaAutoresVisitantesPorPub()[nova.id] = visitanteAutor;
     }
 
-    if (tipo === 'anuncio' && body.comercioId) {
+    if (modoPublicacao !== 'publicacao' && tipo === 'anuncio' && body.comercioId) {
       const idx = dbCache.comercios.findIndex((c) => c.id === body.comercioId);
       if (idx >= 0) {
         dbCache.comercios[idx] = {
@@ -1311,6 +1412,11 @@ async function startServer() {
         };
       }
     }
+
+    const novaParaResposta: Publicacao = {
+      ...nova,
+      ...(fotoAutorResolvida ? { autorFoto: fotoAutorResolvida } : {}),
+    };
 
     dbCache.publicacoes = [nova, ...dbCache.publicacoes];
     if (tipo === 'voz_do_povo') {
@@ -1340,6 +1446,13 @@ async function startServer() {
         nova.titulo || `Coluna de ${nova.autorNome}`,
         nova.texto.slice(0, 160)
       );
+    } else if (modoPublicacao === 'publicacao') {
+      addTempoReal(`${nova.autorNome} fez uma nova publicação no feed`);
+      addTempoRealIA(
+        'Comércios',
+        nova.titulo || `Publicação de ${nova.autorNome}`,
+        nova.texto.slice(0, 160)
+      );
     } else if (tipo === 'video') {
       addTempoReal(`${nova.autorNome} enviou um vídeo curto comercial`);
       addTempoRealIA(
@@ -1357,9 +1470,8 @@ async function startServer() {
     }
 
     saveDb(dbCache);
-    await salvarPublicacaoSupabase(nova, sessaoPub?.usuarioId);
     return res.status(201).json({
-      publicacao: nova,
+      publicacao: novaParaResposta,
       tempoReal: dbCache.tempoReal,
       tempoRealIA: dbCache.tempoRealIA,
     });

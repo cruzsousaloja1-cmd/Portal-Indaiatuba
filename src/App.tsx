@@ -14,6 +14,7 @@ import {
 import { BotaoInstalarApp } from './components/BotaoInstalarApp';
 import { DinhoChat } from './components/DinhoChat';
 import { MostradorVisitas } from './components/MostradorVisitas';
+import { PublicacaoCard } from './components/PublicacaoCard';
 import { SecaoAdm } from './components/SecaoAdm';
 import { SecaoCadastroEscolha } from './components/SecaoCadastroEscolha';
 import { SecaoEditarCadastro } from './components/SecaoEditarCadastro';
@@ -194,6 +195,7 @@ export default function App() {
   const [tokenUsuario, setTokenUsuario] = useState<string>('');
   const [tokenAdm, setTokenAdm] = useState<string>('');
   const [mensagemSucessoConta, setMensagemSucessoConta] = useState<string>('');
+  const [avisoFeed, setAvisoFeed] = useState<string>('');
   const [codigoRefUrl] = useState<string>(() => {
     try {
       const params = new URLSearchParams(window.location.search);
@@ -215,6 +217,7 @@ export default function App() {
   const filaVisualizacoesRef = useRef<Set<string>>(new Set());
   const timerVisualizacoesRef = useRef<number | null>(null);
   const tokenUsuarioRef = useRef<string>('');
+  const feedPortalRef = useRef<HTMLElement | null>(null);
   const storiesContainerRef = useRef<HTMLDivElement | null>(null);
   const storiesPosRef = useRef(0);
   const arrastandoMouseRef = useRef(false);
@@ -864,21 +867,27 @@ export default function App() {
 
   const publicarAnuncio = useCallback(
     async (anuncio: {
+      modoPublicacao: 'publicacao' | 'comercio';
       comercioId?: string;
       autorNome: string;
-      categoria: CategoriaComercio;
-      whatsapp: string;
+      categoria?: string;
+      whatsapp?: string;
       titulo: string;
       texto: string;
-      precoPromocao: string;
-      midiaTipo: 'foto' | 'video';
+      precoPromocao?: string;
+      midiaTipo: 'foto' | 'video' | 'nenhum';
       midiaUrl: string;
-    }) => {
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (tokenUsuario) {
-        headers.Authorization = `Bearer ${tokenUsuario}`;
-        headers['X-Requested-With'] = 'XMLHttpRequest';
+    }): Promise<{ ganhouMissaoHoje?: boolean; pontosMissao?: number }> => {
+      if (!tokenUsuario || !contaAtiva?.id) {
+        setSecaoAtiva('cadastro_escolha');
+        throw new Error('Faça seu cadastro ou entre na sua conta antes de publicar.');
       }
+
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${tokenUsuario}`,
+        'X-Requested-With': 'XMLHttpRequest',
+      };
       const visitanteId = obterOuCriarId(window.localStorage, CHAVE_VISITANTE_ID, 'vis');
       const resp = await fetch('/api/publicacoes', {
         method: 'POST',
@@ -892,7 +901,7 @@ export default function App() {
       });
       if (!resp.ok) {
         const err = (await resp.json().catch(() => ({}))) as { erro?: string };
-        throw new Error(err.erro || 'Erro ao publicar anúncio.');
+        throw new Error(err.erro || 'Erro ao publicar no Portal.');
       }
       const payload = (await resp.json()) as {
         publicacao: PortalData['publicacoes'][number];
@@ -900,18 +909,22 @@ export default function App() {
         tempoRealIA?: AtualizacaoTempoRealIA[];
       };
 
-      persistirDadosLocal({
+      const novoPortal: PortalData = {
         ...dados,
         publicacoes: [payload.publicacao, ...dados.publicacoes],
         tempoReal: payload.tempoReal || dados.tempoReal,
         tempoRealIA: payload.tempoRealIA || dados.tempoRealIA,
-      });
-      if (contaAtiva?.id && tokenUsuario) {
-        const jaPostouHoje = monetizador
-          ? monetizador.missoesConcluidasHoje.includes('postar')
-          : false;
-        if (!jaPostouHoje) {
-          fetch(`/api/monetizadores/${contaAtiva.id}/missao`, {
+      };
+      persistirDadosLocal(novoPortal);
+
+      let ganhouMissaoHoje = false;
+      let pontosMissao = 0;
+      const jaPostouHoje = monetizador
+        ? monetizador.missoesConcluidasHoje.includes('postar')
+        : false;
+      if (!jaPostouHoje) {
+        try {
+          const rMissao = await fetch(`/api/monetizadores/${contaAtiva.id}/missao`, {
             method: 'POST',
             credentials: 'include',
             headers: {
@@ -920,31 +933,44 @@ export default function App() {
               Authorization: `Bearer ${tokenUsuario}`,
             },
             body: JSON.stringify({ missaoId: 'postar' }),
-          })
-            .then((r) => (r.ok ? r.json() : null))
-            .then(
-              (
-                resPayload: {
-                  monetizador?: MonetizadorPerfil;
-                  contaSaldo?: ContaUsuarioSaldo;
-                  topGanhadores?: TopGanhadorItem[];
-                } | null
-              ) => {
-                if (resPayload?.monetizador) {
-                  setMonetizador(resPayload.monetizador);
-                } else if (resPayload?.contaSaldo) {
-                  setComercioLogado(resPayload.contaSaldo);
-                }
-                if (Array.isArray(resPayload?.topGanhadores)) {
-                  setTopGanhadores(resPayload.topGanhadores);
-                }
-              }
-            )
-            .catch(() => {
-              // ignora
-            });
+          });
+          if (rMissao.ok) {
+            const resPayload = (await rMissao.json()) as {
+              jaConcluidaHoje?: boolean;
+              pontosAdicionados?: number;
+              monetizador?: MonetizadorPerfil;
+              contaSaldo?: ContaUsuarioSaldo;
+              topGanhadores?: TopGanhadorItem[];
+            };
+            if (resPayload.monetizador) {
+              setMonetizador(resPayload.monetizador);
+            } else if (resPayload.contaSaldo) {
+              setComercioLogado(resPayload.contaSaldo);
+            }
+            if (Array.isArray(resPayload.topGanhadores)) {
+              setTopGanhadores(resPayload.topGanhadores);
+            }
+            if (!resPayload.jaConcluidaHoje && Number(resPayload.pontosAdicionados || 0) > 0) {
+              ganhouMissaoHoje = true;
+              pontosMissao = Number(resPayload.pontosAdicionados || 50);
+            }
+          }
+        } catch {
+          // ignora falha momentânea na missão sem impedir a exibição no feed
         }
       }
+
+      setRascunhoAnuncioIA(null);
+      setAvisoFeed(
+        ganhouMissaoHoje
+          ? `Publicação no ar! Missão 1 concluída hoje (+${pontosMissao} pontos).`
+          : 'Publicação enviada! Já está aparecendo no feed do Portal.'
+      );
+      setSecaoAtiva('inicio');
+      window.setTimeout(() => {
+        feedPortalRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 120);
+      return { ganhouMissaoHoje, pontosMissao };
     },
     [dados, contaAtiva?.id, monetizador, tokenUsuario, persistirDadosLocal]
   );
@@ -1078,9 +1104,14 @@ export default function App() {
   );
 
   const abrirSecao = (secao: SecaoAtiva) => {
-    setSecaoAtiva(secao);
-    setMensagemSucessoConta('');
     setMenuTresPontosAberto(false);
+    setMensagemSucessoConta('');
+    if (secao === 'anuncio' && !usuarioLogado) {
+      setSecaoAtiva('cadastro_escolha');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    setSecaoAtiva(secao);
     if (secao === 'meu_saldo' || secao === 'monetizar' || secao === 'cadastro') {
       void atualizarMonetizadorEmMemoria();
     }
@@ -1681,6 +1712,65 @@ export default function App() {
               ganhadores={topGanhadores}
               onIrMonetizar={() => abrirSecao('monetizar')}
             />
+
+            {/* 11. Feed de Publicações do Portal */}
+            <section
+              ref={feedPortalRef}
+              id="feed-portal"
+              aria-label="Feed do Portal"
+              className="space-y-3 pt-2 scroll-mt-20"
+            >
+              <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-xl sm:text-2xl font-black text-slate-950 tracking-tight">
+                    Publicações do Portal
+                  </h2>
+                  <p className="text-sm font-semibold text-slate-600">
+                    Novidades, ofertas e vídeos postados em Indaiatuba
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => abrirSecao('anuncio')}
+                  className="min-h-[48px] px-5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-base font-black shadow-sm cursor-pointer"
+                >
+                  Postar Agora
+                </button>
+              </div>
+
+              {avisoFeed && (
+                <div className="p-4 rounded-2xl bg-emerald-50 border-2 border-emerald-500 text-emerald-950 text-base font-black flex items-center justify-between gap-3">
+                  <span>{avisoFeed}</span>
+                  <button
+                    type="button"
+                    onClick={() => setAvisoFeed('')}
+                    className="px-3 py-1 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-900 text-sm font-extrabold cursor-pointer shrink-0"
+                  >
+                    Fechar
+                  </button>
+                </div>
+              )}
+
+              <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm">
+                {dados.publicacoes.map((pub) => (
+                  <PublicacaoCard
+                    key={pub.id}
+                    publicacao={pub}
+                    curtidaPorMim={curtidasSet.has(pub.id)}
+                    amadaPorMim={amadasSet.has(pub.id)}
+                    apoiadaPorMim={apoiadasSet.has(pub.id)}
+                    onCurtir={(id) => alternarReacao(id, 'curtir')}
+                    onAmei={(id) => alternarReacao(id, 'amei')}
+                    onApoiar={(id) => alternarReacao(id, 'apoiar')}
+                    onComentar={enviarComentario}
+                    onVisualizar={registrarVisualizacao}
+                    codigoIndicacaoUsuario={
+                      usuarioLogado ? contaAtiva?.codigoIndicacao : undefined
+                    }
+                  />
+                ))}
+              </div>
+            </section>
           </div>
         )}
 
@@ -1837,17 +1927,25 @@ export default function App() {
           />
         )}
 
-        {secaoAtiva === 'anuncio' && (
-          <TelaAnuncio
-            comercios={dados.comercios}
-            rascunhoInicial={rascunhoAnuncioIA}
-            onVoltar={() => {
-              setRascunhoAnuncioIA(null);
-              abrirSecao('inicio');
-            }}
-            onPublicarAnuncio={publicarAnuncio}
-          />
-        )}
+        {secaoAtiva === 'anuncio' &&
+          (usuarioLogado && contaAtiva ? (
+            <TelaAnuncio
+              usuarioLogado={contaAtiva}
+              comercios={dados.comercios}
+              rascunhoInicial={rascunhoAnuncioIA}
+              onVoltar={() => {
+                setRascunhoAnuncioIA(null);
+                abrirSecao('inicio');
+              }}
+              onPublicarAnuncio={publicarAnuncio}
+            />
+          ) : (
+            <SecaoCadastroEscolha
+              onVoltar={() => abrirSecao('inicio')}
+              onEscolherMonetizar={() => abrirSecao('monetizar')}
+              onEscolherComercio={() => abrirSecao('planos')}
+            />
+          ))}
       </main>
 
       {/* RODAPÉ */}

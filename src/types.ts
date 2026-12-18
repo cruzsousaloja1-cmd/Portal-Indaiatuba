@@ -92,6 +92,7 @@ export interface Publicacao {
   usuarioId?: string;
   comercioId?: string;
   autorNome: string;
+  autorFoto?: string;
   categoria?: string;
   profissao?: string;
   bairro?: string;

@@ -590,11 +590,16 @@ export async function listarIndicacoesSupabase(): Promise<IndicacaoSupabaseRow[]
   }
 }
 
-export async function salvarPublicacaoSupabase(
+export async function salvarPublicacaoSupabaseResultado(
   pub: Publicacao,
   usuarioId?: string
-): Promise<boolean> {
-  if (!supabaseAdmin) return false;
+): Promise<{ ok: boolean; erro?: string }> {
+  if (!supabaseAdmin) {
+    return {
+      ok: false,
+      erro: 'Servidor sem chave de administração do Supabase (SUPABASE_SERVICE_ROLE_KEY).',
+    };
+  }
   try {
     const { error } = await supabaseAdmin.from('publicacoes').upsert(
       {
@@ -627,12 +632,21 @@ export async function salvarPublicacaoSupabase(
     );
     if (error) {
       registrarAvisoSupabase('salvarPublicacao', error.message);
-      return false;
+      return { ok: false, erro: traduzirErroSupabase(error.message) };
     }
-    return true;
-  } catch {
-    return false;
+    return { ok: true };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Erro desconhecido';
+    return { ok: false, erro: traduzirErroSupabase(msg) };
   }
+}
+
+export async function salvarPublicacaoSupabase(
+  pub: Publicacao,
+  usuarioId?: string
+): Promise<boolean> {
+  const res = await salvarPublicacaoSupabaseResultado(pub, usuarioId);
+  return res.ok;
 }
 
 export async function salvarCupomResgateSupabase(

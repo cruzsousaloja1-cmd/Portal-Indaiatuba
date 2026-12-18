@@ -65,12 +65,17 @@ export const PublicacaoCard: React.FC<PublicacaoCardProps> = ({
   const [enviandoComentario, setEnviandoComentario] = useState(false);
   const [compartilhadoAviso, setCompartilhadoAviso] = useState(false);
   const [erroImagem, setErroImagem] = useState(false);
+  const [erroAvatar, setErroAvatar] = useState(false);
   const [textoExpandido, setTextoExpandido] = useState(false);
   const [oculta, setOculta] = useState(false);
   const [menuAberto, setMenuAberto] = useState(false);
 
   const cardRef = useRef<HTMLElement | null>(null);
   const visualizouRef = useRef(false);
+
+  useEffect(() => {
+    setErroAvatar(false);
+  }, [publicacao.autorFoto]);
 
   useEffect(() => {
     const el = cardRef.current;
@@ -165,11 +170,12 @@ export const PublicacaoCard: React.FC<PublicacaoCardProps> = ({
           {/* Foto de perfil redonda com borda azul/vermelha */}
           <div className="p-[2px] rounded-full bg-gradient-to-tr from-blue-600 via-rose-500 to-amber-500 shrink-0">
             <div className="w-11 h-11 rounded-full bg-emerald-900 border-2 border-white text-amber-400 font-bold text-base flex items-center justify-center overflow-hidden">
-              {publicacao.midiaTipo === 'foto' && publicacao.midiaUrl && !erroImagem ? (
+              {publicacao.autorFoto && !erroAvatar ? (
                 <img
-                  src={publicacao.midiaUrl}
+                  src={publicacao.autorFoto}
                   alt={publicacao.autorNome}
                   referrerPolicy="no-referrer"
+                  onError={() => setErroAvatar(true)}
                   className="w-full h-full object-cover"
                 />
               ) : (
@@ -195,7 +201,9 @@ export const PublicacaoCard: React.FC<PublicacaoCardProps> = ({
                 {publicacao.profissao ||
                   publicacao.subtipoVoz ||
                   publicacao.categoria ||
-                  'Comércio de Indaiatuba'}
+                  (publicacao.comercioId || publicacao.whatsapp
+                    ? 'Comércio de Indaiatuba'
+                    : 'Publicação')}
               </span>
               <span aria-hidden="true">·</span>
               <Globe className="w-4 h-4 text-slate-600 inline shrink-0" aria-label="Público" />
