@@ -25,6 +25,7 @@ import {
   salvarCupomResgateSupabase,
   atualizarPublicacaoSupabaseResultado,
   buscarPerfisAutoresSupabase,
+  buscarPerfisPorNomeOuLoginSupabase,
   buscarPublicacaoPorIdSupabase,
   excluirPublicacaoSupabaseResultado,
   listarPublicacoesPorUsuarioSupabase,
@@ -897,6 +898,7 @@ async function startServer() {
     pubs: Publicacao[]
   ): Promise<Publicacao[]> => {
     const idsFaltandoFoto = new Set<string>();
+    const termosLegados = new Set<string>();
 
     const prelim = pubs.map((p) => {
       const donoId = p.usuarioId || p.comercioId;
@@ -912,12 +914,23 @@ async function startServer() {
 
       const comentariosEnriquecidos = Array.isArray(p.comentarios)
         ? p.comentarios.map((c) => {
-            if (c.autorFoto || !c.usuarioId) return c;
-            const perfilCom = resolverPerfilAutorLocal(c.usuarioId);
-            if (perfilCom.foto) {
-              return { ...c, autorFoto: perfilCom.foto };
+            if (c.autorFoto) return c;
+            if (c.usuarioId) {
+              const perfilCom = resolverPerfilAutorLocal(c.usuarioId);
+              if (perfilCom.foto) {
+                return { ...c, autorFoto: perfilCom.foto };
+              }
+              idsFaltandoFoto.add(c.usuarioId);
+              return c;
             }
-            idsFaltandoFoto.add(c.usuarioId);
+            if (c.autor && !c.id.startsWith('c-')) {
+              const termo = c.autor.trim();
+              if (termo) {
+                termosLegados.add(termo);
+                const primeiro = termo.split(/\s+/)[0];
+                if (primeiro && primeiro !== termo) termosLegados.add(primeiro);
+              }
+            }
             return c;
           })
         : [];
@@ -929,25 +942,63 @@ async function startServer() {
       };
     });
 
-    if (idsFaltandoFoto.size === 0 || !supabaseAtivo()) {
+    if ((idsFaltandoFoto.size === 0 && termosLegados.size === 0) || !supabaseAtivo()) {
       return prelim;
     }
 
-    const perfisSupa = await buscarPerfisAutoresSupabase(Array.from(idsFaltandoFoto));
+    const [perfisSupa, perfisPorNome] = await Promise.all([
+      idsFaltandoFoto.size > 0
+        ? buscarPerfisAutoresSupabase(Array.from(idsFaltandoFoto))
+        : Promise.resolve({} as Record<string, { nome?: string; foto?: string }>),
+      termosLegados.size > 0
+        ? buscarPerfisPorNomeOuLoginSupabase(Array.from(termosLegados))
+        : Promise.resolve(
+            {} as Record<string, { id: string; nome?: string; login?: string; foto?: string }>
+          ),
+    ]);
+
     return prelim.map((p) => {
       const donoId = p.usuarioId || p.comercioId;
       const perfil = donoId ? perfisSupa[donoId] : undefined;
+      const fotoPublicacao = p.autorFoto || perfil?.foto;
+
       const comentariosAtualizados = Array.isArray(p.comentarios)
         ? p.comentarios.map((c) => {
-            if (c.autorFoto || !c.usuarioId) return c;
-            const perfilCom = perfisSupa[c.usuarioId];
-            if (perfilCom?.foto) {
-              return {
-                ...c,
-                autorFoto: perfilCom.foto,
-                autor: c.autor || perfilCom.nome || 'Usuário',
-              };
+            if (c.autorFoto) return c;
+
+            if (c.usuarioId) {
+              const perfilCom = perfisSupa[c.usuarioId];
+              if (perfilCom?.foto) {
+                return {
+                  ...c,
+                  autorFoto: perfilCom.foto,
+                  autor: c.autor || perfilCom.nome || 'Usuário',
+                };
+              }
+              return c;
             }
+
+            // Comentários antigos salvos antes do vínculo por usuarioId
+            if (!c.id.startsWith('c-')) {
+              const autorLower = (c.autor || '').trim().toLowerCase();
+              const primeiroLower = autorLower.split(/\s+/)[0] || '';
+              const matchPorNome =
+                (autorLower ? perfisPorNome[autorLower] : undefined) ||
+                (primeiroLower ? perfisPorNome[primeiroLower] : undefined);
+              if (matchPorNome?.foto) {
+                return {
+                  ...c,
+                  autorFoto: matchPorNome.foto,
+                };
+              }
+              if (p.usuarioId && fotoPublicacao) {
+                return {
+                  ...c,
+                  autorFoto: fotoPublicacao,
+                };
+              }
+            }
+
             return c;
           })
         : [];

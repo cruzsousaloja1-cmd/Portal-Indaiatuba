@@ -183,7 +183,10 @@ export const DinhoChat: React.FC<DinhoChatProps> = ({
   const [pergunta, setPergunta] = useState('');
   const [carregando, setCarregando] = useState(false);
   const [erro, setErro] = useState('');
+  const [ocultoPorComentario, setOcultoPorComentario] = useState(false);
   const listaMensagensRef = useRef<HTMLDivElement | null>(null);
+  const comentariosAbertosRef = useRef<Set<string>>(new Set());
+  const focoComentarioRef = useRef(false);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -192,6 +195,52 @@ export const DinhoChat: React.FC<DinhoChatProps> = ({
 
     return () => {
       window.clearTimeout(timer);
+    };
+  }, []);
+
+  useEffect(() => {
+    const sincronizarVisibilidade = () => {
+      setOcultoPorComentario(
+        comentariosAbertosRef.current.size > 0 || focoComentarioRef.current
+      );
+    };
+
+    const aoAlterarComentarios = (e: Event) => {
+      const custom = e as CustomEvent<{ id?: string; aberto?: boolean }>;
+      const id = custom.detail?.id;
+      if (!id) return;
+      if (custom.detail?.aberto) {
+        comentariosAbertosRef.current.add(id);
+      } else {
+        comentariosAbertosRef.current.delete(id);
+      }
+      sincronizarVisibilidade();
+    };
+
+    const aoFocar = (e: FocusEvent) => {
+      const alvo = e.target as HTMLElement | null;
+      if (alvo?.getAttribute?.('data-campo-comentario') === 'true') {
+        focoComentarioRef.current = true;
+        sincronizarVisibilidade();
+      }
+    };
+
+    const aoDesfocar = (e: FocusEvent) => {
+      const alvo = e.target as HTMLElement | null;
+      if (alvo?.getAttribute?.('data-campo-comentario') === 'true') {
+        focoComentarioRef.current = false;
+        sincronizarVisibilidade();
+      }
+    };
+
+    window.addEventListener('portal:comentarios-abertos', aoAlterarComentarios);
+    document.addEventListener('focusin', aoFocar);
+    document.addEventListener('focusout', aoDesfocar);
+
+    return () => {
+      window.removeEventListener('portal:comentarios-abertos', aoAlterarComentarios);
+      document.removeEventListener('focusin', aoFocar);
+      document.removeEventListener('focusout', aoDesfocar);
     };
   }, []);
 
@@ -263,6 +312,10 @@ export const DinhoChat: React.FC<DinhoChatProps> = ({
       setCarregando(false);
     }
   };
+
+  if (ocultoPorComentario && !aberto) {
+    return null;
+  }
 
   return (
     <div

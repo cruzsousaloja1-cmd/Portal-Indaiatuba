@@ -102,6 +102,23 @@ export const PublicacaoCard: React.FC<PublicacaoCardProps> = ({
   }, [publicacao.autorFoto]);
 
   useEffect(() => {
+    window.dispatchEvent(
+      new CustomEvent('portal:comentarios-abertos', {
+        detail: { id: publicacao.id, aberto: comentariosAbertos },
+      })
+    );
+    return () => {
+      if (comentariosAbertos) {
+        window.dispatchEvent(
+          new CustomEvent('portal:comentarios-abertos', {
+            detail: { id: publicacao.id, aberto: false },
+          })
+        );
+      }
+    };
+  }, [comentariosAbertos, publicacao.id]);
+
+  useEffect(() => {
     const el = cardRef.current;
     if (!el || visualizouRef.current) return;
     const observer = new IntersectionObserver(
@@ -618,20 +635,15 @@ export const PublicacaoCard: React.FC<PublicacaoCardProps> = ({
                     nome={c.autor}
                     foto={c.autorFoto}
                     tamanho="sm"
-                    className="w-8 h-8 text-xs mt-0.5"
+                    className="w-9 h-9 text-sm mt-0.5"
                   />
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-sm font-extrabold text-slate-950 truncate">
-                        {c.autor}
-                      </span>
-                      <span className="text-xs sm:text-sm font-medium text-slate-600 shrink-0">
-                        {tempoRelativoPt(c.criadoEm)}
-                      </span>
-                    </div>
-                    <p className="text-sm sm:text-base text-slate-800 mt-1 whitespace-pre-line break-words">
+                  <div className="flex-1 min-w-0 flex items-start justify-between gap-2.5">
+                    <p className="text-sm sm:text-base text-slate-900 leading-snug whitespace-pre-line break-words flex-1 min-w-0">
                       <TextoComLinks texto={c.texto} />
                     </p>
+                    <span className="text-xs sm:text-sm font-medium text-slate-500 shrink-0 pt-0.5 tabular-nums">
+                      {tempoRelativoPt(c.criadoEm)}
+                    </span>
                   </div>
                 </div>
               ))}
@@ -649,6 +661,7 @@ export const PublicacaoCard: React.FC<PublicacaoCardProps> = ({
                 />
                 <input
                   ref={inputComentarioRef}
+                  data-campo-comentario="true"
                   type="text"
                   value={textoComentario}
                   onChange={(e) => {

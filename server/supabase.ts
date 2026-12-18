@@ -851,6 +851,71 @@ export async function buscarPerfisAutoresSupabase(
   return mapa;
 }
 
+export async function buscarPerfisPorNomeOuLoginSupabase(
+  termos: string[]
+): Promise<Record<string, { id: string; nome?: string; login?: string; foto?: string }>> {
+  const mapa: Record<string, { id: string; nome?: string; login?: string; foto?: string }> = {};
+  if (!supabaseAdmin) return mapa;
+  const termosUnicos = Array.from(
+    new Set(termos.map((t) => t.trim().toLowerCase()).filter((t) => t.length >= 2))
+  );
+  if (termosUnicos.length === 0) return mapa;
+
+  try {
+    const { data, error } = await supabaseAdmin
+      .from('usuarios')
+      .select('id, nome, login, foto');
+    if (error || !Array.isArray(data)) return mapa;
+
+    const linhas = data as Array<{
+      id: string;
+      nome?: string | null;
+      login?: string | null;
+      foto?: string | null;
+    }>;
+
+    const primeiroNomeContagem = new Map<string, number>();
+    for (const row of linhas) {
+      const primeiro = (row.nome || '').trim().toLowerCase().split(/\s+/)[0] || '';
+      if (primeiro.length >= 2) {
+        primeiroNomeContagem.set(primeiro, (primeiroNomeContagem.get(primeiro) || 0) + 1);
+      }
+    }
+
+    for (const row of linhas) {
+      if (!row?.id || !row.foto) continue;
+      const perfil = {
+        id: row.id,
+        nome: row.nome || undefined,
+        login: row.login || undefined,
+        foto: row.foto || undefined,
+      };
+      const loginLower = (row.login || '').trim().toLowerCase();
+      const nomeLower = (row.nome || '').trim().toLowerCase();
+      const primeiroNome = nomeLower.split(/\s+/)[0] || '';
+
+      if (loginLower && termosUnicos.includes(loginLower)) {
+        mapa[loginLower] = perfil;
+      }
+      if (nomeLower && termosUnicos.includes(nomeLower)) {
+        mapa[nomeLower] = perfil;
+      }
+      if (
+        primeiroNome &&
+        termosUnicos.includes(primeiroNome) &&
+        primeiroNomeContagem.get(primeiroNome) === 1 &&
+        !mapa[primeiroNome]
+      ) {
+        mapa[primeiroNome] = perfil;
+      }
+    }
+  } catch {
+    // mantém mapa vazio em caso de falha momentânea
+  }
+
+  return mapa;
+}
+
 export async function salvarCupomResgateSupabase(
   resgate: CupomResgate,
   usuarioId?: string
