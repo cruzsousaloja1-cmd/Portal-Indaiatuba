@@ -170,7 +170,6 @@ export const PublicacaoCard: React.FC<PublicacaoCardProps> = ({
         await navigator.share({
           title: `Portal Comercial de Indaiatuba · ${publicacao.autorNome}`,
           text: texto,
-          url: linkPublico,
         });
       } else if (navigator.clipboard) {
         await navigator.clipboard.writeText(texto);

@@ -19,7 +19,6 @@ import {
 import {
   SAQUE_MINIMO_PIX,
   formatarMoedaBRL,
-  montarLinkIndicacaoPublico,
   montarMensagemIndicacao,
   type ContaUsuarioSaldo,
   type MovimentoSaldo,
@@ -183,14 +182,12 @@ export const SecaoMeuSaldo: React.FC<SecaoMeuSaldoProps> = ({
 
   const clicarIndicarAgora = async () => {
     if (contaLogada?.codigoIndicacao) {
-      const link = montarLinkIndicacaoPublico(contaLogada.codigoIndicacao);
       const mensagem = montarMensagemIndicacao(contaLogada.codigoIndicacao);
       try {
         if (navigator.share) {
           await navigator.share({
             title: 'Portal Comercial de Indaiatuba',
             text: mensagem,
-            url: link,
           });
         }
       } catch {

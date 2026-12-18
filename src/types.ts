@@ -317,17 +317,16 @@ export function formatarWhatsappLink(numero: string, mensagem?: string): string 
   return `https://wa.me/${comDdi}${texto}`;
 }
 
-export const LINK_PUBLICO_PORTAL =
-  'https://ai.studio/apps/bdfa250c-07ed-4620-916d-0f5c03618cbd?fullscreenApplet=true';
+export const LINK_PUBLICO_PORTAL = 'https://portal-indaiatuba.onrender.com';
 
 export function montarLinkIndicacaoPublico(codigoIndicacao?: string): string {
   const codigoLimpo = (codigoIndicacao || '').trim().toUpperCase();
   if (!codigoLimpo) return LINK_PUBLICO_PORTAL;
-  return `${LINK_PUBLICO_PORTAL}&ref=${encodeURIComponent(codigoLimpo)}`;
+  return `${LINK_PUBLICO_PORTAL}/?ref=${encodeURIComponent(codigoLimpo)}`;
 }
 
 export function montarMensagemIndicacao(codigoIndicacao: string): string {
   const codigoLimpo = codigoIndicacao.trim().toUpperCase();
   const link = montarLinkIndicacaoPublico(codigoLimpo);
-  return `Oi! Entre no Portal Comercial de Indaiatuba com meu código ${codigoLimpo} para ganhar dinheiro postando e participando de sorteios: ${link}`;
+  return `Oi! Entre no Portal Comercial de Indaiatuba com meu código ${codigoLimpo} para ganhar dinheiro postando e participando de sorteios:\n${link}`;
 }

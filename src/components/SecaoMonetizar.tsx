@@ -301,7 +301,6 @@ export const SecaoMonetizar: React.FC<SecaoMonetizarProps> = ({
         await navigator.share({
           title: 'Portal Comercial de Indaiatuba',
           text: mensagemIndicacao,
-          url: linkIndicacao,
         });
       }
     } catch {
