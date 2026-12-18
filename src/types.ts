@@ -82,9 +82,23 @@ export interface Comercio {
 export interface Comentario {
   id: string;
   usuarioId?: string;
+  tipoAutor?: 'visitante' | 'cadastrado';
   autor: string;
   autorFoto?: string;
   texto: string;
+  criadoEm: string;
+}
+
+export interface ComentarioBloqueadoAdm {
+  id: string;
+  publicacaoId: string;
+  texto: string;
+  tipoAutor: 'visitante' | 'cadastrado';
+  usuarioId?: string;
+  autorNome?: string;
+  motivo?: string;
+  categoria?: string;
+  origemBloqueio?: 'regra' | 'ia';
   criadoEm: string;
 }
 

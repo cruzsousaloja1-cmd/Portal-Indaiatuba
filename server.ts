@@ -28,8 +28,10 @@ import {
   buscarPerfisPorNomeOuLoginSupabase,
   buscarPublicacaoPorIdSupabase,
   excluirPublicacaoSupabaseResultado,
+  listarComentariosBloqueadosSupabase,
   listarPublicacoesPorUsuarioSupabase,
   listarPublicacoesSupabase,
+  salvarComentarioBloqueadoSupabase,
   salvarPublicacaoSupabase,
   salvarPublicacaoSupabaseResultado,
   salvarSorteioConfigSupabase,
@@ -38,6 +40,7 @@ import {
   supabaseAtivo,
   type UsuarioSupabaseRow,
 } from './server/supabase.ts';
+import { moderarComentarioComIA } from './server/moderacaoComentarios.ts';
 import {
   CATEGORIAS_TEMPO_REAL_IA,
   SAQUE_MINIMO_PIX,
@@ -362,6 +365,141 @@ async function startServer() {
 
   const hashIdentidadeVisualizador = (chave: string): string =>
     crypto.createHash('sha256').update(chave).digest('hex').slice(0, 16);
+
+  type ComentarioBloqueadoLocal = {
+    id: string;
+    publicacaoId: string;
+    texto: string;
+    tipoAutor: 'visitante' | 'cadastrado';
+    usuarioId?: string;
+    autorNome?: string;
+    identidadeHash: string;
+    motivo?: string;
+    categoria?: string;
+    origemBloqueio: 'regra' | 'ia';
+    criadoEm: string;
+  };
+
+  type RegistroBloqueioComentario = {
+    data: string;
+    tentativas: number;
+    bloqueadoAte?: string;
+    semMissaoData?: string;
+  };
+
+  const obterComentariosBloqueadosLocal = (): ComentarioBloqueadoLocal[] => {
+    const reg = dbCache as unknown as { comentariosBloqueados?: ComentarioBloqueadoLocal[] };
+    if (!Array.isArray(reg.comentariosBloqueados)) {
+      reg.comentariosBloqueados = [];
+    }
+    return reg.comentariosBloqueados;
+  };
+
+  const obterControleBloqueioComentarios = (): Record<string, RegistroBloqueioComentario> => {
+    const reg = dbCache as unknown as {
+      controleBloqueioComentarios?: Record<string, RegistroBloqueioComentario>;
+    };
+    if (!reg.controleBloqueioComentarios || typeof reg.controleBloqueioComentarios !== 'object') {
+      reg.controleBloqueioComentarios = {};
+    }
+    return reg.controleBloqueioComentarios;
+  };
+
+  const obterHashesIdentidadeComentario = (
+    req: express.Request,
+    usuarioId?: string,
+    visitanteId?: unknown
+  ): { principal: string; todos: string[] } => {
+    const todos: string[] = [];
+    if (usuarioId) {
+      todos.push(hashIdentidadeVisualizador(`u:${usuarioId}`));
+    }
+    const visLimpo =
+      typeof visitanteId === 'string' && visitanteId.trim().length >= 4
+        ? visitanteId.trim().slice(0, 80)
+        : '';
+    if (visLimpo) {
+      todos.push(hashIdentidadeVisualizador(`v:${visLimpo}`));
+    }
+    const ipBruto = String(req.ip || req.headers['x-forwarded-for'] || 'anon').slice(0, 80);
+    const uaBruto = String(req.headers['user-agent'] || '').slice(0, 120);
+    const hashIpUa = hashIdentidadeVisualizador(`ip:${ipBruto}|${uaBruto}`);
+    if (!usuarioId || todos.length === 0) {
+      todos.push(hashIpUa);
+    }
+    const unicos = Array.from(new Set(todos));
+    return { principal: unicos[0], todos: unicos };
+  };
+
+  const verificarBloqueio24hComentario = (hashes: string[]): string | null => {
+    const mapa = obterControleBloqueioComentarios();
+    const agora = Date.now();
+    for (const h of hashes) {
+      const reg = mapa[h];
+      if (reg?.bloqueadoAte) {
+        const ate = Date.parse(reg.bloqueadoAte);
+        if (Number.isFinite(ate) && ate > agora) {
+          return reg.bloqueadoAte;
+        }
+      }
+    }
+    return null;
+  };
+
+  const estaBloqueadoMissaoComentarioHoje = (usuarioId: string): boolean => {
+    const hoje = dataHojeIndaiatuba();
+    const mapa = obterControleBloqueioComentarios();
+    const hashUser = hashIdentidadeVisualizador(`u:${usuarioId}`);
+    const reg = mapa[hashUser];
+    if (!reg) return false;
+    if (reg.semMissaoData === hoje) return true;
+    if (reg.bloqueadoAte && Date.parse(reg.bloqueadoAte) > Date.now()) return true;
+    return false;
+  };
+
+  const registrarInfracaoComentario = (
+    hashes: string[],
+    usuarioId?: string
+  ): { tentativasHoje: number; bloqueado24h: boolean; bloqueadoAte?: string } => {
+    const hoje = dataHojeIndaiatuba();
+    const mapa = obterControleBloqueioComentarios();
+    let maxTentativas = 0;
+    let bloqueadoAteFinal: string | undefined;
+
+    for (const h of hashes) {
+      const atual = mapa[h];
+      const base: RegistroBloqueioComentario =
+        atual && atual.data === hoje
+          ? { ...atual }
+          : { data: hoje, tentativas: 0 };
+      base.tentativas += 1;
+      if (base.tentativas > maxTentativas) {
+        maxTentativas = base.tentativas;
+      }
+      if (base.tentativas >= 3) {
+        const ate = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+        base.bloqueadoAte = ate;
+        bloqueadoAteFinal = ate;
+        if (usuarioId) {
+          base.semMissaoData = hoje;
+        }
+      }
+      mapa[h] = base;
+    }
+
+    if (usuarioId && maxTentativas >= 3) {
+      const hUser = hashIdentidadeVisualizador(`u:${usuarioId}`);
+      if (mapa[hUser]) {
+        mapa[hUser].semMissaoData = hoje;
+      }
+    }
+
+    return {
+      tentativasHoje: maxTentativas,
+      bloqueado24h: Boolean(bloqueadoAteFinal),
+      bloqueadoAte: bloqueadoAteFinal,
+    };
+  };
 
   const obterFundoMonetizacaoArmazenado = (): FundoMonetizacaoArmazenado => {
     const reg = dbCache as unknown as { fundoMonetizacao?: FundoMonetizacaoArmazenado };
@@ -914,6 +1052,9 @@ async function startServer() {
 
       const comentariosEnriquecidos = Array.isArray(p.comentarios)
         ? p.comentarios.map((c) => {
+            if (c.tipoAutor === 'visitante' || (!c.usuarioId && c.autor === 'Visitante')) {
+              return { ...c, autorFoto: undefined };
+            }
             if (c.autorFoto) return c;
             if (c.usuarioId) {
               const perfilCom = resolverPerfilAutorLocal(c.usuarioId);
@@ -964,6 +1105,9 @@ async function startServer() {
 
       const comentariosAtualizados = Array.isArray(p.comentarios)
         ? p.comentarios.map((c) => {
+            if (c.tipoAutor === 'visitante' || (!c.usuarioId && c.autor === 'Visitante')) {
+              return { ...c, autorFoto: undefined };
+            }
             if (c.autorFoto) return c;
 
             if (c.usuarioId) {
@@ -1874,9 +2018,10 @@ async function startServer() {
     }
 
     const jaEstavaConcluida = alvo.missoesConcluidasHoje.includes('comentar');
+    const penalizadoHoje = estaBloqueadoMissaoComentarioHoje(alvo.id);
     let pontosAdicionados = 0;
 
-    if (!jaEstavaConcluida) {
+    if (!jaEstavaConcluida && !penalizadoHoje) {
       const pontos = 10;
       alvo.missoesConcluidasHoje.push('comentar');
       alvo.pontosMes = Math.max(0, Math.floor(Number(alvo.pontosMes || 0))) + pontos;
@@ -1901,7 +2046,7 @@ async function startServer() {
 
     if (achadoMon) {
       return {
-        ganhouMissaoHoje: !jaEstavaConcluida && pontosAdicionados > 0,
+        ganhouMissaoHoje: !jaEstavaConcluida && !penalizadoHoje && pontosAdicionados > 0,
         pontosMissao: pontosAdicionados,
         jaConcluidaHoje: jaEstavaConcluida,
         monetizador: sanitizarMonetizador(achadoMon),
@@ -1910,7 +2055,7 @@ async function startServer() {
     }
 
     return {
-      ganhouMissaoHoje: !jaEstavaConcluida && pontosAdicionados > 0,
+      ganhouMissaoHoje: !jaEstavaConcluida && !penalizadoHoje && pontosAdicionados > 0,
       pontosMissao: pontosAdicionados,
       jaConcluidaHoje: jaEstavaConcluida,
       contaSaldo: comDados
@@ -1922,15 +2067,24 @@ async function startServer() {
 
   app.post('/api/publicacoes/:id/comentar', async (req, res) => {
     const sessao = extrairSessaoUsuario(req);
-    if (!sessao?.usuarioId) {
-      return res.status(401).json({ erro: 'Faça login para comentar nas publicações.' });
-    }
-
+    const usuarioIdLogado = sessao?.usuarioId || undefined;
     const { id } = req.params;
-    const { texto } = req.body ?? {};
-    const textoLimpo = typeof texto === 'string' ? texto.trim() : '';
+    const { texto, visitanteId } = req.body ?? {};
+    const textoLimpo = typeof texto === 'string' ? texto.trim().slice(0, 400) : '';
+
     if (!textoLimpo) {
       return res.status(400).json({ erro: 'Escreva um comentário antes de enviar.' });
+    }
+
+    const identidade = obterHashesIdentidadeComentario(req, usuarioIdLogado, visitanteId);
+    const bloqueadoAte = verificarBloqueio24hComentario(identidade.todos);
+    if (bloqueadoAte) {
+      return res.status(429).json({
+        bloqueado: true,
+        bloqueado24h: true,
+        bloqueadoAte,
+        erro: 'Você atingiu 3 comentários bloqueados hoje e está impedido de comentar por 24 horas.',
+      });
     }
 
     let pub = dbCache.publicacoes.find((p) => p.id === id);
@@ -1945,27 +2099,91 @@ async function startServer() {
       return res.status(404).json({ erro: 'Publicação não encontrada.' });
     }
 
-    let perfilAutor = resolverPerfilAutorLocal(sessao.usuarioId);
-    if ((!perfilAutor.nome || !perfilAutor.foto) && supabaseAtivo()) {
-      const rowUsuario = await buscarUsuarioPorIdSupabase(sessao.usuarioId);
-      if (rowUsuario) {
-        perfilAutor = {
-          nome: perfilAutor.nome || rowUsuario.nome || rowUsuario.login || 'Usuário',
-          foto: perfilAutor.foto || rowUsuario.foto || undefined,
-        };
+    let nomeAutor = 'Visitante';
+    let fotoAutor: string | undefined;
+    if (usuarioIdLogado) {
+      let perfilAutor = resolverPerfilAutorLocal(usuarioIdLogado);
+      if ((!perfilAutor.nome || !perfilAutor.foto) && supabaseAtivo()) {
+        const rowUsuario = await buscarUsuarioPorIdSupabase(usuarioIdLogado);
+        if (rowUsuario) {
+          perfilAutor = {
+            nome: perfilAutor.nome || rowUsuario.nome || rowUsuario.login || 'Usuário',
+            foto: perfilAutor.foto || rowUsuario.foto || undefined,
+          };
+        }
       }
+      nomeAutor = (perfilAutor.nome || 'Usuário').trim().slice(0, 80);
+      fotoAutor = perfilAutor.foto;
     }
 
-    const nomeAutor = (perfilAutor.nome || 'Usuário').trim().slice(0, 80);
-    const fotoAutor = perfilAutor.foto;
+    // Trava obrigatória de IA antes de salvar ou mostrar qualquer comentário
+    let resultadoModeracao: Awaited<ReturnType<typeof moderarComentarioComIA>>;
+    try {
+      resultadoModeracao = await moderarComentarioComIA(aiClient, textoLimpo);
+    } catch (err) {
+      const erroComStatus = err as Error & { status?: number };
+      return res.status(erroComStatus.status || 503).json({
+        erro:
+          erroComStatus.message ||
+          'Não foi possível verificar o comentário agora. Tente novamente em instantes.',
+      });
+    }
 
-    const comentarioPersistido = {
-      id: `comen-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
-      usuarioId: sessao.usuarioId,
-      autor: nomeAutor,
-      texto: textoLimpo.slice(0, 400),
-      criadoEm: new Date().toISOString(),
-    };
+    if (!resultadoModeracao.permitido) {
+      const agoraIso = new Date().toISOString();
+      const infracao = registrarInfracaoComentario(identidade.todos, usuarioIdLogado);
+      const registroBloqueado: ComentarioBloqueadoLocal = {
+        id: `bloq-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+        publicacaoId: pub.id,
+        texto: textoLimpo,
+        tipoAutor: usuarioIdLogado ? 'cadastrado' : 'visitante',
+        usuarioId: usuarioIdLogado,
+        autorNome: usuarioIdLogado ? nomeAutor : 'Visitante',
+        identidadeHash: identidade.principal,
+        motivo: resultadoModeracao.motivo || 'Conteúdo não permitido.',
+        categoria: resultadoModeracao.categoria || 'bloqueado',
+        origemBloqueio: resultadoModeracao.origem || 'ia',
+        criadoEm: agoraIso,
+      };
+
+      const listaBloq = obterComentariosBloqueadosLocal();
+      listaBloq.unshift(registroBloqueado);
+      if (listaBloq.length > 200) listaBloq.length = 200;
+      saveDb(dbCache);
+
+      if (supabaseAtivo()) {
+        await salvarComentarioBloqueadoSupabase(registroBloqueado);
+      }
+
+      const mensagemUsuario = infracao.bloqueado24h
+        ? 'Comentário não permitido. Respeite as pessoas. Você atingiu 3 comentários bloqueados hoje e está bloqueado de comentar por 24 horas.'
+        : 'Comentário não permitido. Respeite as pessoas.';
+
+      return res.status(400).json({
+        bloqueado: true,
+        bloqueado24h: infracao.bloqueado24h,
+        bloqueadoAte: infracao.bloqueadoAte,
+        tentativasBloqueadasHoje: infracao.tentativasHoje,
+        erro: mensagemUsuario,
+      });
+    }
+
+    const comentarioPersistido = usuarioIdLogado
+      ? {
+          id: `comen-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+          usuarioId: usuarioIdLogado,
+          tipoAutor: 'cadastrado' as const,
+          autor: nomeAutor,
+          texto: textoLimpo,
+          criadoEm: new Date().toISOString(),
+        }
+      : {
+          id: `comen-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+          tipoAutor: 'visitante' as const,
+          autor: 'Visitante',
+          texto: textoLimpo,
+          criadoEm: new Date().toISOString(),
+        };
 
     if (!Array.isArray(pub.comentarios)) {
       pub.comentarios = [];
@@ -1986,7 +2204,18 @@ async function startServer() {
 
     saveDb(dbCache);
 
-    const resultadoMissao = await concluirMissaoComentarHoje(sessao.usuarioId);
+    if (!usuarioIdLogado) {
+      const [pubEnriquecida] = await enriquecerPublicacoesComAutorFoto([{ ...pub }]);
+      return res.status(201).json({
+        comentario: comentarioPersistido,
+        publicacao: pubEnriquecida,
+        missaoProcessada: true,
+        ganhouMissaoHoje: false,
+        pontosMissao: 0,
+      });
+    }
+
+    const resultadoMissao = await concluirMissaoComentarHoje(usuarioIdLogado);
 
     const comentarioResposta = {
       ...comentarioPersistido,
@@ -3103,9 +3332,11 @@ async function startServer() {
 
     const chaveMissao = String(missaoId);
     const jaEstavaConcluida = alvo.missoesConcluidasHoje.includes(chaveMissao);
+    const bloqueadoMissaoComentario =
+      chaveMissao === 'comentar' && estaBloqueadoMissaoComentarioHoje(alvo.id);
     let pontosAdicionados = 0;
 
-    if (!jaEstavaConcluida) {
+    if (!jaEstavaConcluida && !bloqueadoMissaoComentario) {
       alvo.missoesConcluidasHoje.push(chaveMissao);
       alvo.pontosMes = Math.max(0, Math.floor(Number(alvo.pontosMes || 0))) + pontos;
       pontosAdicionados = pontos;
@@ -3496,6 +3727,32 @@ async function startServer() {
     }
     rateioPontos.sort((a, b) => b.pontosMes - a.pontosMes);
 
+    let comentariosBloqueados: Array<{
+      id: string;
+      publicacaoId: string;
+      texto: string;
+      tipoAutor: 'visitante' | 'cadastrado';
+      usuarioId?: string;
+      autorNome?: string;
+      motivo?: string;
+      categoria?: string;
+      origemBloqueio?: 'regra' | 'ia';
+      criadoEm: string;
+    }> = obterComentariosBloqueadosLocal().map(
+      ({ identidadeHash: _hash, ...resto }) => resto
+    );
+
+    if (supabaseAtivo()) {
+      const remotosBloq = await listarComentariosBloqueadosSupabase();
+      if (Array.isArray(remotosBloq)) {
+        const idsRemotos = new Set(remotosBloq.map((r) => r.id));
+        comentariosBloqueados = [
+          ...remotosBloq,
+          ...comentariosBloqueados.filter((l) => !idsRemotos.has(l.id)),
+        ].sort((a, b) => Date.parse(b.criadoEm) - Date.parse(a.criadoEm));
+      }
+    }
+
     return {
       visitas: obterResumoVisitas(0),
       comercios: comerciosAdm,
@@ -3509,6 +3766,7 @@ async function startServer() {
       sorteioRelampago: dbCache.sorteioRelampago || criarSorteioDoDia(dataHojeIndaiatuba()),
       fundoMonetizacao,
       rateioPontos,
+      comentariosBloqueados,
       supabaseStatus: obterStatusSupabase(),
     };
   };

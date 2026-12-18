@@ -14,6 +14,7 @@ import {
   Store,
   ThumbsUp,
   Trash2,
+  User,
   X,
 } from 'lucide-react';
 import {
@@ -193,14 +194,6 @@ export const PublicacaoCard: React.FC<PublicacaoCardProps> = ({
     e.preventDefault();
     const textoLimpo = textoComentario.trim();
     if (!textoLimpo || enviandoComentario) return;
-    if (!usuarioLogadoId) {
-      if (onSolicitarLogin) {
-        onSolicitarLogin();
-      } else {
-        setErroComentario('Faça login para comentar nas publicações.');
-      }
-      return;
-    }
 
     setErroComentario('');
     setAvisoComentario('');
@@ -626,94 +619,100 @@ export const PublicacaoCard: React.FC<PublicacaoCardProps> = ({
             </p>
           ) : (
             <div className="space-y-2.5">
-              {publicacao.comentarios.map((c) => (
-                <div
-                  key={c.id}
-                  className="bg-white border border-slate-200 rounded-xl px-3 py-2.5 flex items-start gap-2.5"
-                >
-                  <AvatarUsuario
-                    nome={c.autor}
-                    foto={c.autorFoto}
-                    tamanho="sm"
-                    className="w-9 h-9 text-sm mt-0.5"
-                  />
-                  <div className="flex-1 min-w-0 flex items-start justify-between gap-2.5">
-                    <p className="text-sm sm:text-base text-slate-900 leading-snug whitespace-pre-line break-words flex-1 min-w-0">
-                      <TextoComLinks texto={c.texto} />
-                    </p>
-                    <span className="text-xs sm:text-sm font-medium text-slate-500 shrink-0 pt-0.5 tabular-nums">
-                      {tempoRelativoPt(c.criadoEm)}
-                    </span>
+              {publicacao.comentarios.map((c) => {
+                const ehVisitante =
+                  c.tipoAutor === 'visitante' || (!c.usuarioId && c.autor === 'Visitante');
+                return (
+                  <div
+                    key={c.id}
+                    className="bg-white border border-slate-200 rounded-xl px-3 py-2.5 flex items-start gap-2.5"
+                  >
+                    {ehVisitante ? (
+                      <div
+                        aria-label="Visitante"
+                        className="w-9 h-9 rounded-full bg-slate-200 border border-slate-300 text-slate-600 flex items-center justify-center shrink-0 mt-0.5"
+                      >
+                        <User className="w-5 h-5" />
+                      </div>
+                    ) : (
+                      <AvatarUsuario
+                        nome={c.autor}
+                        foto={c.autorFoto}
+                        tamanho="sm"
+                        className="w-9 h-9 text-sm mt-0.5"
+                      />
+                    )}
+                    <div className="flex-1 min-w-0 flex items-start justify-between gap-2.5">
+                      <p className="text-sm sm:text-base text-slate-900 leading-snug whitespace-pre-line break-words flex-1 min-w-0">
+                        <TextoComLinks texto={c.texto} />
+                      </p>
+                      <span className="text-xs sm:text-sm font-medium text-slate-500 shrink-0 pt-0.5 tabular-nums">
+                        {tempoRelativoPt(c.criadoEm)}
+                      </span>
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
 
-          {usuarioLogadoId ? (
-            <form onSubmit={enviarComentario} className="space-y-2">
-              <div className="flex items-center gap-2">
+          <form onSubmit={enviarComentario} className="space-y-2">
+            <div className="flex items-center gap-2">
+              {usuarioLogadoId ? (
                 <AvatarUsuario
                   nome={usuarioLogadoNome || 'Usuário'}
                   foto={usuarioLogadoFoto}
                   tamanho="sm"
                   className="w-9 h-9 text-sm shrink-0"
                 />
-                <input
-                  ref={inputComentarioRef}
-                  data-campo-comentario="true"
-                  type="text"
-                  value={textoComentario}
-                  onChange={(e) => {
-                    setTextoComentario(e.target.value);
-                    if (erroComentario) setErroComentario('');
-                  }}
-                  placeholder="Escreva um comentário..."
-                  disabled={enviandoComentario}
-                  className="flex-1 min-w-0 min-h-[46px] px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-sm sm:text-base text-slate-950 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-700 disabled:opacity-70"
-                />
-                <button
-                  type="submit"
-                  disabled={enviandoComentario || !textoComentario.trim()}
-                  className="min-h-[46px] px-4 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-sm sm:text-base font-bold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer shrink-0"
+              ) : (
+                <div
+                  aria-label="Visitante"
+                  className="w-9 h-9 rounded-full bg-slate-200 border border-slate-300 text-slate-600 flex items-center justify-center shrink-0"
                 >
-                  <Send className="w-4 h-4" />
-                  <span>{enviandoComentario ? 'Enviando...' : 'Enviar'}</span>
-                </button>
-              </div>
-              {erroComentario && (
-                <p
-                  role="alert"
-                  className="text-xs sm:text-sm font-bold text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2"
-                >
-                  {erroComentario}
-                </p>
+                  <User className="w-5 h-5" />
+                </div>
               )}
-              {avisoComentario && (
-                <p
-                  role="status"
-                  className="text-xs sm:text-sm font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2"
-                >
-                  {avisoComentario}
-                </p>
-              )}
-            </form>
-          ) : (
-            <div className="flex flex-wrap items-center justify-between gap-2 bg-white border border-slate-200 rounded-xl px-3.5 py-3">
-              <p className="text-sm font-semibold text-slate-700">
-                Entre na sua conta para comentar nesta publicação.
-              </p>
-              {onSolicitarLogin && (
-                <button
-                  type="button"
-                  onClick={onSolicitarLogin}
-                  className="min-h-[40px] px-4 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-sm font-extrabold cursor-pointer"
-                >
-                  Entrar / Cadastrar
-                </button>
-              )}
+              <input
+                ref={inputComentarioRef}
+                data-campo-comentario="true"
+                type="text"
+                value={textoComentario}
+                onChange={(e) => {
+                  setTextoComentario(e.target.value);
+                  if (erroComentario) setErroComentario('');
+                }}
+                placeholder="Escreva um comentário..."
+                disabled={enviandoComentario}
+                maxLength={400}
+                className="flex-1 min-w-0 min-h-[46px] px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-sm sm:text-base text-slate-950 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-700 disabled:opacity-70"
+              />
+              <button
+                type="submit"
+                disabled={enviandoComentario || !textoComentario.trim()}
+                className="min-h-[46px] px-4 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-sm sm:text-base font-bold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer shrink-0"
+              >
+                <Send className="w-4 h-4" />
+                <span>{enviandoComentario ? 'Verificando...' : 'Enviar'}</span>
+              </button>
             </div>
-          )}
+            {erroComentario && (
+              <p
+                role="alert"
+                className="text-xs sm:text-sm font-bold text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2"
+              >
+                {erroComentario}
+              </p>
+            )}
+            {avisoComentario && (
+              <p
+                role="status"
+                className="text-xs sm:text-sm font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2"
+              >
+                {avisoComentario}
+              </p>
+            )}
+          </form>
         </div>
       )}
     </article>

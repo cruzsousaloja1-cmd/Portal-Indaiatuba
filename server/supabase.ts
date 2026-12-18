@@ -916,6 +916,99 @@ export async function buscarPerfisPorNomeOuLoginSupabase(
   return mapa;
 }
 
+export interface ComentarioBloqueadoSupabaseInput {
+  id: string;
+  publicacaoId: string;
+  texto: string;
+  tipoAutor: 'visitante' | 'cadastrado';
+  usuarioId?: string;
+  autorNome?: string;
+  identidadeHash: string;
+  motivo?: string;
+  categoria?: string;
+  origemBloqueio: 'regra' | 'ia';
+  criadoEm: string;
+}
+
+export async function salvarComentarioBloqueadoSupabase(
+  registro: ComentarioBloqueadoSupabaseInput
+): Promise<{ ok: boolean; erro?: string }> {
+  if (!supabaseAdmin) {
+    return {
+      ok: false,
+      erro: 'Servidor sem chave de administração do Supabase.',
+    };
+  }
+  try {
+    const { error } = await supabaseAdmin.from('comentarios_bloqueados').upsert(
+      {
+        id: registro.id,
+        publicacao_id: registro.publicacaoId || null,
+        texto: registro.texto,
+        tipo_autor: registro.tipoAutor,
+        usuario_id: registro.usuarioId || null,
+        autor_nome: registro.autorNome || null,
+        identidade_hash: registro.identidadeHash,
+        motivo: registro.motivo || null,
+        categoria: registro.categoria || null,
+        origem_bloqueio: registro.origemBloqueio,
+        criado_em: registro.criadoEm,
+      },
+      { onConflict: 'id' }
+    );
+    if (error) {
+      registrarAvisoSupabase('salvarComentarioBloqueado', error.message);
+      return { ok: false, erro: traduzirErroSupabase(error.message) };
+    }
+    return { ok: true };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Erro desconhecido';
+    return { ok: false, erro: traduzirErroSupabase(msg) };
+  }
+}
+
+export async function listarComentariosBloqueadosSupabase(): Promise<
+  Array<{
+    id: string;
+    publicacaoId: string;
+    texto: string;
+    tipoAutor: 'visitante' | 'cadastrado';
+    usuarioId?: string;
+    autorNome?: string;
+    motivo?: string;
+    categoria?: string;
+    origemBloqueio?: 'regra' | 'ia';
+    criadoEm: string;
+  }> | null
+> {
+  if (!supabaseAdmin) return null;
+  try {
+    const { data, error } = await supabaseAdmin
+      .from('comentarios_bloqueados')
+      .select('id, publicacao_id, texto, tipo_autor, usuario_id, autor_nome, motivo, categoria, origem_bloqueio, criado_em')
+      .order('criado_em', { ascending: false })
+      .limit(200);
+    if (error || !Array.isArray(data)) {
+      if (error) registrarAvisoSupabase('listarComentariosBloqueados', error.message);
+      return null;
+    }
+    return data.map((row) => ({
+      id: String(row.id),
+      publicacaoId: String(row.publicacao_id || ''),
+      texto: String(row.texto || ''),
+      tipoAutor: row.tipo_autor === 'cadastrado' ? 'cadastrado' : 'visitante',
+      usuarioId: row.usuario_id ? String(row.usuario_id) : undefined,
+      autorNome: row.autor_nome ? String(row.autor_nome) : undefined,
+      motivo: row.motivo ? String(row.motivo) : undefined,
+      categoria: row.categoria ? String(row.categoria) : undefined,
+      origemBloqueio: row.origem_bloqueio === 'regra' ? 'regra' : 'ia',
+      criadoEm: String(row.criado_em || new Date().toISOString()),
+    }));
+  } catch {
+    return null;
+  }
+}
+
 export async function salvarCupomResgateSupabase(
   resgate: CupomResgate,
   usuarioId?: string

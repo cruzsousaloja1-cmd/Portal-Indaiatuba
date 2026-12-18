@@ -128,12 +128,31 @@ create table if not exists public.indicacoes (
 create index if not exists idx_indicacoes_indicador on public.indicacoes (indicador_id);
 create index if not exists idx_indicacoes_indicado on public.indicacoes (indicado_id);
 
+-- 6. Tabela de comentários bloqueados pela moderação de IA (visível apenas ao ADM)
+create table if not exists public.comentarios_bloqueados (
+  id text primary key,
+  publicacao_id text,
+  texto text not null,
+  tipo_autor text not null check (tipo_autor in ('visitante', 'cadastrado')),
+  usuario_id text references public.usuarios(id) on delete set null,
+  autor_nome text,
+  identidade_hash text not null,
+  motivo text,
+  categoria text,
+  origem_bloqueio text not null default 'ia',
+  criado_em timestamptz not null default now()
+);
+
+create index if not exists idx_comentarios_bloqueados_criado_em on public.comentarios_bloqueados (criado_em desc);
+create index if not exists idx_comentarios_bloqueados_identidade on public.comentarios_bloqueados (identidade_hash);
+
 -- ATIVAR ROW LEVEL SECURITY (RLS) EM TODAS AS TABELAS
 alter table public.usuarios enable row level security;
 alter table public.publicacoes enable row level security;
 alter table public.cupons enable row level security;
 alter table public.sorteios enable row level security;
 alter table public.indicacoes enable row level security;
+alter table public.comentarios_bloqueados enable row level security;
 
 -- Políticas RLS: cada usuário só vê e altera os próprios dados; o ADM (service_role ou claim role='adm') vê e gerencia tudo.
 
@@ -288,6 +307,14 @@ create policy "Usuario ve apenas proprias indicacoes"
 drop policy if exists "ADM gerencia tudo em indicacoes" on public.indicacoes;
 create policy "ADM gerencia tudo em indicacoes"
   on public.indicacoes
+  for all
+  to service_role
+  using (true)
+  with check (true);
+
+drop policy if exists "ADM gerencia tudo em comentarios_bloqueados" on public.comentarios_bloqueados;
+create policy "ADM gerencia tudo em comentarios_bloqueados"
+  on public.comentarios_bloqueados
   for all
   to service_role
   using (true)

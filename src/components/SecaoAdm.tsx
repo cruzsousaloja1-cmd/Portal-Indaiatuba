@@ -10,6 +10,7 @@ import {
   LogOut,
   RefreshCw,
   Search,
+  ShieldAlert,
   Ticket,
   UserCheck,
   UserPlus,
@@ -19,6 +20,7 @@ import {
 } from 'lucide-react';
 import {
   formatarMoedaBRL,
+  type ComentarioBloqueadoAdm,
   type Comercio,
   type CupomDoDiaConfig,
   type CupomResgate,
@@ -54,6 +56,7 @@ interface ResumoAdm {
   sorteioRelampago: SorteioRelampagoEstado;
   fundoMonetizacao?: FundoMonetizacaoConfig;
   rateioPontos?: RateioPontoAdmItem[];
+  comentariosBloqueados?: ComentarioBloqueadoAdm[];
 }
 
 type AbaAdm =
@@ -63,7 +66,8 @@ type AbaAdm =
   | 'pagamentos'
   | 'indicacoes'
   | 'planos'
-  | 'cupom_sorteio';
+  | 'cupom_sorteio'
+  | 'comentarios_bloqueados';
 
 interface SecaoAdmProps {
   tokenAdm: string;
@@ -359,6 +363,14 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
     { id: 'indicacoes', rotulo: 'Indicações' },
     { id: 'planos', rotulo: 'Planos Ouro e Rubi' },
     { id: 'cupom_sorteio', rotulo: 'Cupom do Dia e Sorteios' },
+    {
+      id: 'comentarios_bloqueados',
+      rotulo: `Bloqueados${
+        (resumo?.comentariosBloqueados?.length || 0) > 0
+          ? ` (${resumo?.comentariosBloqueados?.length})`
+          : ''
+      }`,
+    },
   ];
 
   return (
@@ -1401,6 +1413,96 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                     )}
                   </div>
                 </div>
+              </div>
+            )}
+
+            {abaAtiva === 'comentarios_bloqueados' && (
+              <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <ShieldAlert className="w-6 h-6 text-red-600 shrink-0" />
+                    <div>
+                      <h2 className="text-lg sm:text-xl font-black text-slate-950">
+                        Comentários Bloqueados pela IA
+                      </h2>
+                      <p className="text-sm text-slate-600">
+                        Registro salvo no Supabase com texto, data e tipo do autor (Visitante ou
+                        Cadastrado)
+                      </p>
+                    </div>
+                  </div>
+                  <span className="text-sm font-black text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-1.5 tabular-nums">
+                    {resumo.comentariosBloqueados?.length || 0} registro(s)
+                  </span>
+                </div>
+
+                {!resumo.comentariosBloqueados || resumo.comentariosBloqueados.length === 0 ? (
+                  <div className="p-6 rounded-xl bg-slate-50 border border-slate-200 text-center text-sm sm:text-base font-semibold text-slate-600">
+                    Nenhum comentário foi bloqueado até agora.
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {resumo.comentariosBloqueados.map((item) => {
+                      const dataFmt = (() => {
+                        try {
+                          return new Intl.DateTimeFormat('pt-BR', {
+                            day: '2-digit',
+                            month: '2-digit',
+                            year: 'numeric',
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          }).format(new Date(item.criadoEm));
+                        } catch {
+                          return item.criadoEm;
+                        }
+                      })();
+
+                      return (
+                        <div
+                          key={item.id}
+                          className="p-4 rounded-xl bg-red-50/50 border border-red-200 space-y-2"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span
+                                className={`px-2.5 py-0.5 rounded-lg text-xs font-black ${
+                                  item.tipoAutor === 'cadastrado'
+                                    ? 'bg-emerald-100 text-emerald-900 border border-emerald-300'
+                                    : 'bg-slate-200 text-slate-800 border border-slate-300'
+                                }`}
+                              >
+                                {item.tipoAutor === 'cadastrado' ? 'Cadastrado' : 'Visitante'}
+                              </span>
+                              {item.tipoAutor === 'cadastrado' && item.autorNome && (
+                                <span className="text-sm font-bold text-slate-900">
+                                  {item.autorNome}
+                                </span>
+                              )}
+                              {item.categoria && (
+                                <span className="px-2 py-0.5 rounded-lg bg-red-100 text-red-900 text-xs font-bold">
+                                  {item.categoria}
+                                </span>
+                              )}
+                            </div>
+                            <span className="text-xs sm:text-sm font-semibold text-slate-600 tabular-nums">
+                              {dataFmt}
+                            </span>
+                          </div>
+
+                          <p className="text-sm sm:text-base text-slate-950 font-semibold whitespace-pre-line break-words bg-white border border-red-100 rounded-lg px-3 py-2">
+                            {item.texto}
+                          </p>
+
+                          {item.motivo && (
+                            <p className="text-xs sm:text-sm font-medium text-red-800">
+                              Motivo: {item.motivo}
+                            </p>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             )}
           </>

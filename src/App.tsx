@@ -747,29 +747,29 @@ export default function App() {
       id: string,
       texto: string
     ): Promise<{ ganhouMissaoHoje?: boolean; pontosMissao?: number }> => {
-      if (!tokenUsuario || !contaAtiva?.id) {
-        setSecaoAtiva('cadastro_escolha');
-        throw new Error('Entre na sua conta para comentar nas publicações.');
+      const visitanteId = obterOuCriarId(window.localStorage, CHAVE_VISITANTE_ID, 'vis');
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+      };
+      if (tokenUsuario && contaAtiva?.id) {
+        headers.Authorization = `Bearer ${tokenUsuario}`;
       }
 
       const controller = new AbortController();
-      const timeoutId = window.setTimeout(() => controller.abort(), 20000);
+      const timeoutId = window.setTimeout(() => controller.abort(), 25000);
       let resp: Response;
       try {
         resp = await fetch(`/api/publicacoes/${id}/comentar`, {
           method: 'POST',
           credentials: 'include',
           signal: controller.signal,
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${tokenUsuario}`,
-            'X-Requested-With': 'XMLHttpRequest',
-          },
-          body: JSON.stringify({ texto }),
+          headers,
+          body: JSON.stringify({ texto, visitanteId }),
         });
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') {
-          throw new Error('A conexão demorou demais. Tente enviar o comentário novamente.');
+          throw new Error('A verificação demorou demais. Tente enviar o comentário novamente.');
         }
         throw new Error('Erro de conexão ao enviar o comentário. Tente novamente.');
       } finally {
@@ -778,6 +778,8 @@ export default function App() {
 
       const payload = (await resp.json().catch(() => ({}))) as {
         erro?: string;
+        bloqueado?: boolean;
+        bloqueado24h?: boolean;
         comentario?: PortalData['publicacoes'][number]['comentarios'][number];
         publicacao?: PortalData['publicacoes'][number];
         missaoProcessada?: boolean;
@@ -789,7 +791,12 @@ export default function App() {
       };
 
       if (!resp.ok || !payload.comentario) {
-        throw new Error(payload.erro || 'Não foi possível publicar o comentário.');
+        throw new Error(
+          payload.erro ||
+            (payload.bloqueado
+              ? 'Comentário não permitido. Respeite as pessoas.'
+              : 'Não foi possível publicar o comentário.')
+        );
       }
 
       const comentarioNovo = payload.comentario;
