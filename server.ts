@@ -23,6 +23,8 @@ import {
   registrarIndicacaoSupabase,
   salvarCupomConfigSupabase,
   salvarCupomResgateSupabase,
+  atualizarPublicacaoSupabaseResultado,
+  excluirPublicacaoSupabaseResultado,
   salvarPublicacaoSupabase,
   salvarPublicacaoSupabaseResultado,
   salvarSorteioConfigSupabase,
@@ -1475,6 +1477,131 @@ async function startServer() {
       tempoReal: dbCache.tempoReal,
       tempoRealIA: dbCache.tempoRealIA,
     });
+  });
+
+  app.put('/api/publicacoes/:id', async (req, res) => {
+    const sessao = extrairSessaoUsuario(req);
+    if (!sessao?.usuarioId) {
+      return res.status(401).json({ erro: 'Faça login para editar sua publicação.' });
+    }
+
+    const { id } = req.params;
+    const pub = dbCache.publicacoes.find((p) => p.id === id);
+    if (!pub) {
+      return res.status(404).json({ erro: 'Publicação não encontrada.' });
+    }
+
+    const donoId = pub.usuarioId || pub.comercioId;
+    if (!donoId || donoId !== sessao.usuarioId) {
+      return res.status(403).json({ erro: 'Você só pode editar suas próprias publicações.' });
+    }
+
+    const body = req.body ?? {};
+    const tituloLimpo =
+      typeof body.titulo === 'string' ? body.titulo.trim().slice(0, 140) : pub.titulo || '';
+    const textoLimpo =
+      typeof body.texto === 'string' ? body.texto.trim().slice(0, 1200) : '';
+    const categoriaLimpa =
+      typeof body.categoria === 'string' ? body.categoria.trim().slice(0, 60) : '';
+
+    if (!textoLimpo) {
+      return res.status(400).json({ erro: 'A descrição não pode ficar vazia.' });
+    }
+
+    const urlMidia =
+      typeof body.midiaUrl === 'string' ? body.midiaUrl.trim() : pub.midiaUrl || '';
+    const urlVideo =
+      typeof body.videoUrl === 'string' ? body.videoUrl.trim() : '';
+
+    let midiaTipoAtualizado: 'foto' | 'video' | 'nenhum' = pub.midiaTipo;
+    let midiaUrlAtualizada: string | undefined = pub.midiaUrl;
+    let videoUrlAtualizada: string | undefined = pub.videoUrl;
+
+    if (body.midiaUrl !== undefined || body.midiaTipo !== undefined) {
+      if (!urlMidia && !urlVideo) {
+        midiaTipoAtualizado = 'nenhum';
+        midiaUrlAtualizada = undefined;
+        videoUrlAtualizada = undefined;
+      } else if (body.midiaTipo === 'video') {
+        midiaTipoAtualizado = 'video';
+        midiaUrlAtualizada = urlMidia || urlVideo;
+        videoUrlAtualizada = urlVideo || urlMidia;
+      } else {
+        midiaTipoAtualizado = 'foto';
+        midiaUrlAtualizada = urlMidia;
+        videoUrlAtualizada = undefined;
+      }
+    }
+
+    // Preserva integralmente usuarioId, curtidas, amei, apoiar, visualizacoes, blocos100ViewsCreditados e comentarios
+    const atualizada: Publicacao = {
+      ...pub,
+      titulo: tituloLimpo || undefined,
+      texto: textoLimpo,
+      categoria: categoriaLimpa || undefined,
+      midiaTipo: midiaTipoAtualizado,
+      midiaUrl: midiaUrlAtualizada,
+      videoUrl: videoUrlAtualizada,
+    };
+
+    if (supabaseAtivo()) {
+      const resSupa = await atualizarPublicacaoSupabaseResultado(atualizada);
+      if (!resSupa.ok) {
+        return res.status(502).json({
+          erro: resSupa.erro || 'Não foi possível atualizar a publicação no Supabase.',
+        });
+      }
+    }
+
+    const idx = dbCache.publicacoes.findIndex((p) => p.id === id);
+    if (idx >= 0) {
+      dbCache.publicacoes[idx] = atualizada;
+    }
+    saveDb(dbCache);
+
+    const perfilAutor = resolverPerfilAutorLocal(donoId);
+    const resposta: Publicacao = {
+      ...atualizada,
+      ...(perfilAutor.foto ? { autorFoto: perfilAutor.foto } : {}),
+    };
+
+    return res.json({ publicacao: resposta });
+  });
+
+  app.delete('/api/publicacoes/:id', async (req, res) => {
+    const sessao = extrairSessaoUsuario(req);
+    if (!sessao?.usuarioId) {
+      return res.status(401).json({ erro: 'Faça login para excluir sua publicação.' });
+    }
+
+    const { id } = req.params;
+    const pub = dbCache.publicacoes.find((p) => p.id === id);
+    if (!pub) {
+      return res.status(404).json({ erro: 'Publicação não encontrada.' });
+    }
+
+    const donoId = pub.usuarioId || pub.comercioId;
+    if (!donoId || donoId !== sessao.usuarioId) {
+      return res.status(403).json({ erro: 'Você só pode excluir suas próprias publicações.' });
+    }
+
+    if (supabaseAtivo()) {
+      const resSupa = await excluirPublicacaoSupabaseResultado(id);
+      if (!resSupa.ok) {
+        return res.status(502).json({
+          erro: resSupa.erro || 'Não foi possível excluir a publicação no Supabase.',
+        });
+      }
+    }
+
+    dbCache.publicacoes = dbCache.publicacoes.filter((p) => p.id !== id);
+    const mapaVistos = obterMapaVisualizadoresPorPub();
+    delete mapaVistos[id];
+    const mapaAutoresVis = obterMapaAutoresVisitantesPorPub();
+    delete mapaAutoresVis[id];
+    saveDb(dbCache);
+
+    return res.json({ ok: true, id });
   });
 
   app.post('/api/publicacoes/:id/reacao', async (req, res) => {

@@ -130,7 +130,7 @@
       "curtidas": 84,
       "amei": 42,
       "apoiar": 0,
-      "visualizacoes": 1134,
+      "visualizacoes": 1135,
       "comentarios": [
         {
           "id": "c-1",
@@ -162,7 +162,7 @@
       "curtidas": 119,
       "amei": 67,
       "apoiar": 0,
-      "visualizacoes": 1651,
+      "visualizacoes": 1652,
       "comentarios": [
         {
           "id": "c-2",
@@ -488,8 +488,13 @@
   "comerciosUsuarios": [],
   "visualizadoresPorPub": {
     "pub-1": [
-      "b41051f08b033a65"
+      "b41051f08b033a65",
+      "94b4a143657be6ea"
+    ],
+    "pub-2": [
+      "94b4a143657be6ea"
     ]
   },
-  "autoresVisitantesPorPub": {}
+  "autoresVisitantesPorPub": {},
+  "sessoesUsuarios": []
 }

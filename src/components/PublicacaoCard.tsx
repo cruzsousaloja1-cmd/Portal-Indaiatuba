@@ -7,11 +7,13 @@ import {
   MessageCircle,
   MoreHorizontal,
   Music,
+  Pencil,
   Phone,
   Send,
   Share2,
   Store,
   ThumbsUp,
+  Trash2,
   X,
 } from 'lucide-react';
 import {
@@ -35,6 +37,9 @@ interface PublicacaoCardProps {
   onVisualizar: (id: string) => void;
   mostrarBotaoApoiar?: boolean;
   codigoIndicacaoUsuario?: string;
+  usuarioLogadoId?: string;
+  onEditar?: (publicacao: Publicacao) => void;
+  onExcluir?: (id: string) => Promise<void>;
 }
 
 function tempoRelativoPt(iso: string): string {
@@ -58,6 +63,9 @@ export const PublicacaoCard: React.FC<PublicacaoCardProps> = ({
   onVisualizar,
   mostrarBotaoApoiar = false,
   codigoIndicacaoUsuario,
+  usuarioLogadoId,
+  onEditar,
+  onExcluir,
 }) => {
   const [comentariosAbertos, setComentariosAbertos] = useState(false);
   const [autorComentario, setAutorComentario] = useState('');
@@ -69,6 +77,9 @@ export const PublicacaoCard: React.FC<PublicacaoCardProps> = ({
   const [textoExpandido, setTextoExpandido] = useState(false);
   const [oculta, setOculta] = useState(false);
   const [menuAberto, setMenuAberto] = useState(false);
+  const [confirmandoExclusao, setConfirmandoExclusao] = useState(false);
+  const [excluindo, setExcluindo] = useState(false);
+  const [erroExclusao, setErroExclusao] = useState('');
 
   const cardRef = useRef<HTMLElement | null>(null);
   const visualizouRef = useRef(false);
@@ -232,32 +243,126 @@ export const PublicacaoCard: React.FC<PublicacaoCardProps> = ({
         </div>
 
         {menuAberto && (
-          <div className="absolute right-3 top-12 z-20 w-56 bg-white border border-slate-200 rounded-xl shadow-lg py-1.5 text-sm font-bold text-slate-900">
-            {publicacao.whatsapp && (
-              <a
-                href={formatarWhatsappLink(
-                  publicacao.whatsapp,
-                  `Olá! Vi sua publicação no Portal Comercial de Indaiatuba.`
-                )}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex items-center gap-2 px-3.5 py-2.5 hover:bg-slate-50 text-emerald-800"
+          <>
+            <div
+              className="fixed inset-0 z-10"
+              onClick={() => setMenuAberto(false)}
+            />
+            <div className="absolute right-3 top-12 z-20 w-60 bg-white border border-slate-200 rounded-xl shadow-lg py-1.5 text-sm font-bold text-slate-900">
+              {Boolean(
+                usuarioLogadoId &&
+                  (publicacao.usuarioId === usuarioLogadoId ||
+                    publicacao.comercioId === usuarioLogadoId)
+              ) && (
+                <>
+                  {onEditar && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMenuAberto(false);
+                        onEditar(publicacao);
+                      }}
+                      className="w-full text-left flex items-center gap-2.5 px-3.5 py-2.5 hover:bg-emerald-50 text-emerald-800 cursor-pointer"
+                    >
+                      <Pencil className="w-4 h-4 shrink-0" />
+                      <span>Editar publicação</span>
+                    </button>
+                  )}
+                  {onExcluir && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMenuAberto(false);
+                        setErroExclusao('');
+                        setConfirmandoExclusao(true);
+                      }}
+                      className="w-full text-left flex items-center gap-2.5 px-3.5 py-2.5 hover:bg-red-50 text-red-700 cursor-pointer"
+                    >
+                      <Trash2 className="w-4 h-4 shrink-0" />
+                      <span>Excluir publicação</span>
+                    </button>
+                  )}
+                </>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  compartilhar();
+                  setMenuAberto(false);
+                }}
+                className="w-full text-left flex items-center gap-2.5 px-3.5 py-2.5 hover:bg-slate-50 cursor-pointer"
               >
-                <Phone className="w-4 h-4" />
-                <span>Chamar no WhatsApp</span>
-              </a>
-            )}
-            <button
-              type="button"
-              onClick={() => {
-                compartilhar();
-                setMenuAberto(false);
-              }}
-              className="w-full text-left flex items-center gap-2 px-3.5 py-2.5 hover:bg-slate-50 cursor-pointer"
+                <Share2 className="w-4 h-4 shrink-0" />
+                <span>Copiar link da publicação</span>
+              </button>
+            </div>
+          </>
+        )}
+
+        {confirmandoExclusao && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Confirmar exclusão"
+            className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
+            onClick={() => {
+              if (!excluindo) setConfirmandoExclusao(false);
+            }}
+          >
+            <div
+              className="w-full max-w-sm bg-white rounded-3xl p-6 shadow-2xl border border-slate-200 space-y-4"
+              onClick={(e) => e.stopPropagation()}
             >
-              <Share2 className="w-4 h-4" />
-              <span>Copiar link da publicação</span>
-            </button>
+              <div className="space-y-1.5 text-center">
+                <h3 className="text-xl font-black text-slate-950">
+                  Excluir esta publicação?
+                </h3>
+                <p className="text-sm font-medium text-slate-600">
+                  Ela será removida do Portal e não poderá ser recuperada.
+                </p>
+              </div>
+
+              {erroExclusao && (
+                <p className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-sm font-bold text-red-700 text-center">
+                  {erroExclusao}
+                </p>
+              )}
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  disabled={excluindo}
+                  onClick={() => setConfirmandoExclusao(false)}
+                  className="min-h-[48px] px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-900 text-base font-extrabold cursor-pointer disabled:opacity-60"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  disabled={excluindo}
+                  onClick={async () => {
+                    if (!onExcluir) return;
+                    setExcluindo(true);
+                    setErroExclusao('');
+                    try {
+                      await onExcluir(publicacao.id);
+                      setConfirmandoExclusao(false);
+                    } catch (err) {
+                      setErroExclusao(
+                        err instanceof Error
+                          ? err.message
+                          : 'Não foi possível excluir a publicação.'
+                      );
+                    } finally {
+                      setExcluindo(false);
+                    }
+                  }}
+                  className="min-h-[48px] px-4 rounded-xl bg-red-600 hover:bg-red-700 text-white text-base font-extrabold cursor-pointer disabled:opacity-60"
+                >
+                  {excluindo ? 'Excluindo...' : 'Excluir'}
+                </button>
+              </div>
+            </div>
           </div>
         )}
       </div>

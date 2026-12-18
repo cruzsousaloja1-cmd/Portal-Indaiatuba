@@ -196,6 +196,9 @@ export default function App() {
   const [tokenAdm, setTokenAdm] = useState<string>('');
   const [mensagemSucessoConta, setMensagemSucessoConta] = useState<string>('');
   const [avisoFeed, setAvisoFeed] = useState<string>('');
+  const [publicacaoEditando, setPublicacaoEditando] = useState<
+    PortalData['publicacoes'][number] | null
+  >(null);
   const [codigoRefUrl] = useState<string>(() => {
     try {
       const params = new URLSearchParams(window.location.search);
@@ -975,6 +978,91 @@ export default function App() {
     [dados, contaAtiva?.id, monetizador, tokenUsuario, persistirDadosLocal]
   );
 
+  const iniciarEdicaoPublicacao = useCallback(
+    (pub: PortalData['publicacoes'][number]) => {
+      if (!usuarioLogado || !contaAtiva?.id) {
+        setSecaoAtiva('cadastro_escolha');
+        return;
+      }
+      setPublicacaoEditando(pub);
+      setRascunhoAnuncioIA(null);
+      setSecaoAtiva('anuncio');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    [usuarioLogado, contaAtiva?.id]
+  );
+
+  const salvarEdicaoPublicacao = useCallback(
+    async (
+      id: string,
+      editado: {
+        titulo: string;
+        texto: string;
+        categoria?: string;
+        midiaTipo: 'foto' | 'video' | 'nenhum';
+        midiaUrl: string;
+      }
+    ) => {
+      if (!tokenUsuario || !contaAtiva?.id) {
+        throw new Error('Faça login para salvar alterações na publicação.');
+      }
+      const resp = await fetch(`/api/publicacoes/${id}`, {
+        method: 'PUT',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${tokenUsuario}`,
+          'X-Requested-With': 'XMLHttpRequest',
+        },
+        body: JSON.stringify(editado),
+      });
+      const payload = (await resp.json().catch(() => ({}))) as {
+        publicacao?: PortalData['publicacoes'][number];
+        erro?: string;
+      };
+      if (!resp.ok || !payload.publicacao) {
+        throw new Error(payload.erro || 'Não foi possível salvar as alterações.');
+      }
+      persistirDadosLocal({
+        ...dados,
+        publicacoes: dados.publicacoes.map((p) => (p.id === id ? payload.publicacao! : p)),
+      });
+      setPublicacaoEditando(null);
+      setAvisoFeed('Publicação atualizada com sucesso!');
+      setSecaoAtiva('inicio');
+      window.setTimeout(() => {
+        feedPortalRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 120);
+    },
+    [dados, tokenUsuario, contaAtiva?.id, persistirDadosLocal]
+  );
+
+  const excluirPublicacao = useCallback(
+    async (id: string) => {
+      if (!tokenUsuario || !contaAtiva?.id) {
+        throw new Error('Faça login para excluir sua publicação.');
+      }
+      const resp = await fetch(`/api/publicacoes/${id}`, {
+        method: 'DELETE',
+        credentials: 'include',
+        headers: {
+          Authorization: `Bearer ${tokenUsuario}`,
+          'X-Requested-With': 'XMLHttpRequest',
+        },
+      });
+      const payload = (await resp.json().catch(() => ({}))) as { erro?: string };
+      if (!resp.ok) {
+        throw new Error(payload.erro || 'Não foi possível excluir a publicação.');
+      }
+      persistirDadosLocal({
+        ...dados,
+        publicacoes: dados.publicacoes.filter((p) => p.id !== id),
+      });
+      setAvisoFeed('Publicação excluída com sucesso.');
+    },
+    [dados, tokenUsuario, contaAtiva?.id, persistirDadosLocal]
+  );
+
   const publicarColunista = useCallback(
     async (col: {
       autorNome: string;
@@ -1106,6 +1194,7 @@ export default function App() {
   const abrirSecao = (secao: SecaoAtiva) => {
     setMenuTresPontosAberto(false);
     setMensagemSucessoConta('');
+    setPublicacaoEditando(null);
     if (secao === 'anuncio' && !usuarioLogado) {
       setSecaoAtiva('cadastro_escolha');
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1767,6 +1856,9 @@ export default function App() {
                     codigoIndicacaoUsuario={
                       usuarioLogado ? contaAtiva?.codigoIndicacao : undefined
                     }
+                    usuarioLogadoId={usuarioLogado ? contaAtiva?.id : undefined}
+                    onEditar={iniciarEdicaoPublicacao}
+                    onExcluir={excluirPublicacao}
                   />
                 ))}
               </div>
@@ -1800,6 +1892,9 @@ export default function App() {
             onComentar={enviarComentario}
             onVisualizar={registrarVisualizacao}
             codigoIndicacaoUsuario={usuarioLogado ? contaAtiva?.codigoIndicacao : undefined}
+            usuarioLogadoId={usuarioLogado ? contaAtiva?.id : undefined}
+            onEditar={iniciarEdicaoPublicacao}
+            onExcluir={excluirPublicacao}
           />
         )}
 
@@ -1826,6 +1921,9 @@ export default function App() {
             onComentar={enviarComentario}
             onVisualizar={registrarVisualizacao}
             codigoIndicacaoUsuario={usuarioLogado ? contaAtiva?.codigoIndicacao : undefined}
+            usuarioLogadoId={usuarioLogado ? contaAtiva?.id : undefined}
+            onEditar={iniciarEdicaoPublicacao}
+            onExcluir={excluirPublicacao}
           />
         )}
 
@@ -1843,6 +1941,9 @@ export default function App() {
             onComentar={enviarComentario}
             onVisualizar={registrarVisualizacao}
             codigoIndicacaoUsuario={usuarioLogado ? contaAtiva?.codigoIndicacao : undefined}
+            usuarioLogadoId={usuarioLogado ? contaAtiva?.id : undefined}
+            onEditar={iniciarEdicaoPublicacao}
+            onExcluir={excluirPublicacao}
           />
         )}
 
@@ -1930,14 +2031,18 @@ export default function App() {
         {secaoAtiva === 'anuncio' &&
           (usuarioLogado && contaAtiva ? (
             <TelaAnuncio
+              key={publicacaoEditando?.id || 'nova-publicacao'}
               usuarioLogado={contaAtiva}
               comercios={dados.comercios}
+              publicacaoEditando={publicacaoEditando}
               rascunhoInicial={rascunhoAnuncioIA}
               onVoltar={() => {
+                setPublicacaoEditando(null);
                 setRascunhoAnuncioIA(null);
                 abrirSecao('inicio');
               }}
               onPublicarAnuncio={publicarAnuncio}
+              onSalvarEdicao={salvarEdicaoPublicacao}
             />
           ) : (
             <SecaoCadastroEscolha

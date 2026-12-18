@@ -74,6 +74,9 @@ interface AcoesPublicacaoProps {
   onComentar: (id: string, autor: string, texto: string) => Promise<void>;
   onVisualizar: (id: string) => void;
   codigoIndicacaoUsuario?: string;
+  usuarioLogadoId?: string;
+  onEditar?: (publicacao: Publicacao) => void;
+  onExcluir?: (id: string) => Promise<void>;
 }
 
 export const SecaoVideos: React.FC<
@@ -93,6 +96,9 @@ export const SecaoVideos: React.FC<
   onComentar,
   onVisualizar,
   codigoIndicacaoUsuario,
+  usuarioLogadoId,
+  onEditar,
+  onExcluir,
 }) => (
   <div className="space-y-4 pb-24">
     <BarraVoltar
@@ -130,6 +136,9 @@ export const SecaoVideos: React.FC<
             onComentar={onComentar}
             onVisualizar={onVisualizar}
             codigoIndicacaoUsuario={codigoIndicacaoUsuario}
+            usuarioLogadoId={usuarioLogadoId}
+            onEditar={onEditar}
+            onExcluir={onExcluir}
           />
         ))
       )}
@@ -307,6 +316,9 @@ export const SecaoColunistas: React.FC<
   onComentar,
   onVisualizar,
   codigoIndicacaoUsuario,
+  usuarioLogadoId,
+  onEditar,
+  onExcluir,
 }) => {
   const [mostrarFormulario, setMostrarFormulario] = useState(false);
   const [nome, setNome] = useState('');
@@ -466,6 +478,9 @@ export const SecaoColunistas: React.FC<
             onComentar={onComentar}
             onVisualizar={onVisualizar}
             codigoIndicacaoUsuario={codigoIndicacaoUsuario}
+            usuarioLogadoId={usuarioLogadoId}
+            onEditar={onEditar}
+            onExcluir={onExcluir}
           />
         ))}
       </div>
@@ -499,6 +514,9 @@ export const SecaoVozDoPovo: React.FC<
   onComentar,
   onVisualizar,
   codigoIndicacaoUsuario,
+  usuarioLogadoId,
+  onEditar,
+  onExcluir,
 }) => {
   const [mostrarForm, setMostrarForm] = useState(true);
   const [autorNome, setAutorNome] = useState('');
@@ -738,6 +756,9 @@ export const SecaoVozDoPovo: React.FC<
             onVisualizar={onVisualizar}
             mostrarBotaoApoiar
             codigoIndicacaoUsuario={codigoIndicacaoUsuario}
+            usuarioLogadoId={usuarioLogadoId}
+            onEditar={onEditar}
+            onExcluir={onExcluir}
           />
         ))}
       </div>
@@ -1206,6 +1227,7 @@ export const TelaCadastro: React.FC<{
 export const TelaAnuncio: React.FC<{
   usuarioLogado: ContaUsuarioSaldo;
   comercios?: Comercio[];
+  publicacaoEditando?: Publicacao | null;
   rascunhoInicial?: {
     titulo: string;
     texto: string;
@@ -1224,15 +1246,37 @@ export const TelaAnuncio: React.FC<{
     midiaTipo: 'foto' | 'video' | 'nenhum';
     midiaUrl: string;
   }) => Promise<{ ganhouMissaoHoje?: boolean; pontosMissao?: number } | void>;
-}> = ({ usuarioLogado, rascunhoInicial, onVoltar, onPublicarAnuncio }) => {
+  onSalvarEdicao?: (
+    id: string,
+    dados: {
+      titulo: string;
+      texto: string;
+      categoria?: string;
+      midiaTipo: 'foto' | 'video' | 'nenhum';
+      midiaUrl: string;
+    }
+  ) => Promise<void>;
+}> = ({
+  usuarioLogado,
+  publicacaoEditando,
+  rascunhoInicial,
+  onVoltar,
+  onPublicarAnuncio,
+  onSalvarEdicao,
+}) => {
+  const modoEdicao = Boolean(publicacaoEditando);
   const [aba, setAba] = useState<'publicacao' | 'comercio'>('publicacao');
 
-  // Campos da aba Publicação (simples para pessoa comum)
-  const [pubTitulo, setPubTitulo] = useState('');
-  const [pubDescricao, setPubDescricao] = useState('');
-  const [pubCategoria, setPubCategoria] = useState('');
-  const [pubMidiaTipo, setPubMidiaTipo] = useState<'foto' | 'video' | 'nenhum'>('nenhum');
-  const [pubMidiaUrl, setPubMidiaUrl] = useState('');
+  // Campos da aba Publicação (pré-preenchidos quando editando uma publicação existente)
+  const [pubTitulo, setPubTitulo] = useState(publicacaoEditando?.titulo || '');
+  const [pubDescricao, setPubDescricao] = useState(publicacaoEditando?.texto || '');
+  const [pubCategoria, setPubCategoria] = useState(publicacaoEditando?.categoria || '');
+  const [pubMidiaTipo, setPubMidiaTipo] = useState<'foto' | 'video' | 'nenhum'>(
+    publicacaoEditando?.midiaTipo || 'nenhum'
+  );
+  const [pubMidiaUrl, setPubMidiaUrl] = useState(
+    publicacaoEditando?.midiaUrl || publicacaoEditando?.videoUrl || ''
+  );
 
   // Campos da aba Anúncio de Comércio (sempre vazios, sem dados de exemplo pré-preenchidos)
   const [comNome, setComNome] = useState('');
@@ -1289,7 +1333,7 @@ export const TelaAnuncio: React.FC<{
 
   const enviarPublicacao = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!pubTitulo.trim()) {
+    if (!pubTitulo.trim() && !modoEdicao) {
       setErro('Digite um título para a sua publicação.');
       return;
     }
@@ -1300,6 +1344,16 @@ export const TelaAnuncio: React.FC<{
     setSalvando(true);
     setErro('');
     try {
+      if (modoEdicao && publicacaoEditando && onSalvarEdicao) {
+        await onSalvarEdicao(publicacaoEditando.id, {
+          titulo: pubTitulo.trim(),
+          texto: pubDescricao.trim(),
+          categoria: pubCategoria || undefined,
+          midiaTipo: pubMidiaUrl ? pubMidiaTipo : 'nenhum',
+          midiaUrl: pubMidiaUrl,
+        });
+        return;
+      }
       await onPublicarAnuncio({
         modoPublicacao: 'publicacao',
         autorNome: usuarioLogado.nome,
@@ -1315,7 +1369,7 @@ export const TelaAnuncio: React.FC<{
       setPubMidiaUrl('');
       setPubMidiaTipo('nenhum');
     } catch (err) {
-      setErro(err instanceof Error ? err.message : 'Erro ao publicar no Portal.');
+      setErro(err instanceof Error ? err.message : 'Erro ao salvar publicação no Portal.');
     } finally {
       setSalvando(false);
     }
@@ -1359,54 +1413,60 @@ export const TelaAnuncio: React.FC<{
   return (
     <div className="space-y-4 pb-24">
       <BarraVoltar
-        titulo="Postar no Portal"
-        subtitulo="1ª postagem do dia vale 50 pontos e cada 100 visualizações válidas valem 20 pontos"
+        titulo={modoEdicao ? 'Editar Publicação' : 'Postar no Portal'}
+        subtitulo={
+          modoEdicao
+            ? 'Altere os dados abaixo sem perder visualizações, curtidas, comentários ou pontos'
+            : '1ª postagem do dia vale 50 pontos e cada 100 visualizações válidas valem 20 pontos'
+        }
         onVoltar={onVoltar}
       />
 
       <div className="max-w-2xl mx-auto px-3 sm:px-4 space-y-4">
-        {/* 2 opções bem grandes no topo: abre sempre em Publicação */}
-        <div
-          role="tablist"
-          aria-label="Escolha o tipo de postagem"
-          className="grid grid-cols-2 gap-2.5 bg-white p-2 rounded-2xl border-2 border-slate-200 shadow-sm"
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={aba === 'publicacao'}
-            onClick={() => {
-              setAba('publicacao');
-              setErro('');
-            }}
-            className={`min-h-[60px] px-3 py-3 rounded-xl text-base sm:text-lg font-black flex items-center justify-center gap-2 transition-all cursor-pointer ${
-              aba === 'publicacao'
-                ? 'bg-emerald-700 text-white shadow-md'
-                : 'bg-slate-100 hover:bg-slate-200 text-slate-800'
-            }`}
+        {/* 2 opções bem grandes no topo: abre sempre em Publicação (ocultas ao editar) */}
+        {!modoEdicao && (
+          <div
+            role="tablist"
+            aria-label="Escolha o tipo de postagem"
+            className="grid grid-cols-2 gap-2.5 bg-white p-2 rounded-2xl border-2 border-slate-200 shadow-sm"
           >
-            <Camera className="w-5 h-5 shrink-0" />
-            <span>Publicação</span>
-          </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={aba === 'publicacao'}
+              onClick={() => {
+                setAba('publicacao');
+                setErro('');
+              }}
+              className={`min-h-[60px] px-3 py-3 rounded-xl text-base sm:text-lg font-black flex items-center justify-center gap-2 transition-all cursor-pointer ${
+                aba === 'publicacao'
+                  ? 'bg-emerald-700 text-white shadow-md'
+                  : 'bg-slate-100 hover:bg-slate-200 text-slate-800'
+              }`}
+            >
+              <Camera className="w-5 h-5 shrink-0" />
+              <span>Publicação</span>
+            </button>
 
-          <button
-            type="button"
-            role="tab"
-            aria-selected={aba === 'comercio'}
-            onClick={() => {
-              setAba('comercio');
-              setErro('');
-            }}
-            className={`min-h-[60px] px-3 py-3 rounded-xl text-sm sm:text-base font-black flex items-center justify-center gap-2 transition-all cursor-pointer leading-tight ${
-              aba === 'comercio'
-                ? 'bg-amber-400 text-slate-950 shadow-md border border-amber-500'
-                : 'bg-slate-100 hover:bg-slate-200 text-slate-800'
-            }`}
-          >
-            <Store className="w-5 h-5 shrink-0" />
-            <span>Anúncio de Comércio</span>
-          </button>
-        </div>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={aba === 'comercio'}
+              onClick={() => {
+                setAba('comercio');
+                setErro('');
+              }}
+              className={`min-h-[60px] px-3 py-3 rounded-xl text-sm sm:text-base font-black flex items-center justify-center gap-2 transition-all cursor-pointer leading-tight ${
+                aba === 'comercio'
+                  ? 'bg-amber-400 text-slate-950 shadow-md border border-amber-500'
+                  : 'bg-slate-100 hover:bg-slate-200 text-slate-800'
+              }`}
+            >
+              <Store className="w-5 h-5 shrink-0" />
+              <span>Anúncio de Comércio</span>
+            </button>
+          </div>
+        )}
 
         {aba === 'publicacao' ? (
           <form
@@ -1527,7 +1587,13 @@ export const TelaAnuncio: React.FC<{
               disabled={salvando}
               className="w-full min-h-[60px] rounded-2xl bg-emerald-700 hover:bg-emerald-800 text-white text-lg sm:text-xl font-black shadow-md cursor-pointer disabled:opacity-60"
             >
-              {salvando ? 'Publicando...' : 'Publicar'}
+              {salvando
+                ? modoEdicao
+                  ? 'Salvando alterações...'
+                  : 'Publicando...'
+                : modoEdicao
+                ? 'Salvar Alterações'
+                : 'Publicar'}
             </button>
           </form>
         ) : (

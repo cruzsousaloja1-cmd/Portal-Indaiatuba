@@ -649,6 +649,60 @@ export async function salvarPublicacaoSupabase(
   return res.ok;
 }
 
+export async function atualizarPublicacaoSupabaseResultado(
+  pub: Publicacao
+): Promise<{ ok: boolean; erro?: string }> {
+  if (!supabaseAdmin) {
+    return {
+      ok: false,
+      erro: 'Servidor sem chave de administração do Supabase (SUPABASE_SERVICE_ROLE_KEY).',
+    };
+  }
+  try {
+    const { error } = await supabaseAdmin
+      .from('publicacoes')
+      .update({
+        titulo: pub.titulo || null,
+        texto: pub.texto,
+        categoria: pub.categoria || null,
+        midia_tipo: pub.midiaTipo,
+        midia_url: pub.midiaUrl || null,
+        video_url: pub.videoUrl || null,
+      })
+      .eq('id', pub.id);
+    if (error) {
+      registrarAvisoSupabase('atualizarPublicacao', error.message);
+      return { ok: false, erro: traduzirErroSupabase(error.message) };
+    }
+    return { ok: true };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Erro desconhecido';
+    return { ok: false, erro: traduzirErroSupabase(msg) };
+  }
+}
+
+export async function excluirPublicacaoSupabaseResultado(
+  id: string
+): Promise<{ ok: boolean; erro?: string }> {
+  if (!supabaseAdmin) {
+    return {
+      ok: false,
+      erro: 'Servidor sem chave de administração do Supabase (SUPABASE_SERVICE_ROLE_KEY).',
+    };
+  }
+  try {
+    const { error } = await supabaseAdmin.from('publicacoes').delete().eq('id', id);
+    if (error) {
+      registrarAvisoSupabase('excluirPublicacao', error.message);
+      return { ok: false, erro: traduzirErroSupabase(error.message) };
+    }
+    return { ok: true };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Erro desconhecido';
+    return { ok: false, erro: traduzirErroSupabase(msg) };
+  }
+}
+
 export async function salvarCupomResgateSupabase(
   resgate: CupomResgate,
   usuarioId?: string
