@@ -1,0 +1,1932 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Bell,
+  Coins,
+  Home,
+  Megaphone,
+  Menu,
+  Store,
+  Tv,
+  User,
+  Users,
+  Wallet,
+} from 'lucide-react';
+import { BotaoInstalarApp } from './components/BotaoInstalarApp';
+import { DinhoChat } from './components/DinhoChat';
+import { MostradorVisitas } from './components/MostradorVisitas';
+import { SecaoAdm } from './components/SecaoAdm';
+import { SecaoCadastroEscolha } from './components/SecaoCadastroEscolha';
+import { SecaoEditarCadastro } from './components/SecaoEditarCadastro';
+import { SecaoMeuSaldo } from './components/SecaoMeuSaldo';
+import { SecaoMonetizar, type TopGanhadorItem } from './components/SecaoMonetizar';
+import { SecaoPlanos } from './components/SecaoPlanos';
+import {
+  ModalAnuncio,
+  SecaoColunistas,
+  SecaoComercios,
+  SecaoVideos,
+  SecaoVozDoPovo,
+  TelaAnuncio,
+  TelaCadastro,
+} from './components/SecoesInternas';
+import {
+  AchadosIndaiatubaCarousel,
+  CupomDoDiaCard,
+  PlanosResumoHome,
+  SorteioRelampagoCard,
+  TopGanhadoresCarousel,
+} from './components/SecoesAtracao';
+import {
+  QuadradoAcontecendoAgora,
+  SecaoAcontecendoAgora,
+} from './components/TempoRealIA';
+import { DADOS_INICIAIS } from './data/seedData';
+import {
+  formatarMoedaBRL,
+  type AtualizacaoTempoRealIA,
+  type CategoriaComercio,
+  type Comercio,
+  type ContaUsuarioSaldo,
+  type EstatisticasVisitas,
+  type EventoTempoReal,
+  type MonetizadorPerfil,
+  type PortalData,
+  type SecaoAtiva,
+  type SorteioRelampagoEstado,
+} from './types';
+
+const CHAVE_CACHE_PORTAL = 'portal_indaiatuba_dados_v1';
+const CHAVE_REACOES = 'portal_indaiatuba_reacoes_v1';
+const CHAVE_VISITANTE_ID = 'portal_indaiatuba_visitante_v1';
+const CHAVE_TAB_ID = 'portal_indaiatuba_aba_v1';
+const CHAVE_VISITAS_CACHE = 'portal_indaiatuba_visitas_v1';
+const CHAVE_CUPOM_RESGATE = 'portal_indaiatuba_cupom_hoje_v1';
+const CHAVE_SORTEIO_PARTICIPACAO = 'portal_indaiatuba_sorteio_hoje_v1';
+const CHAVE_MONETIZADOR = 'portal_indaiatuba_monetizador_v1';
+
+function dataHojeLocal(): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Sao_Paulo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+}
+
+function obterOuCriarId(armazenamento: Storage, chave: string, prefixo: string): string {
+  try {
+    const existente = armazenamento.getItem(chave);
+    if (existente) return existente;
+    const novo =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? `${prefixo}-${crypto.randomUUID()}`
+        : `${prefixo}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    armazenamento.setItem(chave, novo);
+    return novo;
+  } catch {
+    return `${prefixo}-${Date.now()}`;
+  }
+}
+
+interface ReacoesUsuario {
+  curtidas: string[];
+  amadas: string[];
+  apoiadas: string[];
+}
+
+function carregarReacoesLocais(): ReacoesUsuario {
+  try {
+    const raw = localStorage.getItem(CHAVE_REACOES);
+    if (raw) {
+      const parsed = JSON.parse(raw) as ReacoesUsuario;
+      return {
+        curtidas: Array.isArray(parsed.curtidas) ? parsed.curtidas : [],
+        amadas: Array.isArray(parsed.amadas) ? parsed.amadas : [],
+        apoiadas: Array.isArray(parsed.apoiadas) ? parsed.apoiadas : [],
+      };
+    }
+  } catch {
+    // ignora falha de armazenamento local
+  }
+  return { curtidas: [], amadas: [], apoiadas: [] };
+}
+
+export default function App() {
+  const [dados, setDados] = useState<PortalData>(() => {
+    try {
+      const salvo = localStorage.getItem(CHAVE_CACHE_PORTAL);
+      if (salvo) {
+        const parsed = JSON.parse(salvo) as PortalData;
+        if (Array.isArray(parsed.comercios) && Array.isArray(parsed.publicacoes)) {
+          return {
+            ...parsed,
+            tempoRealIA:
+              Array.isArray(parsed.tempoRealIA) && parsed.tempoRealIA.length > 0
+                ? parsed.tempoRealIA
+                : DADOS_INICIAIS.tempoRealIA,
+          };
+        }
+      }
+    } catch {
+      // ignora cache inválido
+    }
+    return DADOS_INICIAIS;
+  });
+
+  const [secaoAtiva, setSecaoAtiva] = useState<SecaoAtiva>('inicio');
+  const [comercioModal, setComercioModal] = useState<Comercio | null>(null);
+  const [reacoes, setReacoes] = useState<ReacoesUsuario>(carregarReacoesLocais);
+  const [menuTresPontosAberto, setMenuTresPontosAberto] = useState(false);
+  const [atualizandoAutoIA, setAtualizandoAutoIA] = useState(false);
+  const [ultimaSincronizacaoIA, setUltimaSincronizacaoIA] = useState('');
+  const [visitas, setVisitas] = useState<EstatisticasVisitas>(() => {
+    try {
+      const raw = localStorage.getItem(CHAVE_VISITAS_CACHE);
+      if (raw) {
+        const parsed = JSON.parse(raw) as EstatisticasVisitas;
+        if (typeof parsed.totalVisitas === 'number') {
+          return {
+            onlineAgora: Math.max(1, parsed.onlineAgora || 1),
+            visitasHoje: Math.max(1, parsed.visitasHoje || 1),
+            totalVisitas: Math.max(1, parsed.totalVisitas || 1),
+          };
+        }
+      }
+    } catch {
+      // ignora cache inválido
+    }
+    return { onlineAgora: 1, visitasHoje: 1, totalVisitas: 1 };
+  });
+  const [codigoCupomHoje, setCodigoCupomHoje] = useState<string>(() => {
+    try {
+      const raw = localStorage.getItem(CHAVE_CUPOM_RESGATE);
+      if (raw) {
+        const parsed = JSON.parse(raw) as { data?: string; codigo?: string };
+        if (parsed.data === dataHojeLocal() && parsed.codigo) return parsed.codigo;
+      }
+    } catch {
+      // ignora
+    }
+    return '';
+  });
+  const [resgatandoCupom, setResgatandoCupom] = useState(false);
+  const [participandoSorteio, setParticipandoSorteio] = useState<boolean>(() => {
+    try {
+      const raw = localStorage.getItem(CHAVE_SORTEIO_PARTICIPACAO);
+      if (raw) {
+        const parsed = JSON.parse(raw) as { data?: string; participando?: boolean };
+        return parsed.data === dataHojeLocal() && Boolean(parsed.participando);
+      }
+    } catch {
+      // ignora
+    }
+    return false;
+  });
+  const [enviandoSorteio, setEnviandoSorteio] = useState(false);
+  const [rascunhoAnuncioIA, setRascunhoAnuncioIA] = useState<{
+    titulo: string;
+    texto: string;
+    precoPromocao: string;
+  } | null>(null);
+  const [monetizador, setMonetizador] = useState<MonetizadorPerfil | null>(null);
+  const [comercioLogado, setComercioLogado] = useState<ContaUsuarioSaldo | null>(null);
+  const [topGanhadores, setTopGanhadores] = useState<TopGanhadorItem[]>([]);
+  const [tokenUsuario, setTokenUsuario] = useState<string>('');
+  const [tokenAdm, setTokenAdm] = useState<string>('');
+  const [mensagemSucessoConta, setMensagemSucessoConta] = useState<string>('');
+  const [codigoRefUrl] = useState<string>(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      let ref = (params.get('ref') || '').trim().toUpperCase();
+      if (!ref && window.location.hash.includes('ref=')) {
+        const hashQuery = window.location.hash.split('?')[1] || window.location.hash.replace(/^#/, '');
+        ref = (new URLSearchParams(hashQuery).get('ref') || '').trim().toUpperCase();
+      }
+      if (ref) {
+        sessionStorage.setItem('portal_indaiatuba_ref_v1', ref);
+        return ref;
+      }
+      return (sessionStorage.getItem('portal_indaiatuba_ref_v1') || '').trim().toUpperCase();
+    } catch {
+      return '';
+    }
+  });
+
+  const filaVisualizacoesRef = useRef<Set<string>>(new Set());
+  const timerVisualizacoesRef = useRef<number | null>(null);
+  const tokenUsuarioRef = useRef<string>('');
+  const storiesContainerRef = useRef<HTMLDivElement | null>(null);
+  const storiesPosRef = useRef(0);
+  const arrastandoMouseRef = useRef(false);
+  const inicioMouseXRef = useRef(0);
+  const inicioScrollLeftRef = useRef(0);
+  const moveuArrasteRef = useRef(false);
+  const tocandoRef = useRef(false);
+  const iaEmAndamentoRef = useRef(false);
+
+  useEffect(() => {
+    tokenUsuarioRef.current = tokenUsuario;
+  }, [tokenUsuario]);
+
+  const carregarDadosPortal = useCallback(async () => {
+    try {
+      const res = await fetch('/api/portal');
+      if (!res.ok) return;
+      const remoto = (await res.json()) as PortalData | null;
+      if (remoto && Array.isArray(remoto.publicacoes)) {
+        const normalizado: PortalData = {
+          ...remoto,
+          tempoRealIA:
+            Array.isArray(remoto.tempoRealIA) && remoto.tempoRealIA.length > 0
+              ? remoto.tempoRealIA
+              : DADOS_INICIAIS.tempoRealIA,
+        };
+        setDados(normalizado);
+        localStorage.setItem(CHAVE_CACHE_PORTAL, JSON.stringify(normalizado));
+        if (remoto.visitas) {
+          const v: EstatisticasVisitas = {
+            onlineAgora: Math.max(1, remoto.visitas.onlineAgora || 1),
+            visitasHoje: Math.max(1, remoto.visitas.visitasHoje || 1),
+            totalVisitas: Math.max(1, remoto.visitas.totalVisitas || 1),
+          };
+          setVisitas(v);
+          try {
+            localStorage.setItem(CHAVE_VISITAS_CACHE, JSON.stringify(v));
+          } catch {
+            // ignora
+          }
+        }
+        const meuId = obterOuCriarId(window.localStorage, CHAVE_VISITANTE_ID, 'vis');
+        const hoje = dataHojeLocal();
+        if (Array.isArray(remoto.cupomResgates)) {
+          const meuResgate = remoto.cupomResgates.find(
+            (r) => r.visitanteId === meuId && r.data === hoje
+          );
+          if (meuResgate?.codigo) {
+            setCodigoCupomHoje(meuResgate.codigo);
+          }
+        }
+        if (remoto.sorteioRelampago && Array.isArray(remoto.sorteioRelampago.participantesIds)) {
+          if (remoto.sorteioRelampago.participantesIds.includes(meuId)) {
+            setParticipandoSorteio(true);
+          }
+        }
+        if (Array.isArray(remoto.topGanhadores)) {
+          setTopGanhadores(remoto.topGanhadores);
+        }
+      }
+    } catch {
+      // mantém dados em cache local quando sem rede
+    }
+  }, []);
+
+  useEffect(() => {
+    carregarDadosPortal();
+  }, [carregarDadosPortal]);
+
+  const contaAtiva: ContaUsuarioSaldo | null = monetizador || comercioLogado;
+  const usuarioLogado = Boolean(tokenUsuario && contaAtiva);
+
+  useEffect(() => {
+    try {
+      localStorage.removeItem(CHAVE_MONETIZADOR);
+    } catch {
+      // ignora
+    }
+    let ativo = true;
+    fetch('/api/usuarios/eu', {
+      credentials: 'include',
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then(
+        (
+          payload: {
+            tokenUsuario?: string;
+            tipo?: 'Monetizador' | 'Comercio' | 'Colunista';
+            monetizador?: MonetizadorPerfil;
+            usuario?: ContaUsuarioSaldo;
+            topGanhadores?: TopGanhadorItem[];
+          } | null
+        ) => {
+          if (!ativo || !payload || !payload.tokenUsuario) return;
+          setTokenUsuario(payload.tokenUsuario);
+          if (payload.tipo === 'Monetizador' && payload.monetizador) {
+            setComercioLogado(null);
+            setMonetizador(payload.monetizador);
+          } else if (payload.usuario) {
+            setMonetizador(null);
+            setComercioLogado(payload.usuario);
+          }
+          if (Array.isArray(payload.topGanhadores)) {
+            setTopGanhadores(payload.topGanhadores);
+          }
+        }
+      )
+      .catch(() => {
+        // sem sessão ativa
+      });
+    return () => {
+      ativo = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!contaAtiva?.id || !tokenUsuario) return;
+    let ativo = true;
+    fetch(`/api/monetizadores/${contaAtiva.id}`, {
+      credentials: 'include',
+      headers: { Authorization: `Bearer ${tokenUsuario}` },
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then(
+        (
+          payload: {
+            monetizador?: MonetizadorPerfil;
+            contaSaldo?: ContaUsuarioSaldo;
+            topGanhadores?: TopGanhadorItem[];
+          } | null
+        ) => {
+          if (!ativo || !payload) return;
+          if (payload.monetizador) {
+            setMonetizador(payload.monetizador);
+          } else if (payload.contaSaldo) {
+            setComercioLogado(payload.contaSaldo);
+          }
+          if (Array.isArray(payload.topGanhadores)) {
+            setTopGanhadores(payload.topGanhadores);
+          }
+        }
+      )
+      .catch(() => {
+        // ignora falha momentânea
+      });
+    return () => {
+      ativo = false;
+    };
+  }, [contaAtiva?.id, tokenUsuario]);
+
+  useEffect(() => {
+    let ativo = true;
+    const visitanteId = obterOuCriarId(window.localStorage, CHAVE_VISITANTE_ID, 'vis');
+    const tabId = obterOuCriarId(window.sessionStorage, CHAVE_TAB_ID, 'aba');
+
+    const aplicarVisitas = (dadosVisitas?: EstatisticasVisitas) => {
+      if (!ativo || !dadosVisitas) return;
+      const normalizado: EstatisticasVisitas = {
+        onlineAgora: Math.max(1, dadosVisitas.onlineAgora || 1),
+        visitasHoje: Math.max(0, dadosVisitas.visitasHoje || 0),
+        totalVisitas: Math.max(0, dadosVisitas.totalVisitas || 0),
+      };
+      setVisitas(normalizado);
+      try {
+        localStorage.setItem(CHAVE_VISITAS_CACHE, JSON.stringify(normalizado));
+      } catch {
+        // ignora
+      }
+    };
+
+    fetch('/api/visitas/registrar', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ visitanteId, tabId }),
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((payload: EstatisticasVisitas | null) => {
+        if (payload) aplicarVisitas(payload);
+      })
+      .catch(() => {
+        // mantém cache local se sem rede
+      });
+
+    const enviarBatimento = () => {
+      if (document.visibilityState !== 'visible') return;
+      fetch('/api/visitas/heartbeat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tabId }),
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((payload: EstatisticasVisitas | null) => {
+          if (payload) aplicarVisitas(payload);
+        })
+        .catch(() => {
+          // ignora falha momentânea
+        });
+    };
+
+    const intervaloOnline = window.setInterval(enviarBatimento, 15000);
+    document.addEventListener('visibilitychange', enviarBatimento);
+
+    const aoSair = () => {
+      try {
+        const corpo = new Blob([JSON.stringify({ tabId })], { type: 'application/json' });
+        navigator.sendBeacon('/api/visitas/sair', corpo);
+      } catch {
+        // ignora
+      }
+    };
+    window.addEventListener('pagehide', aoSair);
+
+    return () => {
+      ativo = false;
+      window.clearInterval(intervaloOnline);
+      document.removeEventListener('visibilitychange', enviarBatimento);
+      window.removeEventListener('pagehide', aoSair);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (secaoAtiva !== 'inicio') return;
+    let frameId = 0;
+    let ultimoTempo = performance.now();
+    let rolandoPagina = false;
+    let timerRolagem = 0;
+
+    const aoRolarPagina = () => {
+      rolandoPagina = true;
+      window.clearTimeout(timerRolagem);
+      timerRolagem = window.setTimeout(() => {
+        rolandoPagina = false;
+      }, 180);
+    };
+
+    window.addEventListener('scroll', aoRolarPagina, { passive: true });
+
+    const animar = (agora: number) => {
+      const dt = Math.min(64, agora - ultimoTempo);
+      ultimoTempo = agora;
+      const el = storiesContainerRef.current;
+      if (el && !arrastandoMouseRef.current && !tocandoRef.current && !rolandoPagina) {
+        const bloco = el.scrollWidth / 3;
+        if (bloco > 0) {
+          if (Math.abs(el.scrollLeft - storiesPosRef.current) > 2.5) {
+            storiesPosRef.current = el.scrollLeft;
+          }
+          storiesPosRef.current += (dt * 44) / 1000;
+          if (storiesPosRef.current >= bloco) {
+            storiesPosRef.current -= bloco;
+          }
+          el.scrollLeft = storiesPosRef.current;
+        }
+      }
+      frameId = window.requestAnimationFrame(animar);
+    };
+
+    frameId = window.requestAnimationFrame(animar);
+    return () => {
+      window.cancelAnimationFrame(frameId);
+      window.removeEventListener('scroll', aoRolarPagina);
+      window.clearTimeout(timerRolagem);
+    };
+  }, [secaoAtiva]);
+
+  const persistirDadosLocal = useCallback((novo: PortalData) => {
+    setDados(novo);
+    try {
+      localStorage.setItem(CHAVE_CACHE_PORTAL, JSON.stringify(novo));
+    } catch {
+      // ignora limite de armazenamento
+    }
+  }, []);
+
+  const persistirReacoes = useCallback((novas: ReacoesUsuario) => {
+    setReacoes(novas);
+    try {
+      localStorage.setItem(CHAVE_REACOES, JSON.stringify(novas));
+    } catch {
+      // ignora limite de armazenamento
+    }
+  }, []);
+
+  const marcarHoraSincronizacaoIA = useCallback(() => {
+    const agora = new Intl.DateTimeFormat('pt-BR', {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    }).format(new Date());
+    setUltimaSincronizacaoIA(agora);
+  }, []);
+
+  const atualizarTempoRealIA = useCallback(
+    (atualizacoes: AtualizacaoTempoRealIA[], tempoReal?: EventoTempoReal[]) => {
+      setDados((prev) => {
+        const atualizado: PortalData = {
+          ...prev,
+          tempoRealIA: atualizacoes,
+          tempoReal: tempoReal || prev.tempoReal,
+        };
+        try {
+          localStorage.setItem(CHAVE_CACHE_PORTAL, JSON.stringify(atualizado));
+        } catch {
+          // ignora limite de armazenamento
+        }
+        return atualizado;
+      });
+    },
+    []
+  );
+
+  const buscarTempoRealIA = useCallback(async () => {
+    try {
+      const resp = await fetch('/api/tempo-real-ia');
+      if (!resp.ok) return;
+      const payload = (await resp.json()) as { atualizacoes?: AtualizacaoTempoRealIA[] };
+      if (Array.isArray(payload.atualizacoes)) {
+        atualizarTempoRealIA(payload.atualizacoes);
+        marcarHoraSincronizacaoIA();
+      }
+    } catch {
+      // mantém dados em cache local
+    }
+  }, [atualizarTempoRealIA, marcarHoraSincronizacaoIA]);
+
+  const solicitarAtualizacaoIA = useCallback(
+    async (opcoes?: { assunto?: string; categoria?: string; automatico?: boolean }) => {
+      if (iaEmAndamentoRef.current) return {};
+      iaEmAndamentoRef.current = true;
+      if (opcoes?.automatico) setAtualizandoAutoIA(true);
+
+      try {
+        const resp = await fetch('/api/tempo-real-ia/atualizar', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            assunto: opcoes?.assunto || '',
+            categoria: opcoes?.categoria || undefined,
+            automatico: Boolean(opcoes?.automatico),
+          }),
+        });
+        const payload = (await resp.json()) as {
+          atualizacoes?: AtualizacaoTempoRealIA[];
+          tempoReal?: EventoTempoReal[];
+          erro?: string;
+        };
+        if (!resp.ok) {
+          return { erro: payload.erro || 'Não foi possível gerar a atualização agora.' };
+        }
+        if (Array.isArray(payload.atualizacoes)) {
+          atualizarTempoRealIA(payload.atualizacoes, payload.tempoReal);
+          marcarHoraSincronizacaoIA();
+        }
+        return {};
+      } catch {
+        return { erro: 'Erro de conexão ao atualizar Acontecendo Agora.' };
+      } finally {
+        iaEmAndamentoRef.current = false;
+        setAtualizandoAutoIA(false);
+      }
+    },
+    [atualizarTempoRealIA, marcarHoraSincronizacaoIA]
+  );
+
+  // Sincronização automática contínua em tempo real sem recarregar a página
+  useEffect(() => {
+    marcarHoraSincronizacaoIA();
+
+    const intervaloBusca = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        buscarTempoRealIA();
+      }
+    }, 20000);
+
+    return () => {
+      window.clearInterval(intervaloBusca);
+    };
+  }, [buscarTempoRealIA, marcarHoraSincronizacaoIA]);
+
+  const curtidasSet = useMemo(() => new Set(reacoes.curtidas), [reacoes.curtidas]);
+  const amadasSet = useMemo(() => new Set(reacoes.amadas), [reacoes.amadas]);
+  const apoiadasSet = useMemo(() => new Set(reacoes.apoiadas), [reacoes.apoiadas]);
+
+  const publicacoesVideos = useMemo(
+    () =>
+      dados.publicacoes.filter(
+        (p) =>
+          p.tipo === 'video' ||
+          (p.midiaTipo === 'video' && p.tipo !== 'voz_do_povo' && p.tipo !== 'colunista')
+      ),
+    [dados.publicacoes]
+  );
+
+  const publicacoesColunistas = useMemo(
+    () => dados.publicacoes.filter((p) => p.tipo === 'colunista'),
+    [dados.publicacoes]
+  );
+
+  const publicacoesVozDoPovo = useMemo(
+    () => dados.publicacoes.filter((p) => p.tipo === 'voz_do_povo'),
+    [dados.publicacoes]
+  );
+
+  const storiesComercios = useMemo(() => {
+    const itensComFoto = dados.comercios.filter((c) => Boolean(c.foto));
+    return itensComFoto.slice(0, 8);
+  }, [dados.comercios]);
+
+  const registrarVisualizacao = useCallback((id: string) => {
+    filaVisualizacoesRef.current.add(id);
+    if (timerVisualizacoesRef.current) {
+      window.clearTimeout(timerVisualizacoesRef.current);
+    }
+    timerVisualizacoesRef.current = window.setTimeout(async () => {
+      const ids = Array.from(filaVisualizacoesRef.current);
+      filaVisualizacoesRef.current.clear();
+      if (ids.length === 0) return;
+
+      try {
+        const visitanteId = obterOuCriarId(window.localStorage, CHAVE_VISITANTE_ID, 'vis');
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (tokenUsuarioRef.current) {
+          headers.Authorization = `Bearer ${tokenUsuarioRef.current}`;
+          headers['X-Requested-With'] = 'XMLHttpRequest';
+        }
+        const resp = await fetch('/api/publicacoes/visualizar', {
+          method: 'POST',
+          credentials: 'include',
+          headers,
+          body: JSON.stringify({ ids, visitanteId }),
+        });
+        if (resp.ok) {
+          const payload = (await resp.json()) as {
+            visualizacoes?: Record<string, number>;
+          };
+          if (payload.visualizacoes) {
+            setDados((prev) => {
+              const atualizado: PortalData = {
+                ...prev,
+                publicacoes: prev.publicacoes.map((p) =>
+                  payload.visualizacoes?.[p.id] !== undefined
+                    ? { ...p, visualizacoes: payload.visualizacoes[p.id] }
+                    : p
+                ),
+              };
+              try {
+                localStorage.setItem(CHAVE_CACHE_PORTAL, JSON.stringify(atualizado));
+              } catch {
+                // ignora
+              }
+              return atualizado;
+            });
+          }
+        }
+      } catch {
+        // ignora falha de rede para visualizações
+      }
+    }, 650);
+  }, []);
+
+  const alternarReacao = useCallback(
+    async (id: string, tipo: 'curtir' | 'amei' | 'apoiar') => {
+      const listaAtual =
+        tipo === 'curtir'
+          ? reacoes.curtidas
+          : tipo === 'amei'
+          ? reacoes.amadas
+          : reacoes.apoiadas;
+      const jaMarcada = listaAtual.includes(id);
+      const delta = jaMarcada ? -1 : 1;
+
+      const novaLista = jaMarcada
+        ? listaAtual.filter((item) => item !== id)
+        : [...listaAtual, id];
+
+      const novasReacoes: ReacoesUsuario = {
+        ...reacoes,
+        curtidas: tipo === 'curtir' ? novaLista : reacoes.curtidas,
+        amadas: tipo === 'amei' ? novaLista : reacoes.amadas,
+        apoiadas: tipo === 'apoiar' ? novaLista : reacoes.apoiadas,
+      };
+      persistirReacoes(novasReacoes);
+
+      setDados((prev) => {
+        const atualizado: PortalData = {
+          ...prev,
+          publicacoes: prev.publicacoes.map((p) => {
+            if (p.id !== id) return p;
+            if (tipo === 'curtir') return { ...p, curtidas: Math.max(0, p.curtidas + delta) };
+            if (tipo === 'amei') return { ...p, amei: Math.max(0, p.amei + delta) };
+            return { ...p, apoiar: Math.max(0, p.apoiar + delta) };
+          }),
+        };
+        try {
+          localStorage.setItem(CHAVE_CACHE_PORTAL, JSON.stringify(atualizado));
+        } catch {
+          // ignora
+        }
+        return atualizado;
+      });
+
+      try {
+        await fetch(`/api/publicacoes/${id}/reacao`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ tipo, delta }),
+        });
+      } catch {
+        // mantém atualização local
+      }
+    },
+    [reacoes, persistirReacoes]
+  );
+
+  const enviarComentario = useCallback(
+    async (id: string, autor: string, texto: string) => {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (tokenUsuario) {
+        headers.Authorization = `Bearer ${tokenUsuario}`;
+        headers['X-Requested-With'] = 'XMLHttpRequest';
+      }
+      const resp = await fetch(`/api/publicacoes/${id}/comentar`, {
+        method: 'POST',
+        credentials: 'include',
+        headers,
+        body: JSON.stringify({ autor, texto }),
+      });
+
+      if (!resp.ok) {
+        const err = (await resp.json().catch(() => ({}))) as { erro?: string };
+        throw new Error(err.erro || 'Não foi possível publicar o comentário.');
+      }
+
+      const payload = (await resp.json()) as {
+        comentario: PortalData['publicacoes'][number]['comentarios'][number];
+      };
+
+      const atualizado: PortalData = {
+        ...dados,
+        publicacoes: dados.publicacoes.map((p) =>
+          p.id === id ? { ...p, comentarios: [...p.comentarios, payload.comentario] } : p
+        ),
+      };
+      persistirDadosLocal(atualizado);
+      if (contaAtiva?.id && tokenUsuario) {
+        const jaComentouHoje = monetizador
+          ? monetizador.missoesConcluidasHoje.includes('comentar')
+          : false;
+        if (!jaComentouHoje) {
+          fetch(`/api/monetizadores/${contaAtiva.id}/missao`, {
+            method: 'POST',
+            credentials: 'include',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Requested-With': 'XMLHttpRequest',
+              Authorization: `Bearer ${tokenUsuario}`,
+            },
+            body: JSON.stringify({ missaoId: 'comentar' }),
+          })
+            .then((r) => (r.ok ? r.json() : null))
+            .then(
+              (
+                resPayload: {
+                  monetizador?: MonetizadorPerfil;
+                  contaSaldo?: ContaUsuarioSaldo;
+                  topGanhadores?: TopGanhadorItem[];
+                } | null
+              ) => {
+                if (resPayload?.monetizador) {
+                  setMonetizador(resPayload.monetizador);
+                } else if (resPayload?.contaSaldo) {
+                  setComercioLogado(resPayload.contaSaldo);
+                }
+                if (Array.isArray(resPayload?.topGanhadores)) {
+                  setTopGanhadores(resPayload.topGanhadores);
+                }
+              }
+            )
+            .catch(() => {
+              // ignora
+            });
+        }
+      }
+    },
+    [dados, contaAtiva?.id, monetizador, tokenUsuario, persistirDadosLocal]
+  );
+
+  const salvarComercio = useCallback(
+    async (novo: {
+      nome: string;
+      login: string;
+      whatsapp: string;
+      email: string;
+      senha: string;
+      categoria: CategoriaComercio;
+      endereco: string;
+      bairro: string;
+      descricao: string;
+      foto: string;
+    }) => {
+      const resp = await fetch('/api/comercios', {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+        },
+        body: JSON.stringify(novo),
+      });
+      if (!resp.ok) {
+        const err = (await resp.json().catch(() => ({}))) as { erro?: string };
+        throw new Error(err.erro || 'Erro ao salvar comércio no Supabase.');
+      }
+      const payload = (await resp.json()) as {
+        comercio: Comercio;
+        publicacao: PortalData['publicacoes'][number];
+        tempoRealIA?: AtualizacaoTempoRealIA[];
+        tokenUsuario?: string;
+        usuario?: ContaUsuarioSaldo;
+        topGanhadores?: TopGanhadorItem[];
+      };
+      if (payload.tokenUsuario && payload.usuario) {
+        setTokenUsuario(payload.tokenUsuario);
+        setComercioLogado(payload.usuario);
+        setMonetizador(null);
+      }
+      if (Array.isArray(payload.topGanhadores)) {
+        setTopGanhadores(payload.topGanhadores);
+      }
+
+      persistirDadosLocal({
+        comercios: [payload.comercio, ...dados.comercios],
+        publicacoes: [payload.publicacao, ...dados.publicacoes],
+        tempoReal: [
+          {
+            id: `tr-${Date.now()}`,
+            texto: `${payload.comercio.nome} acabou de se cadastrar em ${payload.comercio.categoria}`,
+            horario: 'Agora',
+          },
+          ...dados.tempoReal,
+        ],
+        tempoRealIA: payload.tempoRealIA || dados.tempoRealIA,
+      });
+    },
+    [dados, persistirDadosLocal]
+  );
+
+  const publicarAnuncio = useCallback(
+    async (anuncio: {
+      comercioId?: string;
+      autorNome: string;
+      categoria: CategoriaComercio;
+      whatsapp: string;
+      titulo: string;
+      texto: string;
+      precoPromocao: string;
+      midiaTipo: 'foto' | 'video';
+      midiaUrl: string;
+    }) => {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (tokenUsuario) {
+        headers.Authorization = `Bearer ${tokenUsuario}`;
+        headers['X-Requested-With'] = 'XMLHttpRequest';
+      }
+      const visitanteId = obterOuCriarId(window.localStorage, CHAVE_VISITANTE_ID, 'vis');
+      const resp = await fetch('/api/publicacoes', {
+        method: 'POST',
+        credentials: 'include',
+        headers,
+        body: JSON.stringify({
+          ...anuncio,
+          visitanteId,
+          tipo: anuncio.midiaTipo === 'video' ? 'video' : 'anuncio',
+        }),
+      });
+      if (!resp.ok) {
+        const err = (await resp.json().catch(() => ({}))) as { erro?: string };
+        throw new Error(err.erro || 'Erro ao publicar anúncio.');
+      }
+      const payload = (await resp.json()) as {
+        publicacao: PortalData['publicacoes'][number];
+        tempoReal: PortalData['tempoReal'];
+        tempoRealIA?: AtualizacaoTempoRealIA[];
+      };
+
+      persistirDadosLocal({
+        ...dados,
+        publicacoes: [payload.publicacao, ...dados.publicacoes],
+        tempoReal: payload.tempoReal || dados.tempoReal,
+        tempoRealIA: payload.tempoRealIA || dados.tempoRealIA,
+      });
+      if (contaAtiva?.id && tokenUsuario) {
+        const jaPostouHoje = monetizador
+          ? monetizador.missoesConcluidasHoje.includes('postar')
+          : false;
+        if (!jaPostouHoje) {
+          fetch(`/api/monetizadores/${contaAtiva.id}/missao`, {
+            method: 'POST',
+            credentials: 'include',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Requested-With': 'XMLHttpRequest',
+              Authorization: `Bearer ${tokenUsuario}`,
+            },
+            body: JSON.stringify({ missaoId: 'postar' }),
+          })
+            .then((r) => (r.ok ? r.json() : null))
+            .then(
+              (
+                resPayload: {
+                  monetizador?: MonetizadorPerfil;
+                  contaSaldo?: ContaUsuarioSaldo;
+                  topGanhadores?: TopGanhadorItem[];
+                } | null
+              ) => {
+                if (resPayload?.monetizador) {
+                  setMonetizador(resPayload.monetizador);
+                } else if (resPayload?.contaSaldo) {
+                  setComercioLogado(resPayload.contaSaldo);
+                }
+                if (Array.isArray(resPayload?.topGanhadores)) {
+                  setTopGanhadores(resPayload.topGanhadores);
+                }
+              }
+            )
+            .catch(() => {
+              // ignora
+            });
+        }
+      }
+    },
+    [dados, contaAtiva?.id, monetizador, tokenUsuario, persistirDadosLocal]
+  );
+
+  const publicarColunista = useCallback(
+    async (col: {
+      autorNome: string;
+      profissao: string;
+      whatsapp: string;
+      titulo: string;
+      texto: string;
+      midiaUrl?: string;
+    }) => {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (tokenUsuario) {
+        headers.Authorization = `Bearer ${tokenUsuario}`;
+        headers['X-Requested-With'] = 'XMLHttpRequest';
+      }
+      const visitanteId = obterOuCriarId(window.localStorage, CHAVE_VISITANTE_ID, 'vis');
+      const resp = await fetch('/api/publicacoes', {
+        method: 'POST',
+        credentials: 'include',
+        headers,
+        body: JSON.stringify({
+          ...col,
+          visitanteId,
+          tipo: 'colunista',
+          categoria: 'Profissionais Liberais',
+          midiaTipo: col.midiaUrl ? 'foto' : 'nenhum',
+        }),
+      });
+      if (!resp.ok) {
+        const err = (await resp.json().catch(() => ({}))) as { erro?: string };
+        throw new Error(err.erro || 'Erro ao publicar coluna.');
+      }
+      const payload = (await resp.json()) as {
+        publicacao: PortalData['publicacoes'][number];
+        tempoReal: PortalData['tempoReal'];
+        tempoRealIA?: AtualizacaoTempoRealIA[];
+      };
+      persistirDadosLocal({
+        ...dados,
+        publicacoes: [payload.publicacao, ...dados.publicacoes],
+        tempoReal: payload.tempoReal || dados.tempoReal,
+        tempoRealIA: payload.tempoRealIA || dados.tempoRealIA,
+      });
+      if (contaAtiva?.id && tokenUsuario) {
+        const jaPostouHoje = monetizador
+          ? monetizador.missoesConcluidasHoje.includes('postar')
+          : false;
+        if (!jaPostouHoje) {
+          fetch(`/api/monetizadores/${contaAtiva.id}/missao`, {
+            method: 'POST',
+            credentials: 'include',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Requested-With': 'XMLHttpRequest',
+              Authorization: `Bearer ${tokenUsuario}`,
+            },
+            body: JSON.stringify({ missaoId: 'postar' }),
+          })
+            .then((r) => (r.ok ? r.json() : null))
+            .then(
+              (
+                resPayload: {
+                  monetizador?: MonetizadorPerfil;
+                  contaSaldo?: ContaUsuarioSaldo;
+                  topGanhadores?: TopGanhadorItem[];
+                } | null
+              ) => {
+                if (resPayload?.monetizador) setMonetizador(resPayload.monetizador);
+                else if (resPayload?.contaSaldo) setComercioLogado(resPayload.contaSaldo);
+                if (Array.isArray(resPayload?.topGanhadores)) {
+                  setTopGanhadores(resPayload.topGanhadores);
+                }
+              }
+            )
+            .catch(() => {
+              // ignora
+            });
+        }
+      }
+    },
+    [dados, contaAtiva?.id, monetizador, tokenUsuario, persistirDadosLocal]
+  );
+
+  const publicarVoz = useCallback(
+    async (voz: {
+      autorNome: string;
+      bairro: string;
+      subtipoVoz: 'Reclamação' | 'Elogio';
+      texto: string;
+      midiaUrl?: string;
+      videoUrl?: string;
+    }) => {
+      const midiaTipo = voz.midiaUrl ? 'foto' : voz.videoUrl ? 'video' : 'nenhum';
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (tokenUsuario) {
+        headers.Authorization = `Bearer ${tokenUsuario}`;
+        headers['X-Requested-With'] = 'XMLHttpRequest';
+      }
+      const visitanteId = obterOuCriarId(window.localStorage, CHAVE_VISITANTE_ID, 'vis');
+      const resp = await fetch('/api/publicacoes', {
+        method: 'POST',
+        credentials: 'include',
+        headers,
+        body: JSON.stringify({
+          ...voz,
+          visitanteId,
+          tipo: 'voz_do_povo',
+          midiaTipo,
+        }),
+      });
+      if (!resp.ok) {
+        const err = (await resp.json().catch(() => ({}))) as { erro?: string };
+        throw new Error(err.erro || 'Erro ao publicar na Voz do Povo.');
+      }
+      const payload = (await resp.json()) as {
+        publicacao: PortalData['publicacoes'][number];
+        tempoReal: PortalData['tempoReal'];
+        tempoRealIA?: AtualizacaoTempoRealIA[];
+      };
+      persistirDadosLocal({
+        ...dados,
+        publicacoes: [payload.publicacao, ...dados.publicacoes],
+        tempoReal: payload.tempoReal || dados.tempoReal,
+        tempoRealIA: payload.tempoRealIA || dados.tempoRealIA,
+      });
+    },
+    [dados, tokenUsuario, persistirDadosLocal]
+  );
+
+  const abrirSecao = (secao: SecaoAtiva) => {
+    setSecaoAtiva(secao);
+    setMensagemSucessoConta('');
+    setMenuTresPontosAberto(false);
+    if (secao === 'meu_saldo' || secao === 'monetizar' || secao === 'cadastro') {
+      void atualizarMonetizadorEmMemoria();
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const cadastrarMonetizador = useCallback(
+    async (formDados: {
+      nome: string;
+      login: string;
+      whatsapp: string;
+      email: string;
+      cidade: string;
+      senha: string;
+      foto?: string;
+      codigoIndicador?: string;
+    }) => {
+      const resp = await fetch('/api/monetizadores/cadastrar', {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+        },
+        body: JSON.stringify(formDados),
+      });
+      const payload = (await resp.json().catch(() => ({}))) as {
+        monetizador?: MonetizadorPerfil;
+        tokenUsuario?: string;
+        topGanhadores?: TopGanhadorItem[];
+        erro?: string;
+      };
+      if (!resp.ok || !payload.monetizador) {
+        throw new Error(payload.erro || 'Não foi possível concluir seu cadastro no Supabase.');
+      }
+      if (payload.tokenUsuario) {
+        setTokenUsuario(payload.tokenUsuario);
+      }
+      setComercioLogado(null);
+      setMonetizador(payload.monetizador);
+      if (Array.isArray(payload.topGanhadores)) {
+        setTopGanhadores(payload.topGanhadores);
+      }
+    },
+    []
+  );
+
+  const entrarUsuario = useCallback(
+    async (credenciais: { loginOuEmail: string; senha: string }) => {
+      const resp = await fetch('/api/usuarios/login', {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+        },
+        body: JSON.stringify(credenciais),
+      });
+      const payload = (await resp.json().catch(() => ({}))) as {
+        tokenUsuario?: string;
+        tipo?: 'Monetizador' | 'Comercio' | 'Colunista';
+        monetizador?: MonetizadorPerfil;
+        comercio?: Comercio;
+        usuario?: ContaUsuarioSaldo;
+        topGanhadores?: TopGanhadorItem[];
+        erro?: string;
+      };
+      if (!resp.ok || !payload.tokenUsuario) {
+        throw new Error(payload.erro || 'Login, e-mail ou senha incorretos.');
+      }
+      setMensagemSucessoConta('');
+      setTokenUsuario(payload.tokenUsuario);
+      if (payload.tipo === 'Monetizador' && payload.monetizador) {
+        setComercioLogado(null);
+        setMonetizador(payload.monetizador);
+        setSecaoAtiva((atual) => (atual === 'cadastro' ? 'monetizar' : atual));
+      } else if (payload.usuario) {
+        setMonetizador(null);
+        setComercioLogado(payload.usuario);
+        setSecaoAtiva((atual) => (atual === 'monetizar' ? 'cadastro' : atual));
+      }
+      if (Array.isArray(payload.topGanhadores)) {
+        setTopGanhadores(payload.topGanhadores);
+      }
+    },
+    []
+  );
+
+  const sairConta = useCallback(() => {
+    setTokenUsuario('');
+    setMonetizador(null);
+    setComercioLogado(null);
+    setMensagemSucessoConta('');
+    try {
+      localStorage.removeItem(CHAVE_MONETIZADOR);
+    } catch {
+      // ignora
+    }
+    fetch('/api/usuarios/logout', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'X-Requested-With': 'XMLHttpRequest' },
+    }).catch(() => {
+      // ignora
+    });
+  }, []);
+
+  const editarCadastroUsuario = useCallback(
+    async (form: {
+      nome: string;
+      whatsapp: string;
+      foto?: string;
+      novaSenha?: string;
+    }) => {
+      if (!tokenUsuario || !contaAtiva) {
+        throw new Error('Faça login para editar seu cadastro.');
+      }
+      const resp = await fetch('/api/usuarios/perfil', {
+        method: 'PUT',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+          Authorization: `Bearer ${tokenUsuario}`,
+        },
+        body: JSON.stringify(form),
+      });
+      const payload = (await resp.json().catch(() => ({}))) as {
+        tipo?: 'Monetizador' | 'Comercio' | 'Colunista';
+        monetizador?: MonetizadorPerfil;
+        usuario?: ContaUsuarioSaldo;
+        comercios?: Comercio[];
+        topGanhadores?: TopGanhadorItem[];
+        mensagem?: string;
+        erro?: string;
+      };
+      if (!resp.ok || (!payload.monetizador && !payload.usuario)) {
+        throw new Error(payload.erro || 'Não foi possível atualizar seu cadastro.');
+      }
+
+      if (payload.monetizador) {
+        setComercioLogado(null);
+        setMonetizador(payload.monetizador);
+      } else if (payload.usuario) {
+        setMonetizador(null);
+        setComercioLogado(payload.usuario);
+      }
+
+      if (Array.isArray(payload.comercios)) {
+        setDados((prev) => {
+          const atualizado: PortalData = { ...prev, comercios: payload.comercios! };
+          try {
+            localStorage.setItem(CHAVE_CACHE_PORTAL, JSON.stringify(atualizado));
+          } catch {
+            // ignora
+          }
+          return atualizado;
+        });
+      }
+
+      if (Array.isArray(payload.topGanhadores)) {
+        setTopGanhadores(payload.topGanhadores);
+      }
+
+      setMensagemSucessoConta(payload.mensagem || 'Cadastro atualizado com sucesso');
+      setSecaoAtiva(payload.monetizador ? 'monetizar' : 'cadastro');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    [tokenUsuario, contaAtiva]
+  );
+
+  const atualizarMonetizadorEmMemoria = useCallback(async () => {
+    if (!contaAtiva?.id || !tokenUsuario) return;
+    try {
+      const resp = await fetch(`/api/monetizadores/${contaAtiva.id}`, {
+        credentials: 'include',
+        headers: { Authorization: `Bearer ${tokenUsuario}` },
+      });
+      if (!resp.ok) return;
+      const payload = (await resp.json()) as {
+        monetizador?: MonetizadorPerfil;
+        contaSaldo?: ContaUsuarioSaldo;
+        topGanhadores?: TopGanhadorItem[];
+      };
+      if (payload.monetizador) {
+        setMonetizador(payload.monetizador);
+      } else if (payload.contaSaldo) {
+        setComercioLogado(payload.contaSaldo);
+      }
+      if (Array.isArray(payload.topGanhadores)) {
+        setTopGanhadores(payload.topGanhadores);
+      }
+    } catch {
+      // ignora
+    }
+  }, [contaAtiva?.id, tokenUsuario]);
+
+  const sacarViaPix = useCallback(
+    async ({ chavePix, valor }: { chavePix: string; valor: number }) => {
+      if (!contaAtiva?.id || !tokenUsuario) {
+        throw new Error('Faça login na sua conta para solicitar saque via Pix.');
+      }
+      const resp = await fetch(`/api/monetizadores/${contaAtiva.id}/sacar-pix`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+          Authorization: `Bearer ${tokenUsuario}`,
+        },
+        body: JSON.stringify({ chavePix, valor }),
+      });
+      const payload = (await resp.json().catch(() => ({}))) as {
+        monetizador?: MonetizadorPerfil;
+        contaSaldo?: ContaUsuarioSaldo;
+        topGanhadores?: TopGanhadorItem[];
+        erro?: string;
+      };
+      if (!resp.ok || (!payload.monetizador && !payload.contaSaldo)) {
+        throw new Error(payload.erro || 'Não foi possível solicitar o saque via Pix.');
+      }
+      if (payload.monetizador) {
+        setMonetizador(payload.monetizador);
+      } else if (payload.contaSaldo) {
+        setComercioLogado(payload.contaSaldo);
+      }
+      if (Array.isArray(payload.topGanhadores)) {
+        setTopGanhadores(payload.topGanhadores);
+      }
+    },
+    [contaAtiva?.id, tokenUsuario]
+  );
+
+  const resgatarCupomDoDia = useCallback(async (comercio: Comercio) => {
+    if (resgatandoCupom) return;
+    setResgatandoCupom(true);
+    try {
+      const visitanteId = obterOuCriarId(window.localStorage, CHAVE_VISITANTE_ID, 'vis');
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (tokenUsuario) headers.Authorization = `Bearer ${tokenUsuario}`;
+      const resp = await fetch('/api/cupom-do-dia/resgatar', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          visitanteId,
+          comercioId: comercio.id,
+          comercioNome: comercio.nome,
+        }),
+      });
+      if (!resp.ok) return;
+      const payload = (await resp.json()) as {
+        resgate?: PortalData['cupomResgates'] extends (infer T)[] | undefined ? T : never;
+      };
+      if (payload.resgate?.codigo) {
+        setCodigoCupomHoje(payload.resgate.codigo);
+        try {
+          localStorage.setItem(
+            CHAVE_CUPOM_RESGATE,
+            JSON.stringify({ data: dataHojeLocal(), codigo: payload.resgate.codigo })
+          );
+        } catch {
+          // ignora
+        }
+        setDados((prev) => ({
+          ...prev,
+          cupomResgates: [
+            payload.resgate!,
+            ...(prev.cupomResgates || []).filter((r) => r.codigo !== payload.resgate!.codigo),
+          ],
+        }));
+        void atualizarMonetizadorEmMemoria();
+      }
+    } finally {
+      setResgatandoCupom(false);
+    }
+  }, [resgatandoCupom, tokenUsuario, atualizarMonetizadorEmMemoria]);
+
+  const participarSorteioRelampago = useCallback(async () => {
+    if (enviandoSorteio) return;
+    setEnviandoSorteio(true);
+    try {
+      const visitanteId = obterOuCriarId(window.localStorage, CHAVE_VISITANTE_ID, 'vis');
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (tokenUsuario) headers.Authorization = `Bearer ${tokenUsuario}`;
+      const resp = await fetch('/api/sorteio-relampago/participar', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ visitanteId }),
+      });
+      if (!resp.ok) return;
+      const payload = (await resp.json()) as {
+        participando?: boolean;
+        sorteioRelampago?: SorteioRelampagoEstado;
+      };
+      if (payload.participando) {
+        setParticipandoSorteio(true);
+        try {
+          localStorage.setItem(
+            CHAVE_SORTEIO_PARTICIPACAO,
+            JSON.stringify({ data: dataHojeLocal(), participando: true })
+          );
+        } catch {
+          // ignora
+        }
+        void atualizarMonetizadorEmMemoria();
+      }
+      if (payload.sorteioRelampago) {
+        setDados((prev) => ({ ...prev, sorteioRelampago: payload.sorteioRelampago }));
+      }
+    } finally {
+      setEnviandoSorteio(false);
+    }
+  }, [enviandoSorteio, tokenUsuario, atualizarMonetizadorEmMemoria]);
+
+  const irParaCupomDoDia = useCallback(() => {
+    setSecaoAtiva('inicio');
+    setMenuTresPontosAberto(false);
+    window.setTimeout(() => {
+      const el = document.getElementById('secao-cupom-do-dia');
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    }, 80);
+  }, []);
+
+  const totalResgatesCupomHoje = useMemo(() => {
+    const hoje = dataHojeLocal();
+    return (dados.cupomResgates || []).filter((r) => r.data === hoje).length;
+  }, [dados.cupomResgates]);
+
+  const sorteioAtual: SorteioRelampagoEstado = useMemo(() => {
+    if (dados.sorteioRelampago) return dados.sorteioRelampago;
+    return {
+      data: dataHojeLocal(),
+      premio: 'Vale-Pizza Família + Refrigerante 2L (Forneria Villa Indaiá)',
+      horario: '21h00',
+      participantesIds: [],
+      totalParticipantes: 0,
+    };
+  }, [dados.sorteioRelampago]);
+
+  const saldoTotalUsuario = useMemo(
+    () =>
+      usuarioLogado
+        ? Number(((contaAtiva?.saldo || 0) + (contaAtiva?.saldoPendente || 0)).toFixed(2))
+        : 0,
+    [usuarioLogado, contaAtiva?.saldo, contaAtiva?.saldoPendente]
+  );
+
+  return (
+    <div className="min-h-screen bg-slate-100 text-slate-900 flex flex-col">
+      {/* TOPO: título Portal Comercial de Indaiatuba grande e centralizado + menu de 3 risquinhos (hambúrguer) no canto superior esquerdo */}
+      <header className="sticky top-0 z-40 bg-white border-b border-slate-200">
+        <div className="relative py-3.5 px-14 sm:py-4 sm:px-16 flex items-center justify-center">
+          <div className="absolute left-2 sm:left-4 top-1/2 -translate-y-1/2">
+            <button
+              type="button"
+              onClick={() => setMenuTresPontosAberto((v) => !v)}
+              className="w-12 h-12 rounded-xl bg-slate-100 hover:bg-emerald-100 border border-slate-300 text-slate-950 flex items-center justify-center cursor-pointer shadow-xs"
+              aria-label="Menu de seções"
+              aria-expanded={menuTresPontosAberto}
+            >
+              <Menu className="w-7 h-7 stroke-[2.5]" />
+            </button>
+
+            {menuTresPontosAberto && (
+              <>
+                <div
+                  className="fixed inset-0 z-40"
+                  onClick={() => setMenuTresPontosAberto(false)}
+                />
+                <div className="absolute left-0 top-13 z-50 w-56 bg-white border border-slate-200 rounded-2xl shadow-xl py-1.5">
+                  <button
+                    type="button"
+                    onClick={() => abrirSecao('inicio')}
+                    className="w-full px-4 py-3 text-left text-base font-bold text-slate-950 hover:bg-emerald-50 flex items-center gap-3 cursor-pointer"
+                  >
+                    <Home className="w-5 h-5 text-emerald-800 shrink-0" />
+                    <span>Início</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => abrirSecao('planos')}
+                    className="w-full px-4 py-3 text-left text-base font-black text-slate-950 bg-gradient-to-r from-amber-300 via-yellow-300 to-amber-400 hover:from-amber-400 hover:to-amber-500 border-y border-amber-500 flex items-center gap-3 cursor-pointer shadow-xs"
+                  >
+                    <Megaphone className="w-5 h-5 text-amber-950 shrink-0" />
+                    <span>Anunciar</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => abrirSecao('cadastro_escolha')}
+                    className="w-full px-4 py-3 text-left text-base font-black text-white bg-gradient-to-r from-emerald-700 via-emerald-600 to-emerald-700 hover:from-emerald-800 hover:to-emerald-800 border-b border-emerald-800 flex items-center gap-3 cursor-pointer shadow-xs"
+                  >
+                    <User className="w-5 h-5 text-white shrink-0" />
+                    <span>Cadastro</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => abrirSecao('videos')}
+                    className="w-full px-4 py-3 text-left text-base font-bold text-slate-950 hover:bg-emerald-50 flex items-center gap-3 cursor-pointer"
+                  >
+                    <Tv className="w-5 h-5 text-emerald-800 shrink-0" />
+                    <span>Vídeos</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => abrirSecao('comercios')}
+                    className="w-full px-4 py-3 text-left text-base font-bold text-slate-950 hover:bg-emerald-50 flex items-center gap-3 cursor-pointer"
+                  >
+                    <Store className="w-5 h-5 text-emerald-800 shrink-0" />
+                    <span>Comércios</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => abrirSecao('colunistas')}
+                    className="w-full px-4 py-3 text-left text-base font-bold text-slate-950 hover:bg-emerald-50 flex items-center gap-3 cursor-pointer"
+                  >
+                    <Users className="w-5 h-5 text-emerald-800 shrink-0" />
+                    <span>Colunistas</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => abrirSecao('voz_do_povo')}
+                    className="w-full px-4 py-3 text-left text-base font-bold text-slate-950 hover:bg-emerald-50 flex items-center gap-3 cursor-pointer"
+                  >
+                    <Bell className="w-5 h-5 text-amber-600 shrink-0" />
+                    <span>Voz do Povo</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => abrirSecao('adm')}
+                    className="w-full px-4 py-2.5 text-left text-xs font-medium text-slate-500 hover:text-slate-800 hover:bg-slate-50 border-t border-slate-100 cursor-pointer"
+                  >
+                    <span>ADM</span>
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+
+          <h1 className="text-[26px] sm:text-4xl md:text-[42px] font-black tracking-tight text-emerald-700 text-center leading-tight font-display drop-shadow-[0_3px_12px_rgba(16,185,129,0.5)]">
+            Portal Comercial de Indaiatuba
+          </h1>
+        </div>
+      </header>
+
+      {/* CONTEÚDO PRINCIPAL */}
+      <main className="flex-1 w-full bg-slate-100 overflow-visible">
+        {secaoAtiva === 'inicio' && (
+          <div className="max-w-4xl mx-auto px-3 pt-3 pb-24 space-y-4 sm:space-y-5">
+            {/* Botão Instalar como App bem visível no topo do Portal */}
+            <BotaoInstalarApp />
+
+            {/* 2. Contador de visitas em 1 linha só: Online agora, Hoje, Total */}
+            <MostradorVisitas visitas={visitas} />
+
+            {/* 3. Botão grande "QUERO MONETIZAR" verde e dourado */}
+            <section aria-label="Quero Monetizar" className="w-full">
+              <button
+                type="button"
+                onClick={() => abrirSecao('monetizar')}
+                className="w-full min-h-[58px] px-5 py-3 rounded-2xl bg-gradient-to-r from-emerald-700 via-emerald-600 to-amber-500 hover:from-emerald-800 hover:to-amber-600 border-2 border-amber-400 text-white text-xl sm:text-2xl font-black tracking-wide shadow-lg flex items-center justify-center gap-2.5 cursor-pointer animate-pulsar-suave"
+              >
+                <Coins className="w-7 h-7 text-amber-200 shrink-0" />
+                <span>QUERO MONETIZAR</span>
+              </button>
+            </section>
+
+            {/* 4. Carrossel de destaques em movimento lateral contínuo, sem o card "Criar Story" */}
+            <section
+              aria-label="Destaques dos comércios"
+              className="w-full rounded-2xl bg-white border border-slate-200 shadow-sm py-3"
+            >
+              <div
+                ref={storiesContainerRef}
+                onTouchStart={() => {
+                  tocandoRef.current = true;
+                  if (storiesContainerRef.current) {
+                    storiesPosRef.current = storiesContainerRef.current.scrollLeft;
+                  }
+                }}
+                onTouchEnd={() => {
+                  tocandoRef.current = false;
+                  if (storiesContainerRef.current) {
+                    storiesPosRef.current = storiesContainerRef.current.scrollLeft;
+                  }
+                }}
+                onMouseDown={(e) => {
+                  const el = storiesContainerRef.current;
+                  if (!el) return;
+                  arrastandoMouseRef.current = true;
+                  moveuArrasteRef.current = false;
+                  inicioMouseXRef.current = e.pageX;
+                  inicioScrollLeftRef.current = el.scrollLeft;
+                }}
+                onMouseMove={(e) => {
+                  const el = storiesContainerRef.current;
+                  if (!arrastandoMouseRef.current || !el) return;
+                  const delta = e.pageX - inicioMouseXRef.current;
+                  if (Math.abs(delta) > 5) moveuArrasteRef.current = true;
+                  el.scrollLeft = inicioScrollLeftRef.current - delta;
+                  storiesPosRef.current = el.scrollLeft;
+                }}
+                onMouseUp={() => {
+                  arrastandoMouseRef.current = false;
+                  if (storiesContainerRef.current) {
+                    storiesPosRef.current = storiesContainerRef.current.scrollLeft;
+                  }
+                }}
+                onMouseLeave={() => {
+                  arrastandoMouseRef.current = false;
+                }}
+                className="flex items-stretch gap-2.5 px-3 overflow-x-auto no-scrollbar touch-auto select-none cursor-grab active:cursor-grabbing"
+              >
+                {[
+                  ...storiesComercios,
+                  ...storiesComercios,
+                  ...storiesComercios,
+                ].map((comercio, idx) => (
+                  <button
+                    key={`story-${comercio.id}-${idx}`}
+                    type="button"
+                    onClick={() => {
+                      if (!moveuArrasteRef.current) {
+                        setComercioModal(comercio);
+                      }
+                      moveuArrasteRef.current = false;
+                    }}
+                    className="w-[106px] h-[176px] rounded-xl overflow-hidden relative shrink-0 cursor-pointer text-left bg-slate-900 shadow-sm"
+                  >
+                    <img
+                      src={comercio.foto}
+                      alt={comercio.nome}
+                      draggable={false}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-black/20" />
+                    <span className="w-9 h-9 rounded-full border-2 border-emerald-400 overflow-hidden absolute top-2 left-2 bg-white">
+                      <img
+                        src={comercio.foto}
+                        alt={comercio.nome}
+                        draggable={false}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                    </span>
+                    <span className="absolute bottom-2.5 left-2.5 right-2.5 text-[13px] sm:text-sm font-extrabold text-white leading-tight drop-shadow">
+                      {comercio.nome}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </section>
+
+            {/* 5. Cupom do Dia com botão Resgatar Cupom pulsando */}
+            <CupomDoDiaCard
+              comercios={dados.comercios}
+              cupomConfig={dados.cupomConfig}
+              visitas={visitas}
+              codigoResgatado={codigoCupomHoje}
+              totalResgatesHoje={totalResgatesCupomHoje}
+              resgatando={resgatandoCupom}
+              onResgatar={resgatarCupomDoDia}
+              onVerComercio={(comercio) => setComercioModal(comercio)}
+            />
+
+            {/* 6. Sorteio Relâmpago com botão Quero Participar */}
+            <SorteioRelampagoCard
+              sorteio={sorteioAtual}
+              visitas={visitas}
+              participando={participandoSorteio}
+              enviando={enviandoSorteio}
+              onParticipar={participarSorteioRelampago}
+            />
+
+            {/* 7. Acontecendo Agora em apenas 1 quadrado, ao clicar abre tudo */}
+            <QuadradoAcontecendoAgora
+              atualizacoes={dados.tempoRealIA || DADOS_INICIAIS.tempoRealIA}
+              onAbrir={() => abrirSecao('acontecendo_agora')}
+            />
+
+            {/* 8. Achados de Indaiatuba em carrossel lateral */}
+            <AchadosIndaiatubaCarousel
+              comercios={dados.comercios}
+              visitas={visitas}
+              onVerComercio={(comercio) => setComercioModal(comercio)}
+            />
+
+            {/* 9. Planos Ouro e Rubi resumidos, com botão Ver Planos */}
+            <PlanosResumoHome
+              planosConfig={dados.planosConfig}
+              onVerPlanos={() => abrirSecao('planos')}
+            />
+
+            {/* 10. Top Ganhadores da Semana em carrossel */}
+            <TopGanhadoresCarousel
+              ganhadores={topGanhadores}
+              onIrMonetizar={() => abrirSecao('monetizar')}
+            />
+          </div>
+        )}
+
+        {secaoAtiva === 'acontecendo_agora' && (
+          <SecaoAcontecendoAgora
+            atualizacoes={dados.tempoRealIA || DADOS_INICIAIS.tempoRealIA}
+            atualizandoAuto={atualizandoAutoIA}
+            ultimaSincronizacao={ultimaSincronizacaoIA}
+            onVoltar={() => abrirSecao('inicio')}
+            onSolicitarAtualizacao={(opcoes) =>
+              solicitarAtualizacaoIA({ ...opcoes, automatico: false })
+            }
+          />
+        )}
+
+        {secaoAtiva === 'videos' && (
+          <SecaoVideos
+            videos={publicacoesVideos}
+            onVoltar={() => abrirSecao('inicio')}
+            onIrAnuncio={() => abrirSecao('anuncio')}
+            curtidasIds={curtidasSet}
+            amadasIds={amadasSet}
+            apoiadasIds={apoiadasSet}
+            onCurtir={(id) => alternarReacao(id, 'curtir')}
+            onAmei={(id) => alternarReacao(id, 'amei')}
+            onApoiar={(id) => alternarReacao(id, 'apoiar')}
+            onComentar={enviarComentario}
+            onVisualizar={registrarVisualizacao}
+            codigoIndicacaoUsuario={usuarioLogado ? contaAtiva?.codigoIndicacao : undefined}
+          />
+        )}
+
+        {secaoAtiva === 'comercios' && (
+          <SecaoComercios
+            comercios={dados.comercios}
+            onVoltar={() => abrirSecao('inicio')}
+            onVerAnuncio={(comercio) => setComercioModal(comercio)}
+            onIrCadastro={() => abrirSecao('cadastro')}
+          />
+        )}
+
+        {secaoAtiva === 'colunistas' && (
+          <SecaoColunistas
+            publicacoes={publicacoesColunistas}
+            onVoltar={() => abrirSecao('inicio')}
+            onPublicarColunista={publicarColunista}
+            curtidasIds={curtidasSet}
+            amadasIds={amadasSet}
+            apoiadasIds={apoiadasSet}
+            onCurtir={(id) => alternarReacao(id, 'curtir')}
+            onAmei={(id) => alternarReacao(id, 'amei')}
+            onApoiar={(id) => alternarReacao(id, 'apoiar')}
+            onComentar={enviarComentario}
+            onVisualizar={registrarVisualizacao}
+            codigoIndicacaoUsuario={usuarioLogado ? contaAtiva?.codigoIndicacao : undefined}
+          />
+        )}
+
+        {secaoAtiva === 'voz_do_povo' && (
+          <SecaoVozDoPovo
+            publicacoes={publicacoesVozDoPovo}
+            onVoltar={() => abrirSecao('inicio')}
+            onPublicarVoz={publicarVoz}
+            curtidasIds={curtidasSet}
+            amadasIds={amadasSet}
+            apoiadasIds={apoiadasSet}
+            onCurtir={(id) => alternarReacao(id, 'curtir')}
+            onAmei={(id) => alternarReacao(id, 'amei')}
+            onApoiar={(id) => alternarReacao(id, 'apoiar')}
+            onComentar={enviarComentario}
+            onVisualizar={registrarVisualizacao}
+            codigoIndicacaoUsuario={usuarioLogado ? contaAtiva?.codigoIndicacao : undefined}
+          />
+        )}
+
+        {secaoAtiva === 'monetizar' && (
+          <SecaoMonetizar
+            monetizador={tokenUsuario ? monetizador : null}
+            topGanhadores={topGanhadores}
+            codigoIndicadorInicial={codigoRefUrl}
+            onVoltar={() => abrirSecao('inicio')}
+            onCadastrar={cadastrarMonetizador}
+            onLogin={entrarUsuario}
+            onIrPostar={() => abrirSecao('anuncio')}
+            onIrComentar={() => abrirSecao('inicio')}
+            onAbrirMeuSaldo={() => abrirSecao('meu_saldo')}
+            onEditarCadastro={() => abrirSecao('editar_cadastro')}
+            mensagemSucessoConta={mensagemSucessoConta}
+            onSairConta={sairConta}
+          />
+        )}
+
+        {secaoAtiva === 'meu_saldo' && (
+          <SecaoMeuSaldo
+            monetizador={usuarioLogado ? contaAtiva : null}
+            temSessaoAtiva={usuarioLogado}
+            onVoltar={() => abrirSecao('inicio')}
+            onIndicarAgora={() => abrirSecao('monetizar')}
+            onIrEntrar={() => abrirSecao('cadastro_escolha')}
+            onSacarPix={sacarViaPix}
+            onSairConta={() => {
+              sairConta();
+              abrirSecao('inicio');
+            }}
+          />
+        )}
+
+        {secaoAtiva === 'planos' && (
+          <SecaoPlanos
+            planosConfig={dados.planosConfig}
+            onVoltar={() => abrirSecao('inicio')}
+            onIrCriarAnuncio={(rascunho) => {
+              setRascunhoAnuncioIA(rascunho || null);
+              abrirSecao('anuncio');
+            }}
+          />
+        )}
+
+        {secaoAtiva === 'cadastro_escolha' && (
+          <SecaoCadastroEscolha
+            onVoltar={() => abrirSecao('inicio')}
+            onEscolherMonetizar={() => abrirSecao('monetizar')}
+            onEscolherComercio={() => abrirSecao('planos')}
+          />
+        )}
+
+        {secaoAtiva === 'cadastro' && (
+          <TelaCadastro
+            onVoltar={() => abrirSecao('inicio')}
+            onSalvarComercio={salvarComercio}
+            onLogin={entrarUsuario}
+            comercioLogado={tokenUsuario ? comercioLogado : null}
+            onAbrirMeuSaldo={() => abrirSecao('meu_saldo')}
+            onEditarCadastro={() => abrirSecao('editar_cadastro')}
+            mensagemSucessoConta={mensagemSucessoConta}
+            onSairConta={sairConta}
+          />
+        )}
+
+        {secaoAtiva === 'editar_cadastro' && usuarioLogado && contaAtiva && (
+          <SecaoEditarCadastro
+            usuario={contaAtiva}
+            onVoltar={() => abrirSecao(monetizador ? 'monetizar' : 'cadastro')}
+            onSalvar={editarCadastroUsuario}
+          />
+        )}
+
+        {secaoAtiva === 'adm' && (
+          <SecaoAdm
+            tokenAdm={tokenAdm}
+            onTokenChange={setTokenAdm}
+            onVoltar={() => abrirSecao('inicio')}
+            onPortalAtualizado={carregarDadosPortal}
+          />
+        )}
+
+        {secaoAtiva === 'anuncio' && (
+          <TelaAnuncio
+            comercios={dados.comercios}
+            rascunhoInicial={rascunhoAnuncioIA}
+            onVoltar={() => {
+              setRascunhoAnuncioIA(null);
+              abrirSecao('inicio');
+            }}
+            onPublicarAnuncio={publicarAnuncio}
+          />
+        )}
+      </main>
+
+      {/* RODAPÉ */}
+      <footer className="bg-white border-t border-slate-200 py-5 pb-24 px-4 text-center text-sm sm:text-base font-semibold text-slate-700">
+        Portal Comercial de Indaiatuba
+      </footer>
+
+      {/* BARRA FIXA DO RODAPÉ: SÓ CONTA QUANDO DESLOGADO; COM CONTA + MEU SALDO QUANDO LOGADO */}
+      <nav
+        aria-label="Rodapé Conta e Meu Saldo"
+        className="fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur border-t-2 border-slate-200 shadow-[0_-4px_16px_rgba(15,23,42,0.08)] px-3 py-2"
+      >
+        <div className="max-w-4xl mx-auto flex items-center justify-center gap-2">
+          <button
+            type="button"
+            onClick={() =>
+              abrirSecao(
+                usuarioLogado
+                  ? monetizador
+                    ? 'monetizar'
+                    : 'cadastro'
+                  : 'cadastro_escolha'
+              )
+            }
+            className={`min-h-[46px] px-4 py-2 rounded-xl border text-sm sm:text-base font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors ${
+              usuarioLogado ? 'shrink-0' : 'w-full sm:w-auto sm:min-w-[240px]'
+            } ${
+              secaoAtiva === 'monetizar' ||
+              secaoAtiva === 'cadastro' ||
+              secaoAtiva === 'cadastro_escolha'
+                ? 'bg-emerald-700 text-white border-emerald-700'
+                : 'bg-slate-100 hover:bg-slate-200 text-slate-950 border-slate-300'
+            }`}
+          >
+            <User className="w-4 h-4 shrink-0" />
+            <span>Conta</span>
+          </button>
+
+          {usuarioLogado && (
+            <button
+              type="button"
+              onClick={() => abrirSecao('meu_saldo')}
+              className={`flex-1 min-h-[46px] px-3.5 py-2 rounded-xl border-2 text-sm sm:text-base font-black inline-flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                secaoAtiva === 'meu_saldo'
+                  ? 'bg-emerald-800 text-white border-amber-400 shadow-sm'
+                  : 'bg-gradient-to-r from-emerald-50 to-amber-50 hover:from-emerald-100 hover:to-amber-100 text-slate-950 border-emerald-600'
+              }`}
+            >
+              <span className="inline-flex items-center gap-1.5">
+                <Wallet
+                  className={`w-4 h-4 shrink-0 ${
+                    secaoAtiva === 'meu_saldo' ? 'text-amber-300' : 'text-emerald-700'
+                  }`}
+                />
+                <span>Meu Saldo</span>
+              </span>
+              <span
+                className={`px-2.5 py-0.5 rounded-lg text-sm sm:text-base font-black tabular-nums ${
+                  secaoAtiva === 'meu_saldo'
+                    ? 'bg-amber-400 text-slate-950'
+                    : 'bg-emerald-700 text-white'
+                }`}
+              >
+                {formatarMoedaBRL(saldoTotalUsuario)}
+              </span>
+            </button>
+          )}
+        </div>
+      </nav>
+
+      {/* Personagem flutuante fixo do Dinho em todas as páginas */}
+      <DinhoChat
+        comercios={dados.comercios}
+        onVerAnuncio={(comercio) => setComercioModal(comercio)}
+        onIrCupomDoDia={irParaCupomDoDia}
+      />
+
+      {/* Modal Ver Anúncio */}
+      <ModalAnuncio comercio={comercioModal} onFechar={() => setComercioModal(null)} />
+    </div>
+  );
+}

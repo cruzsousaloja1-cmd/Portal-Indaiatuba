@@ -1,0 +1,6 @@
+{
+  "name": "Portal Comercial de Indaiatuba",
+  "description": "Portal Comercial de Indaiatuba: comércios locais, vídeos curtos, colunistas, voz do povo, tempo real e assistente Dinho.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

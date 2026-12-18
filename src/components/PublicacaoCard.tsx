@@ -1,0 +1,501 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  Coins,
+  Eye,
+  Globe,
+  Heart,
+  MessageCircle,
+  MoreHorizontal,
+  Music,
+  Phone,
+  Send,
+  Share2,
+  Store,
+  ThumbsUp,
+  X,
+} from 'lucide-react';
+import {
+  calcularPontosPublicacao,
+  formatarWhatsappLink,
+  montarLinkIndicacaoPublico,
+  montarMensagemIndicacao,
+  type Publicacao,
+} from '../types';
+import { VideoReelPlayer } from './VideoReelPlayer';
+
+interface PublicacaoCardProps {
+  publicacao: Publicacao;
+  curtidaPorMim: boolean;
+  amadaPorMim: boolean;
+  apoiadaPorMim?: boolean;
+  onCurtir: (id: string) => void;
+  onAmei: (id: string) => void;
+  onApoiar?: (id: string) => void;
+  onComentar: (id: string, autor: string, texto: string) => Promise<void>;
+  onVisualizar: (id: string) => void;
+  mostrarBotaoApoiar?: boolean;
+  codigoIndicacaoUsuario?: string;
+}
+
+function tempoRelativoPt(iso: string): string {
+  const diffMin = Math.max(1, Math.floor((Date.now() - new Date(iso).getTime()) / 60000));
+  if (diffMin < 60) return `${diffMin} min`;
+  const diffHoras = Math.floor(diffMin / 60);
+  if (diffHoras < 24) return `${diffHoras} h`;
+  const diffDias = Math.floor(diffHoras / 24);
+  return diffDias === 1 ? '1 d' : `${diffDias} d`;
+}
+
+export const PublicacaoCard: React.FC<PublicacaoCardProps> = ({
+  publicacao,
+  curtidaPorMim,
+  amadaPorMim,
+  apoiadaPorMim = false,
+  onCurtir,
+  onAmei,
+  onApoiar,
+  onComentar,
+  onVisualizar,
+  mostrarBotaoApoiar = false,
+  codigoIndicacaoUsuario,
+}) => {
+  const [comentariosAbertos, setComentariosAbertos] = useState(false);
+  const [autorComentario, setAutorComentario] = useState('');
+  const [textoComentario, setTextoComentario] = useState('');
+  const [enviandoComentario, setEnviandoComentario] = useState(false);
+  const [compartilhadoAviso, setCompartilhadoAviso] = useState(false);
+  const [erroImagem, setErroImagem] = useState(false);
+  const [textoExpandido, setTextoExpandido] = useState(false);
+  const [oculta, setOculta] = useState(false);
+  const [menuAberto, setMenuAberto] = useState(false);
+
+  const cardRef = useRef<HTMLElement | null>(null);
+  const visualizouRef = useRef(false);
+
+  useEffect(() => {
+    const el = cardRef.current;
+    if (!el || visualizouRef.current) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting && !visualizouRef.current) {
+          visualizouRef.current = true;
+          onVisualizar(publicacao.id);
+          observer.disconnect();
+        }
+      },
+      { threshold: 0.45 }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [publicacao.id, onVisualizar]);
+
+  if (oculta) return null;
+
+  const temAutorCadastrado = Boolean(publicacao.usuarioId || publicacao.comercioId);
+  const pontosAtuais = temAutorCadastrado
+    ? calcularPontosPublicacao(publicacao.visualizacoes)
+    : 0;
+  const restoVisualizacoes = publicacao.visualizacoes % 100;
+  const faltamVisualizacoes = restoVisualizacoes === 0 ? 100 : 100 - restoVisualizacoes;
+
+  const localTexto = publicacao.bairro
+    ? `${publicacao.bairro}, Indaiatuba`
+    : 'Indaiatuba, SP';
+
+  const textoCompleto = publicacao.titulo
+    ? `${publicacao.titulo} — ${publicacao.texto}`
+    : publicacao.texto;
+  const precisaTruncar = textoCompleto.length > 115 && !textoExpandido;
+  const textoExibido = precisaTruncar ? textoCompleto.slice(0, 112).trimEnd() : textoCompleto;
+
+  const compartilhar = async () => {
+    const linkPublico = montarLinkIndicacaoPublico(codigoIndicacaoUsuario);
+    const texto = codigoIndicacaoUsuario
+      ? montarMensagemIndicacao(codigoIndicacaoUsuario)
+      : `${publicacao.autorNome}: ${publicacao.titulo || publicacao.texto} - ${linkPublico}`;
+    try {
+      if (navigator.share) {
+        await navigator.share({
+          title: `Portal Comercial de Indaiatuba · ${publicacao.autorNome}`,
+          text: texto,
+          url: linkPublico,
+        });
+      } else if (navigator.clipboard) {
+        await navigator.clipboard.writeText(texto);
+      }
+      setCompartilhadoAviso(true);
+      window.setTimeout(() => setCompartilhadoAviso(false), 2200);
+    } catch {
+      try {
+        if (navigator.clipboard) {
+          await navigator.clipboard.writeText(texto);
+        }
+      } catch {
+        // ignora
+      }
+      setCompartilhadoAviso(true);
+      window.setTimeout(() => setCompartilhadoAviso(false), 2200);
+    }
+  };
+
+  const enviarComentario = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!textoComentario.trim() || enviandoComentario) return;
+    setEnviandoComentario(true);
+    try {
+      await onComentar(
+        publicacao.id,
+        autorComentario.trim() || 'Morador de Indaiatuba',
+        textoComentario.trim()
+      );
+      setTextoComentario('');
+    } finally {
+      setEnviandoComentario(false);
+    }
+  };
+
+  return (
+    <article
+      ref={cardRef}
+      className="w-full bg-white border-b-[6px] border-slate-200 rounded-none shadow-none"
+    >
+      {/* Linha 1 e 2: Cabeçalho exato estilo Facebook */}
+      <div className="px-3 pt-3 pb-2 flex items-start justify-between gap-2 relative">
+        <div className="flex items-start gap-3 min-w-0">
+          {/* Foto de perfil redonda com borda azul/vermelha */}
+          <div className="p-[2px] rounded-full bg-gradient-to-tr from-blue-600 via-rose-500 to-amber-500 shrink-0">
+            <div className="w-11 h-11 rounded-full bg-emerald-900 border-2 border-white text-amber-400 font-bold text-base flex items-center justify-center overflow-hidden">
+              {publicacao.midiaTipo === 'foto' && publicacao.midiaUrl && !erroImagem ? (
+                <img
+                  src={publicacao.midiaUrl}
+                  alt={publicacao.autorNome}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                publicacao.autorNome.charAt(0).toUpperCase()
+              )}
+            </div>
+          </div>
+
+          <div className="min-w-0">
+            {/* Linha 1: nome em negrito + "está em" + local em negrito */}
+            <p className="text-base sm:text-[17px] leading-snug text-slate-950 break-words">
+              <strong className="font-extrabold">{publicacao.autorNome}</strong>{' '}
+              <span className="text-slate-700 font-normal">está em</span>{' '}
+              <strong className="font-extrabold">{localTexto}</strong>
+            </p>
+
+            {/* Linha 2: "4 h · ♫ Categoria · ícone de público" em cinza de alto contraste */}
+            <div className="flex flex-wrap items-center gap-1.5 text-[13.5px] sm:text-sm font-medium text-slate-600 mt-0.5">
+              <span>{tempoRelativoPt(publicacao.criadoEm)}</span>
+              <span aria-hidden="true">·</span>
+              <Music className="w-3.5 h-3.5 text-slate-600 inline shrink-0" />
+              <span className="break-words">
+                {publicacao.profissao ||
+                  publicacao.subtipoVoz ||
+                  publicacao.categoria ||
+                  'Comércio de Indaiatuba'}
+              </span>
+              <span aria-hidden="true">·</span>
+              <Globe className="w-4 h-4 text-slate-600 inline shrink-0" aria-label="Público" />
+            </div>
+          </div>
+        </div>
+
+        {/* Direita: os 3 pontinhos ... e o X de fechar */}
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={() => setMenuAberto((m) => !m)}
+            className="w-8 h-8 rounded-full hover:bg-slate-100 text-slate-600 flex items-center justify-center cursor-pointer"
+            aria-label="Mais opções"
+          >
+            <MoreHorizontal className="w-5 h-5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setOculta(true)}
+            className="w-8 h-8 rounded-full hover:bg-slate-100 text-slate-600 flex items-center justify-center cursor-pointer"
+            aria-label="Ocultar publicação"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {menuAberto && (
+          <div className="absolute right-3 top-12 z-20 w-56 bg-white border border-slate-200 rounded-xl shadow-lg py-1.5 text-sm font-bold text-slate-900">
+            {publicacao.whatsapp && (
+              <a
+                href={formatarWhatsappLink(
+                  publicacao.whatsapp,
+                  `Olá! Vi sua publicação no Portal Comercial de Indaiatuba.`
+                )}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center gap-2 px-3.5 py-2.5 hover:bg-slate-50 text-emerald-800"
+              >
+                <Phone className="w-4 h-4" />
+                <span>Chamar no WhatsApp</span>
+              </a>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                compartilhar();
+                setMenuAberto(false);
+              }}
+              className="w-full text-left flex items-center gap-2 px-3.5 py-2.5 hover:bg-slate-50 cursor-pointer"
+            >
+              <Share2 className="w-4 h-4" />
+              <span>Copiar link da publicação</span>
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Linha 3: texto da publicação "... mais" em cinza */}
+      <div className="px-3.5 pb-3 space-y-1.5">
+        <p className="text-base sm:text-[17px] text-slate-950 leading-relaxed whitespace-pre-line break-words">
+          {textoExibido}
+          {precisaTruncar && (
+            <>
+              {' ... '}
+              <button
+                type="button"
+                onClick={() => setTextoExpandido(true)}
+                className="text-slate-700 font-bold hover:underline cursor-pointer"
+              >
+                mais
+              </button>
+            </>
+          )}
+        </p>
+
+        {(publicacao.precoPromocao || publicacao.endereco || publicacao.whatsapp) && (
+          <div className="pt-1 flex flex-wrap items-center justify-between gap-2 text-sm sm:text-[15px]">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              {publicacao.precoPromocao && (
+                <span className="text-emerald-900 font-extrabold tabular-nums">
+                  {publicacao.precoPromocao}
+                </span>
+              )}
+              {publicacao.endereco && (
+                <span className="text-slate-700 font-medium break-words">{publicacao.endereco}</span>
+              )}
+            </div>
+
+            {publicacao.whatsapp && (
+              <a
+                href={formatarWhatsappLink(
+                  publicacao.whatsapp,
+                  `Olá! Vi sua publicação no Portal Comercial de Indaiatuba.`
+                )}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 text-emerald-800 font-extrabold hover:underline whitespace-nowrap"
+              >
+                <Phone className="w-4 h-4" />
+                <span>WhatsApp</span>
+              </a>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Foto / Vídeo da publicação em tela cheia, de borda a borda, sem corte lateral, sem borda arredondada */}
+      {publicacao.midiaTipo === 'foto' && publicacao.midiaUrl && !erroImagem && (
+        <div className="w-full bg-slate-100 rounded-none">
+          <img
+            src={publicacao.midiaUrl}
+            alt={publicacao.titulo || publicacao.autorNome}
+            referrerPolicy="no-referrer"
+            onError={() => setErroImagem(true)}
+            className="w-full max-h-[600px] object-cover block rounded-none"
+          />
+        </div>
+      )}
+      {publicacao.midiaTipo === 'foto' && erroImagem && (
+        <div className="w-full h-56 bg-gradient-to-br from-emerald-900 to-slate-900 flex flex-col items-center justify-center text-white p-6 text-center rounded-none">
+          <Store className="w-8 h-8 text-amber-400 mb-2" />
+          <p className="font-bold text-sm">{publicacao.autorNome}</p>
+        </div>
+      )}
+      {(Boolean(publicacao.videoUrl) || publicacao.midiaTipo === 'video') && (
+        <VideoReelPlayer
+          titulo={publicacao.titulo}
+          autorNome={publicacao.autorNome}
+          midiaUrl={
+            publicacao.videoUrl ||
+            (publicacao.midiaTipo === 'video' ? publicacao.midiaUrl : undefined)
+          }
+          roteiro={publicacao.videoRoteiro}
+        />
+      )}
+
+      {/* Pontuação por alcance da Publicação: 20 pontos a cada 100 visualizações válidas (somente usuários cadastrados) */}
+      <div className="relative overflow-hidden px-3.5 py-2.5 bg-gradient-to-r from-amber-300 via-yellow-200 to-amber-300 border-y-2 border-amber-400 flex flex-wrap items-center justify-between gap-2 text-sm sm:text-[15px]">
+        {pontosAtuais > 0 && (
+          <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
+            <Coins className="w-4 h-4 text-amber-600/80 absolute left-[18%] top-0 animate-moeda-caindo" />
+            <Coins
+              className="w-4 h-4 text-yellow-700/75 absolute left-[52%] top-0 animate-moeda-caindo"
+              style={{ animationDelay: '0.7s' }}
+            />
+            <Coins
+              className="w-4 h-4 text-amber-700/80 absolute right-[15%] top-0 animate-moeda-caindo"
+              style={{ animationDelay: '1.3s' }}
+            />
+          </div>
+        )}
+        <div className="relative flex items-center gap-2 text-slate-950 font-extrabold">
+          <div className="w-8 h-8 rounded-full bg-amber-500 text-white flex items-center justify-center shadow-xs shrink-0">
+            <Coins className="w-5 h-5" />
+          </div>
+          <span>Pontos por alcance:</span>
+          <span className="text-xl sm:text-2xl font-black text-emerald-800 tabular-nums drop-shadow-xs">
+            {pontosAtuais.toLocaleString('pt-BR')} pts
+          </span>
+        </div>
+        <span className="relative text-slate-900 font-bold tabular-nums">
+          {temAutorCadastrado
+            ? `Faltam ${faltamVisualizacoes} visualizações para +20 pontos`
+            : 'Cadastre-se para pontuar com visualizações'}
+        </span>
+      </div>
+
+      {/* Barra de Ações: Curtir (joinha vazio que fica verde), Amei, Comentar, Compartilhar e Visualizações na direita */}
+      <div className="px-2.5 py-1.5 flex items-center justify-between gap-1.5 border-t border-slate-100">
+        <div className="flex items-center flex-wrap gap-1">
+          <button
+            type="button"
+            onClick={() => onCurtir(publicacao.id)}
+            className={`min-h-[46px] px-2.5 sm:px-3 inline-flex items-center gap-1.5 text-sm sm:text-[15px] font-bold transition-colors cursor-pointer ${
+              curtidaPorMim ? 'text-emerald-700' : 'text-slate-800 hover:bg-slate-50'
+            }`}
+          >
+            <ThumbsUp
+              className={`w-[18px] h-[18px] transition-colors ${
+                curtidaPorMim ? 'text-emerald-600 fill-emerald-600' : 'text-slate-700'
+              }`}
+            />
+            <span>Curtir</span>
+            <span className="tabular-nums text-sm">({publicacao.curtidas})</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onAmei(publicacao.id)}
+            className={`min-h-[46px] px-2.5 sm:px-3 inline-flex items-center gap-1.5 text-sm sm:text-[15px] font-bold transition-colors cursor-pointer ${
+              amadaPorMim ? 'text-rose-700' : 'text-slate-800 hover:bg-slate-50'
+            }`}
+          >
+            <Heart
+              className={`w-[18px] h-[18px] transition-colors ${
+                amadaPorMim ? 'text-rose-600 fill-rose-600' : 'text-slate-700'
+              }`}
+            />
+            <span>Amei</span>
+            <span className="tabular-nums text-sm">({publicacao.amei})</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setComentariosAbertos((a) => !a)}
+            className="min-h-[46px] px-2.5 sm:px-3 inline-flex items-center gap-1.5 text-sm sm:text-[15px] font-bold text-slate-800 hover:bg-slate-50 transition-colors cursor-pointer"
+          >
+            <MessageCircle className="w-[18px] h-[18px] text-slate-700" />
+            <span>Comentar</span>
+            <span className="tabular-nums text-sm">({publicacao.comentarios.length})</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={compartilhar}
+            className="min-h-[46px] px-2.5 sm:px-3 inline-flex items-center gap-1.5 text-sm sm:text-[15px] font-bold text-slate-800 hover:bg-slate-50 transition-colors cursor-pointer"
+          >
+            <Share2 className="w-[18px] h-[18px] text-slate-700" />
+            <span>{compartilhadoAviso ? 'Copiado!' : 'Compartilhar'}</span>
+          </button>
+
+          {mostrarBotaoApoiar && onApoiar && (
+            <button
+              type="button"
+              onClick={() => onApoiar(publicacao.id)}
+              className={`min-h-[44px] px-3.5 rounded-lg inline-flex items-center gap-1.5 text-sm sm:text-[15px] font-extrabold transition-colors cursor-pointer ${
+                apoiadaPorMim
+                  ? 'bg-amber-500 text-slate-950'
+                  : 'bg-amber-100 text-amber-950 hover:bg-amber-200'
+              }`}
+            >
+              <span>Apoiar</span>
+              <span className="tabular-nums">({publicacao.apoiar})</span>
+            </button>
+          )}
+        </div>
+
+        <div
+          className="px-2 py-1.5 inline-flex items-center gap-1.5 text-sm sm:text-[15px] font-bold text-slate-700 shrink-0 tabular-nums"
+          title="Total de visualizações"
+        >
+          <Eye className="w-[18px] h-[18px] text-slate-600" />
+          <span>{publicacao.visualizacoes.toLocaleString('pt-BR')}</span>
+        </div>
+      </div>
+
+      {/* Área de Comentários */}
+      {comentariosAbertos && (
+        <div className="px-3.5 py-3.5 bg-slate-50 border-t border-slate-200 space-y-3">
+          {publicacao.comentarios.length === 0 ? (
+            <p className="text-sm font-medium text-slate-700">
+              Nenhum comentário ainda. Seja o primeiro a comentar!
+            </p>
+          ) : (
+            <div className="space-y-2.5">
+              {publicacao.comentarios.map((c) => (
+                <div key={c.id} className="bg-white border border-slate-200 rounded-xl px-3.5 py-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-extrabold text-slate-950">{c.autor}</span>
+                    <span className="text-xs sm:text-sm font-medium text-slate-600">
+                      {tempoRelativoPt(c.criadoEm)}
+                    </span>
+                  </div>
+                  <p className="text-sm sm:text-base text-slate-800 mt-1">{c.texto}</p>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <form onSubmit={enviarComentario} className="space-y-2">
+            <div className="flex flex-col sm:flex-row gap-2">
+              <input
+                type="text"
+                value={autorComentario}
+                onChange={(e) => setAutorComentario(e.target.value)}
+                placeholder="Seu nome (opcional)"
+                className="sm:w-48 min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-sm sm:text-base text-slate-950 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-700"
+              />
+              <div className="flex-1 flex gap-2">
+                <input
+                  type="text"
+                  value={textoComentario}
+                  onChange={(e) => setTextoComentario(e.target.value)}
+                  placeholder="Escreva um comentário..."
+                  className="flex-1 min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-sm sm:text-base text-slate-950 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-700"
+                />
+                <button
+                  type="submit"
+                  disabled={enviandoComentario || !textoComentario.trim()}
+                  className="min-h-[44px] px-4 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-sm sm:text-base font-bold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer shrink-0"
+                >
+                  <Send className="w-4 h-4" />
+                  <span>Enviar</span>
+                </button>
+              </div>
+            </div>
+          </form>
+        </div>
+      )}
+    </article>
+  );
+};

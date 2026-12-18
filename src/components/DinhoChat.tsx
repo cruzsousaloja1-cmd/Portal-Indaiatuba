@@ -1,0 +1,466 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { Phone, Send, Store, X } from 'lucide-react';
+import { formatarWhatsappLink, type Comercio } from '../types';
+
+interface MensagemDinho {
+  id: string;
+  papel: 'usuario' | 'dinho';
+  texto: string;
+  comercios?: Comercio[];
+}
+
+interface DinhoChatProps {
+  comercios: Comercio[];
+  onVerAnuncio: (comercio: Comercio) => void;
+  onIrCupomDoDia: () => void;
+}
+
+const PersonagemDinho: React.FC<{ tamanho?: 'flutuante' | 'avatar' }> = ({
+  tamanho = 'flutuante',
+}) => {
+  if (tamanho === 'avatar') {
+    return (
+      <svg
+        viewBox="0 0 64 64"
+        className="w-8 h-8 shrink-0"
+        aria-hidden="true"
+      >
+        <circle cx="32" cy="32" r="30" fill="#10b981" />
+        {/* Corpo roupa verde */}
+        <path d="M14 58 C14 44, 50 44, 50 58 Z" fill="#065f46" />
+        <path d="M25 45 L32 52 L39 45" fill="#ecfdf5" />
+        {/* Pescoço e Cabeça */}
+        <rect x="27" y="38" width="10" height="8" rx="4" fill="#f6c7a3" />
+        <circle cx="32" cy="26" r="14" fill="#fbd3b3" />
+        {/* Orelhas */}
+        <circle cx="18" cy="27" r="3" fill="#f6c7a3" />
+        <circle cx="46" cy="27" r="3" fill="#f6c7a3" />
+        {/* Cabelo */}
+        <path
+          d="M18 24 C18 13, 46 12, 46 24 C42 18, 34 18, 28 20 C24 21, 20 22, 18 24 Z"
+          fill="#4a2e1b"
+        />
+        {/* Olhos e sorriso */}
+        <circle cx="27" cy="26" r="2.1" fill="#1e293b" />
+        <circle cx="37" cy="26" r="2.1" fill="#1e293b" />
+        <circle cx="27.6" cy="25.3" r="0.7" fill="#ffffff" />
+        <circle cx="37.6" cy="25.3" r="0.7" fill="#ffffff" />
+        <circle cx="23.5" cy="29.5" r="2" fill="#f9a8d4" opacity="0.55" />
+        <circle cx="40.5" cy="29.5" r="2" fill="#f9a8d4" opacity="0.55" />
+        <path
+          d="M26.5 31 Q32 36.5 37.5 31"
+          fill="none"
+          stroke="#7c2d12"
+          strokeWidth="2.2"
+          strokeLinecap="round"
+        />
+      </svg>
+    );
+  }
+
+  return (
+    <svg
+      viewBox="0 0 96 108"
+      className="w-[22px] h-[25px] sm:w-[26px] sm:h-[30px] drop-shadow-[0_2px_5px_rgba(6,78,59,0.35)]"
+      aria-hidden="true"
+    >
+      {/* Sombra no chão */}
+      <ellipse cx="48" cy="102" rx="22" ry="4" fill="#064e3b" opacity="0.22" />
+
+      {/* Braço esquerdo acenando */}
+      <path
+        d="M24 64 C14 58, 12 48, 15 41"
+        fill="none"
+        stroke="#059669"
+        strokeWidth="9.5"
+        strokeLinecap="round"
+      />
+      <circle cx="15" cy="39" r="5" fill="#fbd3b3" />
+
+      {/* Braço direito */}
+      <path
+        d="M72 64 C78 72, 77 81, 73 84"
+        fill="none"
+        stroke="#059669"
+        strokeWidth="9.5"
+        strokeLinecap="round"
+      />
+      <circle cx="72" cy="85" r="4.8" fill="#fbd3b3" />
+
+      {/* Calça / Base verde escura */}
+      <rect x="33" y="84" width="12" height="15" rx="5.5" fill="#064e3b" />
+      <rect x="51" y="84" width="12" height="15" rx="5.5" fill="#064e3b" />
+      {/* Sapatos */}
+      <ellipse cx="38" cy="98" rx="7.5" ry="4" fill="#0f172a" />
+      <ellipse cx="58" cy="98" rx="7.5" ry="4" fill="#0f172a" />
+
+      {/* Camisa / Roupa verde simpática */}
+      <path
+        d="M24 64 C24 54, 72 54, 72 64 L70 87 C70 90, 67 92, 63 92 L33 92 C29 92, 26 90, 26 87 Z"
+        fill="#059669"
+      />
+      {/* Detalhe da gola e camiseta */}
+      <path d="M36 56 L48 66 L60 56" fill="#ecfdf5" stroke="#047857" strokeWidth="1.5" />
+      <circle cx="57" cy="70" r="2.8" fill="#34d399" opacity="0.8" />
+
+      {/* Pescoço */}
+      <rect x="42" y="48" width="12" height="10" rx="4" fill="#f6c7a3" />
+
+      {/* Orelhas */}
+      <circle cx="26" cy="33" r="4.5" fill="#f6c7a3" />
+      <circle cx="70" cy="33" r="4.5" fill="#f6c7a3" />
+
+      {/* Cabeça */}
+      <circle cx="48" cy="31" r="21" fill="#fbd3b3" />
+
+      {/* Cabelo simpático */}
+      <path
+        d="M26 28 C26 11, 70 10, 70 28 C64 20, 56 18, 46 20 C37 22, 31 24, 26 28 Z"
+        fill="#4a2e1b"
+      />
+      <path
+        d="M36 14 C44 9, 58 10, 64 17"
+        fill="none"
+        stroke="#6b442a"
+        strokeWidth="2.5"
+        strokeLinecap="round"
+      />
+
+      {/* Sobrancelhas alegres */}
+      <path
+        d="M35 24 Q39 21.5 43 24"
+        fill="none"
+        stroke="#4a2e1b"
+        strokeWidth="2"
+        strokeLinecap="round"
+      />
+      <path
+        d="M53 24 Q57 21.5 61 24"
+        fill="none"
+        stroke="#4a2e1b"
+        strokeWidth="2"
+        strokeLinecap="round"
+      />
+
+      {/* Olhos brilhantes */}
+      <circle cx="39" cy="29.5" r="2.9" fill="#1e293b" />
+      <circle cx="57" cy="29.5" r="2.9" fill="#1e293b" />
+      <circle cx="39.9" cy="28.4" r="1" fill="#ffffff" />
+      <circle cx="57.9" cy="28.4" r="1" fill="#ffffff" />
+
+      {/* Bochechas rosadas */}
+      <ellipse cx="33.5" cy="35" rx="3.4" ry="2.1" fill="#fb7185" opacity="0.45" />
+      <ellipse cx="62.5" cy="35" rx="3.4" ry="2.1" fill="#fb7185" opacity="0.45" />
+
+      {/* Grande sorriso feliz */}
+      <path
+        d="M38.5 36.5 Q48 45.5 57.5 36.5 Z"
+        fill="#ffffff"
+        stroke="#9a3412"
+        strokeWidth="1.6"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+};
+
+export const DinhoChat: React.FC<DinhoChatProps> = ({
+  comercios,
+  onVerAnuncio,
+  onIrCupomDoDia,
+}) => {
+  const [aberto, setAberto] = useState(false);
+  const [mostrarBalaoPromo, setMostrarBalaoPromo] = useState(true);
+  const [mostrarPromoNoChat, setMostrarPromoNoChat] = useState(false);
+  const [mensagens, setMensagens] = useState<MensagemDinho[]>([
+    {
+      id: 'dinho-inicial',
+      papel: 'dinho',
+      texto:
+        'Olá! Eu sou o Dinho, seu guia no Portal Comercial de Indaiatuba. Pergunte o que você procura que eu encontro para você.',
+    },
+  ]);
+  const [pergunta, setPergunta] = useState('');
+  const [carregando, setCarregando] = useState(false);
+  const [erro, setErro] = useState('');
+  const listaMensagensRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setMostrarBalaoPromo(false);
+    }, 5000);
+
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (aberto && listaMensagensRef.current) {
+      listaMensagensRef.current.scrollTop = listaMensagensRef.current.scrollHeight;
+    }
+  }, [aberto, mensagens, carregando]);
+
+  const enviarPergunta = async () => {
+    const conteudo = pergunta.trim();
+    if (!conteudo || carregando) return;
+
+    const msgUsuario: MensagemDinho = {
+      id: `u-${Date.now()}`,
+      papel: 'usuario',
+      texto: conteudo,
+    };
+
+    const historicoAtual = [...mensagens, msgUsuario];
+    setMensagens(historicoAtual);
+    setPergunta('');
+    setErro('');
+    setCarregando(true);
+
+    try {
+      const resp = await fetch('/api/dinho/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          pergunta: conteudo,
+          historico: historicoAtual.slice(-6).map((m) => ({
+            papel: m.papel,
+            texto: m.texto,
+          })),
+        }),
+      });
+
+      const dados = (await resp.json()) as {
+        resposta?: string;
+        comerciosIds?: string[];
+        erro?: string;
+      };
+
+      if (!resp.ok) {
+        throw new Error(dados.erro || 'Erro ao conversar com o Dinho.');
+      }
+
+      const recomendados = (dados.comerciosIds || [])
+        .map((id) => comercios.find((c) => c.id === id))
+        .filter((c): c is Comercio => Boolean(c));
+
+      setMensagens((prev) => [
+        ...prev,
+        {
+          id: `d-${Date.now()}`,
+          papel: 'dinho',
+          texto: dados.resposta || 'Encontrei estas opções em Indaiatuba para você.',
+          comercios: recomendados,
+        },
+      ]);
+    } catch (e) {
+      setErro(
+        e instanceof Error
+          ? e.message
+          : 'Não foi possível falar com o Dinho agora. Tente novamente.'
+      );
+    } finally {
+      setCarregando(false);
+    }
+  };
+
+  return (
+    <div
+      className="fixed bottom-[90px] right-2 sm:right-3 z-50 flex flex-col items-end pointer-events-none"
+      aria-label="Chat flutuante do Dinho"
+    >
+      {aberto && (
+        <div className="pointer-events-auto mb-2 w-[calc(100vw-1.5rem)] sm:w-[370px] max-h-[min(70vh,calc(100vh-140px))] bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col">
+          <div className="px-4 py-3 bg-emerald-800 text-white flex items-center justify-between gap-2 shrink-0">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <PersonagemDinho tamanho="avatar" />
+              <span className="text-base font-extrabold tracking-tight truncate">Dinho</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setAberto(false)}
+              className="w-9 h-9 rounded-full hover:bg-white/15 text-white flex items-center justify-center cursor-pointer shrink-0"
+              aria-label="Fechar chat do Dinho"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+
+          <div
+            ref={listaMensagensRef}
+            className="flex-1 min-h-[180px] max-h-[340px] overflow-y-auto p-3.5 space-y-3 bg-slate-50"
+          >
+            {mensagens.map((msg) => (
+              <div
+                key={msg.id}
+                className={`flex flex-col ${
+                  msg.papel === 'usuario' ? 'items-end' : 'items-start'
+                }`}
+              >
+                <div
+                  className={`max-w-[88%] rounded-2xl px-3.5 py-2.5 text-sm sm:text-[15px] leading-relaxed ${
+                    msg.papel === 'usuario'
+                      ? 'bg-emerald-800 text-white rounded-br-sm font-medium'
+                      : 'bg-white text-slate-950 border border-slate-200 rounded-bl-sm font-medium shadow-xs'
+                  }`}
+                >
+                  {msg.texto}
+                </div>
+
+                {msg.comercios && msg.comercios.length > 0 && (
+                  <div className="mt-2 space-y-2 w-full">
+                    {msg.comercios.map((c) => (
+                      <div
+                        key={c.id}
+                        className="flex flex-col gap-2 p-3 rounded-xl border border-slate-200 bg-white"
+                      >
+                        <div className="min-w-0 space-y-0.5">
+                          <p className="text-xs text-emerald-800 font-bold">
+                            {c.categoria} · {c.bairro}
+                          </p>
+                          <p className="text-sm font-extrabold text-slate-950 break-words">
+                            {c.nome}
+                          </p>
+                          <p className="text-xs text-slate-700 break-words">{c.endereco}</p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <a
+                            href={formatarWhatsappLink(
+                              c.whatsapp,
+                              `Olá! Encontrei ${c.nome} com o Dinho no Portal Comercial de Indaiatuba.`
+                            )}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="flex-1 min-h-[40px] inline-flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold"
+                          >
+                            <Phone className="w-3.5 h-3.5" />
+                            <span>WhatsApp</span>
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() => onVerAnuncio(c)}
+                            className="flex-1 min-h-[40px] inline-flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer"
+                          >
+                            <Store className="w-3.5 h-3.5" />
+                            <span>Ver Anúncio</span>
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ))}
+
+            {mostrarPromoNoChat && (
+              <div className="flex flex-col items-start">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAberto(false);
+                    setMostrarPromoNoChat(false);
+                    onIrCupomDoDia();
+                  }}
+                  className="max-w-[92%] rounded-2xl rounded-bl-sm px-3.5 py-2.5 text-left text-sm font-black bg-amber-300 hover:bg-amber-400 text-slate-950 border-2 border-amber-500 shadow-sm cursor-pointer transition-colors"
+                >
+                  Hoje tem 3 promoções perto de você, quer ver?
+                </button>
+              </div>
+            )}
+
+            {carregando && (
+              <div className="text-xs sm:text-sm font-bold text-emerald-900 py-1">
+                Dinho está buscando...
+              </div>
+            )}
+
+            {erro && (
+              <div className="text-xs sm:text-sm font-semibold text-red-800 bg-red-50 border border-red-200 rounded-xl px-3 py-2">
+                {erro}
+              </div>
+            )}
+          </div>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              enviarPergunta();
+            }}
+            className="p-2.5 bg-white border-t border-slate-200 flex items-center gap-2 shrink-0"
+          >
+            <input
+              type="text"
+              value={pergunta}
+              onChange={(e) => setPergunta(e.target.value)}
+              placeholder="Digite sua dúvida para o Dinho..."
+              className="flex-1 min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-sm sm:text-base text-slate-950 placeholder:text-slate-500 focus:outline-none focus:border-emerald-700"
+            />
+            <button
+              type="submit"
+              disabled={carregando || !pergunta.trim()}
+              aria-label="Enviar mensagem para o Dinho"
+              className="w-11 h-11 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white inline-flex items-center justify-center transition-colors disabled:opacity-50 cursor-pointer shrink-0"
+            >
+              <Send className="w-4 h-4" />
+            </button>
+          </form>
+        </div>
+      )}
+
+      <div className="pointer-events-auto flex items-center gap-1">
+        {!aberto && (
+          <button
+            type="button"
+            onClick={() => {
+              if (mostrarBalaoPromo) {
+                setMostrarBalaoPromo(false);
+                onIrCupomDoDia();
+              } else {
+                setAberto(true);
+                setMostrarPromoNoChat(true);
+              }
+            }}
+            className={`relative text-[11px] sm:text-xs font-black px-2 py-1 rounded-xl shadow-md border-2 transition-colors cursor-pointer max-w-[165px] sm:max-w-none text-left ${
+              mostrarBalaoPromo
+                ? 'bg-amber-300 text-slate-950 border-amber-500 hover:bg-amber-400 leading-tight'
+                : 'bg-white text-slate-950 border-emerald-600 hover:bg-emerald-50 whitespace-nowrap'
+            }`}
+          >
+            <span>
+              {mostrarBalaoPromo
+                ? 'Hoje tem 3 promoções perto de você, quer ver?'
+                : 'Tem alguma dúvida?'}
+            </span>
+            <span
+              aria-hidden="true"
+              className={`absolute -right-1.5 top-1/2 -translate-y-1/2 w-2 h-2 border-r-2 border-t-2 rotate-45 ${
+                mostrarBalaoPromo
+                  ? 'bg-amber-300 border-amber-500'
+                  : 'bg-white border-emerald-600'
+              }`}
+            />
+          </button>
+        )}
+
+        <button
+          type="button"
+          onClick={() => {
+            setMostrarBalaoPromo(false);
+            setAberto((v) => {
+              const proximo = !v;
+              if (proximo) setMostrarPromoNoChat(true);
+              return proximo;
+            });
+          }}
+          aria-label={aberto ? 'Fechar chat do Dinho' : 'Abrir chat do Dinho'}
+          aria-expanded={aberto}
+          className={`transition-transform hover:scale-105 active:scale-95 cursor-pointer shrink-0 bg-transparent border-0 p-0 focus:outline-none ${
+            aberto ? '' : 'animate-pulinho-dinho'
+          }`}
+        >
+          <PersonagemDinho tamanho="flutuante" />
+        </button>
+      </div>
+    </div>
+  );
+};

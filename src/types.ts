@@ -1,0 +1,316 @@
+export const CATEGORIAS_COMERCIO = [
+  'Restaurantes',
+  'Lanchonetes',
+  'Pizzarias',
+  'Lanches',
+  'Marmitas',
+  'Salões de Beleza',
+  'Barbearias',
+  'Oficinas',
+  'Lojas',
+  'Serviços',
+  'Profissionais Liberais',
+] as const;
+
+export type CategoriaComercio = (typeof CATEGORIAS_COMERCIO)[number];
+
+export const CATEGORIAS_TEMPO_REAL_IA = [
+  'Comércios',
+  'Promoções',
+  'Trânsito',
+  'Clima',
+  'Eventos',
+  'Vagas',
+  'Saúde',
+  'Segurança',
+  'Esportes',
+  'Voz do Povo',
+] as const;
+
+export type CategoriaTempoRealIA = (typeof CATEGORIAS_TEMPO_REAL_IA)[number];
+
+export interface AtualizacaoTempoRealIA {
+  id: string;
+  hora: string;
+  categoria: CategoriaTempoRealIA;
+  titulo: string;
+  texto: string;
+  criadoEm: string;
+}
+
+export type SecaoAtiva =
+  | 'inicio'
+  | 'monetizar'
+  | 'planos'
+  | 'acontecendo_agora'
+  | 'videos'
+  | 'comercios'
+  | 'colunistas'
+  | 'voz_do_povo'
+  | 'anuncio'
+  | 'cadastro'
+  | 'cadastro_escolha'
+  | 'meu_saldo'
+  | 'editar_cadastro'
+  | 'adm';
+
+export type TipoPublicacao =
+  | 'comercio'
+  | 'anuncio'
+  | 'video'
+  | 'colunista'
+  | 'voz_do_povo';
+
+export interface Comercio {
+  id: string;
+  nome: string;
+  whatsapp: string;
+  categoria: CategoriaComercio;
+  endereco: string;
+  bairro: string;
+  descricao: string;
+  foto: string;
+  lat: number;
+  lng: number;
+  anuncioTitulo?: string;
+  anuncioTexto?: string;
+  anuncioPreco?: string;
+  statusAprovacao?: 'pendente' | 'aprovado' | 'rejeitado';
+  criadoEm: string;
+}
+
+export interface Comentario {
+  id: string;
+  autor: string;
+  texto: string;
+  criadoEm: string;
+}
+
+export interface Publicacao {
+  id: string;
+  tipo: TipoPublicacao;
+  usuarioId?: string;
+  comercioId?: string;
+  autorNome: string;
+  categoria?: string;
+  profissao?: string;
+  bairro?: string;
+  subtipoVoz?: 'Reclamação' | 'Elogio';
+  whatsapp?: string;
+  endereco?: string;
+  titulo?: string;
+  texto: string;
+  precoPromocao?: string;
+  midiaTipo: 'foto' | 'video' | 'nenhum';
+  midiaUrl?: string;
+  videoUrl?: string;
+  videoRoteiro?: string[];
+  curtidas: number;
+  amei: number;
+  apoiar: number;
+  visualizacoes: number;
+  blocos100ViewsCreditados?: number;
+  comentarios: Comentario[];
+  criadoEm: string;
+}
+
+export interface EventoTempoReal {
+  id: string;
+  texto: string;
+  horario: string;
+}
+
+export interface EstatisticasVisitas {
+  onlineAgora: number;
+  visitasHoje: number;
+  totalVisitas: number;
+  dataHoje?: string;
+  visitantesHojeIds?: string[];
+}
+
+export interface CupomResgate {
+  codigo: string;
+  visitanteId: string;
+  comercioId: string;
+  comercioNome: string;
+  data: string;
+  criadoEm: string;
+}
+
+export interface SorteioRelampagoEstado {
+  data: string;
+  premio: string;
+  horario: string;
+  participantesIds: string[];
+  totalParticipantes: number;
+  ganhadorCodigo?: string;
+  sorteadoEm?: string;
+}
+
+export interface CupomDoDiaConfig {
+  comercioId: string;
+  titulo?: string;
+  precoAntigo?: string;
+  precoNovo?: string;
+}
+
+export interface PlanoConfigItem {
+  id: 'ouro' | 'rubi';
+  nome: string;
+  duracao: string;
+  parcelado: string;
+  valorPix: string;
+  ativo: boolean;
+}
+
+export interface PedidoPlano {
+  id: string;
+  plano: string;
+  formaPagamento: 'pix' | 'cartao';
+  valor: string;
+  nomeComercio: string;
+  whatsapp: string;
+  status?: 'pendente' | 'pago' | 'cancelado';
+  criadoEm: string;
+}
+
+export interface PagamentoMonetizador {
+  id: string;
+  monetizadorId: string;
+  monetizadorNome: string;
+  tipo: 'pagamento' | 'bonus';
+  valor: number;
+  observacao?: string;
+  status: 'pago' | 'pendente';
+  criadoEm: string;
+}
+
+export type OrigemExtrato = 'Indicação' | 'Views' | 'Sorteio' | 'Cupom';
+
+export const SAQUE_MINIMO_PIX = 50;
+
+export interface FundoMonetizacaoConfig {
+  mesReferencia: string;
+  receitaPlanosMes: number;
+  percentualFundo: number;
+  fundoDistribuivel: number;
+  totalPontosMes: number;
+  atualizadoEm?: string;
+  ultimoFechamentoEm?: string;
+  ultimoValorDistribuido?: number;
+  ultimoTotalPontos?: number;
+}
+
+export interface MovimentoSaldo {
+  id: string;
+  data: string;
+  origem: OrigemExtrato;
+  descricao: string;
+  valor: number;
+  pontos?: number;
+  unidade?: 'BRL' | 'pontos';
+  status: 'liberado' | 'pendente';
+}
+
+export interface PedidoSaquePix {
+  id: string;
+  monetizadorId: string;
+  monetizadorNome: string;
+  chavePix: string;
+  valor: number;
+  status: 'pendente' | 'pago';
+  criadoEm: string;
+}
+
+export interface ContaUsuarioSaldo {
+  id: string;
+  tipo: 'Monetizador' | 'Comercio' | 'Colunista';
+  nome: string;
+  login?: string;
+  whatsapp: string;
+  email: string;
+  cidade?: string;
+  foto?: string;
+  codigoIndicacao: string;
+  saldo: number;
+  saldoPendente?: number;
+  pontosMes?: number;
+  saldoEstimadoMes?: number;
+  mesReferencia?: string;
+  totalPontosMes?: number;
+  extrato?: MovimentoSaldo[];
+}
+
+export interface MonetizadorPerfil {
+  id: string;
+  tipo: 'Monetizador';
+  nome: string;
+  login?: string;
+  whatsapp: string;
+  email: string;
+  cidade: string;
+  foto?: string;
+  codigoIndicacao: string;
+  indicadoPor?: string;
+  indicacaoBonificada?: boolean;
+  saldo: number;
+  saldoPendente?: number;
+  pontosMes?: number;
+  saldoEstimadoMes?: number;
+  mesReferencia?: string;
+  totalPontosMes?: number;
+  indicadosCount: number;
+  missoesConcluidasHoje: string[];
+  dataMissoes: string;
+  extrato?: MovimentoSaldo[];
+  statusAprovacao?: 'pendente' | 'aprovado' | 'rejeitado';
+  criadoEm: string;
+}
+
+export interface PortalData {
+  comercios: Comercio[];
+  publicacoes: Publicacao[];
+  tempoReal: EventoTempoReal[];
+  tempoRealIA: AtualizacaoTempoRealIA[];
+  visitas?: EstatisticasVisitas;
+  cupomResgates?: CupomResgate[];
+  sorteioRelampago?: SorteioRelampagoEstado;
+  cupomConfig?: CupomDoDiaConfig;
+  planosConfig?: PlanoConfigItem[];
+  fundoMonetizacao?: FundoMonetizacaoConfig;
+  topGanhadores?: Array<{ id: string; nome: string; cidade: string; saldo: number; foto?: string }>;
+}
+
+export function calcularPontosPublicacao(visualizacoes: number): number {
+  const blocos = Math.floor(Math.max(0, visualizacoes) / 100);
+  return blocos * 20;
+}
+
+export function formatarMoedaBRL(valor: number): string {
+  return new Intl.NumberFormat('pt-BR', {
+    style: 'currency',
+    currency: 'BRL',
+  }).format(valor);
+}
+
+export function formatarWhatsappLink(numero: string, mensagem?: string): string {
+  const digitos = numero.replace(/\D/g, '');
+  const comDdi = digitos.startsWith('55') ? digitos : `55${digitos}`;
+  const texto = mensagem ? `?text=${encodeURIComponent(mensagem)}` : '';
+  return `https://wa.me/${comDdi}${texto}`;
+}
+
+export const LINK_PUBLICO_PORTAL =
+  'https://ai.studio/apps/bdfa250c-07ed-4620-916d-0f5c03618cbd?fullscreenApplet=true';
+
+export function montarLinkIndicacaoPublico(codigoIndicacao?: string): string {
+  const codigoLimpo = (codigoIndicacao || '').trim().toUpperCase();
+  if (!codigoLimpo) return LINK_PUBLICO_PORTAL;
+  return `${LINK_PUBLICO_PORTAL}&ref=${encodeURIComponent(codigoLimpo)}`;
+}
+
+export function montarMensagemIndicacao(codigoIndicacao: string): string {
+  const codigoLimpo = codigoIndicacao.trim().toUpperCase();
+  const link = montarLinkIndicacaoPublico(codigoLimpo);
+  return `Oi! Entre no Portal Comercial de Indaiatuba com meu código ${codigoLimpo} para ganhar dinheiro postando e participando de sorteios: ${link}`;
+}

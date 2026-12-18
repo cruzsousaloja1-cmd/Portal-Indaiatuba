@@ -1,0 +1,3259 @@
+import 'dotenv/config';
+import crypto from 'crypto';
+import express from 'express';
+import fs from 'fs';
+import http from 'http';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import { GoogleGenAI } from '@google/genai';
+import { DADOS_INICIAIS } from './src/data/seedData.ts';
+import {
+  atualizarUsuarioPorEmailSupabase,
+  atualizarUsuarioSupabase,
+  buscarDuplicidadeUsuarioSupabase,
+  buscarUsuarioPorCodigoIndicacaoSupabase,
+  buscarUsuarioPorIdSupabase,
+  buscarUsuarioPorLoginOuEmailSupabase,
+  converterRowParaComercio,
+  converterRowParaMonetizador,
+  listarIndicacoesSupabase,
+  listarTopGanhadoresSupabase,
+  listarUsuariosSupabase,
+  obterStatusSupabase,
+  registrarIndicacaoSupabase,
+  salvarCupomConfigSupabase,
+  salvarCupomResgateSupabase,
+  salvarPublicacaoSupabase,
+  salvarSorteioConfigSupabase,
+  salvarSorteioParticipacaoSupabase,
+  salvarUsuarioSupabase,
+  supabaseAtivo,
+  type UsuarioSupabaseRow,
+} from './server/supabase.ts';
+import {
+  CATEGORIAS_TEMPO_REAL_IA,
+  SAQUE_MINIMO_PIX,
+  type AtualizacaoTempoRealIA,
+  type CategoriaTempoRealIA,
+  type Comercio,
+  type ContaUsuarioSaldo,
+  type CupomDoDiaConfig,
+  type CupomResgate,
+  type EstatisticasVisitas,
+  type FundoMonetizacaoConfig,
+  type MonetizadorPerfil,
+  type MovimentoSaldo,
+  type OrigemExtrato,
+  type PagamentoMonetizador,
+  type PedidoPlano,
+  type PedidoSaquePix,
+  type PlanoConfigItem,
+  type PortalData,
+  type Publicacao,
+  type SorteioRelampagoEstado,
+} from './src/types.ts';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const DATA_DIR = path.resolve(__dirname, 'data');
+const DB_FILE = path.resolve(DATA_DIR, 'portal-db.json');
+
+function dataHojeIndaiatuba(): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Sao_Paulo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+}
+
+function mesAtualIndaiatuba(): string {
+  return dataHojeIndaiatuba().slice(0, 7);
+}
+
+function ensureDb(): PortalData {
+  if (!fs.existsSync(DATA_DIR)) {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+  }
+  if (!fs.existsSync(DB_FILE)) {
+    const inicial: PortalData = {
+      ...structuredClone(DADOS_INICIAIS),
+      visitas: {
+        onlineAgora: 0,
+        visitasHoje: 0,
+        totalVisitas: 0,
+        dataHoje: dataHojeIndaiatuba(),
+        visitantesHojeIds: [],
+      },
+    };
+    fs.writeFileSync(DB_FILE, JSON.stringify(inicial, null, 2), 'utf-8');
+    return inicial;
+  }
+  try {
+    const raw = fs.readFileSync(DB_FILE, 'utf-8');
+    const parsed = JSON.parse(raw) as PortalData;
+    if (!Array.isArray(parsed.comercios) || !Array.isArray(parsed.publicacoes)) {
+      throw new Error('Estrutura inválida');
+    }
+    let alterou = false;
+    if (!Array.isArray(parsed.tempoRealIA) || parsed.tempoRealIA.length === 0) {
+      parsed.tempoRealIA = structuredClone(DADOS_INICIAIS.tempoRealIA);
+      alterou = true;
+    }
+    if (!parsed.visitas || typeof parsed.visitas.totalVisitas !== 'number') {
+      parsed.visitas = {
+        onlineAgora: 0,
+        visitasHoje: 0,
+        totalVisitas: 0,
+        dataHoje: dataHojeIndaiatuba(),
+        visitantesHojeIds: [],
+      };
+      alterou = true;
+    }
+    if (alterou) {
+      fs.writeFileSync(DB_FILE, JSON.stringify(parsed, null, 2), 'utf-8');
+    }
+    return parsed;
+  } catch {
+    const inicial: PortalData = {
+      ...structuredClone(DADOS_INICIAIS),
+      visitas: {
+        onlineAgora: 0,
+        visitasHoje: 0,
+        totalVisitas: 0,
+        dataHoje: dataHojeIndaiatuba(),
+        visitantesHojeIds: [],
+      },
+    };
+    fs.writeFileSync(DB_FILE, JSON.stringify(inicial, null, 2), 'utf-8');
+    return inicial;
+  }
+}
+
+let dbCache: PortalData = ensureDb();
+const sessoesOnline = new Map<string, number>();
+const TTL_ONLINE_MS = 35_000;
+
+function limparEContarOnline(): number {
+  const limite = Date.now() - TTL_ONLINE_MS;
+  for (const [tabId, vistoEm] of sessoesOnline.entries()) {
+    if (vistoEm < limite) {
+      sessoesOnline.delete(tabId);
+    }
+  }
+  return sessoesOnline.size;
+}
+
+function garantirDiaAtualVisitas(): boolean {
+  const hoje = dataHojeIndaiatuba();
+  if (!dbCache.visitas) {
+    dbCache.visitas = {
+      onlineAgora: 0,
+      visitasHoje: 0,
+      totalVisitas: 0,
+      dataHoje: hoje,
+      visitantesHojeIds: [],
+    };
+    return true;
+  }
+  if (dbCache.visitas.dataHoje !== hoje) {
+    dbCache.visitas = {
+      ...dbCache.visitas,
+      dataHoje: hoje,
+      visitasHoje: 0,
+      visitantesHojeIds: [],
+    };
+    return true;
+  }
+  return false;
+}
+
+const PREMIOS_SORTEIO_BASE = [
+  'Vale-Pizza Família + Refrigerante 2L (Forneria Villa Indaiá)',
+  'Combo Duplo Cheddar Bacon + Fritas (Brava Smash Burger)',
+  'Corte Degradê + Barba Terapia VIP (Barbearia Dom Pedro)',
+  'Vale-Hidratação + Escova Modelada (Estúdio Aurora Beleza)',
+  'Semana de Marmitas Executivas (Sabor do Parque Marmitaria)',
+];
+
+function criarSorteioDoDia(hoje: string): SorteioRelampagoEstado {
+  const numDia = Number(hoje.replace(/-/g, '')) || 1;
+  const premio = PREMIOS_SORTEIO_BASE[numDia % PREMIOS_SORTEIO_BASE.length];
+  return {
+    data: hoje,
+    premio,
+    horario: '21h00',
+    participantesIds: [],
+    totalParticipantes: 0,
+  };
+}
+
+function garantirDiaAtualSorteio(): boolean {
+  const hoje = dataHojeIndaiatuba();
+  if (!dbCache.sorteioRelampago || dbCache.sorteioRelampago.data !== hoje) {
+    dbCache.sorteioRelampago = criarSorteioDoDia(hoje);
+    return true;
+  }
+  return false;
+}
+
+function obterResumoVisitas(minimoOnline = 0): EstatisticasVisitas {
+  if (garantirDiaAtualVisitas()) {
+    saveDb(dbCache);
+  }
+  const onlineAgora = Math.max(minimoOnline, limparEContarOnline());
+  return {
+    onlineAgora,
+    visitasHoje: dbCache.visitas?.visitasHoje ?? 0,
+    totalVisitas: dbCache.visitas?.totalVisitas ?? 0,
+  };
+}
+
+function saveDb(data: PortalData) {
+  dbCache = data;
+  fs.writeFileSync(DB_FILE, JSON.stringify(data, null, 2), 'utf-8');
+}
+
+function horaAtualIndaiatuba(): string {
+  return new Intl.DateTimeFormat('pt-BR', {
+    timeZone: 'America/Sao_Paulo',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(new Date());
+}
+
+function addTempoReal(texto: string) {
+  dbCache.tempoReal = [
+    {
+      id: `tr-${Date.now()}`,
+      texto,
+      horario: 'Agora',
+    },
+    ...dbCache.tempoReal,
+  ].slice(0, 12);
+}
+
+function addTempoRealIA(
+  categoria: CategoriaTempoRealIA,
+  titulo: string,
+  texto: string
+): AtualizacaoTempoRealIA {
+  const agora = new Date().toISOString();
+  const item: AtualizacaoTempoRealIA = {
+    id: `tria-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    hora: horaAtualIndaiatuba(),
+    categoria,
+    titulo: titulo.trim().slice(0, 110),
+    texto: texto.trim().slice(0, 260),
+    criadoEm: agora,
+  };
+  dbCache.tempoRealIA = [item, ...(dbCache.tempoRealIA || [])].slice(0, 40);
+  return item;
+}
+
+const aiClient = process.env.GEMINI_API_KEY
+  ? new GoogleGenAI({
+      apiKey: process.env.GEMINI_API_KEY,
+      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+    })
+  : null;
+
+async function startServer() {
+  const app = express();
+  app.set('trust proxy', 1);
+  app.use(express.json({ limit: '40mb' }));
+
+  const PLANOS_CONFIG_PADRAO: PlanoConfigItem[] = [
+    {
+      id: 'ouro',
+      nome: 'PLANO OURO',
+      duracao: '6 meses de divulgação',
+      parcelado: '6x R$49,90',
+      valorPix: 'R$299,40',
+      ativo: true,
+    },
+    {
+      id: 'rubi',
+      nome: 'PLANO RUBI',
+      duracao: '12 meses completos · Mais Vantajoso',
+      parcelado: '12x R$49,90',
+      valorPix: 'R$598,80',
+      ativo: true,
+    },
+  ];
+
+  type MonetizadorArmazenado = MonetizadorPerfil & { senhaHash: string };
+
+  const obterListaMonetizadores = (): MonetizadorArmazenado[] => {
+    const reg = dbCache as unknown as { monetizadores?: MonetizadorArmazenado[] };
+    if (!Array.isArray(reg.monetizadores)) {
+      reg.monetizadores = [];
+    }
+    return reg.monetizadores;
+  };
+
+  const obterListaSaquesPix = (): PedidoSaquePix[] => {
+    const reg = dbCache as unknown as { saquesPix?: PedidoSaquePix[] };
+    if (!Array.isArray(reg.saquesPix)) {
+      reg.saquesPix = [];
+    }
+    return reg.saquesPix;
+  };
+
+  type ComercioAuthArmazenado = {
+    id: string;
+    tipo?: 'Comercio' | 'Colunista';
+    login?: string;
+    email: string;
+    senhaHash: string;
+    foto?: string;
+    codigoIndicacao: string;
+    indicadoPor?: string;
+    indicacaoBonificada?: boolean;
+    indicadosCount?: number;
+    saldo: number;
+    saldoPendente?: number;
+    pontosMes?: number;
+    missoesConcluidasHoje?: string[];
+    dataMissoes?: string;
+    extrato?: MovimentoSaldo[];
+  };
+
+  type FundoMonetizacaoArmazenado = {
+    mesReferencia: string;
+    receitaPlanosMes: number;
+    atualizadoEm?: string;
+    ultimoFechamentoEm?: string;
+    ultimoValorDistribuido?: number;
+    ultimoTotalPontos?: number;
+  };
+
+  const obterListaComerciosAuth = (): ComercioAuthArmazenado[] => {
+    const reg = dbCache as unknown as { comerciosUsuarios?: ComercioAuthArmazenado[] };
+    if (!Array.isArray(reg.comerciosUsuarios)) {
+      reg.comerciosUsuarios = [];
+    }
+    return reg.comerciosUsuarios;
+  };
+
+  const obterMapaVisualizadoresPorPub = (): Record<string, string[]> => {
+    const reg = dbCache as unknown as { visualizadoresPorPub?: Record<string, string[]> };
+    if (!reg.visualizadoresPorPub || typeof reg.visualizadoresPorPub !== 'object') {
+      reg.visualizadoresPorPub = {};
+    }
+    return reg.visualizadoresPorPub;
+  };
+
+  const obterMapaAutoresVisitantesPorPub = (): Record<string, string> => {
+    const reg = dbCache as unknown as { autoresVisitantesPorPub?: Record<string, string> };
+    if (!reg.autoresVisitantesPorPub || typeof reg.autoresVisitantesPorPub !== 'object') {
+      reg.autoresVisitantesPorPub = {};
+    }
+    return reg.autoresVisitantesPorPub;
+  };
+
+  const hashIdentidadeVisualizador = (chave: string): string =>
+    crypto.createHash('sha256').update(chave).digest('hex').slice(0, 16);
+
+  const obterFundoMonetizacaoArmazenado = (): FundoMonetizacaoArmazenado => {
+    const reg = dbCache as unknown as { fundoMonetizacao?: FundoMonetizacaoArmazenado };
+    const mesAtual = mesAtualIndaiatuba();
+    if (!reg.fundoMonetizacao || typeof reg.fundoMonetizacao !== 'object') {
+      reg.fundoMonetizacao = {
+        mesReferencia: mesAtual,
+        receitaPlanosMes: 0,
+      };
+    }
+    return reg.fundoMonetizacao;
+  };
+
+  const calcularTotalPontosMes = (): number => {
+    let total = 0;
+    const idsContados = new Set<string>();
+    for (const m of obterListaMonetizadores()) {
+      if (!m?.id || idsContados.has(m.id)) continue;
+      idsContados.add(m.id);
+      total += Math.max(0, Math.floor(Number(m.pontosMes || 0)));
+    }
+    for (const c of obterListaComerciosAuth()) {
+      if (!c?.id || idsContados.has(c.id)) continue;
+      idsContados.add(c.id);
+      total += Math.max(0, Math.floor(Number(c.pontosMes || 0)));
+    }
+    return total;
+  };
+
+  const obterFundoMonetizacao = (): FundoMonetizacaoConfig => {
+    const arm = obterFundoMonetizacaoArmazenado();
+    const receitaPlanosMes = Math.max(0, Number(Number(arm.receitaPlanosMes || 0).toFixed(2)));
+    const percentualFundo = 30;
+    const fundoDistribuivel = Number((receitaPlanosMes * 0.3).toFixed(2));
+    const totalPontosMes = calcularTotalPontosMes();
+    return {
+      mesReferencia: arm.mesReferencia || mesAtualIndaiatuba(),
+      receitaPlanosMes,
+      percentualFundo,
+      fundoDistribuivel,
+      totalPontosMes,
+      atualizadoEm: arm.atualizadoEm,
+      ultimoFechamentoEm: arm.ultimoFechamentoEm,
+      ultimoValorDistribuido: arm.ultimoValorDistribuido,
+      ultimoTotalPontos: arm.ultimoTotalPontos,
+    };
+  };
+
+  const calcularSaldoEstimadoMes = (pontosMes: number, fundo?: FundoMonetizacaoConfig): number => {
+    const cfg = fundo || obterFundoMonetizacao();
+    const pts = Math.max(0, Math.floor(Number(pontosMes || 0)));
+    if (pts <= 0 || cfg.totalPontosMes <= 0 || cfg.fundoDistribuivel <= 0) {
+      return 0;
+    }
+    return Number(((pts / cfg.totalPontosMes) * cfg.fundoDistribuivel).toFixed(2));
+  };
+
+  const montarContaSaldoComercio = (
+    com: Comercio,
+    auth?: Partial<ComercioAuthArmazenado> | null,
+    rowSupa?: UsuarioSupabaseRow | null
+  ): ContaUsuarioSaldo => {
+    const tipoConta: 'Comercio' | 'Colunista' =
+      rowSupa?.tipo === 'Colunista' || auth?.tipo === 'Colunista' ? 'Colunista' : 'Comercio';
+    const fotoResolvida =
+      rowSupa && rowSupa.foto !== undefined && rowSupa.foto !== null
+        ? rowSupa.foto || undefined
+        : auth && auth.foto !== undefined
+        ? auth.foto || undefined
+        : com.foto || undefined;
+    const fundo = obterFundoMonetizacao();
+    const pontosMes = Math.max(0, Math.floor(Number(auth?.pontosMes || 0)));
+
+    return {
+      id: com.id,
+      tipo: tipoConta,
+      nome: rowSupa?.nome || com.nome,
+      login: rowSupa?.login || auth?.login || undefined,
+      whatsapp: rowSupa?.whatsapp || com.whatsapp,
+      email: auth?.email || rowSupa?.email || '',
+      cidade: rowSupa?.cidade || 'Indaiatuba',
+      foto: fotoResolvida,
+      codigoIndicacao:
+        auth?.codigoIndicacao ||
+        rowSupa?.codigo_indicacao ||
+        `IND-${com.id.slice(-6).toUpperCase()}`,
+      saldo: Number(
+        typeof auth?.saldo === 'number' ? auth.saldo : rowSupa?.saldo || 0
+      ),
+      saldoPendente: Number(auth?.saldoPendente || 0),
+      pontosMes,
+      saldoEstimadoMes: calcularSaldoEstimadoMes(pontosMes, fundo),
+      mesReferencia: fundo.mesReferencia,
+      totalPontosMes: fundo.totalPontosMes,
+      extrato: Array.isArray(auth?.extrato) ? auth.extrato : [],
+    };
+  };
+
+  const adicionarMovimentoExtrato = (
+    conta: { extrato?: MovimentoSaldo[] },
+    mov: {
+      origem: OrigemExtrato;
+      descricao: string;
+      valor: number;
+      pontos?: number;
+      unidade?: 'BRL' | 'pontos';
+      status: 'liberado' | 'pendente';
+      data?: string;
+    }
+  ) => {
+    if (!Array.isArray(conta.extrato)) {
+      conta.extrato = [];
+    }
+    conta.extrato.unshift({
+      id: `mov-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      data: mov.data || new Date().toISOString(),
+      origem: mov.origem,
+      descricao: mov.descricao.trim().slice(0, 140),
+      valor: Number(mov.valor.toFixed(2)),
+      ...(typeof mov.pontos === 'number' ? { pontos: Math.floor(mov.pontos) } : {}),
+      ...(mov.unidade ? { unidade: mov.unidade } : {}),
+      status: mov.status,
+    });
+    conta.extrato = conta.extrato.slice(0, 200);
+  };
+
+  const hidratarMonetizadorLocal = (monSupa: MonetizadorArmazenado): MonetizadorArmazenado => {
+    const lista = obterListaMonetizadores();
+    const local = lista.find((m) => m.id === monSupa.id);
+    if (!local) {
+      const novo: MonetizadorArmazenado = {
+        ...monSupa,
+        saldoPendente: Number(monSupa.saldoPendente || 0),
+        pontosMes: Math.max(0, Math.floor(Number(monSupa.pontosMes || 0))),
+        extrato: Array.isArray(monSupa.extrato) ? monSupa.extrato : [],
+      };
+      lista.push(novo);
+      return novo;
+    }
+    const hoje = dataHojeIndaiatuba();
+    const missoesCombinadas =
+      local.dataMissoes === hoje
+        ? Array.from(
+            new Set([
+              ...(Array.isArray(local.missoesConcluidasHoje) ? local.missoesConcluidasHoje : []),
+              ...(monSupa.dataMissoes === hoje && Array.isArray(monSupa.missoesConcluidasHoje)
+                ? monSupa.missoesConcluidasHoje
+                : []),
+            ])
+          )
+        : monSupa.missoesConcluidasHoje;
+    local.nome = monSupa.nome || local.nome;
+    local.whatsapp = monSupa.whatsapp || local.whatsapp;
+    local.foto = monSupa.foto !== undefined ? monSupa.foto : local.foto;
+    local.saldo = Number(typeof local.saldo === 'number' ? local.saldo : monSupa.saldo || 0);
+    local.saldoPendente =
+      typeof local.saldoPendente === 'number'
+        ? local.saldoPendente
+        : Number(monSupa.saldoPendente || 0);
+    local.pontosMes = Math.max(0, Math.floor(Number(local.pontosMes || monSupa.pontosMes || 0)));
+    local.indicadosCount = Math.max(
+      Number(local.indicadosCount || 0),
+      Number(monSupa.indicadosCount || 0)
+    );
+    local.indicacaoBonificada = Boolean(
+      local.indicacaoBonificada || monSupa.indicacaoBonificada
+    );
+    local.dataMissoes = hoje;
+    local.missoesConcluidasHoje = missoesCombinadas;
+    local.extrato =
+      Array.isArray(local.extrato) && local.extrato.length > 0
+        ? local.extrato
+        : monSupa.extrato || [];
+    return local;
+  };
+
+  const obterTopGanhadores = () => {
+    return [...obterListaMonetizadores()]
+      .sort((a, b) => (b.saldo || 0) - (a.saldo || 0))
+      .slice(0, 5)
+      .map((m) => ({
+        id: m.id,
+        nome: m.nome,
+        cidade: m.cidade,
+        saldo: m.saldo || 0,
+        foto: m.foto || undefined,
+      }));
+  };
+
+  const obterTopGanhadoresComSupabase = async () => {
+    const supa = await listarTopGanhadoresSupabase(8);
+    const locais = obterListaMonetizadores().map((m) => ({
+      id: m.id,
+      nome: m.nome,
+      cidade: m.cidade,
+      saldo: m.saldo || 0,
+      foto: m.foto || undefined,
+    }));
+    const mapa = new Map<
+      string,
+      { id: string; nome: string; cidade: string; saldo: number; foto?: string }
+    >();
+    for (const item of [...locais, ...supa]) {
+      if (!item.id) continue;
+      const prev = mapa.get(item.id);
+      if (!prev) {
+        mapa.set(item.id, item);
+      } else {
+        mapa.set(item.id, {
+          id: item.id,
+          nome: item.nome || prev.nome,
+          cidade: item.cidade || prev.cidade,
+          saldo: Math.max(Number(prev.saldo || 0), Number(item.saldo || 0)),
+          foto: item.foto || prev.foto,
+        });
+      }
+    }
+    return Array.from(mapa.values())
+      .sort((a, b) => (b.saldo || 0) - (a.saldo || 0))
+      .slice(0, 5);
+  };
+
+  const hashSenha = (senha: string): string => {
+    const salt = crypto.randomBytes(16).toString('hex');
+    const derived = crypto.scryptSync(senha, salt, 64).toString('hex');
+    return `${salt}:${derived}`;
+  };
+
+  const verificarSenha = (senha: string, hashArmazenado: string): boolean => {
+    const [salt, key] = hashArmazenado.split(':');
+    if (!salt || !key) return false;
+    const derived = crypto.scryptSync(senha, salt, 64).toString('hex');
+    const bufA = Buffer.from(key, 'hex');
+    const bufB = Buffer.from(derived, 'hex');
+    return bufA.length === bufB.length && crypto.timingSafeEqual(bufA, bufB);
+  };
+
+  const sanitizarMonetizador = (m: MonetizadorArmazenado): MonetizadorPerfil => {
+    const hoje = dataHojeIndaiatuba();
+    const { senhaHash: _omitido, ...limpo } = m;
+    if (limpo.dataMissoes !== hoje) {
+      limpo.dataMissoes = hoje;
+      limpo.missoesConcluidasHoje = [];
+    }
+    const fundo = obterFundoMonetizacao();
+    const pontosMes = Math.max(0, Math.floor(Number(limpo.pontosMes || 0)));
+    limpo.saldo = Number(limpo.saldo || 0);
+    limpo.saldoPendente = Number(limpo.saldoPendente || 0);
+    limpo.pontosMes = pontosMes;
+    limpo.saldoEstimadoMes = calcularSaldoEstimadoMes(pontosMes, fundo);
+    limpo.mesReferencia = fundo.mesReferencia;
+    limpo.totalPontosMes = fundo.totalPontosMes;
+    limpo.extrato = Array.isArray(limpo.extrato) ? limpo.extrato : [];
+    return limpo;
+  };
+
+  const validarUrlFotoPerfil = (valor: unknown): { valida: boolean; valor?: string } => {
+    if (valor === undefined) return { valida: true, valor: undefined };
+    if (typeof valor !== 'string') return { valida: false };
+    const limpo = valor.trim();
+    if (!limpo) return { valida: true, valor: '' };
+    if (limpo.length > 2_000_000) return { valida: false };
+    if (
+      /^https?:\/\//i.test(limpo) ||
+      /^\/(?!\/)/.test(limpo) ||
+      /^data:image\/(jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(limpo)
+    ) {
+      return { valida: true, valor: limpo };
+    }
+    return { valida: false };
+  };
+
+  const normalizarDigitsWhatsapp = (valor?: string | null) => (valor || '').replace(/\D/g, '');
+
+  const buscarDuplicidadeLocal = (dados: {
+    email: string;
+    whatsapp: string;
+    login?: string;
+  }): string | null => {
+    const emailLimpo = dados.email.trim().toLowerCase();
+    const loginLimpo = (dados.login || '').trim().toLowerCase();
+    const whatsDigits = normalizarDigitsWhatsapp(dados.whatsapp);
+
+    for (const m of obterListaMonetizadores()) {
+      if (loginLimpo && m.login && m.login.trim().toLowerCase() === loginLimpo) {
+        return 'Este login já está em uso. Escolha outro login ou entre na sua conta.';
+      }
+      if (emailLimpo && m.email.trim().toLowerCase() === emailLimpo) {
+        return 'Este e-mail já está cadastrado. Use a aba Já tenho conta para entrar.';
+      }
+      if (whatsDigits && normalizarDigitsWhatsapp(m.whatsapp) === whatsDigits) {
+        return 'Este WhatsApp já está cadastrado. Use a aba Já tenho conta para entrar.';
+      }
+    }
+
+    for (const cAuth of obterListaComerciosAuth()) {
+      const com = dbCache.comercios.find((c) => c.id === cAuth.id);
+      if (loginLimpo && cAuth.login && cAuth.login.trim().toLowerCase() === loginLimpo) {
+        return 'Este login já está em uso. Escolha outro login ou entre na sua conta.';
+      }
+      if (emailLimpo && cAuth.email.trim().toLowerCase() === emailLimpo) {
+        return 'Este e-mail já está cadastrado. Use a aba Já tenho conta para entrar.';
+      }
+      if (whatsDigits && com && normalizarDigitsWhatsapp(com.whatsapp) === whatsDigits) {
+        return 'Este WhatsApp já está cadastrado. Use a aba Já tenho conta para entrar.';
+      }
+    }
+
+    return null;
+  };
+
+  const USER_SESSION_SECRET =
+    process.env.USER_SESSION_SECRET || crypto.randomBytes(32).toString('hex');
+
+  type SessaoPersistenteUsuario = {
+    hash: string;
+    usuarioId: string;
+    tipo: 'Monetizador' | 'Comercio' | 'Colunista';
+    exp: number;
+  };
+
+  const NOME_COOKIE_SESSAO = 'portal_indaiatuba_sessao';
+
+  const obterListaSessoesUsuarios = (): SessaoPersistenteUsuario[] => {
+    const reg = dbCache as unknown as { sessoesUsuarios?: SessaoPersistenteUsuario[] };
+    if (!Array.isArray(reg.sessoesUsuarios)) {
+      reg.sessoesUsuarios = [];
+    }
+    return reg.sessoesUsuarios;
+  };
+
+  const lerCookie = (req: express.Request, nome: string): string => {
+    const header = req.headers.cookie || '';
+    if (!header) return '';
+    for (const parte of header.split(';')) {
+      const idx = parte.indexOf('=');
+      if (idx <= 0) continue;
+      if (parte.slice(0, idx).trim() === nome) {
+        try {
+          return decodeURIComponent(parte.slice(idx + 1).trim());
+        } catch {
+          return parte.slice(idx + 1).trim();
+        }
+      }
+    }
+    return '';
+  };
+
+  const requisicaoSegura = (req: express.Request): boolean => {
+    const xfProto = String(req.headers['x-forwarded-proto'] || '')
+      .split(',')[0]
+      .trim()
+      .toLowerCase();
+    return Boolean(req.secure || xfProto === 'https');
+  };
+
+  const emitirCookieSessao = (
+    req: express.Request,
+    res: express.Response,
+    usuarioId: string,
+    tipo: 'Monetizador' | 'Comercio' | 'Colunista'
+  ) => {
+    const segredoSessao = crypto.randomBytes(32).toString('base64url');
+    const hash = crypto.createHash('sha256').update(segredoSessao).digest('hex');
+    const agora = Date.now();
+    const exp = agora + 30 * 24 * 60 * 60 * 1000;
+    const reg = dbCache as unknown as { sessoesUsuarios?: SessaoPersistenteUsuario[] };
+    reg.sessoesUsuarios = [
+      { hash, usuarioId, tipo, exp },
+      ...obterListaSessoesUsuarios().filter((s) => s.exp > agora),
+    ].slice(0, 500);
+    saveDb(dbCache);
+
+    const maxAgeSeg = 30 * 24 * 60 * 60;
+    const seguro = requisicaoSegura(req);
+    const partes = [
+      `${NOME_COOKIE_SESSAO}=${encodeURIComponent(segredoSessao)}`,
+      'Path=/',
+      `Max-Age=${maxAgeSeg}`,
+      'HttpOnly',
+      seguro ? 'SameSite=None' : 'SameSite=Lax',
+    ];
+    if (seguro) {
+      partes.push('Secure');
+      partes.push('Partitioned');
+    }
+    res.setHeader('Set-Cookie', partes.join('; '));
+  };
+
+  const limparCookieSessao = (req: express.Request, res: express.Response) => {
+    const bruto = lerCookie(req, NOME_COOKIE_SESSAO);
+    if (bruto) {
+      const hash = crypto.createHash('sha256').update(bruto).digest('hex');
+      const reg = dbCache as unknown as { sessoesUsuarios?: SessaoPersistenteUsuario[] };
+      reg.sessoesUsuarios = obterListaSessoesUsuarios().filter((s) => s.hash !== hash);
+      saveDb(dbCache);
+    }
+    const seguro = requisicaoSegura(req);
+    const partes = [
+      `${NOME_COOKIE_SESSAO}=`,
+      'Path=/',
+      'Max-Age=0',
+      'HttpOnly',
+      seguro ? 'SameSite=None' : 'SameSite=Lax',
+    ];
+    if (seguro) {
+      partes.push('Secure');
+      partes.push('Partitioned');
+    }
+    res.setHeader('Set-Cookie', partes.join('; '));
+  };
+
+  const verificarCsrfSeCookie = (req: express.Request, usouCookie: boolean): boolean => {
+    if (!usouCookie) return true;
+    const method = req.method.toUpperCase();
+    if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') return true;
+    if (req.headers['x-requested-with'] === 'XMLHttpRequest') return true;
+    const host = String(req.headers['x-forwarded-host'] || req.headers.host || '')
+      .split(',')[0]
+      .trim();
+    const origin = String(req.headers.origin || '');
+    if (origin && host) {
+      try {
+        if (new URL(origin).host === host) return true;
+      } catch {
+        return false;
+      }
+    }
+    return false;
+  };
+
+  const criarTokenUsuario = (
+    usuarioId: string,
+    tipo: 'Monetizador' | 'Comercio' | 'Colunista'
+  ): string => {
+    const payload = Buffer.from(
+      JSON.stringify({
+        uid: usuarioId,
+        tipo,
+        exp: Date.now() + 30 * 24 * 60 * 60 * 1000,
+      })
+    ).toString('base64url');
+    const sig = crypto
+      .createHmac('sha256', USER_SESSION_SECRET)
+      .update(payload)
+      .digest('base64url');
+    return `${payload}.${sig}`;
+  };
+
+  const verificarTokenUsuario = (
+    token: string
+  ): { usuarioId: string; tipo: 'Monetizador' | 'Comercio' | 'Colunista' } | null => {
+    const partes = token.split('.');
+    if (partes.length !== 2) return null;
+    const [payload, sig] = partes;
+    if (!payload || !sig) return null;
+    const esperado = crypto
+      .createHmac('sha256', USER_SESSION_SECRET)
+      .update(payload)
+      .digest('base64url');
+    const bufA = Buffer.from(sig);
+    const bufB = Buffer.from(esperado);
+    if (bufA.length !== bufB.length || !crypto.timingSafeEqual(bufA, bufB)) {
+      return null;
+    }
+    try {
+      const decoded = JSON.parse(Buffer.from(payload, 'base64url').toString('utf-8')) as {
+        uid?: string;
+        tipo?: 'Monetizador' | 'Comercio' | 'Colunista';
+        exp?: number;
+      };
+      if (
+        typeof decoded.uid === 'string' &&
+        (decoded.tipo === 'Monetizador' ||
+          decoded.tipo === 'Comercio' ||
+          decoded.tipo === 'Colunista') &&
+        typeof decoded.exp === 'number' &&
+        decoded.exp > Date.now()
+      ) {
+        return { usuarioId: decoded.uid, tipo: decoded.tipo };
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  };
+
+  const extrairSessaoUsuario = (
+    req: express.Request
+  ): { usuarioId: string; tipo: 'Monetizador' | 'Comercio' | 'Colunista' } | null => {
+    const authHeader = req.headers.authorization || '';
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    if (token) {
+      const parsed = verificarTokenUsuario(token);
+      if (parsed) return parsed;
+    }
+    const brutoCookie = lerCookie(req, NOME_COOKIE_SESSAO);
+    if (!brutoCookie) return null;
+    const hash = crypto.createHash('sha256').update(brutoCookie).digest('hex');
+    const achado = obterListaSessoesUsuarios().find(
+      (s) => s.hash === hash && s.exp > Date.now()
+    );
+    if (!achado) return null;
+    if (!verificarCsrfSeCookie(req, true)) return null;
+    return { usuarioId: achado.usuarioId, tipo: achado.tipo };
+  };
+
+  app.get('/api/supabase/status', (_req, res) => {
+    res.json(obterStatusSupabase());
+  });
+
+  app.get('/api/portal', async (_req, res) => {
+    if (garantirDiaAtualSorteio()) {
+      saveDb(dbCache);
+    }
+    res.json({
+      comercios: dbCache.comercios,
+      publicacoes: dbCache.publicacoes,
+      tempoReal: dbCache.tempoReal,
+      tempoRealIA: dbCache.tempoRealIA,
+      visitas: obterResumoVisitas(0),
+      cupomResgates: dbCache.cupomResgates || [],
+      sorteioRelampago: dbCache.sorteioRelampago || criarSorteioDoDia(dataHojeIndaiatuba()),
+      cupomConfig: dbCache.cupomConfig,
+      planosConfig: dbCache.planosConfig || PLANOS_CONFIG_PADRAO,
+      fundoMonetizacao: obterFundoMonetizacao(),
+      topGanhadores: await obterTopGanhadoresComSupabase(),
+      supabaseStatus: obterStatusSupabase(),
+    });
+  });
+
+  app.post('/api/cupom-do-dia/resgatar', async (req, res) => {
+    const { visitanteId, comercioId, comercioNome } = req.body ?? {};
+    const hoje = dataHojeIndaiatuba();
+    const sessao = extrairSessaoUsuario(req);
+    const visitante =
+      typeof visitanteId === 'string' && visitanteId.trim()
+        ? visitanteId.trim().slice(0, 80)
+        : `visitante-${Date.now()}`;
+
+    const lista = Array.isArray(dbCache.cupomResgates) ? dbCache.cupomResgates : [];
+    const existente = lista.find((r) => r.visitanteId === visitante && r.data === hoje);
+    if (existente) {
+      const totalResgatesHoje = lista.filter((r) => r.data === hoje).length;
+      return res.json({ resgate: existente, totalResgatesHoje });
+    }
+
+    const sufixo = Math.random().toString(36).slice(2, 6).toUpperCase();
+    const novo: CupomResgate = {
+      codigo: `IND-${sufixo}`,
+      visitanteId: visitante,
+      comercioId: String(comercioId || 'com-1').slice(0, 60),
+      comercioNome: String(comercioNome || 'Comércio de Indaiatuba').slice(0, 100),
+      data: hoje,
+      criadoEm: new Date().toISOString(),
+    };
+    dbCache.cupomResgates = [novo, ...lista].slice(0, 500);
+    addTempoReal(`Cupom do Dia resgatado para ${novo.comercioNome}`);
+    if (sessao?.usuarioId) {
+      const alvoExtrato =
+        obterListaMonetizadores().find((m) => m.id === sessao.usuarioId) ||
+        obterListaComerciosAuth().find((c) => c.id === sessao.usuarioId);
+      if (alvoExtrato) {
+        adicionarMovimentoExtrato(alvoExtrato, {
+          origem: 'Cupom',
+          descricao: `Cupom do Dia resgatado: ${novo.comercioNome} (${novo.codigo})`,
+          valor: 0,
+          status: 'liberado',
+          data: novo.criadoEm,
+        });
+      }
+    }
+    saveDb(dbCache);
+    await salvarCupomResgateSupabase(novo, sessao?.usuarioId);
+
+    const totalResgatesHoje = dbCache.cupomResgates.filter((r) => r.data === hoje).length;
+    return res.status(201).json({ resgate: novo, totalResgatesHoje });
+  });
+
+  app.post('/api/sorteio-relampago/participar', async (req, res) => {
+    const { visitanteId } = req.body ?? {};
+    const hoje = dataHojeIndaiatuba();
+    const sessao = extrairSessaoUsuario(req);
+    garantirDiaAtualSorteio();
+    const visitante =
+      typeof visitanteId === 'string' && visitanteId.trim()
+        ? visitanteId.trim().slice(0, 80)
+        : `visitante-${Date.now()}`;
+
+    const atual = dbCache.sorteioRelampago || criarSorteioDoDia(hoje);
+    const jaParticipa = atual.participantesIds.includes(visitante);
+    if (!jaParticipa) {
+      atual.participantesIds = [...atual.participantesIds, visitante];
+      atual.totalParticipantes = atual.participantesIds.length;
+      dbCache.sorteioRelampago = atual;
+      addTempoReal(`Novo participante no Sorteio Relâmpago de hoje (${atual.totalParticipantes} inscritos)`);
+      if (sessao?.usuarioId) {
+        const alvoSorteio =
+          obterListaMonetizadores().find((m) => m.id === sessao.usuarioId) ||
+          obterListaComerciosAuth().find((c) => c.id === sessao.usuarioId);
+        if (alvoSorteio) {
+          adicionarMovimentoExtrato(alvoSorteio, {
+            origem: 'Sorteio',
+            descricao: `Participação no Sorteio Relâmpago (${atual.premio})`,
+            valor: 0,
+            status: 'liberado',
+          });
+        }
+      }
+      saveDb(dbCache);
+      await salvarSorteioParticipacaoSupabase(atual, visitante, sessao?.usuarioId);
+    }
+
+    return res.status(jaParticipa ? 200 : 201).json({
+      participando: true,
+      sorteioRelampago: dbCache.sorteioRelampago,
+    });
+  });
+
+  app.get('/api/visitas', (_req, res) => {
+    res.json(obterResumoVisitas(0));
+  });
+
+  app.post('/api/visitas/registrar', (req, res) => {
+    const { visitanteId, tabId } = req.body ?? {};
+    const tab = typeof tabId === 'string' && tabId.trim() ? tabId.trim().slice(0, 80) : '';
+    const visitante =
+      typeof visitanteId === 'string' && visitanteId.trim()
+        ? visitanteId.trim().slice(0, 80)
+        : tab;
+
+    if (tab) {
+      sessoesOnline.set(tab, Date.now());
+    }
+
+    let alterou = garantirDiaAtualVisitas();
+    const registros = dbCache.visitas!;
+    const listaIds = Array.isArray(registros.visitantesHojeIds)
+      ? registros.visitantesHojeIds
+      : [];
+
+    if (visitante && !listaIds.includes(visitante)) {
+      registros.visitantesHojeIds = [...listaIds, visitante].slice(-5000);
+      registros.visitasHoje = (registros.visitasHoje || 0) + 1;
+      registros.totalVisitas = (registros.totalVisitas || 0) + 1;
+      alterou = true;
+    }
+
+    if (alterou) {
+      saveDb(dbCache);
+    }
+
+    return res.json(obterResumoVisitas(tab ? 1 : 0));
+  });
+
+  app.post('/api/visitas/heartbeat', (req, res) => {
+    const { tabId } = req.body ?? {};
+    const tab = typeof tabId === 'string' && tabId.trim() ? tabId.trim().slice(0, 80) : '';
+    if (tab) {
+      sessoesOnline.set(tab, Date.now());
+    }
+    return res.json(obterResumoVisitas(tab ? 1 : 0));
+  });
+
+  app.post('/api/visitas/sair', (req, res) => {
+    const { tabId } = req.body ?? {};
+    if (typeof tabId === 'string' && tabId.trim()) {
+      sessoesOnline.delete(tabId.trim().slice(0, 80));
+    }
+    return res.status(204).end();
+  });
+
+  app.post('/api/comercios', async (req, res) => {
+    const {
+      nome,
+      login,
+      whatsapp,
+      email,
+      senha,
+      categoria,
+      endereco,
+      bairro,
+      descricao,
+      foto,
+    } = req.body ?? {};
+    if (!nome || !whatsapp || !categoria || !endereco || !descricao) {
+      return res.status(400).json({ erro: 'Preencha todos os campos obrigatórios do cadastro.' });
+    }
+
+    const nomeLimpo = String(nome).trim().slice(0, 100);
+    const loginLimpo = String(login || '')
+      .trim()
+      .toLowerCase()
+      .replace(/\s+/g, '')
+      .slice(0, 40);
+    const whatsappLimpo = String(whatsapp).trim().slice(0, 30);
+    const emailLimpo = String(email || '').trim().toLowerCase().slice(0, 120);
+    const senhaStr = typeof senha === 'string' ? senha : '';
+
+    if (loginLimpo.length < 3) {
+      return res.status(400).json({
+        erro: 'Informe um login com pelo menos 3 caracteres (sem espaços).',
+      });
+    }
+    if (normalizarDigitsWhatsapp(whatsappLimpo).length < 8) {
+      return res.status(400).json({ erro: 'Informe um WhatsApp válido com DDD.' });
+    }
+    if (!emailLimpo || !emailLimpo.includes('@')) {
+      return res.status(400).json({ erro: 'Informe um e-mail válido para concluir o cadastro.' });
+    }
+    if (senhaStr.length < 4) {
+      return res.status(400).json({
+        erro: 'Informe uma senha com pelo menos 4 caracteres para seu acesso.',
+      });
+    }
+
+    const validacaoFoto = validarUrlFotoPerfil(foto);
+    if (!validacaoFoto.valida) {
+      return res.status(400).json({
+        erro: 'Formato de foto inválido. Escolha outra imagem da galeria (PNG, JPG ou WEBP).',
+      });
+    }
+
+    const dupLocal = buscarDuplicidadeLocal({
+      email: emailLimpo,
+      whatsapp: whatsappLimpo,
+      login: loginLimpo,
+    });
+    if (dupLocal) {
+      return res.status(409).json({ erro: dupLocal });
+    }
+
+    const dupSupa = await buscarDuplicidadeUsuarioSupabase({
+      email: emailLimpo,
+      whatsapp: whatsappLimpo,
+      login: loginLimpo,
+    });
+    if (dupSupa) {
+      return res.status(409).json({ erro: dupSupa.erro });
+    }
+
+    const offsetLat = ((dbCache.comercios.length % 7) - 3) * 0.0032;
+    const offsetLng = ((dbCache.comercios.length % 5) - 2) * 0.0038;
+    const comercioId = `com-${Date.now()}`;
+    const criadoEm = new Date().toISOString();
+
+    const prefixo = nomeLimpo
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^A-Za-z]/g, '')
+      .slice(0, 3)
+      .toUpperCase()
+      .padEnd(3, 'C');
+    const codigoIndicacao = `IND-${prefixo}${Math.floor(100 + Math.random() * 900)}`;
+
+    const fotoLimpa = validacaoFoto.valor || '';
+
+    const novoComercio: Comercio = {
+      id: comercioId,
+      nome: nomeLimpo,
+      whatsapp: whatsappLimpo,
+      categoria,
+      endereco: String(endereco).trim().slice(0, 180),
+      bairro: String(bairro || 'Centro').trim().slice(0, 80),
+      descricao: String(descricao).trim().slice(0, 600),
+      foto: fotoLimpa,
+      lat: -23.0905 + offsetLat,
+      lng: -47.213 + offsetLng,
+      statusAprovacao: 'pendente',
+      criadoEm,
+    };
+
+    const novaPublicacao: Publicacao = {
+      id: `pub-${Date.now()}`,
+      tipo: 'comercio',
+      usuarioId: novoComercio.id,
+      comercioId: novoComercio.id,
+      autorNome: novoComercio.nome,
+      categoria: novoComercio.categoria,
+      whatsapp: novoComercio.whatsapp,
+      endereco: novoComercio.endereco,
+      titulo: `Novo comércio em Indaiatuba: ${novoComercio.nome}`,
+      texto: novoComercio.descricao,
+      midiaTipo: novoComercio.foto ? 'foto' : 'nenhum',
+      midiaUrl: novoComercio.foto || undefined,
+      curtidas: 0,
+      amei: 0,
+      apoiar: 0,
+      visualizacoes: 1,
+      blocos100ViewsCreditados: 0,
+      comentarios: [],
+      criadoEm,
+    };
+
+    const senhaHashComercio = hashSenha(senhaStr);
+
+    const usuarioRow: UsuarioSupabaseRow = {
+      id: novoComercio.id,
+      nome: novoComercio.nome,
+      login: loginLimpo,
+      whatsapp: novoComercio.whatsapp,
+      email: emailLimpo,
+      senha: senhaHashComercio,
+      codigo_indicacao: codigoIndicacao,
+      indicado_por: null,
+      saldo: 0,
+      tipo: 'Comercio',
+      cidade: 'Indaiatuba',
+      categoria: novoComercio.categoria,
+      endereco: novoComercio.endereco,
+      bairro: novoComercio.bairro,
+      descricao: novoComercio.descricao,
+      foto: fotoLimpa || null,
+      lat: novoComercio.lat,
+      lng: novoComercio.lng,
+      status_aprovacao: 'pendente',
+      data_cadastro: criadoEm,
+    };
+
+    const resSupa = await salvarUsuarioSupabase(usuarioRow);
+    if (!resSupa.ok) {
+      return res.status(502).json({
+        erro: resSupa.erro || 'Não foi possível salvar seu cadastro no Supabase.',
+      });
+    }
+
+    const listaComAuth = obterListaComerciosAuth();
+    listaComAuth.unshift({
+      id: comercioId,
+      login: loginLimpo,
+      email: emailLimpo,
+      senhaHash: senhaHashComercio,
+      foto: fotoLimpa || undefined,
+      codigoIndicacao,
+      saldo: 0,
+      saldoPendente: 0,
+      pontosMes: 0,
+      missoesConcluidasHoje: [],
+      dataMissoes: dataHojeIndaiatuba(),
+      extrato: [],
+    });
+
+    dbCache.comercios = [novoComercio, ...dbCache.comercios];
+    dbCache.publicacoes = [novaPublicacao, ...dbCache.publicacoes];
+    addTempoReal(`${novoComercio.nome} acabou de se cadastrar em ${novoComercio.categoria}`);
+    addTempoRealIA(
+      'Comércios',
+      `Novo comércio: ${novoComercio.nome}`,
+      `${novoComercio.categoria} no bairro ${novoComercio.bairro}. ${novoComercio.descricao.slice(0, 120)}`
+    );
+    saveDb(dbCache);
+    await salvarPublicacaoSupabase(novaPublicacao, novoComercio.id);
+
+    const tokenUsuario = criarTokenUsuario(novoComercio.id, 'Comercio');
+    emitirCookieSessao(req, res, novoComercio.id, 'Comercio');
+    const fundo = obterFundoMonetizacao();
+
+    return res.status(201).json({
+      comercio: novoComercio,
+      publicacao: novaPublicacao,
+      tempoRealIA: dbCache.tempoRealIA,
+      tokenUsuario,
+      topGanhadores: await obterTopGanhadoresComSupabase(),
+      usuario: {
+        id: novoComercio.id,
+        tipo: 'Comercio',
+        nome: novoComercio.nome,
+        login: loginLimpo,
+        email: emailLimpo,
+        whatsapp: novoComercio.whatsapp,
+        cidade: 'Indaiatuba',
+        foto: fotoLimpa || undefined,
+        codigoIndicacao,
+        saldo: 0,
+        saldoPendente: 0,
+        pontosMes: 0,
+        saldoEstimadoMes: 0,
+        mesReferencia: fundo.mesReferencia,
+        totalPontosMes: fundo.totalPontosMes,
+        extrato: [],
+      },
+    });
+  });
+
+  app.post('/api/publicacoes', async (req, res) => {
+    const body = req.body ?? {};
+    const tipo = body.tipo;
+    const tiposPermitidos = ['comercio', 'anuncio', 'video', 'colunista', 'voz_do_povo'];
+    if (!tiposPermitidos.includes(tipo)) {
+      return res.status(400).json({ erro: 'Tipo de publicação inválido.' });
+    }
+    if (!body.autorNome || !body.texto) {
+      return res.status(400).json({ erro: 'Informe o nome e o texto da publicação.' });
+    }
+
+    const sessaoPub = extrairSessaoUsuario(req);
+
+    const nova: Publicacao = {
+      id: `pub-${Date.now()}`,
+      tipo,
+      usuarioId: sessaoPub?.usuarioId || undefined,
+      comercioId: body.comercioId ? String(body.comercioId) : undefined,
+      autorNome: String(body.autorNome).trim().slice(0, 100),
+      categoria: body.categoria ? String(body.categoria).trim().slice(0, 60) : undefined,
+      profissao: body.profissao ? String(body.profissao).trim().slice(0, 80) : undefined,
+      bairro: body.bairro ? String(body.bairro).trim().slice(0, 80) : undefined,
+      subtipoVoz: body.subtipoVoz === 'Reclamação' || body.subtipoVoz === 'Elogio' ? body.subtipoVoz : undefined,
+      whatsapp: body.whatsapp ? String(body.whatsapp).trim().slice(0, 30) : undefined,
+      endereco: body.endereco ? String(body.endereco).trim().slice(0, 180) : undefined,
+      titulo: body.titulo ? String(body.titulo).trim().slice(0, 140) : undefined,
+      texto: String(body.texto).trim().slice(0, 1200),
+      precoPromocao: body.precoPromocao ? String(body.precoPromocao).trim().slice(0, 60) : undefined,
+      midiaTipo:
+        body.midiaTipo === 'video'
+          ? 'video'
+          : body.midiaUrl
+          ? 'foto'
+          : body.videoUrl
+          ? 'video'
+          : 'nenhum',
+      midiaUrl:
+        typeof body.midiaUrl === 'string' && body.midiaUrl
+          ? body.midiaUrl
+          : typeof body.videoUrl === 'string' && body.videoUrl && body.midiaTipo === 'video'
+          ? body.videoUrl
+          : undefined,
+      videoUrl:
+        typeof body.videoUrl === 'string' && body.videoUrl ? body.videoUrl : undefined,
+      videoRoteiro: Array.isArray(body.videoRoteiro) ? body.videoRoteiro.slice(0, 4) : undefined,
+      curtidas: 0,
+      amei: 0,
+      apoiar: 0,
+      visualizacoes: 0,
+      blocos100ViewsCreditados: 0,
+      comentarios: [],
+      criadoEm: new Date().toISOString(),
+    };
+
+    const visitanteAutor =
+      typeof body.visitanteId === 'string' && body.visitanteId.trim().length >= 4
+        ? body.visitanteId.trim().slice(0, 80)
+        : '';
+    if (visitanteAutor) {
+      obterMapaAutoresVisitantesPorPub()[nova.id] = visitanteAutor;
+    }
+
+    if (tipo === 'anuncio' && body.comercioId) {
+      const idx = dbCache.comercios.findIndex((c) => c.id === body.comercioId);
+      if (idx >= 0) {
+        dbCache.comercios[idx] = {
+          ...dbCache.comercios[idx],
+          anuncioTitulo: nova.titulo || dbCache.comercios[idx].anuncioTitulo,
+          anuncioTexto: nova.texto || dbCache.comercios[idx].anuncioTexto,
+          anuncioPreco: nova.precoPromocao || dbCache.comercios[idx].anuncioPreco,
+        };
+      }
+    }
+
+    dbCache.publicacoes = [nova, ...dbCache.publicacoes];
+    if (tipo === 'voz_do_povo') {
+      const temMidia = Boolean(nova.midiaUrl) || Boolean(nova.videoUrl);
+      const rotuloMidia =
+        nova.midiaUrl && nova.videoUrl
+          ? 'com foto e vídeo'
+          : nova.videoUrl
+          ? 'com vídeo'
+          : nova.midiaUrl
+          ? 'com foto'
+          : '';
+      addTempoReal(
+        `Nova manifestação na Voz do Povo ${rotuloMidia ? `${rotuloMidia} ` : ''}(${nova.bairro || 'Indaiatuba'})`
+      );
+      addTempoRealIA(
+        'Voz do Povo',
+        temMidia
+          ? `Voz do Povo em Destaque (${rotuloMidia}) · ${nova.bairro || 'Indaiatuba'}`
+          : `${nova.subtipoVoz || 'Manifestação'} em ${nova.bairro || 'Indaiatuba'}`,
+        nova.texto.slice(0, 160)
+      );
+    } else if (tipo === 'colunista') {
+      addTempoReal(`${nova.autorNome} publicou um novo artigo em Colunistas`);
+      addTempoRealIA(
+        'Comércios',
+        nova.titulo || `Coluna de ${nova.autorNome}`,
+        nova.texto.slice(0, 160)
+      );
+    } else if (tipo === 'video') {
+      addTempoReal(`${nova.autorNome} enviou um vídeo curto comercial`);
+      addTempoRealIA(
+        'Promoções',
+        nova.titulo || `Vídeo novo de ${nova.autorNome}`,
+        nova.texto.slice(0, 160)
+      );
+    } else {
+      addTempoReal(`${nova.autorNome} publicou um novo anúncio no portal`);
+      addTempoRealIA(
+        'Promoções',
+        nova.titulo || `Oferta de ${nova.autorNome}`,
+        `${nova.precoPromocao ? `${nova.precoPromocao} · ` : ''}${nova.texto.slice(0, 140)}`
+      );
+    }
+
+    saveDb(dbCache);
+    await salvarPublicacaoSupabase(nova, sessaoPub?.usuarioId);
+    return res.status(201).json({
+      publicacao: nova,
+      tempoReal: dbCache.tempoReal,
+      tempoRealIA: dbCache.tempoRealIA,
+    });
+  });
+
+  app.post('/api/publicacoes/:id/reacao', async (req, res) => {
+    const { id } = req.params;
+    const { tipo, delta } = req.body ?? {};
+    const pub = dbCache.publicacoes.find((p) => p.id === id);
+    if (!pub) {
+      return res.status(404).json({ erro: 'Publicação não encontrada.' });
+    }
+    const step = delta === -1 ? -1 : 1;
+    if (tipo === 'curtir') pub.curtidas = Math.max(0, pub.curtidas + step);
+    else if (tipo === 'amei') pub.amei = Math.max(0, pub.amei + step);
+    else if (tipo === 'apoiar') pub.apoiar = Math.max(0, pub.apoiar + step);
+    else return res.status(400).json({ erro: 'Tipo de reação inválido.' });
+
+    saveDb(dbCache);
+    await salvarPublicacaoSupabase(pub);
+    return res.json({ publicacao: pub });
+  });
+
+  app.post('/api/publicacoes/:id/comentar', async (req, res) => {
+    const { id } = req.params;
+    const { autor, texto } = req.body ?? {};
+    const pub = dbCache.publicacoes.find((p) => p.id === id);
+    if (!pub) {
+      return res.status(404).json({ erro: 'Publicação não encontrada.' });
+    }
+    if (!texto || !String(texto).trim()) {
+      return res.status(400).json({ erro: 'Escreva um comentário antes de enviar.' });
+    }
+    const comentario = {
+      id: `comen-${Date.now()}`,
+      autor: String(autor || 'Morador de Indaiatuba').trim().slice(0, 60),
+      texto: String(texto).trim().slice(0, 400),
+      criadoEm: new Date().toISOString(),
+    };
+    pub.comentarios.push(comentario);
+    saveDb(dbCache);
+    await salvarPublicacaoSupabase(pub);
+    return res.status(201).json({ comentario, publicacao: pub });
+  });
+
+  app.post('/api/publicacoes/visualizar', async (req, res) => {
+    const { ids, visitanteId } = req.body ?? {};
+    if (!Array.isArray(ids)) {
+      return res.status(400).json({ erro: 'Lista de publicações inválida.' });
+    }
+    const idsUnicos = Array.from(
+      new Set(ids.filter((item): item is string => typeof item === 'string').slice(0, 20))
+    );
+
+    const sessaoViewer = extrairSessaoUsuario(req);
+    const visitanteLimpo =
+      typeof visitanteId === 'string' && visitanteId.trim().length >= 4
+        ? visitanteId.trim().slice(0, 80)
+        : '';
+
+    const chavesViewer: string[] = [];
+    if (sessaoViewer?.usuarioId) {
+      chavesViewer.push(hashIdentidadeVisualizador(`u:${sessaoViewer.usuarioId}`));
+    }
+    if (visitanteLimpo) {
+      chavesViewer.push(hashIdentidadeVisualizador(`v:${visitanteLimpo}`));
+    }
+    if (chavesViewer.length === 0) {
+      const ipBruto = String(req.ip || req.headers['x-forwarded-for'] || 'anon').slice(0, 80);
+      const uaBruto = String(req.headers['user-agent'] || '').slice(0, 120);
+      chavesViewer.push(hashIdentidadeVisualizador(`ip:${ipBruto}|${uaBruto}`));
+    }
+
+    const mapaVistos = obterMapaVisualizadoresPorPub();
+    const mapaAutoresVisitantes = obterMapaAutoresVisitantesPorPub();
+    const atualizadas: Record<string, number> = {};
+    const pubsAlteradas: Publicacao[] = [];
+    let alterouBanco = false;
+
+    for (const id of idsUnicos) {
+      const pub = dbCache.publicacoes.find((p) => p.id === id);
+      if (!pub) continue;
+
+      const donoId = pub.usuarioId || pub.comercioId;
+      const ehProprioUsuario = Boolean(sessaoViewer?.usuarioId && donoId && sessaoViewer.usuarioId === donoId);
+      const ehProprioVisitante = Boolean(
+        visitanteLimpo && mapaAutoresVisitantes[pub.id] && mapaAutoresVisitantes[pub.id] === visitanteLimpo
+      );
+
+      // Nunca conta visualização da própria pessoa (autor da publicação ou mesmo navegador de criação)
+      if (ehProprioUsuario || ehProprioVisitante) {
+        atualizadas[pub.id] = pub.visualizacoes;
+        continue;
+      }
+
+      const listaVistos = Array.isArray(mapaVistos[pub.id]) ? mapaVistos[pub.id] : [];
+      const jaVisualizou = chavesViewer.some((c) => listaVistos.includes(c));
+
+      // Trava anti-spam: visualização repetida da mesma pessoa/dispositivo não conta novamente
+      if (jaVisualizou) {
+        for (const c of chavesViewer) {
+          if (!listaVistos.includes(c)) {
+            listaVistos.push(c);
+            alterouBanco = true;
+          }
+        }
+        mapaVistos[pub.id] = listaVistos.slice(-10000);
+        atualizadas[pub.id] = pub.visualizacoes;
+        continue;
+      }
+
+      for (const c of chavesViewer) {
+        if (!listaVistos.includes(c)) {
+          listaVistos.push(c);
+        }
+      }
+      mapaVistos[pub.id] = listaVistos.slice(-10000);
+
+      pub.visualizacoes += 1;
+      atualizadas[pub.id] = pub.visualizacoes;
+      pubsAlteradas.push(pub);
+      alterouBanco = true;
+
+      // Somente publicações vinculadas a um usuário cadastrado real pontuam (20 pts a cada 100 views válidas)
+      if (!donoId) continue;
+
+      const blocosAtuais = Math.floor(pub.visualizacoes / 100);
+      const blocosCreditados = Number(pub.blocos100ViewsCreditados || 0);
+      if (blocosAtuais <= blocosCreditados) continue;
+
+      let contaMon = obterListaMonetizadores().find((m) => m.id === donoId);
+      let contaCom = obterListaComerciosAuth().find((c) => c.id === donoId);
+      if (!contaMon && !contaCom && supabaseAtivo()) {
+        const rowSupa = await buscarUsuarioPorIdSupabase(donoId);
+        if (rowSupa) {
+          const hoje = dataHojeIndaiatuba();
+          if (rowSupa.tipo === 'Monetizador') {
+            contaMon = hidratarMonetizadorLocal(converterRowParaMonetizador(rowSupa, hoje));
+          } else {
+            contaCom = {
+              id: rowSupa.id,
+              tipo: rowSupa.tipo === 'Colunista' ? 'Colunista' : 'Comercio',
+              login: rowSupa.login || undefined,
+              email: rowSupa.email,
+              senhaHash: rowSupa.senha,
+              foto: rowSupa.foto || undefined,
+              codigoIndicacao: rowSupa.codigo_indicacao,
+              saldo: Number(rowSupa.saldo || 0),
+              saldoPendente: 0,
+              pontosMes: 0,
+              extrato: [],
+            };
+            obterListaComerciosAuth().unshift(contaCom);
+          }
+        }
+      }
+
+      const alvoDono = contaMon || contaCom;
+      if (alvoDono) {
+        const novosBlocos = blocosAtuais - blocosCreditados;
+        const pontosGanhos = novosBlocos * 20;
+        pub.blocos100ViewsCreditados = blocosAtuais;
+        alvoDono.pontosMes = Math.max(0, Math.floor(Number(alvoDono.pontosMes || 0))) + pontosGanhos;
+        adicionarMovimentoExtrato(alvoDono, {
+          origem: 'Views',
+          descricao: `Alcance na publicação (${pub.titulo || pub.autorNome}): ${novosBlocos * 100} visualizações válidas`,
+          valor: 0,
+          pontos: pontosGanhos,
+          unidade: 'pontos',
+          status: 'liberado',
+        });
+      }
+    }
+
+    if (alterouBanco) {
+      saveDb(dbCache);
+    }
+    for (const pub of pubsAlteradas) {
+      await salvarPublicacaoSupabase(pub);
+    }
+    return res.json({ visualizacoes: atualizadas });
+  });
+
+  const responderChatDinho = async (req: express.Request, res: express.Response) => {
+    const { pergunta, historico } = req.body ?? {};
+    if (!pergunta || !String(pergunta).trim()) {
+      return res.status(400).json({ erro: 'Digite sua dúvida para o Dinho.' });
+    }
+    if (!aiClient) {
+      return res.status(503).json({
+        erro: 'A chave de inteligência artificial não está configurada no painel de Segredos do servidor.',
+      });
+    }
+
+    try {
+      const catalogoResumo = dbCache.comercios.map((c) => ({
+        id: c.id,
+        nome: c.nome,
+        categoria: c.categoria,
+        bairro: c.bairro,
+        endereco: c.endereco,
+        whatsapp: c.whatsapp,
+        anuncio: c.anuncioTitulo ? `${c.anuncioTitulo} (${c.anuncioPreco || ''})` : c.descricao,
+      }));
+
+      const historicoTexto = Array.isArray(historico)
+        ? historico
+            .slice(-6)
+            .map((m: { papel?: string; texto?: string }) => `${m.papel === 'usuario' ? 'Usuário' : 'Dinho'}: ${m.texto}`)
+            .join('\n')
+        : '';
+
+      const prompt = `Catálogo atual de comércios em Indaiatuba:\n${JSON.stringify(catalogoResumo)}\n\n${
+        historicoTexto ? `Histórico recente:\n${historicoTexto}\n\n` : ''
+      }Pergunta do morador: ${String(pergunta).trim()}`;
+
+      const interaction = await aiClient.interactions.create({
+        model: 'gemini-4-hydrogen',
+        input: prompt,
+        system_instruction:
+          'Você é o Dinho, assistente oficial do Portal Comercial de Indaiatuba. Responda sempre em português do Brasil, de forma simpática, objetiva e sem usar nenhuma palavra em inglês. Ajude o usuário a encontrar comércios, promoções, bairros e profissionais cadastrados no catálogo informado. Quando recomendar estabelecimentos do catálogo, inclua os IDs exatos deles em comerciosIds.',
+        store: false,
+        generation_config: { thinking_level: 'low' },
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: {
+            type: 'object',
+            properties: {
+              resposta: {
+                type: 'string',
+                description: 'Resposta clara e amigável 100% em português para o usuário.',
+              },
+              comerciosIds: {
+                type: 'array',
+                items: { type: 'string' },
+                description: 'Lista de IDs dos comércios recomendados do catálogo.',
+              },
+            },
+            required: ['resposta', 'comerciosIds'],
+          },
+        },
+      });
+
+      const bruto = interaction.output_text?.trim() || '{}';
+      const parsed = JSON.parse(bruto) as { resposta?: string; comerciosIds?: string[] };
+      return res.json({
+        resposta: parsed.resposta || 'Posso ajudar você a encontrar comércios e promoções em Indaiatuba.',
+        comerciosIds: Array.isArray(parsed.comerciosIds) ? parsed.comerciosIds : [],
+      });
+    } catch (erro) {
+      const msg = erro instanceof Error ? erro.message : 'Erro desconhecido';
+      console.warn('Aviso no atendimento do Dinho:', msg.slice(0, 180));
+      const limiteAtingido = msg.includes('429') || msg.toLowerCase().includes('rate limit');
+      return res.status(limiteAtingido ? 429 : 500).json({
+        erro: limiteAtingido
+          ? 'O limite gratuito do Dinho foi atingido temporariamente. Tente novamente mais tarde ou selecione uma chave com faturamento em Configurações > Segredos.'
+          : 'Não foi possível consultar o assistente Dinho no momento. Tente novamente em instantes.',
+      });
+    }
+  };
+
+  app.post('/api/dinho/chat', responderChatDinho);
+  app.post('/api/bobi/chat', responderChatDinho);
+
+  app.get('/api/tempo-real-ia', (_req, res) => {
+    const ordenadas = [...(dbCache.tempoRealIA || [])].sort(
+      (a, b) => new Date(b.criadoEm).getTime() - new Date(a.criadoEm).getTime()
+    );
+    res.json({ atualizacoes: ordenadas });
+  });
+
+  app.post('/api/tempo-real-ia/atualizar', async (req, res) => {
+    const { assunto, categoria } = req.body ?? {};
+    if (!aiClient) {
+      return res.status(503).json({
+        erro: 'A chave de inteligência artificial não está configurada no painel de Segredos do servidor.',
+      });
+    }
+
+    try {
+      const categoriaEscolhida =
+        typeof categoria === 'string' &&
+        CATEGORIAS_TEMPO_REAL_IA.includes(categoria as CategoriaTempoRealIA)
+          ? (categoria as CategoriaTempoRealIA)
+          : undefined;
+
+      const recentes = (dbCache.tempoRealIA || [])
+        .slice(0, 6)
+        .map((item) => `[${item.categoria}] ${item.titulo}`)
+        .join('\n');
+
+      const comerciosResumo = dbCache.comercios
+        .slice(0, 8)
+        .map((c) => `${c.nome} (${c.categoria}, ${c.bairro}, oferta: ${c.anuncioPreco || c.anuncioTitulo || 'destaque'})`)
+        .join('; ');
+
+      const publicacoesResumo = dbCache.publicacoes
+        .slice(0, 12)
+        .map((p) => {
+          const prefixo =
+            p.tipo === 'voz_do_povo'
+              ? `Voz do Povo (${p.bairro || 'Indaiatuba'})`
+              : p.tipo === 'colunista'
+              ? `Colunista ${p.autorNome} (${p.profissao || 'Especialista'})`
+              : p.tipo === 'video'
+              ? `Vídeo de ${p.autorNome}`
+              : `${p.autorNome} (${p.categoria || 'Comércio'})`;
+          return `- [${prefixo}] ${p.titulo ? `${p.titulo}: ` : ''}${p.texto.slice(0, 110)}`;
+        })
+        .join('\n');
+
+      const assuntoLimpo = typeof assunto === 'string' ? assunto.trim().slice(0, 300) : '';
+
+      const prompt = [
+        `Horário atual em Indaiatuba: ${horaAtualIndaiatuba()}.`,
+        `Comércios locais ativos: ${comerciosResumo}.`,
+        publicacoesResumo ? `Todas as publicações recentes do Portal:\n${publicacoesResumo}` : '',
+        `Últimas notas já publicadas (não repita tema igual):\n${recentes}`,
+        categoriaEscolhida
+          ? `Categoria obrigatória para esta nota: ${categoriaEscolhida}.`
+          : `Escolha uma categoria variada entre: ${CATEGORIAS_TEMPO_REAL_IA.join(', ')}.`,
+        assuntoLimpo
+          ? `Solicitação ou acontecimento enviado no campo Acontecendo Agora / Tempo Real - IA: "${assuntoLimpo}". Gere a nota jornalística objetiva e informativa sobre este tema em Indaiatuba.`
+          : 'A partir das publicações do Portal e dos acontecimentos da cidade, gere uma atualização inédita e útil em tempo real sobre comércios, promoções, trânsito, clima, eventos, vagas, saúde, segurança, esportes ou Voz do Povo em Indaiatuba (use bairros e avenidas reais como Cidade Nova, Centro, Parque Ecológico, Jardim Morada do Sol, Av. Presidente Kennedy, Av. Eng. Fábio Roberto Barnabé, Distrito Industrial).',
+      ]
+        .filter(Boolean)
+        .join('\n\n');
+
+      const interaction = await aiClient.interactions.create({
+        model: 'gemini-4-hydrogen',
+        input: prompt,
+        system_instruction:
+          'Você é a redação de IA em tempo real do Portal Comercial de Indaiatuba. Escreva exclusivamente em português do Brasil, sem nenhuma palavra em inglês. Crie notas curtas, diretas, confiáveis e úteis para moradores e comerciantes de Indaiatuba. O título deve ser claro e curto (até 75 caracteres) e o texto deve ter 1 a 2 frases objetivas (até 190 caracteres).',
+        store: false,
+        generation_config: { thinking_level: 'low' },
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: {
+            type: 'object',
+            properties: {
+              categoria: {
+                type: 'string',
+                enum: [...CATEGORIAS_TEMPO_REAL_IA],
+                description: 'Categoria exata da atualização.',
+              },
+              titulo: {
+                type: 'string',
+                description: 'Título curto e direto em português.',
+              },
+              texto: {
+                type: 'string',
+                description: 'Texto curto e informativo em português.',
+              },
+            },
+            required: ['categoria', 'titulo', 'texto'],
+          },
+        },
+      });
+
+      const bruto = interaction.output_text?.trim() || '{}';
+      const parsed = JSON.parse(bruto) as {
+        categoria?: string;
+        titulo?: string;
+        texto?: string;
+      };
+
+      const catFinal: CategoriaTempoRealIA =
+        categoriaEscolhida ||
+        (CATEGORIAS_TEMPO_REAL_IA.includes(parsed.categoria as CategoriaTempoRealIA)
+          ? (parsed.categoria as CategoriaTempoRealIA)
+          : 'Comércios');
+
+      const tituloFinal = parsed.titulo?.trim() || 'Atualização em Indaiatuba';
+      const textoFinal =
+        parsed.texto?.trim() || 'Confira as informações mais recentes da cidade no portal.';
+
+      const atualizacao = addTempoRealIA(catFinal, tituloFinal, textoFinal);
+      addTempoReal(`${catFinal}: ${tituloFinal}`);
+      saveDb(dbCache);
+
+      const ordenadas = [...dbCache.tempoRealIA].sort(
+        (a, b) => new Date(b.criadoEm).getTime() - new Date(a.criadoEm).getTime()
+      );
+
+      return res.status(201).json({
+        atualizacao,
+        atualizacoes: ordenadas,
+        tempoReal: dbCache.tempoReal,
+      });
+    } catch (erro) {
+      const msg = erro instanceof Error ? erro.message : 'Erro desconhecido';
+      console.warn('Aviso ao atualizar Acontecendo Agora:', msg.slice(0, 180));
+      const limiteAtingido = msg.includes('429') || msg.toLowerCase().includes('rate limit');
+      return res.status(limiteAtingido ? 429 : 500).json({
+        erro: limiteAtingido
+          ? 'O limite gratuito de atualizações da IA foi atingido no momento. As novas publicações do Portal continuam atualizando o painel automaticamente.'
+          : 'Não foi possível gerar a atualização de Tempo Real - IA agora. Tente novamente em instantes.',
+      });
+    }
+  });
+
+  app.post('/api/planos/criar-com-ia', async (req, res) => {
+    const { comercioNome, oferta, categoria, plano } = req.body ?? {};
+    const nome = String(comercioNome || 'Seu Comércio').trim().slice(0, 80);
+    const ofertaTxt = String(oferta || 'Oferta especial em Indaiatuba').trim().slice(0, 300);
+    const catTxt = String(categoria || 'Comércios').trim().slice(0, 60);
+
+    const fallback = () => ({
+      titulo: `${nome}: Promoção Especial em ${catTxt}!`,
+      precoPromocao: 'Oferta Exclusiva',
+      texto: `Aproveite hoje em Indaiatuba na ${nome}: ${ofertaTxt}. Chame agora pelo WhatsApp e garanta o seu atendimento rápido!`,
+    });
+
+    if (!aiClient) {
+      return res.json(fallback());
+    }
+
+    try {
+      const interaction = await aiClient.interactions.create({
+        model: 'gemini-4-hydrogen',
+        input: `Crie um anúncio vendedor 100% em português do Brasil para o comércio "${nome}" (categoria: ${catTxt}, plano: ${plano || 'PLANO OURO'}) em Indaiatuba. Oferta informada: "${ofertaTxt}".`,
+        system_instruction:
+          'Você é redator comercial em Indaiatuba. Responda apenas em português do Brasil, sem nenhuma palavra em inglês, com texto claro, direto e atraente.',
+        store: false,
+        generation_config: { thinking_level: 'low' },
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: {
+            type: 'object',
+            properties: {
+              titulo: { type: 'string' },
+              precoPromocao: { type: 'string' },
+              texto: { type: 'string' },
+            },
+            required: ['titulo', 'precoPromocao', 'texto'],
+          },
+        },
+      });
+      const bruto = interaction.output_text?.trim() || '{}';
+      const parsed = JSON.parse(bruto) as {
+        titulo?: string;
+        precoPromocao?: string;
+        texto?: string;
+      };
+      return res.json({
+        titulo: parsed.titulo?.trim() || fallback().titulo,
+        precoPromocao: parsed.precoPromocao?.trim() || fallback().precoPromocao,
+        texto: parsed.texto?.trim() || fallback().texto,
+      });
+    } catch {
+      return res.json(fallback());
+    }
+  });
+
+  app.post('/api/planos/pedido', (req, res) => {
+    const { plano, formaPagamento, valor, nomeComercio, whatsapp } = req.body ?? {};
+    if (!nomeComercio || !whatsapp) {
+      return res.status(400).json({ erro: 'Informe o nome do comércio e o WhatsApp.' });
+    }
+    const pedido: PedidoPlano = {
+      id: `ped-${Date.now()}`,
+      plano: String(plano || 'PLANO OURO').slice(0, 40),
+      formaPagamento: formaPagamento === 'cartao' ? 'cartao' : 'pix',
+      valor: String(valor || '').slice(0, 40),
+      nomeComercio: String(nomeComercio).trim().slice(0, 100),
+      whatsapp: String(whatsapp).trim().slice(0, 30),
+      status: 'pendente',
+      criadoEm: new Date().toISOString(),
+    };
+    const lista = Array.isArray((dbCache as unknown as Record<string, unknown>).pedidosPlanos)
+      ? ((dbCache as unknown as Record<string, unknown>).pedidosPlanos as PedidoPlano[])
+      : [];
+    (dbCache as unknown as Record<string, unknown>).pedidosPlanos = [pedido, ...lista].slice(0, 200);
+    saveDb(dbCache);
+    return res.status(201).json({ pedido });
+  });
+
+  app.post('/api/usuarios/login', async (req, res) => {
+    const { loginOuEmail, login, email, senha } = req.body ?? {};
+    const ident = String(loginOuEmail || login || email || '')
+      .trim()
+      .toLowerCase()
+      .slice(0, 120);
+    const senhaStr = String(senha || '');
+    if (!ident || !senhaStr) {
+      return res.status(400).json({ erro: 'Informe seu login (ou e-mail) e senha para entrar.' });
+    }
+
+    const hoje = dataHojeIndaiatuba();
+    const buscaSupa = await buscarUsuarioPorLoginOuEmailSupabase(ident);
+    if (buscaSupa.row) {
+      if (!verificarSenha(senhaStr, buscaSupa.row.senha)) {
+        return res.status(401).json({ erro: 'Login, e-mail ou senha incorretos.' });
+      }
+      const tokenUsuario = criarTokenUsuario(buscaSupa.row.id, buscaSupa.row.tipo);
+      emitirCookieSessao(req, res, buscaSupa.row.id, buscaSupa.row.tipo);
+      const topGanhadores = await obterTopGanhadoresComSupabase();
+
+      if (buscaSupa.row.tipo === 'Monetizador') {
+        const monLimpo = sanitizarMonetizador(
+          hidratarMonetizadorLocal(converterRowParaMonetizador(buscaSupa.row, hoje))
+        );
+        return res.json({
+          tokenUsuario,
+          tipo: 'Monetizador',
+          monetizador: monLimpo,
+          topGanhadores,
+        });
+      }
+      const com = converterRowParaComercio(buscaSupa.row);
+      const listaComAuth = obterListaComerciosAuth();
+      let authLocalCom = listaComAuth.find((u) => u.id === com.id);
+      if (!authLocalCom) {
+        authLocalCom = {
+          id: buscaSupa.row.id,
+          tipo: buscaSupa.row.tipo === 'Colunista' ? 'Colunista' : 'Comercio',
+          login: buscaSupa.row.login || undefined,
+          email: buscaSupa.row.email,
+          senhaHash: buscaSupa.row.senha,
+          foto: buscaSupa.row.foto || undefined,
+          codigoIndicacao: buscaSupa.row.codigo_indicacao,
+          saldo: Number(buscaSupa.row.saldo || 0),
+          saldoPendente: 0,
+          pontosMes: 0,
+          missoesConcluidasHoje: [],
+          dataMissoes: hoje,
+          extrato: [],
+        };
+        listaComAuth.push(authLocalCom);
+      }
+      const contaCom = montarContaSaldoComercio(com, authLocalCom, buscaSupa.row);
+      return res.json({
+        tokenUsuario,
+        tipo: contaCom.tipo,
+        comercio: com,
+        usuario: contaCom,
+        topGanhadores,
+      });
+    }
+
+    const listaMon = obterListaMonetizadores();
+    const monLocal = listaMon.find(
+      (m) => m.email.toLowerCase() === ident || (m.login && m.login.toLowerCase() === ident)
+    );
+    if (monLocal) {
+      if (!verificarSenha(senhaStr, monLocal.senhaHash)) {
+        return res.status(401).json({ erro: 'Login, e-mail ou senha incorretos.' });
+      }
+      const tokenUsuario = criarTokenUsuario(monLocal.id, 'Monetizador');
+      emitirCookieSessao(req, res, monLocal.id, 'Monetizador');
+      return res.json({
+        tokenUsuario,
+        tipo: 'Monetizador',
+        monetizador: sanitizarMonetizador(monLocal),
+        topGanhadores: await obterTopGanhadoresComSupabase(),
+      });
+    }
+
+    const comAuth = obterListaComerciosAuth().find(
+      (u) => u.email.toLowerCase() === ident || (u.login && u.login.toLowerCase() === ident)
+    );
+    if (comAuth) {
+      if (!verificarSenha(senhaStr, comAuth.senhaHash)) {
+        return res.status(401).json({ erro: 'Login, e-mail ou senha incorretos.' });
+      }
+      const com = dbCache.comercios.find((c) => c.id === comAuth.id);
+      if (com) {
+        const contaLocal = montarContaSaldoComercio(com, comAuth);
+        const tipoCom = contaLocal.tipo === 'Colunista' ? 'Colunista' : 'Comercio';
+        const tokenUsuario = criarTokenUsuario(com.id, tipoCom);
+        emitirCookieSessao(req, res, com.id, tipoCom);
+        return res.json({
+          tokenUsuario,
+          tipo: contaLocal.tipo,
+          comercio: com,
+          usuario: contaLocal,
+          topGanhadores: await obterTopGanhadoresComSupabase(),
+        });
+      }
+    }
+
+    if (buscaSupa.erro) {
+      return res.status(502).json({ erro: buscaSupa.erro });
+    }
+
+    return res.status(401).json({ erro: 'Login, e-mail ou senha incorretos.' });
+  });
+
+  app.post('/api/usuarios/logout', (req, res) => {
+    limparCookieSessao(req, res);
+    return res.status(204).end();
+  });
+
+  app.get('/api/usuarios/eu', async (req, res) => {
+    const sessao = extrairSessaoUsuario(req);
+    if (!sessao) {
+      return res.status(401).json({ erro: 'Sessão de usuário inválida ou expirada.' });
+    }
+    const hoje = dataHojeIndaiatuba();
+    const topGanhadores = await obterTopGanhadoresComSupabase();
+    const rowSupa = await buscarUsuarioPorIdSupabase(sessao.usuarioId);
+    if (rowSupa) {
+      const tokenUsuario = criarTokenUsuario(rowSupa.id, rowSupa.tipo);
+      if (rowSupa.tipo === 'Monetizador') {
+        return res.json({
+          tokenUsuario,
+          tipo: 'Monetizador',
+          monetizador: sanitizarMonetizador(
+            hidratarMonetizadorLocal(converterRowParaMonetizador(rowSupa, hoje))
+          ),
+          topGanhadores,
+        });
+      }
+      const comSupa = converterRowParaComercio(rowSupa);
+      const listaComAuth = obterListaComerciosAuth();
+      let authComSupa = listaComAuth.find((u) => u.id === comSupa.id);
+      if (!authComSupa) {
+        authComSupa = {
+          id: rowSupa.id,
+          tipo: rowSupa.tipo === 'Colunista' ? 'Colunista' : 'Comercio',
+          login: rowSupa.login || undefined,
+          email: rowSupa.email,
+          senhaHash: rowSupa.senha,
+          foto: rowSupa.foto || undefined,
+          codigoIndicacao: rowSupa.codigo_indicacao,
+          saldo: Number(rowSupa.saldo || 0),
+          saldoPendente: 0,
+          pontosMes: 0,
+          missoesConcluidasHoje: [],
+          dataMissoes: hoje,
+          extrato: [],
+        };
+        listaComAuth.push(authComSupa);
+      }
+      const contaSupa = montarContaSaldoComercio(comSupa, authComSupa, rowSupa);
+      return res.json({
+        tokenUsuario,
+        tipo: contaSupa.tipo,
+        comercio: comSupa,
+        usuario: contaSupa,
+        topGanhadores,
+      });
+    }
+
+    const monLocal = obterListaMonetizadores().find((m) => m.id === sessao.usuarioId);
+    if (monLocal) {
+      return res.json({
+        tokenUsuario: criarTokenUsuario(monLocal.id, 'Monetizador'),
+        tipo: 'Monetizador',
+        monetizador: sanitizarMonetizador(monLocal),
+        topGanhadores,
+      });
+    }
+
+    const comLocal = dbCache.comercios.find((c) => c.id === sessao.usuarioId);
+    if (comLocal) {
+      const authComLocal = obterListaComerciosAuth().find((u) => u.id === comLocal.id);
+      const contaLocal = montarContaSaldoComercio(comLocal, authComLocal);
+      const tipoCom = contaLocal.tipo === 'Colunista' ? 'Colunista' : 'Comercio';
+      return res.json({
+        tokenUsuario: criarTokenUsuario(comLocal.id, tipoCom),
+        tipo: contaLocal.tipo,
+        comercio: comLocal,
+        usuario: contaLocal,
+        topGanhadores,
+      });
+    }
+
+    return res.status(404).json({ erro: 'Usuário não encontrado.' });
+  });
+
+  const atualizarPerfilUsuarioHandler: express.RequestHandler = async (req, res) => {
+    const sessao = extrairSessaoUsuario(req);
+    if (!sessao) {
+      return res.status(401).json({ erro: 'Faça login para editar seu cadastro.' });
+    }
+
+    const { nome, whatsapp, foto, novaSenha } = req.body ?? {};
+    const nomeLimpo = typeof nome === 'string' ? nome.trim().slice(0, 100) : '';
+    const whatsappLimpo = typeof whatsapp === 'string' ? whatsapp.trim().slice(0, 30) : '';
+    const senhaStr = typeof novaSenha === 'string' ? novaSenha : '';
+
+    if (!nomeLimpo || whatsappLimpo.replace(/\D/g, '').length < 8) {
+      return res.status(400).json({
+        erro: 'Informe um nome válido e um WhatsApp com DDD.',
+      });
+    }
+
+    if (senhaStr && (senhaStr.length < 4 || senhaStr.length > 128)) {
+      return res.status(400).json({
+        erro: 'A nova senha deve ter entre 4 e 128 caracteres.',
+      });
+    }
+
+    const validacaoFoto = validarUrlFotoPerfil(foto);
+    if (!validacaoFoto.valida) {
+      return res.status(400).json({
+        erro: 'Formato de foto de perfil inválido. Use PNG, JPG, WEBP ou GIF.',
+      });
+    }
+
+    const hoje = dataHojeIndaiatuba();
+    const listaMon = obterListaMonetizadores();
+    const listaComAuth = obterListaComerciosAuth();
+    const monLocal = listaMon.find((m) => m.id === sessao.usuarioId);
+    const comAuthLocal = listaComAuth.find((u) => u.id === sessao.usuarioId);
+    const rowSupaById = await buscarUsuarioPorIdSupabase(sessao.usuarioId);
+
+    const emailLogado = (
+      rowSupaById?.email ||
+      monLocal?.email ||
+      comAuthLocal?.email ||
+      ''
+    )
+      .trim()
+      .toLowerCase();
+
+    if (!emailLogado) {
+      return res.status(404).json({ erro: 'Conta autenticada não encontrada.' });
+    }
+
+    const senhaHashNova = senhaStr ? hashSenha(senhaStr) : undefined;
+    const patchSupa: Partial<UsuarioSupabaseRow> = {
+      nome: nomeLimpo,
+      whatsapp: whatsappLimpo,
+    };
+    if (validacaoFoto.valor !== undefined) {
+      patchSupa.foto = validacaoFoto.valor;
+    }
+    if (senhaHashNova) {
+      patchSupa.senha = senhaHashNova;
+    }
+
+    const resSupaAtualizada = await atualizarUsuarioPorEmailSupabase(emailLogado, patchSupa);
+    if (!resSupaAtualizada.ok) {
+      return res.status(502).json({
+        erro: resSupaAtualizada.erro || 'Não foi possível atualizar seu cadastro no Supabase.',
+      });
+    }
+    const rowSupaAtualizada = resSupaAtualizada.row;
+    const tipoEfetivo =
+      rowSupaAtualizada?.tipo || rowSupaById?.tipo || sessao.tipo;
+
+    if (tipoEfetivo === 'Monetizador') {
+      let monAtualizado: MonetizadorArmazenado | undefined = monLocal;
+      if (monAtualizado) {
+        monAtualizado.nome = nomeLimpo;
+        monAtualizado.whatsapp = whatsappLimpo;
+        if (validacaoFoto.valor !== undefined) {
+          monAtualizado.foto = validacaoFoto.valor || undefined;
+        }
+        if (senhaHashNova) {
+          monAtualizado.senhaHash = senhaHashNova;
+        }
+        saveDb(dbCache);
+      } else if (rowSupaAtualizada || rowSupaById) {
+        const baseRow = rowSupaAtualizada || rowSupaById!;
+        monAtualizado = converterRowParaMonetizador(
+          {
+            ...baseRow,
+            nome: nomeLimpo,
+            whatsapp: whatsappLimpo,
+            ...(validacaoFoto.valor !== undefined ? { foto: validacaoFoto.valor } : {}),
+            ...(senhaHashNova ? { senha: senhaHashNova } : {}),
+          },
+          hoje
+        );
+      }
+
+      if (!monAtualizado) {
+        return res.status(404).json({ erro: 'Cadastro de monetizador não encontrado.' });
+      }
+
+      const monFinal = hidratarMonetizadorLocal({
+        ...monAtualizado,
+        nome: rowSupaAtualizada?.nome || monAtualizado.nome,
+        whatsapp: rowSupaAtualizada?.whatsapp || monAtualizado.whatsapp,
+        foto:
+          rowSupaAtualizada && rowSupaAtualizada.foto !== undefined
+            ? rowSupaAtualizada.foto || undefined
+            : monAtualizado.foto,
+      });
+
+      return res.json({
+        tipo: 'Monetizador',
+        monetizador: sanitizarMonetizador(monFinal),
+        topGanhadores: await obterTopGanhadoresComSupabase(),
+        mensagem: 'Cadastro atualizado com sucesso',
+      });
+    }
+
+    if (comAuthLocal) {
+      if (validacaoFoto.valor !== undefined) {
+        comAuthLocal.foto = validacaoFoto.valor;
+      }
+      if (senhaHashNova) {
+        comAuthLocal.senhaHash = senhaHashNova;
+      }
+    }
+
+    const idxComercio = dbCache.comercios.findIndex((c) => c.id === sessao.usuarioId);
+    if (idxComercio >= 0) {
+      dbCache.comercios[idxComercio] = {
+        ...dbCache.comercios[idxComercio],
+        nome: nomeLimpo,
+        whatsapp: whatsappLimpo,
+        foto:
+          validacaoFoto.valor !== undefined
+            ? validacaoFoto.valor
+            : dbCache.comercios[idxComercio].foto,
+      };
+    }
+    saveDb(dbCache);
+
+    const rowEfetivoCom = rowSupaAtualizada || rowSupaById;
+    const comBase =
+      dbCache.comercios[idxComercio] ||
+      (rowEfetivoCom ? converterRowParaComercio(rowEfetivoCom) : null);
+
+    if (!comBase) {
+      return res.status(404).json({ erro: 'Cadastro não encontrado.' });
+    }
+
+    const usuarioAtualizado = montarContaSaldoComercio(
+      comBase,
+      comAuthLocal,
+      rowSupaAtualizada || rowSupaById
+    );
+    usuarioAtualizado.nome = nomeLimpo;
+    usuarioAtualizado.whatsapp = whatsappLimpo;
+    if (validacaoFoto.valor !== undefined) {
+      usuarioAtualizado.foto = validacaoFoto.valor || undefined;
+    }
+
+    return res.json({
+      tipo: usuarioAtualizado.tipo,
+      usuario: usuarioAtualizado,
+      comercio: comBase,
+      comercios: dbCache.comercios,
+      topGanhadores: await obterTopGanhadoresComSupabase(),
+      mensagem: 'Cadastro atualizado com sucesso',
+    });
+  };
+
+  app.put('/api/usuarios/perfil', atualizarPerfilUsuarioHandler);
+  app.post('/api/usuarios/perfil', atualizarPerfilUsuarioHandler);
+
+  app.post('/api/monetizadores/cadastrar', async (req, res) => {
+    const { nome, login, whatsapp, email, cidade, senha, foto, codigoIndicador } = req.body ?? {};
+    const nomeLimpo = String(nome || '').trim().slice(0, 100);
+    const loginLimpo = String(login || '')
+      .trim()
+      .toLowerCase()
+      .replace(/\s+/g, '')
+      .slice(0, 40);
+    const whatsappLimpo = String(whatsapp || '').trim().slice(0, 30);
+    const emailLimpo = String(email || '').trim().toLowerCase().slice(0, 120);
+    const cidadeLimpa = String(cidade || 'Indaiatuba').trim().slice(0, 80) || 'Indaiatuba';
+    const senhaStr = String(senha || '');
+
+    if (
+      !nomeLimpo ||
+      loginLimpo.length < 3 ||
+      normalizarDigitsWhatsapp(whatsappLimpo).length < 8 ||
+      !emailLimpo ||
+      !emailLimpo.includes('@') ||
+      !cidadeLimpa ||
+      senhaStr.length < 4
+    ) {
+      return res.status(400).json({
+        erro: 'Preencha nome, login (mínimo 3 letras), WhatsApp com DDD, e-mail válido, cidade e senha (mínimo 4 caracteres).',
+      });
+    }
+
+    const validacaoFoto = validarUrlFotoPerfil(foto);
+    if (!validacaoFoto.valida) {
+      return res.status(400).json({
+        erro: 'Formato de foto de perfil inválido. Escolha outra imagem da galeria (PNG, JPG ou WEBP).',
+      });
+    }
+
+    const dupLocal = buscarDuplicidadeLocal({
+      email: emailLimpo,
+      whatsapp: whatsappLimpo,
+      login: loginLimpo,
+    });
+    if (dupLocal) {
+      return res.status(409).json({ erro: dupLocal });
+    }
+
+    const dupSupa = await buscarDuplicidadeUsuarioSupabase({
+      email: emailLimpo,
+      whatsapp: whatsappLimpo,
+      login: loginLimpo,
+    });
+    if (dupSupa) {
+      return res.status(409).json({ erro: dupSupa.erro });
+    }
+
+    const hoje = dataHojeIndaiatuba();
+    const lista = obterListaMonetizadores();
+
+    const prefixo = nomeLimpo
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^A-Za-z]/g, '')
+      .slice(0, 3)
+      .toUpperCase()
+      .padEnd(3, 'X');
+    const sufixo = Math.floor(100 + Math.random() * 900);
+    const codigoIndicacao = `IND-${prefixo}${sufixo}`;
+    const refLimpa = String(codigoIndicador || '').trim().toUpperCase();
+    const indicadorSupa = refLimpa
+      ? await buscarUsuarioPorCodigoIndicacaoSupabase(refLimpa)
+      : null;
+    const indicadorLocal = refLimpa
+      ? lista.find((m) => m.codigoIndicacao === refLimpa)
+      : undefined;
+    const codigoIndicadorFinal =
+      indicadorSupa?.codigo_indicacao ||
+      indicadorLocal?.codigoIndicacao ||
+      (refLimpa.length >= 4 && refLimpa !== codigoIndicacao ? refLimpa.slice(0, 30) : undefined);
+    const indicadorIdFinal = indicadorSupa?.id || indicadorLocal?.id;
+
+    const senhaHash = hashSenha(senhaStr);
+    const fotoLimpa = validacaoFoto.valor || undefined;
+    const novo: MonetizadorArmazenado = {
+      id: `mon-${Date.now()}`,
+      tipo: 'Monetizador',
+      nome: nomeLimpo,
+      login: loginLimpo,
+      whatsapp: whatsappLimpo,
+      email: emailLimpo,
+      cidade: cidadeLimpa,
+      foto: fotoLimpa,
+      codigoIndicacao,
+      indicadoPor: codigoIndicadorFinal,
+      indicacaoBonificada: false,
+      saldo: 0,
+      saldoPendente: 0,
+      pontosMes: 0,
+      indicadosCount: 0,
+      missoesConcluidasHoje: [],
+      dataMissoes: hoje,
+      extrato: [],
+      statusAprovacao: 'pendente',
+      criadoEm: new Date().toISOString(),
+      senhaHash,
+    };
+
+    const resSupa = await salvarUsuarioSupabase({
+      id: novo.id,
+      nome: novo.nome,
+      login: novo.login,
+      whatsapp: novo.whatsapp,
+      email: novo.email,
+      senha: novo.senhaHash,
+      codigo_indicacao: novo.codigoIndicacao,
+      indicado_por: novo.indicadoPor || null,
+      saldo: novo.saldo,
+      tipo: 'Monetizador',
+      cidade: novo.cidade,
+      foto: fotoLimpa || null,
+      status_aprovacao: 'pendente',
+      indicados_count: 0,
+      indicacao_bonificada: false,
+      missoes_concluidas_hoje: [],
+      data_missoes: novo.dataMissoes,
+      data_cadastro: novo.criadoEm,
+    });
+
+    if (!resSupa.ok) {
+      return res.status(502).json({
+        erro: resSupa.erro || 'Não foi possível salvar seu cadastro no Supabase.',
+      });
+    }
+
+    lista.unshift(novo);
+    addTempoReal(`${novo.nome} se cadastrou como Monetizador no Portal`);
+    saveDb(dbCache);
+
+    if (indicadorIdFinal && codigoIndicadorFinal) {
+      await registrarIndicacaoSupabase({
+        id: `ind-${Date.now()}`,
+        indicador_id: indicadorIdFinal,
+        indicador_codigo: codigoIndicadorFinal,
+        indicado_id: novo.id,
+        indicado_nome: novo.nome,
+        indicado_email: novo.email,
+        bonus_valor: 200,
+        bonificada: false,
+        criado_em: novo.criadoEm,
+      });
+    }
+
+    const tokenUsuario = criarTokenUsuario(novo.id, 'Monetizador');
+    emitirCookieSessao(req, res, novo.id, 'Monetizador');
+
+    return res.status(201).json({
+      monetizador: sanitizarMonetizador(novo),
+      tokenUsuario,
+      topGanhadores: await obterTopGanhadoresComSupabase(),
+    });
+  });
+
+  app.get('/api/monetizadores/:id', async (req, res) => {
+    const sessao = extrairSessaoUsuario(req);
+    const authHeader = req.headers.authorization || '';
+    const tokenBruto = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    const ehAdm = Boolean(tokenBruto && verificarTokenAdm(tokenBruto));
+    if (!ehAdm && (!sessao || sessao.usuarioId !== req.params.id)) {
+      return res.status(401).json({ erro: 'Faça login para visualizar seus dados.' });
+    }
+
+    const hoje = dataHojeIndaiatuba();
+    const rowSupa = await buscarUsuarioPorIdSupabase(req.params.id);
+    if (rowSupa) {
+      if (rowSupa.tipo === 'Monetizador') {
+        return res.json({
+          monetizador: sanitizarMonetizador(
+            hidratarMonetizadorLocal(converterRowParaMonetizador(rowSupa, hoje))
+          ),
+          topGanhadores: await obterTopGanhadoresComSupabase(),
+        });
+      }
+      const comSupa = converterRowParaComercio(rowSupa);
+      const authComSupa = obterListaComerciosAuth().find((u) => u.id === comSupa.id);
+      return res.json({
+        contaSaldo: montarContaSaldoComercio(comSupa, authComSupa, rowSupa),
+        topGanhadores: await obterTopGanhadoresComSupabase(),
+      });
+    }
+
+    const lista = obterListaMonetizadores();
+    const achado = lista.find((m) => m.id === req.params.id);
+    if (achado) {
+      return res.json({
+        monetizador: sanitizarMonetizador(achado),
+        topGanhadores: await obterTopGanhadoresComSupabase(),
+      });
+    }
+
+    const comLocal = dbCache.comercios.find((c) => c.id === req.params.id);
+    const authComLocal = obterListaComerciosAuth().find((u) => u.id === req.params.id);
+    if (comLocal && authComLocal) {
+      return res.json({
+        contaSaldo: montarContaSaldoComercio(comLocal, authComLocal),
+        topGanhadores: await obterTopGanhadoresComSupabase(),
+      });
+    }
+
+    return res.status(404).json({ erro: 'Conta não encontrada.' });
+  });
+
+  app.post('/api/monetizadores/:id/missao', async (req, res) => {
+    const sessao = extrairSessaoUsuario(req);
+    const authHeader = req.headers.authorization || '';
+    const tokenBruto = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    const ehAdm = Boolean(tokenBruto && verificarTokenAdm(tokenBruto));
+    if (!ehAdm && (!sessao || sessao.usuarioId !== req.params.id)) {
+      return res.status(401).json({ erro: 'Usuário sem cadastro ou não autenticado não pontua.' });
+    }
+
+    const { missaoId } = req.body ?? {};
+    const pontosPorMissao: Record<string, number> = {
+      postar: 50,
+      comentar: 10,
+    };
+
+    const pontos = pontosPorMissao[String(missaoId || '')];
+    if (!pontos) {
+      return res.status(400).json({ erro: 'Missão inválida.' });
+    }
+
+    const hoje = dataHojeIndaiatuba();
+    const lista = obterListaMonetizadores();
+    const listaComAuth = obterListaComerciosAuth();
+    let achadoMon = lista.find((m) => m.id === req.params.id);
+    let achadoCom = listaComAuth.find((c) => c.id === req.params.id);
+    let comDados = dbCache.comercios.find((c) => c.id === req.params.id);
+    let rowSupaCache: UsuarioSupabaseRow | null = null;
+
+    if (!achadoMon && !achadoCom) {
+      const rowSupa = await buscarUsuarioPorIdSupabase(req.params.id);
+      if (rowSupa) {
+        rowSupaCache = rowSupa;
+        if (rowSupa.tipo === 'Monetizador') {
+          achadoMon = hidratarMonetizadorLocal(converterRowParaMonetizador(rowSupa, hoje));
+        } else {
+          comDados = comDados || converterRowParaComercio(rowSupa);
+          achadoCom = {
+            id: rowSupa.id,
+            tipo: rowSupa.tipo === 'Colunista' ? 'Colunista' : 'Comercio',
+            login: rowSupa.login || undefined,
+            email: rowSupa.email,
+            senhaHash: rowSupa.senha,
+            foto: rowSupa.foto || undefined,
+            codigoIndicacao: rowSupa.codigo_indicacao,
+            indicadoPor: rowSupa.indicado_por || undefined,
+            indicacaoBonificada: Boolean(rowSupa.indicacao_bonificada),
+            indicadosCount: Number(rowSupa.indicados_count || 0),
+            saldo: Number(rowSupa.saldo || 0),
+            saldoPendente: 0,
+            pontosMes: 0,
+            missoesConcluidasHoje: [],
+            dataMissoes: hoje,
+            extrato: [],
+          };
+          listaComAuth.unshift(achadoCom);
+        }
+      }
+    }
+
+    const alvo = achadoMon || achadoCom;
+    if (!alvo) {
+      return res.status(404).json({ erro: 'Usuário cadastrado não encontrado.' });
+    }
+
+    if (alvo.dataMissoes !== hoje) {
+      alvo.dataMissoes = hoje;
+      alvo.missoesConcluidasHoje = [];
+    }
+    if (!Array.isArray(alvo.missoesConcluidasHoje)) {
+      alvo.missoesConcluidasHoje = [];
+    }
+
+    const chaveMissao = String(missaoId);
+    const jaEstavaConcluida = alvo.missoesConcluidasHoje.includes(chaveMissao);
+    let pontosAdicionados = 0;
+
+    if (!jaEstavaConcluida) {
+      alvo.missoesConcluidasHoje.push(chaveMissao);
+      alvo.pontosMes = Math.max(0, Math.floor(Number(alvo.pontosMes || 0))) + pontos;
+      pontosAdicionados = pontos;
+      adicionarMovimentoExtrato(alvo, {
+        origem: 'Views',
+        descricao:
+          chaveMissao === 'postar'
+            ? 'Missão Diária: 1ª postagem do dia (+50 pontos)'
+            : 'Missão Diária: 1º comentário do dia (+10 pontos)',
+        valor: 0,
+        pontos,
+        unidade: 'pontos',
+        status: 'liberado',
+      });
+    }
+
+    // Indicação só pontua 200 pontos uma única vez quando o amigo indicado publicar pela primeira vez
+    let bonificouIndicacaoAgora = false;
+    if (chaveMissao === 'postar' && alvo.indicadoPor && !alvo.indicacaoBonificada) {
+      const nomeAlvo = achadoMon ? achadoMon.nome : comDados?.nome || 'Usuário';
+      let padrinho: MonetizadorArmazenado | ComercioAuthArmazenado | undefined =
+        lista.find((m) => m.codigoIndicacao === alvo.indicadoPor) ||
+        listaComAuth.find((c) => c.codigoIndicacao === alvo.indicadoPor);
+
+      if (!padrinho && supabaseAtivo()) {
+        const rowPadrinho = await buscarUsuarioPorCodigoIndicacaoSupabase(alvo.indicadoPor);
+        if (rowPadrinho) {
+          if (rowPadrinho.tipo === 'Monetizador') {
+            padrinho = hidratarMonetizadorLocal(converterRowParaMonetizador(rowPadrinho, hoje));
+          } else {
+            const comPadrinho: ComercioAuthArmazenado = {
+              id: rowPadrinho.id,
+              tipo: rowPadrinho.tipo === 'Colunista' ? 'Colunista' : 'Comercio',
+              login: rowPadrinho.login || undefined,
+              email: rowPadrinho.email,
+              senhaHash: rowPadrinho.senha,
+              foto: rowPadrinho.foto || undefined,
+              codigoIndicacao: rowPadrinho.codigo_indicacao,
+              indicadoPor: rowPadrinho.indicado_por || undefined,
+              indicacaoBonificada: Boolean(rowPadrinho.indicacao_bonificada),
+              indicadosCount: Number(rowPadrinho.indicados_count || 0),
+              saldo: Number(rowPadrinho.saldo || 0),
+              saldoPendente: 0,
+              pontosMes: 0,
+              missoesConcluidasHoje: [],
+              dataMissoes: hoje,
+              extrato: [],
+            };
+            listaComAuth.unshift(comPadrinho);
+            padrinho = comPadrinho;
+          }
+        }
+      }
+
+      if (padrinho) {
+        padrinho.pontosMes = Math.max(0, Math.floor(Number(padrinho.pontosMes || 0))) + 200;
+        padrinho.indicadosCount = (padrinho.indicadosCount || 0) + 1;
+        adicionarMovimentoExtrato(padrinho, {
+          origem: 'Indicação',
+          descricao: `Amigo indicado (${nomeAlvo}) se cadastrou e publicou pela 1ª vez (+200 pontos)`,
+          valor: 0,
+          pontos: 200,
+          unidade: 'pontos',
+          status: 'liberado',
+        });
+        await atualizarUsuarioSupabase(padrinho.id, {
+          indicados_count: padrinho.indicadosCount,
+        });
+      }
+      alvo.indicacaoBonificada = true;
+      bonificouIndicacaoAgora = true;
+    }
+
+    if (!jaEstavaConcluida || bonificouIndicacaoAgora) {
+      saveDb(dbCache);
+      await atualizarUsuarioSupabase(alvo.id, {
+        missoes_concluidas_hoje: alvo.missoesConcluidasHoje,
+        data_missoes: alvo.dataMissoes,
+        indicacao_bonificada: Boolean(alvo.indicacaoBonificada),
+      });
+    }
+
+    if (achadoMon) {
+      return res.json({
+        jaConcluidaHoje: jaEstavaConcluida,
+        pontosAdicionados,
+        monetizador: sanitizarMonetizador(achadoMon),
+        topGanhadores: await obterTopGanhadoresComSupabase(),
+      });
+    }
+
+    return res.json({
+      jaConcluidaHoje: jaEstavaConcluida,
+      pontosAdicionados,
+      contaSaldo: montarContaSaldoComercio(comDados!, achadoCom!, rowSupaCache),
+      topGanhadores: await obterTopGanhadoresComSupabase(),
+    });
+  });
+
+  app.post('/api/monetizadores/:id/sacar-pix', async (req, res) => {
+    const sessao = extrairSessaoUsuario(req);
+    if (!sessao || sessao.usuarioId !== req.params.id) {
+      return res.status(401).json({ erro: 'Faça login na sua conta para solicitar saque via Pix.' });
+    }
+
+    const { chavePix, valor } = req.body ?? {};
+    const chaveLimpa = typeof chavePix === 'string' ? chavePix.trim().slice(0, 140) : '';
+    const valorNum = Number(Number(valor).toFixed(2));
+
+    if (!chaveLimpa || chaveLimpa.length < 5) {
+      return res.status(400).json({ erro: 'Informe uma Chave Pix válida (CPF, celular, e-mail ou aleatória).' });
+    }
+    if (!Number.isFinite(valorNum) || valorNum < SAQUE_MINIMO_PIX) {
+      return res.status(400).json({
+        erro: `O saque mínimo via Pix é de R$ ${SAQUE_MINIMO_PIX.toFixed(2).replace('.', ',')}.`,
+      });
+    }
+
+    const lista = obterListaMonetizadores();
+    let achado = lista.find((m) => m.id === req.params.id);
+    const hoje = dataHojeIndaiatuba();
+    let comAuth = obterListaComerciosAuth().find((u) => u.id === req.params.id);
+    let comDados = dbCache.comercios.find((c) => c.id === req.params.id);
+    let rowSupaCache: UsuarioSupabaseRow | null = null;
+
+    if (!achado && !comAuth) {
+      const rowSupa = await buscarUsuarioPorIdSupabase(req.params.id);
+      if (rowSupa && rowSupa.tipo === 'Monetizador') {
+        achado = hidratarMonetizadorLocal(converterRowParaMonetizador(rowSupa, hoje));
+        lista.unshift(achado);
+      } else if (rowSupa && rowSupa.tipo === 'Comercio') {
+        rowSupaCache = rowSupa;
+        comDados = comDados || converterRowParaComercio(rowSupa);
+        comAuth = {
+          id: rowSupa.id,
+          email: rowSupa.email,
+          senhaHash: rowSupa.senha,
+          codigoIndicacao: rowSupa.codigo_indicacao,
+          saldo: Number(rowSupa.saldo || 0),
+          saldoPendente: 0,
+          extrato: [],
+        };
+        obterListaComerciosAuth().unshift(comAuth);
+      }
+    }
+
+    if (!achado && !(comAuth && comDados)) {
+      return res.status(404).json({ erro: 'Conta não encontrada.' });
+    }
+
+    const alvo = achado || comAuth!;
+    const nomeTitular = achado ? achado.nome : comDados!.nome;
+    const saldoLiberadoAtual = Number(alvo.saldo || 0);
+    if (valorNum > saldoLiberadoAtual) {
+      return res.status(400).json({ erro: 'Valor solicitado excede seu Saldo Liberado atual.' });
+    }
+
+    alvo.saldo = Number((saldoLiberadoAtual - valorNum).toFixed(2));
+    alvo.saldoPendente = Number(((alvo.saldoPendente || 0) + valorNum).toFixed(2));
+
+    const agoraIso = new Date().toISOString();
+    const novoSaque: PedidoSaquePix = {
+      id: `pix-${Date.now()}`,
+      monetizadorId: alvo.id,
+      monetizadorNome: nomeTitular,
+      chavePix: chaveLimpa,
+      valor: valorNum,
+      status: 'pendente',
+      criadoEm: agoraIso,
+    };
+    const saques = obterListaSaquesPix();
+    saques.unshift(novoSaque);
+
+    adicionarMovimentoExtrato(alvo, {
+      origem: 'Views',
+      descricao: `Saque via Pix solicitado (${chaveLimpa})`,
+      valor: -valorNum,
+      status: 'pendente',
+      data: agoraIso,
+    });
+
+    const pagamentos = obterListaPagamentos();
+    pagamentos.unshift({
+      id: novoSaque.id,
+      monetizadorId: alvo.id,
+      monetizadorNome: nomeTitular,
+      tipo: 'pagamento',
+      valor: valorNum,
+      observacao: `Saque Pix: ${chaveLimpa}`.slice(0, 120),
+      status: 'pendente',
+      criadoEm: agoraIso,
+    });
+
+    addTempoReal(`${nomeTitular} solicitou saque via Pix no Portal`);
+    saveDb(dbCache);
+    await atualizarUsuarioSupabase(alvo.id, { saldo: alvo.saldo });
+
+    if (achado) {
+      return res.status(201).json({
+        saque: novoSaque,
+        monetizador: sanitizarMonetizador(achado),
+        topGanhadores: await obterTopGanhadoresComSupabase(),
+      });
+    }
+
+    return res.status(201).json({
+      saque: novoSaque,
+      contaSaldo: montarContaSaldoComercio(comDados!, comAuth!, rowSupaCache),
+      topGanhadores: await obterTopGanhadoresComSupabase(),
+    });
+  });
+
+  const ADM_HASH_PADRAO =
+    '2588f75eb028cef98c9704fed8c0ef6d:be806ad9e8aa633c4d8c23bd725ddb04ec6bf0554f155e536c9c7b5c124d3ff487575e8b4ec5851184f1f52f1ccc088716c20c3837834af14a935dcb64287e16';
+  const ADM_SESSION_SECRET =
+    process.env.ADM_SESSION_SECRET || crypto.randomBytes(32).toString('hex');
+
+  const verificarCodigoAdm = (codigoInformado: string): boolean => {
+    const limpo = codigoInformado.trim();
+    if (!limpo) return false;
+    const envCodigo = (process.env.ADM_CODIGO || '').trim();
+    if (envCodigo) {
+      const digestA = crypto.createHash('sha256').update(limpo).digest();
+      const digestB = crypto.createHash('sha256').update(envCodigo).digest();
+      return crypto.timingSafeEqual(digestA, digestB);
+    }
+    return verificarSenha(limpo, ADM_HASH_PADRAO);
+  };
+
+  const criarTokenAdm = (): string => {
+    const payload = Buffer.from(
+      JSON.stringify({
+        role: 'adm',
+        exp: Date.now() + 12 * 60 * 60 * 1000,
+      })
+    ).toString('base64url');
+    const sig = crypto
+      .createHmac('sha256', ADM_SESSION_SECRET)
+      .update(payload)
+      .digest('base64url');
+    return `${payload}.${sig}`;
+  };
+
+  const verificarTokenAdm = (token: string): boolean => {
+    const partes = token.split('.');
+    if (partes.length !== 2) return false;
+    const [payload, sig] = partes;
+    if (!payload || !sig) return false;
+    const esperado = crypto
+      .createHmac('sha256', ADM_SESSION_SECRET)
+      .update(payload)
+      .digest('base64url');
+    const bufA = Buffer.from(sig);
+    const bufB = Buffer.from(esperado);
+    if (bufA.length !== bufB.length || !crypto.timingSafeEqual(bufA, bufB)) {
+      return false;
+    }
+    try {
+      const decoded = JSON.parse(Buffer.from(payload, 'base64url').toString('utf-8')) as {
+        role?: string;
+        exp?: number;
+      };
+      return decoded.role === 'adm' && typeof decoded.exp === 'number' && decoded.exp > Date.now();
+    } catch {
+      return false;
+    }
+  };
+
+  const exigirAdmin: express.RequestHandler = (req, res, next) => {
+    const authHeader = req.headers.authorization || '';
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    if (!token || !verificarTokenAdm(token)) {
+      return res.status(401).json({ erro: 'Sessão ADM inválida ou expirada.' });
+    }
+    next();
+  };
+
+  const obterListaPedidosPlanos = (): PedidoPlano[] => {
+    const reg = dbCache as unknown as { pedidosPlanos?: PedidoPlano[] };
+    if (!Array.isArray(reg.pedidosPlanos)) {
+      reg.pedidosPlanos = [];
+    }
+    return reg.pedidosPlanos.map((p) => ({
+      ...p,
+      status: p.status || 'pendente',
+    }));
+  };
+
+  const obterListaPagamentos = (): PagamentoMonetizador[] => {
+    const reg = dbCache as unknown as { pagamentosMonetizadores?: PagamentoMonetizador[] };
+    if (!Array.isArray(reg.pagamentosMonetizadores)) {
+      reg.pagamentosMonetizadores = [];
+    }
+    return reg.pagamentosMonetizadores;
+  };
+
+  const montarResumoAdm = async () => {
+    if (garantirDiaAtualSorteio()) {
+      saveDb(dbCache);
+    }
+
+    let comerciosAdm: Comercio[] = dbCache.comercios.map((c) => ({
+      ...c,
+      statusAprovacao: c.statusAprovacao || 'aprovado',
+    }));
+    let monetizadoresAdm: MonetizadorPerfil[] = obterListaMonetizadores().map((m) => ({
+      ...sanitizarMonetizador(m),
+      statusAprovacao: m.statusAprovacao || 'aprovado',
+    }));
+    let indicacoesSupabase: Awaited<ReturnType<typeof listarIndicacoesSupabase>> = null;
+
+    if (supabaseAtivo()) {
+      const usuariosSupa = await listarUsuariosSupabase();
+      if (Array.isArray(usuariosSupa) && usuariosSupa.length > 0) {
+        const hoje = dataHojeIndaiatuba();
+        const supaCom = usuariosSupa
+          .filter((u) => u.tipo === 'Comercio' || u.tipo === 'Colunista')
+          .map((u) => {
+            const c = converterRowParaComercio(u);
+            return { ...c, statusAprovacao: c.statusAprovacao || 'pendente' };
+          });
+        const supaMon = usuariosSupa
+          .filter((u) => u.tipo === 'Monetizador')
+          .map((u) => {
+            const m = sanitizarMonetizador(converterRowParaMonetizador(u, hoje));
+            return { ...m, statusAprovacao: m.statusAprovacao || 'pendente' };
+          });
+
+        const idsComSupa = new Set(supaCom.map((c) => c.id));
+        const idsMonSupa = new Set(supaMon.map((m) => m.id));
+        comerciosAdm = [...supaCom, ...comerciosAdm.filter((c) => !idsComSupa.has(c.id))];
+        monetizadoresAdm = [
+          ...supaMon.map((m) => {
+            const local = obterListaMonetizadores().find((lm) => lm.id === m.id);
+            return local ? sanitizarMonetizador(hidratarMonetizadorLocal({ ...local, ...m, senhaHash: local.senhaHash })) : m;
+          }),
+          ...monetizadoresAdm.filter((m) => !idsMonSupa.has(m.id)),
+        ];
+      }
+      indicacoesSupabase = await listarIndicacoesSupabase();
+    }
+
+    const fundoMonetizacao = obterFundoMonetizacao();
+    const rateioPontos: Array<{
+      id: string;
+      nome: string;
+      tipo: 'Monetizador' | 'Comercio' | 'Colunista';
+      pontosMes: number;
+      percentual: number;
+      valorEstimado: number;
+      saldo: number;
+    }> = [];
+    const idsRateio = new Set<string>();
+    for (const m of obterListaMonetizadores()) {
+      if (!m?.id || idsRateio.has(m.id)) continue;
+      idsRateio.add(m.id);
+      const pts = Math.max(0, Math.floor(Number(m.pontosMes || 0)));
+      rateioPontos.push({
+        id: m.id,
+        nome: m.nome,
+        tipo: 'Monetizador',
+        pontosMes: pts,
+        percentual:
+          fundoMonetizacao.totalPontosMes > 0
+            ? Number(((pts / fundoMonetizacao.totalPontosMes) * 100).toFixed(2))
+            : 0,
+        valorEstimado: calcularSaldoEstimadoMes(pts, fundoMonetizacao),
+        saldo: Number(m.saldo || 0),
+      });
+    }
+    for (const cAuth of obterListaComerciosAuth()) {
+      if (!cAuth?.id || idsRateio.has(cAuth.id)) continue;
+      idsRateio.add(cAuth.id);
+      const comObj = dbCache.comercios.find((c) => c.id === cAuth.id);
+      const pts = Math.max(0, Math.floor(Number(cAuth.pontosMes || 0)));
+      rateioPontos.push({
+        id: cAuth.id,
+        nome: comObj?.nome || cAuth.login || cAuth.email,
+        tipo: cAuth.tipo === 'Colunista' ? 'Colunista' : 'Comercio',
+        pontosMes: pts,
+        percentual:
+          fundoMonetizacao.totalPontosMes > 0
+            ? Number(((pts / fundoMonetizacao.totalPontosMes) * 100).toFixed(2))
+            : 0,
+        valorEstimado: calcularSaldoEstimadoMes(pts, fundoMonetizacao),
+        saldo: Number(cAuth.saldo || 0),
+      });
+    }
+    rateioPontos.sort((a, b) => b.pontosMes - a.pontosMes);
+
+    return {
+      visitas: obterResumoVisitas(0),
+      comercios: comerciosAdm,
+      monetizadores: monetizadoresAdm,
+      indicacoes: indicacoesSupabase || [],
+      pedidosPlanos: obterListaPedidosPlanos(),
+      pagamentos: obterListaPagamentos(),
+      planosConfig: dbCache.planosConfig || PLANOS_CONFIG_PADRAO,
+      cupomConfig: dbCache.cupomConfig || null,
+      cupomResgates: dbCache.cupomResgates || [],
+      sorteioRelampago: dbCache.sorteioRelampago || criarSorteioDoDia(dataHojeIndaiatuba()),
+      fundoMonetizacao,
+      rateioPontos,
+      supabaseStatus: obterStatusSupabase(),
+    };
+  };
+
+  app.post('/api/adm/login', (req, res) => {
+    const { codigo } = req.body ?? {};
+    if (typeof codigo !== 'string' || !verificarCodigoAdm(codigo)) {
+      return res.status(401).json({ erro: 'Código incorreto' });
+    }
+    return res.json({ token: criarTokenAdm() });
+  });
+
+  app.get('/api/adm/resumo', exigirAdmin, async (_req, res) => {
+    return res.json(await montarResumoAdm());
+  });
+
+  app.post('/api/adm/fundo-monetizacao', exigirAdmin, async (req, res) => {
+    const { receitaPlanosMes } = req.body ?? {};
+    const receitaNum = Number(Number(receitaPlanosMes).toFixed(2));
+    if (!Number.isFinite(receitaNum) || receitaNum < 0) {
+      return res.status(400).json({ erro: 'Informe um valor válido em R$ para a receita dos planos Ouro/Rubi.' });
+    }
+    const arm = obterFundoMonetizacaoArmazenado();
+    arm.mesReferencia = mesAtualIndaiatuba();
+    arm.receitaPlanosMes = receitaNum;
+    arm.atualizadoEm = new Date().toISOString();
+    saveDb(dbCache);
+    return res.json(await montarResumoAdm());
+  });
+
+  app.post('/api/adm/fechar-mes-monetizacao', exigirAdmin, async (req, res) => {
+    const arm = obterFundoMonetizacaoArmazenado();
+    const { receitaPlanosMes } = req.body ?? {};
+    if (receitaPlanosMes !== undefined && receitaPlanosMes !== null && receitaPlanosMes !== '') {
+      const receitaInformada = Number(Number(receitaPlanosMes).toFixed(2));
+      if (!Number.isFinite(receitaInformada) || receitaInformada < 0) {
+        return res.status(400).json({ erro: 'Valor inválido para receita dos planos Ouro/Rubi.' });
+      }
+      arm.receitaPlanosMes = receitaInformada;
+    }
+
+    const fundo30 = Number((Math.max(0, arm.receitaPlanosMes) * 0.3).toFixed(2));
+    const totalPontos = calcularTotalPontosMes();
+    if (fundo30 <= 0) {
+      return res.status(400).json({
+        erro: 'Informe quanto entrou dos planos Ouro/Rubi no mês para calcular os 30% do rateio.',
+      });
+    }
+    if (totalPontos <= 0) {
+      return res.status(400).json({
+        erro: 'Nenhum usuário cadastrado acumulou pontos neste mês para dividir o fundo.',
+      });
+    }
+
+    const mesRef = arm.mesReferencia || mesAtualIndaiatuba();
+    const agoraIso = new Date().toISOString();
+    const pagamentos = obterListaPagamentos();
+
+    const processarConta = async (
+      conta: {
+        id: string;
+        saldo: number;
+        pontosMes?: number;
+        extrato?: MovimentoSaldo[];
+      },
+      nomeConta: string
+    ) => {
+      const pts = Math.max(0, Math.floor(Number(conta.pontosMes || 0)));
+      if (pts <= 0) {
+        conta.pontosMes = 0;
+        return;
+      }
+      const valorRateio = Number(((pts / totalPontos) * fundo30).toFixed(2));
+      if (valorRateio > 0) {
+        conta.saldo = Number(((conta.saldo || 0) + valorRateio).toFixed(2));
+        adicionarMovimentoExtrato(conta, {
+          origem: 'Views',
+          descricao: `Fechamento ${mesRef} · Rateio 30% planos Ouro/Rubi (${pts} pts)`,
+          valor: valorRateio,
+          unidade: 'BRL',
+          status: 'liberado',
+          data: agoraIso,
+        });
+        pagamentos.unshift({
+          id: `rateio-${Date.now()}-${conta.id.slice(-4)}`,
+          monetizadorId: conta.id,
+          monetizadorNome: nomeConta,
+          tipo: 'bonus',
+          valor: valorRateio,
+          observacao: `Fechamento mensal (${pts} pts de ${totalPontos} pts)`.slice(0, 120),
+          status: 'pago',
+          criadoEm: agoraIso,
+        });
+        await atualizarUsuarioSupabase(conta.id, { saldo: conta.saldo });
+      }
+      conta.pontosMes = 0;
+    };
+
+    for (const m of obterListaMonetizadores()) {
+      await processarConta(m, m.nome);
+    }
+    for (const cAuth of obterListaComerciosAuth()) {
+      const comObj = dbCache.comercios.find((c) => c.id === cAuth.id);
+      await processarConta(cAuth, comObj?.nome || cAuth.login || cAuth.email);
+    }
+
+    arm.ultimoFechamentoEm = agoraIso;
+    arm.ultimoValorDistribuido = fundo30;
+    arm.ultimoTotalPontos = totalPontos;
+    arm.receitaPlanosMes = 0;
+    arm.mesReferencia = mesAtualIndaiatuba();
+    arm.atualizadoEm = agoraIso;
+
+    addTempoReal(
+      `Fechamento do mês concluído: R$ ${fundo30.toFixed(2).replace('.', ',')} (30% dos planos) divididos por pontos!`
+    );
+    saveDb(dbCache);
+    return res.json(await montarResumoAdm());
+  });
+
+  app.post('/api/adm/cadastros/:tipo/:id/status', exigirAdmin, async (req, res) => {
+    const { tipo, id } = req.params;
+    const { status } = req.body ?? {};
+    if (status !== 'aprovado' && status !== 'pendente' && status !== 'rejeitado') {
+      return res.status(400).json({ erro: 'Status inválido.' });
+    }
+
+    if (tipo === 'comercio') {
+      const comercio = dbCache.comercios.find((c) => c.id === id);
+      if (comercio) {
+        comercio.statusAprovacao = status;
+        if (status === 'aprovado') {
+          addTempoReal(`Cadastro aprovado no Portal: ${comercio.nome}`);
+        }
+        saveDb(dbCache);
+      }
+      const okSupa = await atualizarUsuarioSupabase(id, { status_aprovacao: status });
+      if (!comercio && !okSupa) {
+        return res.status(404).json({ erro: 'Comércio não encontrado.' });
+      }
+      return res.json(await montarResumoAdm());
+    }
+
+    if (tipo === 'monetizador') {
+      const lista = obterListaMonetizadores();
+      const mon = lista.find((m) => m.id === id);
+      if (mon) {
+        mon.statusAprovacao = status;
+        if (status === 'aprovado') {
+          addTempoReal(`Monetizador aprovado: ${mon.nome}`);
+        }
+        saveDb(dbCache);
+      }
+      const okSupa = await atualizarUsuarioSupabase(id, { status_aprovacao: status });
+      if (!mon && !okSupa) {
+        return res.status(404).json({ erro: 'Monetizador não encontrado.' });
+      }
+      return res.json(await montarResumoAdm());
+    }
+
+    return res.status(400).json({ erro: 'Tipo de cadastro inválido.' });
+  });
+
+  app.post('/api/adm/monetizadores/:id/pagamento', exigirAdmin, async (req, res) => {
+    const { id } = req.params;
+    const { tipo, valor, observacao } = req.body ?? {};
+    const valorNum = Number(valor);
+    if (!Number.isFinite(valorNum) || valorNum <= 0) {
+      return res.status(400).json({ erro: 'Informe um valor válido maior que zero.' });
+    }
+    const lista = obterListaMonetizadores();
+    let mon = lista.find((m) => m.id === id);
+    const hoje = dataHojeIndaiatuba();
+    if (!mon) {
+      const rowSupa = await buscarUsuarioPorIdSupabase(id);
+      if (rowSupa && rowSupa.tipo === 'Monetizador') {
+        mon = converterRowParaMonetizador(rowSupa, hoje);
+        lista.unshift(mon);
+      }
+    }
+    if (!mon) {
+      return res.status(404).json({ erro: 'Monetizador não encontrado.' });
+    }
+
+    const modo = tipo === 'bonus' ? 'bonus' : 'pagamento';
+    if (modo === 'pagamento') {
+      const pendenteAtual = Number(mon.saldoPendente || 0);
+      if (pendenteAtual >= valorNum) {
+        mon.saldoPendente = Number((pendenteAtual - valorNum).toFixed(2));
+      } else if ((mon.saldo || 0) >= valorNum) {
+        mon.saldo = Number(((mon.saldo || 0) - valorNum).toFixed(2));
+      } else {
+        return res.status(400).json({ erro: 'O valor do pagamento excede o saldo atual.' });
+      }
+      adicionarMovimentoExtrato(mon, {
+        origem: 'Views',
+        descricao:
+          typeof observacao === 'string' && observacao.trim()
+            ? `Pagamento Pix ADM: ${observacao.trim()}`
+            : 'Pagamento via Pix confirmado pelo ADM',
+        valor: -valorNum,
+        status: 'liberado',
+      });
+    } else {
+      mon.saldo = Number(((mon.saldo || 0) + valorNum).toFixed(2));
+      adicionarMovimentoExtrato(mon, {
+        origem: 'Views',
+        descricao:
+          typeof observacao === 'string' && observacao.trim()
+            ? observacao.trim()
+            : 'Bônus creditado pelo ADM',
+        valor: valorNum,
+        status: 'liberado',
+      });
+    }
+
+    const pagamentos = obterListaPagamentos();
+    const registro: PagamentoMonetizador = {
+      id: `pag-${Date.now()}`,
+      monetizadorId: mon.id,
+      monetizadorNome: mon.nome,
+      tipo: modo,
+      valor: Number(valorNum.toFixed(2)),
+      observacao: typeof observacao === 'string' ? observacao.trim().slice(0, 120) : undefined,
+      status: 'pago',
+      criadoEm: new Date().toISOString(),
+    };
+    pagamentos.unshift(registro);
+    saveDb(dbCache);
+    await atualizarUsuarioSupabase(mon.id, { saldo: mon.saldo });
+    return res.json(await montarResumoAdm());
+  });
+
+  app.post('/api/adm/pedidos-planos/:id/status', exigirAdmin, async (req, res) => {
+    const { id } = req.params;
+    const { status } = req.body ?? {};
+    if (status !== 'pendente' && status !== 'pago' && status !== 'cancelado') {
+      return res.status(400).json({ erro: 'Status de pedido inválido.' });
+    }
+    const reg = dbCache as unknown as { pedidosPlanos?: PedidoPlano[] };
+    if (!Array.isArray(reg.pedidosPlanos)) {
+      reg.pedidosPlanos = [];
+    }
+    const pedido = reg.pedidosPlanos.find((p) => p.id === id);
+    if (!pedido) {
+      return res.status(404).json({ erro: 'Pedido não encontrado.' });
+    }
+    pedido.status = status;
+    saveDb(dbCache);
+    return res.json(await montarResumoAdm());
+  });
+
+  app.post('/api/adm/planos-config', exigirAdmin, async (req, res) => {
+    const { planos } = req.body ?? {};
+    if (!Array.isArray(planos)) {
+      return res.status(400).json({ erro: 'Lista de planos inválida.' });
+    }
+    const atualizados: PlanoConfigItem[] = PLANOS_CONFIG_PADRAO.map((padrao) => {
+      const recebido = planos.find((p: Partial<PlanoConfigItem>) => p?.id === padrao.id);
+      if (!recebido) return padrao;
+      return {
+        id: padrao.id,
+        nome: String(recebido.nome || padrao.nome).trim().slice(0, 40),
+        duracao: String(recebido.duracao || padrao.duracao).trim().slice(0, 80),
+        parcelado: String(recebido.parcelado || padrao.parcelado).trim().slice(0, 40),
+        valorPix: String(recebido.valorPix || padrao.valorPix).trim().slice(0, 40),
+        ativo: Boolean(recebido.ativo),
+      };
+    });
+    dbCache.planosConfig = atualizados;
+    saveDb(dbCache);
+    return res.json(await montarResumoAdm());
+  });
+
+  app.post('/api/adm/cupom-do-dia', exigirAdmin, async (req, res) => {
+    const { comercioId, titulo, precoAntigo, precoNovo } = req.body ?? {};
+    if (!comercioId || typeof comercioId !== 'string') {
+      return res.status(400).json({ erro: 'Selecione um comércio para o Cupom do Dia.' });
+    }
+    const cfg: CupomDoDiaConfig = {
+      comercioId: comercioId.trim().slice(0, 60),
+      titulo: typeof titulo === 'string' && titulo.trim() ? titulo.trim().slice(0, 120) : undefined,
+      precoAntigo:
+        typeof precoAntigo === 'string' && precoAntigo.trim()
+          ? precoAntigo.trim().slice(0, 40)
+          : undefined,
+      precoNovo:
+        typeof precoNovo === 'string' && precoNovo.trim()
+          ? precoNovo.trim().slice(0, 40)
+          : undefined,
+    };
+    dbCache.cupomConfig = cfg;
+    saveDb(dbCache);
+    const comercioAlvo = dbCache.comercios.find((c) => c.id === cfg.comercioId);
+    await salvarCupomConfigSupabase(
+      cfg,
+      comercioAlvo?.nome || 'Comércio de Indaiatuba',
+      dataHojeIndaiatuba()
+    );
+    return res.json(await montarResumoAdm());
+  });
+
+  app.post('/api/adm/sorteio-relampago', exigirAdmin, async (req, res) => {
+    const { premio, horario, sortearAgora } = req.body ?? {};
+    const hoje = dataHojeIndaiatuba();
+    garantirDiaAtualSorteio();
+    const atual = dbCache.sorteioRelampago || criarSorteioDoDia(hoje);
+
+    if (typeof premio === 'string' && premio.trim()) {
+      atual.premio = premio.trim().slice(0, 140);
+    }
+    if (typeof horario === 'string' && horario.trim()) {
+      atual.horario = horario.trim().slice(0, 30);
+    }
+    if (sortearAgora) {
+      if (atual.participantesIds.length > 0) {
+        const indice = Math.floor(Math.random() * atual.participantesIds.length);
+        atual.ganhadorCodigo = atual.participantesIds[indice];
+        atual.sorteadoEm = horaAtualIndaiatuba();
+        addTempoReal(`Sorteio Relâmpago realizado pelo ADM! Ganhador: ${atual.ganhadorCodigo}`);
+      } else {
+        atual.ganhadorCodigo = 'Nenhum participante inscrito hoje';
+        atual.sorteadoEm = horaAtualIndaiatuba();
+      }
+    }
+
+    dbCache.sorteioRelampago = atual;
+    saveDb(dbCache);
+    await salvarSorteioConfigSupabase(atual);
+    return res.json(await montarResumoAdm());
+  });
+
+  const httpServer = http.createServer(app);
+  const isProd = process.env.NODE_ENV === 'production';
+  if (!isProd) {
+    const { createServer } = await import('vite');
+    const vite = await createServer({
+      server: {
+        middlewareMode: true,
+        hmr: false,
+        ws: { server: httpServer },
+      },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distPath = path.resolve(__dirname, 'dist');
+    app.use(express.static(distPath));
+    app.get('*', (_req, res) => {
+      res.sendFile(path.join(distPath, 'index.html'));
+    });
+  }
+
+  const port = Number(process.env.PORT) || 3000;
+  httpServer.listen(port, '0.0.0.0', () => {
+    console.log(`Portal Comercial de Indaiatuba ativo na porta ${port}`);
+  });
+}
+
+startServer();

@@ -1,0 +1,1577 @@
+import React, { useMemo, useState } from 'react';
+import {
+  ArrowLeft,
+  Briefcase,
+  Camera,
+  CheckCircle2,
+  LogOut,
+  MapPin,
+  Megaphone,
+  MessageSquareWarning,
+  Pencil,
+  Phone,
+  Plus,
+  Search,
+  Store,
+  Trash2,
+  User,
+  Video,
+  Wallet,
+  X,
+} from 'lucide-react';
+import {
+  CATEGORIAS_COMERCIO,
+  formatarMoedaBRL,
+  formatarWhatsappLink,
+  type CategoriaComercio,
+  type Comercio,
+  type ContaUsuarioSaldo,
+  type Publicacao,
+} from '../types';
+import { lerImagemComprimida, lerVideoComoDataUrl } from '../utils/midiaHelper';
+import { AvatarUsuario } from './AvatarUsuario';
+import { PublicacaoCard } from './PublicacaoCard';
+
+interface BarraVoltarProps {
+  titulo: string;
+  subtitulo?: string;
+  onVoltar: () => void;
+  acaoDireita?: React.ReactNode;
+}
+
+export const BarraVoltar: React.FC<BarraVoltarProps> = ({
+  titulo,
+  subtitulo,
+  onVoltar,
+  acaoDireita,
+}) => (
+  <div className="bg-white border-b border-slate-200 px-4 py-3.5 sm:px-6 flex flex-wrap items-center justify-between gap-3">
+    <div className="flex items-center gap-3 min-w-0">
+      <button
+        type="button"
+        onClick={onVoltar}
+        className="min-h-[46px] px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-950 text-base font-bold inline-flex items-center gap-1.5 transition-colors shrink-0 cursor-pointer"
+      >
+        <ArrowLeft className="w-5 h-5" />
+        <span>Voltar</span>
+      </button>
+      <div className="min-w-0">
+        <h2 className="text-lg sm:text-xl font-extrabold text-slate-950 break-words">{titulo}</h2>
+        {subtitulo && <p className="text-sm text-slate-700 break-words">{subtitulo}</p>}
+      </div>
+    </div>
+    {acaoDireita}
+  </div>
+);
+
+interface AcoesPublicacaoProps {
+  curtidasIds: Set<string>;
+  amadasIds: Set<string>;
+  apoiadasIds: Set<string>;
+  onCurtir: (id: string) => void;
+  onAmei: (id: string) => void;
+  onApoiar: (id: string) => void;
+  onComentar: (id: string, autor: string, texto: string) => Promise<void>;
+  onVisualizar: (id: string) => void;
+  codigoIndicacaoUsuario?: string;
+}
+
+export const SecaoVideos: React.FC<
+  {
+    videos: Publicacao[];
+    onVoltar: () => void;
+    onIrAnuncio: () => void;
+  } & AcoesPublicacaoProps
+> = ({
+  videos,
+  onVoltar,
+  onIrAnuncio,
+  curtidasIds,
+  amadasIds,
+  onCurtir,
+  onAmei,
+  onComentar,
+  onVisualizar,
+  codigoIndicacaoUsuario,
+}) => (
+  <div className="space-y-4 pb-24">
+    <BarraVoltar
+      titulo="Vídeos dos Comércios"
+      subtitulo="Vídeos curtos das lojas, restaurantes e serviços de Indaiatuba"
+      onVoltar={onVoltar}
+      acaoDireita={
+        <button
+          type="button"
+          onClick={onIrAnuncio}
+          className="min-h-[44px] px-4 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-sm sm:text-base font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+        >
+          <Video className="w-4 h-4" />
+          <span>Publicar Vídeo</span>
+        </button>
+      }
+    />
+
+    <div className="max-w-3xl mx-auto space-y-4 sm:px-4">
+      {videos.length === 0 ? (
+        <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center">
+          <p className="text-sm font-semibold text-slate-700">
+            Nenhum vídeo curto publicado ainda.
+          </p>
+        </div>
+      ) : (
+        videos.map((pub) => (
+          <PublicacaoCard
+            key={pub.id}
+            publicacao={pub}
+            curtidaPorMim={curtidasIds.has(pub.id)}
+            amadaPorMim={amadasIds.has(pub.id)}
+            onCurtir={onCurtir}
+            onAmei={onAmei}
+            onComentar={onComentar}
+            onVisualizar={onVisualizar}
+            codigoIndicacaoUsuario={codigoIndicacaoUsuario}
+          />
+        ))
+      )}
+    </div>
+  </div>
+);
+
+export const SecaoComercios: React.FC<{
+  comercios: Comercio[];
+  categoriaInicial?: string;
+  onVoltar: () => void;
+  onVerAnuncio: (comercio: Comercio) => void;
+  onIrCadastro: () => void;
+}> = ({ comercios, categoriaInicial = 'Todas', onVoltar, onVerAnuncio, onIrCadastro }) => {
+  const [busca, setBusca] = useState('');
+  const [categoria, setCategoria] = useState<string>(categoriaInicial);
+
+  const filtrados = useMemo(() => {
+    const termo = busca.trim().toLowerCase();
+    return comercios.filter((c) => {
+      const bateCat = categoria === 'Todas' || c.categoria === categoria;
+      const bateBusca =
+        !termo ||
+        c.nome.toLowerCase().includes(termo) ||
+        c.categoria.toLowerCase().includes(termo) ||
+        c.endereco.toLowerCase().includes(termo) ||
+        c.bairro.toLowerCase().includes(termo);
+      return bateCat && bateBusca;
+    });
+  }, [comercios, busca, categoria]);
+
+  return (
+    <div className="space-y-4 pb-24">
+      <BarraVoltar
+        titulo="Comércios de Indaiatuba"
+        subtitulo={`${comercios.length} estabelecimentos cadastrados`}
+        onVoltar={onVoltar}
+        acaoDireita={
+          <button
+            type="button"
+            onClick={onIrCadastro}
+            className="min-h-[44px] px-4 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-sm sm:text-base font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Cadastrar</span>
+          </button>
+        }
+      />
+
+      <div className="max-w-5xl mx-auto px-4 space-y-4">
+        <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3">
+          <div className="relative">
+            <Search className="w-5 h-5 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={busca}
+              onChange={(e) => setBusca(e.target.value)}
+              placeholder="Buscar por nome, bairro ou categoria..."
+              className="w-full min-h-[48px] pl-11 pr-4 rounded-xl border border-slate-300 text-base text-slate-950 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-700"
+            />
+          </div>
+
+          <div className="flex items-center gap-2 overflow-x-auto pb-1">
+            {['Todas', ...CATEGORIAS_COMERCIO].map((cat) => (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setCategoria(cat)}
+                className={`min-h-[40px] px-3.5 py-1.5 rounded-lg text-sm font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                  categoria === cat
+                    ? 'bg-emerald-800 text-white'
+                    : 'bg-slate-100 text-slate-800 hover:bg-slate-200'
+                }`}
+              >
+                {cat}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {filtrados.length === 0 ? (
+          <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center">
+            <p className="text-base font-bold text-slate-800">
+              Nenhum comércio encontrado para essa busca.
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {filtrados.map((comercio) => (
+              <div
+                key={comercio.id}
+                className="bg-white border border-slate-200 rounded-2xl shadow-md hover:shadow-xl transition-shadow overflow-hidden flex flex-col"
+              >
+                <div className="h-56 sm:h-64 w-full bg-slate-100 overflow-hidden">
+                  {comercio.foto ? (
+                    <img
+                      src={comercio.foto}
+                      alt={comercio.nome}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <div className="w-full h-full bg-gradient-to-br from-emerald-900 to-slate-800 flex flex-col items-center justify-center text-white p-4">
+                      <Store className="w-8 h-8 text-amber-400 mb-1.5" />
+                      <span className="text-base font-bold text-center">{comercio.nome}</span>
+                    </div>
+                  )}
+                </div>
+
+                <div className="p-4 flex-1 flex flex-col justify-between gap-3">
+                  <div className="space-y-1.5">
+                    <p className="text-sm font-bold text-emerald-800">
+                      {comercio.categoria} · {comercio.bairro}
+                    </p>
+                    <h3 className="text-lg font-extrabold text-slate-950">{comercio.nome}</h3>
+                    <p className="text-sm text-slate-700 flex items-start gap-1.5">
+                      <MapPin className="w-4 h-4 text-slate-500 shrink-0 mt-0.5" />
+                      <span>{comercio.endereco}</span>
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-2 pt-1">
+                    <a
+                      href={formatarWhatsappLink(
+                        comercio.whatsapp,
+                        `Olá! Vi ${comercio.nome} no Portal Comercial de Indaiatuba.`
+                      )}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex-1 min-h-[46px] px-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm sm:text-base font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
+                    >
+                      <Phone className="w-4 h-4" />
+                      <span>WhatsApp</span>
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => onVerAnuncio(comercio)}
+                      className="flex-1 min-h-[46px] px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm sm:text-base font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+                    >
+                      <Megaphone className="w-4 h-4" />
+                      <span>Ver Anúncio</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+export const SecaoColunistas: React.FC<
+  {
+    publicacoes: Publicacao[];
+    onVoltar: () => void;
+    onPublicarColunista: (dados: {
+      autorNome: string;
+      profissao: string;
+      whatsapp: string;
+      titulo: string;
+      texto: string;
+      midiaUrl?: string;
+    }) => Promise<void>;
+  } & AcoesPublicacaoProps
+> = ({
+  publicacoes,
+  onVoltar,
+  onPublicarColunista,
+  curtidasIds,
+  amadasIds,
+  onCurtir,
+  onAmei,
+  onComentar,
+  onVisualizar,
+  codigoIndicacaoUsuario,
+}) => {
+  const [mostrarFormulario, setMostrarFormulario] = useState(false);
+  const [nome, setNome] = useState('');
+  const [profissao, setProfissao] = useState('');
+  const [whatsapp, setWhatsapp] = useState('');
+  const [titulo, setTitulo] = useState('');
+  const [texto, setTexto] = useState('');
+  const [foto, setFoto] = useState('');
+  const [salvando, setSalvando] = useState(false);
+  const [erro, setErro] = useState('');
+
+  const selecionarFoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const arq = e.target.files?.[0];
+    if (!arq) return;
+    try {
+      const url = await lerImagemComprimida(arq);
+      setFoto(url);
+      setErro('');
+    } catch (err) {
+      setErro(err instanceof Error ? err.message : 'Erro ao carregar foto.');
+    }
+  };
+
+  const enviar = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!nome.trim() || !profissao.trim() || !whatsapp.trim() || !texto.trim()) {
+      setErro('Preencha nome, profissão, WhatsApp e texto da coluna.');
+      return;
+    }
+    setSalvando(true);
+    setErro('');
+    try {
+      await onPublicarColunista({
+        autorNome: nome.trim(),
+        profissao: profissao.trim(),
+        whatsapp: whatsapp.trim(),
+        titulo: titulo.trim() || `Coluna de ${profissao.trim()}`,
+        texto: texto.trim(),
+        midiaUrl: foto || undefined,
+      });
+      setNome('');
+      setProfissao('');
+      setWhatsapp('');
+      setTitulo('');
+      setTexto('');
+      setFoto('');
+      setMostrarFormulario(false);
+    } catch (err) {
+      setErro(err instanceof Error ? err.message : 'Erro ao salvar publicação.');
+    } finally {
+      setSalvando(false);
+    }
+  };
+
+  return (
+    <div className="space-y-4 pb-24">
+      <BarraVoltar
+        titulo="Colunistas e Profissionais Liberais"
+        subtitulo="Artigos, orientações e contatos diretos de especialistas da cidade"
+        onVoltar={onVoltar}
+        acaoDireita={
+          <button
+            type="button"
+            onClick={() => setMostrarFormulario((v) => !v)}
+            className="min-h-[44px] px-4 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-sm sm:text-base font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+          >
+            <Briefcase className="w-4 h-4" />
+            <span>{mostrarFormulario ? 'Fechar' : 'Cadastrar Colunista'}</span>
+          </button>
+        }
+      />
+
+      <div className="max-w-3xl mx-auto space-y-4 sm:px-4">
+        {mostrarFormulario && (
+          <form
+            onSubmit={enviar}
+            className="bg-white border-y sm:border border-slate-200 sm:rounded-2xl p-4 sm:p-6 space-y-3.5"
+          >
+            <h3 className="text-lg font-extrabold text-slate-950">
+              Cadastro de Profissional Liberal / Colunista
+            </h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <input
+                type="text"
+                value={nome}
+                onChange={(e) => setNome(e.target.value)}
+                placeholder="Nome completo *"
+                className="min-h-[48px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
+              />
+              <input
+                type="text"
+                value={profissao}
+                onChange={(e) => setProfissao(e.target.value)}
+                placeholder="Profissão (ex: Advogado, Contador, Dentista) *"
+                className="min-h-[48px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
+              />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <input
+                type="tel"
+                value={whatsapp}
+                onChange={(e) => setWhatsapp(e.target.value)}
+                placeholder="WhatsApp com DDD (ex: 19999999999) *"
+                className="min-h-[48px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
+              />
+              <input
+                type="text"
+                value={titulo}
+                onChange={(e) => setTitulo(e.target.value)}
+                placeholder="Título do artigo ou orientação"
+                className="min-h-[48px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
+              />
+            </div>
+            <textarea
+              rows={4}
+              value={texto}
+              onChange={(e) => setTexto(e.target.value)}
+              placeholder="Escreva seu texto, dica profissional ou apresentação para os moradores de Indaiatuba *"
+              className="w-full p-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
+            />
+
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="min-h-[46px] px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-900 text-sm font-bold inline-flex items-center gap-2 cursor-pointer">
+                <Camera className="w-4 h-4" />
+                <span>{foto ? 'Trocar Foto' : 'Enviar Foto do Profissional'}</span>
+                <input type="file" accept="image/*" onChange={selecionarFoto} className="hidden" />
+              </label>
+              {foto && (
+                <img
+                  src={foto}
+                  alt="Prévia do colunista"
+                  className="w-12 h-12 rounded-xl object-cover border border-slate-200"
+                />
+              )}
+            </div>
+
+            {erro && <p className="text-sm font-bold text-red-700">{erro}</p>}
+
+            <button
+              type="submit"
+              disabled={salvando}
+              className="w-full min-h-[48px] rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-base font-bold cursor-pointer disabled:opacity-60"
+            >
+              {salvando ? 'Publicando...' : 'Publicar em Colunistas'}
+            </button>
+          </form>
+        )}
+
+        {publicacoes.map((pub) => (
+          <PublicacaoCard
+            key={pub.id}
+            publicacao={pub}
+            curtidaPorMim={curtidasIds.has(pub.id)}
+            amadaPorMim={amadasIds.has(pub.id)}
+            onCurtir={onCurtir}
+            onAmei={onAmei}
+            onComentar={onComentar}
+            onVisualizar={onVisualizar}
+            codigoIndicacaoUsuario={codigoIndicacaoUsuario}
+          />
+        ))}
+      </div>
+    </div>
+  );
+};
+
+export const SecaoVozDoPovo: React.FC<
+  {
+    publicacoes: Publicacao[];
+    onVoltar: () => void;
+    onPublicarVoz: (dados: {
+      autorNome: string;
+      bairro: string;
+      subtipoVoz: 'Reclamação' | 'Elogio';
+      texto: string;
+      midiaUrl?: string;
+      videoUrl?: string;
+    }) => Promise<void>;
+  } & AcoesPublicacaoProps
+> = ({
+  publicacoes,
+  onVoltar,
+  onPublicarVoz,
+  curtidasIds,
+  amadasIds,
+  apoiadasIds,
+  onCurtir,
+  onAmei,
+  onApoiar,
+  onComentar,
+  onVisualizar,
+  codigoIndicacaoUsuario,
+}) => {
+  const [mostrarForm, setMostrarForm] = useState(true);
+  const [autorNome, setAutorNome] = useState('');
+  const [bairro, setBairro] = useState('');
+  const [subtipoVoz, setSubtipoVoz] = useState<'Reclamação' | 'Elogio'>('Reclamação');
+  const [texto, setTexto] = useState('');
+  const [foto, setFoto] = useState('');
+  const [video, setVideo] = useState('');
+  const [carregandoVideo, setCarregandoVideo] = useState(false);
+  const [salvando, setSalvando] = useState(false);
+  const [erro, setErro] = useState('');
+
+  const selecionarFoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const arq = e.target.files?.[0];
+    e.target.value = '';
+    if (!arq) return;
+    try {
+      const url = await lerImagemComprimida(arq);
+      setFoto(url);
+      setErro('');
+    } catch (err) {
+      setErro(err instanceof Error ? err.message : 'Erro ao carregar foto.');
+    }
+  };
+
+  const selecionarVideo = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const arq = e.target.files?.[0];
+    e.target.value = '';
+    if (!arq) return;
+    setCarregandoVideo(true);
+    setErro('');
+    try {
+      const url = await lerVideoComoDataUrl(arq, 60);
+      setVideo(url);
+    } catch (err) {
+      setErro(err instanceof Error ? err.message : 'Erro ao carregar vídeo.');
+    } finally {
+      setCarregandoVideo(false);
+    }
+  };
+
+  const enviar = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!autorNome.trim() || !bairro.trim() || !texto.trim()) {
+      setErro('Informe seu nome, o bairro de Indaiatuba e o texto da publicação.');
+      return;
+    }
+    setSalvando(true);
+    setErro('');
+    try {
+      await onPublicarVoz({
+        autorNome: autorNome.trim(),
+        bairro: bairro.trim(),
+        subtipoVoz,
+        texto: texto.trim(),
+        midiaUrl: foto || undefined,
+        videoUrl: video || undefined,
+      });
+      setAutorNome('');
+      setBairro('');
+      setTexto('');
+      setFoto('');
+      setVideo('');
+    } catch (err) {
+      setErro(err instanceof Error ? err.message : 'Erro ao publicar na Voz do Povo.');
+    } finally {
+      setSalvando(false);
+    }
+  };
+
+  return (
+    <div className="space-y-4 pb-24">
+      <BarraVoltar
+        titulo="Voz do Povo"
+        subtitulo="Espaço aberto para reclamações, elogios e apoio dos bairros de Indaiatuba"
+        onVoltar={onVoltar}
+        acaoDireita={
+          <button
+            type="button"
+            onClick={() => setMostrarForm((v) => !v)}
+            className="min-h-[44px] px-4 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-sm sm:text-base font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+          >
+            <MessageSquareWarning className="w-4 h-4" />
+            <span>{mostrarForm ? 'Ocultar Formulário' : 'Nova Publicação'}</span>
+          </button>
+        }
+      />
+
+      <div className="max-w-3xl mx-auto space-y-4 sm:px-4">
+        {mostrarForm && (
+          <form
+            onSubmit={enviar}
+            className="bg-white border-y sm:border border-slate-200 sm:rounded-2xl p-4 sm:p-6 space-y-3.5"
+          >
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <h3 className="text-lg font-extrabold text-slate-950">
+                Publique sua Reclamação ou Elogio
+              </h3>
+              <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-xl">
+                {(['Reclamação', 'Elogio'] as const).map((op) => (
+                  <button
+                    key={op}
+                    type="button"
+                    onClick={() => setSubtipoVoz(op)}
+                    className={`px-3.5 py-1.5 rounded-lg text-sm font-bold cursor-pointer transition-colors ${
+                      subtipoVoz === op
+                        ? 'bg-white text-slate-950 shadow-sm'
+                        : 'text-slate-700 hover:text-slate-950'
+                    }`}
+                  >
+                    {op}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <input
+                type="text"
+                value={autorNome}
+                onChange={(e) => setAutorNome(e.target.value)}
+                placeholder="Seu nome *"
+                className="min-h-[48px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
+              />
+              <input
+                type="text"
+                value={bairro}
+                onChange={(e) => setBairro(e.target.value)}
+                placeholder="Bairro (ex: Jardim Morada do Sol) *"
+                className="min-h-[48px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
+              />
+            </div>
+
+            <textarea
+              rows={3}
+              value={texto}
+              onChange={(e) => setTexto(e.target.value)}
+              placeholder="Descreva sua reclamação ou elogio sobre o bairro ou cidade *"
+              className="w-full p-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
+            />
+
+            <div className="space-y-3">
+              <div className="grid grid-cols-2 gap-2.5">
+                <label className="min-h-[48px] px-3 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-950 text-sm sm:text-base font-bold inline-flex items-center justify-center gap-2 cursor-pointer text-center">
+                  <Camera className="w-5 h-5 shrink-0" />
+                  <span>{foto ? 'Trocar Foto' : 'Adicionar Foto'}</span>
+                  <input type="file" accept="image/*" onChange={selecionarFoto} className="hidden" />
+                </label>
+
+                <label className="min-h-[48px] px-3 py-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 text-emerald-950 text-sm sm:text-base font-bold inline-flex items-center justify-center gap-2 cursor-pointer text-center">
+                  <Video className="w-5 h-5 shrink-0 text-emerald-800" />
+                  <span>
+                    {carregandoVideo
+                      ? 'Carregando...'
+                      : video
+                      ? 'Trocar Vídeo'
+                      : 'Adicionar Vídeo'}
+                  </span>
+                  <input
+                    type="file"
+                    accept="video/*"
+                    onChange={selecionarVideo}
+                    className="hidden"
+                  />
+                </label>
+              </div>
+
+              <p className="text-xs sm:text-sm text-slate-600 font-medium">
+                Vídeo de até 1 minuto: você pode gravar na hora ou escolher da galeria.
+              </p>
+
+              {(foto || video) && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {foto && (
+                    <div className="relative rounded-xl overflow-hidden border border-slate-200 bg-slate-50">
+                      <img
+                        src={foto}
+                        alt="Prévia da foto"
+                        className="w-full h-48 object-cover block"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setFoto('')}
+                        aria-label="Remover foto"
+                        className="absolute top-2 right-2 w-8 h-8 rounded-full bg-black/70 text-white flex items-center justify-center hover:bg-black cursor-pointer"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                  )}
+
+                  {video && (
+                    <div className="relative rounded-xl overflow-hidden border border-slate-200 bg-slate-950">
+                      <video
+                        src={video}
+                        controls
+                        playsInline
+                        className="w-full h-48 object-cover block"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setVideo('')}
+                        aria-label="Remover vídeo"
+                        className="absolute top-2 right-2 w-8 h-8 rounded-full bg-black/70 text-white flex items-center justify-center hover:bg-black cursor-pointer"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {erro && <p className="text-sm font-bold text-red-700">{erro}</p>}
+
+            <button
+              type="submit"
+              disabled={salvando || carregandoVideo}
+              className="w-full min-h-[48px] rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-base font-bold cursor-pointer disabled:opacity-60"
+            >
+              {salvando ? 'Enviando...' : 'Publicar na Voz do Povo'}
+            </button>
+          </form>
+        )}
+
+        {publicacoes.map((pub) => (
+          <PublicacaoCard
+            key={pub.id}
+            publicacao={pub}
+            curtidaPorMim={curtidasIds.has(pub.id)}
+            amadaPorMim={amadasIds.has(pub.id)}
+            apoiadaPorMim={apoiadasIds.has(pub.id)}
+            onCurtir={onCurtir}
+            onAmei={onAmei}
+            onApoiar={onApoiar}
+            onComentar={onComentar}
+            onVisualizar={onVisualizar}
+            mostrarBotaoApoiar
+            codigoIndicacaoUsuario={codigoIndicacaoUsuario}
+          />
+        ))}
+      </div>
+    </div>
+  );
+};
+
+export const TelaCadastro: React.FC<{
+  onVoltar: () => void;
+  onSalvarComercio: (dados: {
+    nome: string;
+    login: string;
+    whatsapp: string;
+    email: string;
+    senha: string;
+    categoria: CategoriaComercio;
+    endereco: string;
+    bairro: string;
+    descricao: string;
+    foto: string;
+  }) => Promise<void>;
+  onLogin?: (dados: { loginOuEmail: string; senha: string }) => Promise<void>;
+  comercioLogado?: ContaUsuarioSaldo | null;
+  onAbrirMeuSaldo?: () => void;
+  onEditarCadastro?: () => void;
+  onSairConta?: () => void;
+  mensagemSucessoConta?: string;
+}> = ({
+  onVoltar,
+  onSalvarComercio,
+  onLogin,
+  comercioLogado,
+  onAbrirMeuSaldo,
+  onEditarCadastro,
+  onSairConta,
+  mensagemSucessoConta,
+}) => {
+  const [modo, setModo] = useState<'cadastro' | 'login'>('cadastro');
+  const [nome, setNome] = useState('');
+  const [login, setLogin] = useState('');
+  const [loginOuEmail, setLoginOuEmail] = useState('');
+  const [whatsapp, setWhatsapp] = useState('');
+  const [email, setEmail] = useState('');
+  const [senha, setSenha] = useState('');
+  const [categoria, setCategoria] = useState<CategoriaComercio>('Restaurantes');
+  const [endereco, setEndereco] = useState('');
+  const [bairro, setBairro] = useState('');
+  const [descricao, setDescricao] = useState('');
+  const [foto, setFoto] = useState('');
+  const [salvando, setSalvando] = useState(false);
+  const [erro, setErro] = useState('');
+  const [sucesso, setSucesso] = useState(false);
+  const [loginSucessoNome, setLoginSucessoNome] = useState('');
+
+  const aoSelecionarFoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const arq = e.target.files?.[0];
+    e.target.value = '';
+    if (!arq) return;
+    try {
+      const url = await lerImagemComprimida(arq);
+      setFoto(url);
+      setErro('');
+    } catch (err) {
+      setErro(err instanceof Error ? err.message : 'Não foi possível ler a imagem.');
+    }
+  };
+
+  const enviar = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (modo === 'login') {
+      if (!loginOuEmail.trim() || !senha) {
+        setErro('Informe seu login ou e-mail e sua senha para entrar.');
+        return;
+      }
+      setSalvando(true);
+      setErro('');
+      try {
+        if (onLogin) {
+          await onLogin({ loginOuEmail: loginOuEmail.trim(), senha });
+          setLoginSucessoNome(loginOuEmail.trim());
+        }
+      } catch (err) {
+        setErro(err instanceof Error ? err.message : 'Login, e-mail ou senha incorretos.');
+      } finally {
+        setSalvando(false);
+      }
+      return;
+    }
+
+    const loginLimpo = login.trim().toLowerCase().replace(/\s+/g, '');
+    if (
+      !nome.trim() ||
+      loginLimpo.length < 3 ||
+      !whatsapp.trim() ||
+      !email.trim() ||
+      senha.length < 4 ||
+      !endereco.trim() ||
+      !descricao.trim()
+    ) {
+      setErro(
+        'Preencha nome, login (mínimo 3 caracteres), WhatsApp, e-mail, senha (mínimo 4 caracteres), endereço e descrição.'
+      );
+      return;
+    }
+    setSalvando(true);
+    setErro('');
+    try {
+      await onSalvarComercio({
+        nome: nome.trim(),
+        login: loginLimpo,
+        whatsapp: whatsapp.trim(),
+        email: email.trim(),
+        senha,
+        categoria,
+        endereco: endereco.trim(),
+        bairro: bairro.trim() || 'Centro',
+        descricao: descricao.trim(),
+        foto,
+      });
+      setSucesso(true);
+      setNome('');
+      setLogin('');
+      setWhatsapp('');
+      setEmail('');
+      setSenha('');
+      setEndereco('');
+      setBairro('');
+      setDescricao('');
+      setFoto('');
+    } catch (err) {
+      setErro(err instanceof Error ? err.message : 'Erro ao salvar cadastro.');
+    } finally {
+      setSalvando(false);
+    }
+  };
+
+  const rotuloTipoConta =
+    comercioLogado?.tipo === 'Colunista' ? 'Colunista' : 'Comércio';
+
+  return (
+    <div className="space-y-4 pb-24">
+      <BarraVoltar
+        titulo={comercioLogado ? `Minha Conta · ${rotuloTipoConta}` : 'Cadastro de Comércio'}
+        subtitulo={
+          comercioLogado
+            ? 'Gerencie seus dados, seu saldo e suas publicações no Portal'
+            : 'Cadastre seu comércio ou serviço no Portal Comercial de Indaiatuba'
+        }
+        onVoltar={onVoltar}
+      />
+
+      <div className="max-w-2xl mx-auto px-4 space-y-4">
+        {comercioLogado && (
+          <div className="bg-emerald-50 border-2 border-emerald-600 rounded-2xl p-4 sm:p-5 space-y-3 shadow-xs">
+            {mensagemSucessoConta && (
+              <div className="p-3 rounded-xl bg-white border-2 border-emerald-500 text-emerald-950 text-sm sm:text-base font-bold flex items-center gap-2">
+                <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0" />
+                <span>{mensagemSucessoConta}</span>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <AvatarUsuario
+                  nome={comercioLogado.nome}
+                  foto={comercioLogado.foto}
+                  tamanho="lg"
+                />
+
+                <div className="space-y-0.5 min-w-0">
+                  <p className="text-xs font-extrabold text-emerald-800">
+                    Conta {rotuloTipoConta} conectada
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="text-base sm:text-lg font-black text-slate-950">
+                      Olá, {comercioLogado.nome} · {rotuloTipoConta}
+                    </p>
+                    {onEditarCadastro && (
+                      <button
+                        type="button"
+                        onClick={onEditarCadastro}
+                        className="min-h-[36px] px-3 py-1 rounded-xl bg-white hover:bg-emerald-100 border-2 border-emerald-700 text-emerald-950 text-xs sm:text-sm font-black inline-flex items-center gap-1.5 shadow-xs cursor-pointer"
+                      >
+                        <Pencil className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                        <span>Editar Cadastro</span>
+                      </button>
+                    )}
+                  </div>
+                  <p className="text-sm font-bold text-emerald-800">
+                    Saldo atual: {formatarMoedaBRL((comercioLogado.saldo || 0) + (comercioLogado.saldoPendente || 0))}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {onAbrirMeuSaldo && (
+                  <button
+                    type="button"
+                    onClick={onAbrirMeuSaldo}
+                    className="min-h-[44px] px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-black inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Wallet className="w-4 h-4" />
+                    <span>Meu Saldo</span>
+                  </button>
+                )}
+                {onSairConta && (
+                  <button
+                    type="button"
+                    onClick={onSairConta}
+                    className="min-h-[44px] px-3.5 py-2 rounded-xl bg-white hover:bg-slate-100 border border-slate-300 text-slate-900 text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <LogOut className="w-4 h-4" />
+                    <span>Sair</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        <form
+          onSubmit={enviar}
+          className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4"
+        >
+          {onLogin && (
+            <div className="inline-flex rounded-xl bg-slate-100 p-1 gap-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setModo('cadastro');
+                  setErro('');
+                  setLoginSucessoNome('');
+                }}
+                className={`px-3 py-1.5 rounded-lg text-xs font-extrabold cursor-pointer ${
+                  modo === 'cadastro'
+                    ? 'bg-emerald-800 text-white'
+                    : 'text-slate-700 hover:text-slate-950'
+                }`}
+              >
+                Novo Cadastro
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setModo('login');
+                  setErro('');
+                  setSucesso(false);
+                }}
+                className={`px-3 py-1.5 rounded-lg text-xs font-extrabold cursor-pointer ${
+                  modo === 'login'
+                    ? 'bg-emerald-800 text-white'
+                    : 'text-slate-700 hover:text-slate-950'
+                }`}
+              >
+                Já tenho conta
+              </button>
+            </div>
+          )}
+
+          {sucesso && (
+            <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-950 text-base font-bold flex items-center gap-2">
+              <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0" />
+              <span>Cadastro salvo com sucesso! Seu comércio já aparece no portal.</span>
+            </div>
+          )}
+
+          {loginSucessoNome && (
+            <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-950 text-base font-bold flex items-center gap-2">
+              <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0" />
+              <span>Login confirmado para {loginSucessoNome}!</span>
+            </div>
+          )}
+
+          {modo === 'login' ? (
+            <div className="space-y-3">
+              <div>
+                <label className="block text-sm font-bold text-slate-800 mb-1.5">
+                  Login ou E-mail *
+                </label>
+                <input
+                  type="text"
+                  value={loginOuEmail}
+                  onChange={(e) => setLoginOuEmail(e.target.value)}
+                  placeholder="Digite seu login ou e-mail"
+                  className="w-full min-h-[48px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-bold text-slate-800 mb-1.5">Senha *</label>
+                <input
+                  type="password"
+                  value={senha}
+                  onChange={(e) => setSenha(e.target.value)}
+                  placeholder="Digite sua senha"
+                  className="w-full min-h-[48px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
+                />
+              </div>
+            </div>
+          ) : (
+            <>
+              <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row items-center gap-3.5">
+                <AvatarUsuario nome={nome || 'C'} foto={foto} tamanho="xl" />
+                <div className="space-y-2 text-center sm:text-left">
+                  <p className="text-sm font-bold text-slate-800">Foto de perfil (opcional)</p>
+                  <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
+                    <label className="min-h-[44px] px-4 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-400 text-emerald-950 text-sm font-bold inline-flex items-center gap-2 cursor-pointer">
+                      <Camera className="w-4 h-4 text-emerald-700" />
+                      <span>{foto ? 'Trocar foto da galeria' : 'Escolher foto da galeria'}</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={aoSelecionarFoto}
+                        className="hidden"
+                      />
+                    </label>
+                    {foto && (
+                      <button
+                        type="button"
+                        onClick={() => setFoto('')}
+                        className="min-h-[44px] px-3 py-2 rounded-xl bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                        <span>Remover</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-sm font-bold text-slate-800 mb-1.5">
+                    Nome do comércio ou profissional *
+                  </label>
+                  <input
+                    type="text"
+                    value={nome}
+                    onChange={(e) => setNome(e.target.value)}
+                    placeholder="Ex: Padaria Tradição de Indaiatuba"
+                    className="w-full min-h-[48px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-bold text-slate-800 mb-1.5">Login *</label>
+                  <input
+                    type="text"
+                    value={login}
+                    onChange={(e) =>
+                      setLogin(e.target.value.replace(/\s+/g, '').toLowerCase())
+                    }
+                    placeholder="Ex: padaria.tradicao"
+                    className="w-full min-h-[48px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-sm font-bold text-slate-800 mb-1.5">WhatsApp *</label>
+                  <input
+                    type="tel"
+                    value={whatsapp}
+                    onChange={(e) => setWhatsapp(e.target.value)}
+                    placeholder="Ex: 19991234567"
+                    className="w-full min-h-[48px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-bold text-slate-800 mb-1.5">Categoria *</label>
+                  <select
+                    value={categoria}
+                    onChange={(e) => setCategoria(e.target.value as CategoriaComercio)}
+                    className="w-full min-h-[48px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950 bg-white"
+                  >
+                    {CATEGORIAS_COMERCIO.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-sm font-bold text-slate-800 mb-1.5">E-mail *</label>
+                  <input
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="comercio@exemplo.com"
+                    className="w-full min-h-[48px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-bold text-slate-800 mb-1.5">Senha *</label>
+                  <input
+                    type="password"
+                    value={senha}
+                    onChange={(e) => setSenha(e.target.value)}
+                    placeholder="Mínimo 4 caracteres"
+                    className="w-full min-h-[48px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="sm:col-span-2">
+                  <label className="block text-sm font-bold text-slate-800 mb-1.5">Endereço *</label>
+                  <input
+                    type="text"
+                    value={endereco}
+                    onChange={(e) => setEndereco(e.target.value)}
+                    placeholder="Rua, número - Indaiatuba"
+                    className="w-full min-h-[48px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-bold text-slate-800 mb-1.5">Bairro</label>
+                  <input
+                    type="text"
+                    value={bairro}
+                    onChange={(e) => setBairro(e.target.value)}
+                    placeholder="Ex: Cidade Nova"
+                    className="w-full min-h-[48px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-sm font-bold text-slate-800 mb-1.5">Descrição *</label>
+                <textarea
+                  rows={3}
+                  value={descricao}
+                  onChange={(e) => setDescricao(e.target.value)}
+                  placeholder="Conte o que seu comércio oferece, horários de atendimento e diferenciais..."
+                  className="w-full p-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
+                />
+              </div>
+
+            </>
+          )}
+
+          {erro && <p className="text-sm font-bold text-red-700">{erro}</p>}
+
+          <button
+            type="submit"
+            disabled={salvando}
+            className="w-full min-h-[50px] rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-base font-bold cursor-pointer disabled:opacity-60"
+          >
+            {salvando
+              ? modo === 'login'
+                ? 'Entrando...'
+                : 'Salvando cadastro...'
+              : modo === 'login'
+              ? 'Entrar'
+              : 'Salvar Cadastro'}
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+};
+
+export const TelaAnuncio: React.FC<{
+  comercios: Comercio[];
+  rascunhoInicial?: {
+    titulo: string;
+    texto: string;
+    precoPromocao: string;
+  } | null;
+  onVoltar: () => void;
+  onPublicarAnuncio: (dados: {
+    comercioId?: string;
+    autorNome: string;
+    categoria: CategoriaComercio;
+    whatsapp: string;
+    titulo: string;
+    texto: string;
+    precoPromocao: string;
+    midiaTipo: 'foto' | 'video';
+    midiaUrl: string;
+  }) => Promise<void>;
+}> = ({ comercios, rascunhoInicial, onVoltar, onPublicarAnuncio }) => {
+  const [comercioId, setComercioId] = useState(comercios[0]?.id || '');
+  const [autorNome, setAutorNome] = useState(comercios[0]?.nome || '');
+  const [categoria, setCategoria] = useState<CategoriaComercio>(
+    comercios[0]?.categoria || 'Restaurantes'
+  );
+  const [whatsapp, setWhatsapp] = useState(comercios[0]?.whatsapp || '');
+  const [titulo, setTitulo] = useState(rascunhoInicial?.titulo || '');
+  const [texto, setTexto] = useState(rascunhoInicial?.texto || '');
+  const [precoPromocao, setPrecoPromocao] = useState(rascunhoInicial?.precoPromocao || '');
+  const [midiaTipo, setMidiaTipo] = useState<'foto' | 'video'>('foto');
+  const [midiaUrl, setMidiaUrl] = useState('');
+  const [salvando, setSalvando] = useState(false);
+  const [erro, setErro] = useState('');
+  const [sucesso, setSucesso] = useState(false);
+
+  const trocarComercio = (id: string) => {
+    setComercioId(id);
+    const achado = comercios.find((c) => c.id === id);
+    if (achado) {
+      setAutorNome(achado.nome);
+      setCategoria(achado.categoria);
+      setWhatsapp(achado.whatsapp);
+    }
+  };
+
+  const aoSelecionarArquivo = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const arq = e.target.files?.[0];
+    if (!arq) return;
+    try {
+      if (arq.type.startsWith('video/')) {
+        const url = await lerVideoComoDataUrl(arq);
+        setMidiaTipo('video');
+        setMidiaUrl(url);
+      } else {
+        const url = await lerImagemComprimida(arq);
+        setMidiaTipo('foto');
+        setMidiaUrl(url);
+      }
+      setErro('');
+    } catch (err) {
+      setErro(err instanceof Error ? err.message : 'Erro ao processar mídia.');
+    }
+  };
+
+  const publicar = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!autorNome.trim() || !whatsapp.trim() || !titulo.trim() || !texto.trim()) {
+      setErro('Preencha nome, WhatsApp, título e texto do anúncio.');
+      return;
+    }
+    setSalvando(true);
+    setErro('');
+    try {
+      await onPublicarAnuncio({
+        comercioId: comercioId || undefined,
+        autorNome: autorNome.trim(),
+        categoria,
+        whatsapp: whatsapp.trim(),
+        titulo: titulo.trim(),
+        texto: texto.trim(),
+        precoPromocao: precoPromocao.trim(),
+        midiaTipo,
+        midiaUrl,
+      });
+      setSucesso(true);
+      setTitulo('');
+      setTexto('');
+      setPrecoPromocao('');
+      setMidiaUrl('');
+    } catch (err) {
+      setErro(err instanceof Error ? err.message : 'Erro ao publicar anúncio.');
+    } finally {
+      setSalvando(false);
+    }
+  };
+
+  return (
+    <div className="space-y-4 pb-24">
+      <BarraVoltar
+        titulo="Criar Anúncio"
+        subtitulo="Publique vídeo ou anúncio (50 pts hoje) e ganhe 20 pts a cada 100 visualizações válidas"
+        onVoltar={onVoltar}
+      />
+
+      <div className="max-w-2xl mx-auto px-4 space-y-4">
+        <form
+          onSubmit={publicar}
+          className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4"
+        >
+          {sucesso && (
+            <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-950 text-base font-bold flex items-center gap-2">
+              <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0" />
+              <span>Anúncio publicado com sucesso! Já está visível no portal.</span>
+            </div>
+          )}
+
+          {comercios.length > 0 && (
+            <div>
+              <label className="block text-sm font-bold text-slate-800 mb-1.5">
+                Selecionar comércio cadastrado
+              </label>
+              <select
+                value={comercioId}
+                onChange={(e) => trocarComercio(e.target.value)}
+                className="w-full min-h-[48px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950 bg-white"
+              >
+                <option value="">Outro comércio (preencher abaixo)</option>
+                {comercios.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.nome} — {c.categoria}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-sm font-bold text-slate-800 mb-1.5">
+                Nome do comércio *
+              </label>
+              <input
+                type="text"
+                value={autorNome}
+                onChange={(e) => setAutorNome(e.target.value)}
+                placeholder="Nome que aparece no anúncio"
+                className="w-full min-h-[48px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-bold text-slate-800 mb-1.5">WhatsApp *</label>
+              <input
+                type="tel"
+                value={whatsapp}
+                onChange={(e) => setWhatsapp(e.target.value)}
+                placeholder="Ex: 19991234567"
+                className="w-full min-h-[48px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-sm font-bold text-slate-800 mb-1.5">
+                Título do anúncio *
+              </label>
+              <input
+                type="text"
+                value={titulo}
+                onChange={(e) => setTitulo(e.target.value)}
+                placeholder="Ex: Promoção de Fim de Semana!"
+                className="w-full min-h-[48px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-bold text-slate-800 mb-1.5">
+                Preço ou Promoção
+              </label>
+              <input
+                type="text"
+                value={precoPromocao}
+                onChange={(e) => setPrecoPromocao(e.target.value)}
+                placeholder="Ex: R$ 49,90 ou 20% de desconto"
+                className="w-full min-h-[48px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-sm font-bold text-slate-800 mb-1.5">
+              Texto do anúncio *
+            </label>
+            <textarea
+              rows={3}
+              value={texto}
+              onChange={(e) => setTexto(e.target.value)}
+              placeholder="Descreva os detalhes da oferta, entrega ou horário de atendimento..."
+              className="w-full p-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
+            />
+          </div>
+
+          <div className="space-y-2">
+            <label className="block text-sm font-bold text-slate-800">
+              Foto ou Vídeo curto do anúncio
+            </label>
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="min-h-[46px] px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-900 text-sm font-bold inline-flex items-center gap-2 cursor-pointer">
+                <Camera className="w-4 h-4" />
+                <span>{midiaUrl ? 'Trocar Mídia' : 'Enviar Foto ou Vídeo'}</span>
+                <input
+                  type="file"
+                  accept="image/*,video/*"
+                  onChange={aoSelecionarArquivo}
+                  className="hidden"
+                />
+              </label>
+              <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+                <button
+                  type="button"
+                  onClick={() => setMidiaTipo('foto')}
+                  className={`px-3.5 py-1.5 rounded-md text-sm font-bold cursor-pointer ${
+                    midiaTipo === 'foto' ? 'bg-white text-slate-950 shadow-sm' : 'text-slate-700'
+                  }`}
+                >
+                  Foto
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMidiaTipo('video')}
+                  className={`px-3.5 py-1.5 rounded-md text-sm font-bold cursor-pointer ${
+                    midiaTipo === 'video' ? 'bg-white text-slate-950 shadow-sm' : 'text-slate-700'
+                  }`}
+                >
+                  Vídeo Curto
+                </button>
+              </div>
+            </div>
+            {midiaUrl && midiaTipo === 'foto' && (
+              <img
+                src={midiaUrl}
+                alt="Prévia do anúncio"
+                className="w-full max-h-56 object-cover rounded-xl border border-slate-200"
+              />
+            )}
+          </div>
+
+          {erro && <p className="text-sm font-bold text-red-700">{erro}</p>}
+
+          <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
+            <button
+              type="submit"
+              disabled={salvando}
+              className="flex-1 min-h-[50px] rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-base font-extrabold cursor-pointer disabled:opacity-60"
+            >
+              {salvando ? 'Publicando anúncio...' : 'Publicar Anúncio Agora'}
+            </button>
+            {whatsapp.trim() && (
+              <a
+                href={formatarWhatsappLink(
+                  whatsapp,
+                  `Olá! Veja o anúncio "${titulo || 'Oferta'}" de ${autorNome}.`
+                )}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="min-h-[50px] px-5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-base font-bold inline-flex items-center justify-center gap-2 whitespace-nowrap"
+              >
+                <Phone className="w-4 h-4" />
+                <span>Botão WhatsApp</span>
+              </a>
+            )}
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+};
+
+export const ModalAnuncio: React.FC<{
+  comercio: Comercio | null;
+  onFechar: () => void;
+}> = ({ comercio, onFechar }) => {
+  if (!comercio) return null;
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
+      onClick={onFechar}
+    >
+      <div
+        className="w-full max-w-lg bg-white rounded-3xl overflow-hidden shadow-2xl border border-slate-200"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="relative h-56 bg-slate-100">
+          {comercio.foto ? (
+            <img
+              src={comercio.foto}
+              alt={comercio.nome}
+              referrerPolicy="no-referrer"
+              className="w-full h-full object-cover"
+            />
+          ) : (
+            <div className="w-full h-full bg-gradient-to-br from-emerald-900 to-slate-900 flex flex-col items-center justify-center text-white">
+              <Store className="w-10 h-10 text-amber-400 mb-2" />
+              <span className="font-bold text-lg">{comercio.nome}</span>
+            </div>
+          )}
+          <button
+            type="button"
+            onClick={onFechar}
+            className="absolute top-3 right-3 w-10 h-10 rounded-full bg-black/65 text-white flex items-center justify-center hover:bg-black/85 cursor-pointer"
+            aria-label="Fechar anúncio"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <div className="p-5 sm:p-6 space-y-3">
+          <div>
+            <p className="text-sm font-bold text-emerald-800">
+              {comercio.categoria} · {comercio.bairro}
+            </p>
+            <h3 className="text-xl sm:text-2xl font-extrabold text-slate-950 mt-0.5">{comercio.nome}</h3>
+          </div>
+
+          {comercio.anuncioTitulo && (
+            <div className="p-4 rounded-2xl bg-amber-50 border border-amber-300 space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-base font-extrabold text-slate-950">{comercio.anuncioTitulo}</p>
+                {comercio.anuncioPreco && (
+                  <span className="text-base font-extrabold text-emerald-900 tabular-nums shrink-0">
+                    {comercio.anuncioPreco}
+                  </span>
+                )}
+              </div>
+              {comercio.anuncioTexto && (
+                <p className="text-sm sm:text-base text-slate-800">{comercio.anuncioTexto}</p>
+              )}
+            </div>
+          )}
+
+          <p className="text-base text-slate-800 leading-relaxed">{comercio.descricao}</p>
+
+          <p className="text-sm text-slate-700 font-medium flex items-center gap-1.5">
+            <MapPin className="w-4 h-4 text-emerald-800 shrink-0" />
+            <span>{comercio.endereco}</span>
+          </p>
+
+          <div className="pt-2 flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onFechar}
+              className="min-h-[46px] px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-950 text-base font-bold cursor-pointer"
+            >
+              Voltar
+            </button>
+            <a
+              href={formatarWhatsappLink(
+                comercio.whatsapp,
+                `Olá! Vi o anúncio de ${comercio.nome} no Portal Comercial de Indaiatuba.`
+              )}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex-1 min-h-[46px] px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-base font-bold inline-flex items-center justify-center gap-2"
+            >
+              <Phone className="w-4 h-4" />
+              <span>Chamar no WhatsApp</span>
+            </a>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

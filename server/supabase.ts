@@ -1,0 +1,748 @@
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import type {
+  CategoriaComercio,
+  Comercio,
+  CupomDoDiaConfig,
+  CupomResgate,
+  MonetizadorPerfil,
+  Publicacao,
+  SorteioRelampagoEstado,
+} from '../src/types.ts';
+
+export const SUPABASE_URL_PADRAO = 'https://pwcrjeypfiskpuywazpr.supabase.co';
+
+function chaveValida(valor: string): boolean {
+  if (!valor) return false;
+  const upper = valor.toUpperCase();
+  if (upper.includes('COLE AQUI') || upper.includes('YOUR_') || upper.includes('MY_')) {
+    return false;
+  }
+  return valor.length >= 20;
+}
+
+function chaveEhPublishable(valor: string): boolean {
+  if (valor.startsWith('sb_publishable_')) return true;
+  if (valor.split('.').length === 3) {
+    try {
+      const payload = JSON.parse(
+        Buffer.from(valor.split('.')[1], 'base64url').toString('utf-8')
+      ) as { role?: string };
+      return payload.role === 'anon';
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+const supabaseUrl = (
+  process.env.SUPABASE_URL ||
+  process.env.VITE_SUPABASE_URL ||
+  SUPABASE_URL_PADRAO
+)
+  .trim()
+  .replace(/^['"]|['"]$/g, '');
+
+function lerSegredoServiceRole(): string {
+  const candidatasDiretas = [
+    process.env.SUPABASE_SERVICE_ROLE_KEY,
+    process.env.SUPABASE_SERVICE__ROLE_KEI,
+    process.env.SUPABASE_SECRET_KEY,
+    process.env.SUPABASE_SERVICE_ROLE,
+    process.env.SUPABASE_SERVICE_KEY,
+  ];
+  for (const cand of candidatasDiretas) {
+    const limpo = (cand || '').trim().replace(/^['"]|['"]$/g, '');
+    if (chaveValida(limpo) && !chaveEhPublishable(limpo)) {
+      return limpo;
+    }
+  }
+
+  for (const [nome, valor] of Object.entries(process.env)) {
+    if (!valor || nome.startsWith('VITE_')) continue;
+    const limpo = valor.trim().replace(/^['"]|['"]$/g, '');
+    if (!chaveValida(limpo) || chaveEhPublishable(limpo)) continue;
+
+    const nomeNorm = nome.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (
+      nomeNorm === 'SUPABASESERVICEROLEKEY' ||
+      nomeNorm === 'SUPABASESERVICEROLEKEI' ||
+      nomeNorm === 'SUPABASESERVICEROLE' ||
+      nomeNorm === 'SUPABASESECRETKEY' ||
+      nomeNorm === 'SUPABASESERVICEKEY'
+    ) {
+      return limpo;
+    }
+
+    if (nome.toUpperCase().includes('SUPABASE') && limpo.startsWith('sb_secret_')) {
+      return limpo;
+    }
+
+    if (
+      nome.toUpperCase().includes('SUPABASE') &&
+      limpo.startsWith('eyJ') &&
+      limpo.split('.').length === 3
+    ) {
+      try {
+        const payload = JSON.parse(
+          Buffer.from(limpo.split('.')[1], 'base64url').toString('utf-8')
+        ) as { role?: string };
+        if (payload.role === 'service_role') {
+          return limpo;
+        }
+      } catch {
+        // ignora
+      }
+    }
+  }
+
+  return '';
+}
+
+const serviceRoleKey = lerSegredoServiceRole();
+
+const publishableKey = (
+  process.env.SUPABASE_PUBLISHABLE_KEY ||
+  process.env.SUPABASE_ANON_KEY ||
+  process.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
+  ''
+)
+  .trim()
+  .replace(/^['"]|['"]$/g, '');
+
+export const supabaseAdmin: SupabaseClient | null =
+  supabaseUrl && serviceRoleKey
+    ? createClient(supabaseUrl, serviceRoleKey, {
+        auth: { persistSession: false, autoRefreshToken: false },
+      })
+    : null;
+
+const supabasePublic: SupabaseClient | null =
+  supabaseUrl && chaveValida(publishableKey)
+    ? createClient(supabaseUrl, publishableKey, {
+        auth: { persistSession: false, autoRefreshToken: false },
+      })
+    : null;
+
+export const supabaseServer: SupabaseClient | null = supabaseAdmin || supabasePublic;
+
+let ultimoAvisoSupabase = '';
+
+function registrarAvisoSupabase(contexto: string, mensagem?: string) {
+  if (!mensagem) return;
+  ultimoAvisoSupabase = `${contexto}: ${mensagem}`;
+}
+
+export function traduzirErroSupabase(mensagem?: string): string {
+  const texto = (mensagem || '').trim();
+  const lower = texto.toLowerCase();
+  if (!texto) {
+    return 'Não foi possível concluir a operação no Supabase. Tente novamente.';
+  }
+  if (lower.includes('permission denied')) {
+    if (supabaseAdmin) {
+      return 'Permissão negada no banco do Supabase para a tabela usuarios. Execute o arquivo supabase/schema.sql no SQL Editor do Supabase para liberar as permissões de service_role.';
+    }
+    return 'Permissão negada no Supabase para a tabela usuarios. Configure SUPABASE_SERVICE_ROLE_KEY nos Segredos e aplique as permissões do schema.sql.';
+  }
+  if (lower.includes('duplicate key')) {
+    if (lower.includes('login')) return 'Este login já está cadastrado.';
+    if (lower.includes('whatsapp')) return 'Este WhatsApp já está cadastrado.';
+    if (lower.includes('email')) return 'Este e-mail já está cadastrado.';
+    return 'Já existe um cadastro com esses dados.';
+  }
+  if (lower.includes('column') && lower.includes('login')) {
+    return 'A coluna login ainda não existe na tabela usuarios do Supabase. Execute o script supabase/schema.sql no SQL Editor.';
+  }
+  if (lower.includes('fetch failed') || lower.includes('network')) {
+    return 'Falha de conexão com o Supabase. Verifique a internet e tente novamente.';
+  }
+  return `Erro ao salvar no Supabase: ${texto}`;
+}
+
+export function supabaseAtivo(): boolean {
+  return Boolean(supabaseAdmin);
+}
+
+export function obterStatusSupabase() {
+  return {
+    conectado: Boolean(supabaseServer),
+    url: supabaseUrl,
+    modoAdmServiceRole: Boolean(supabaseAdmin),
+    aviso: ultimoAvisoSupabase || undefined,
+  };
+}
+
+export interface UsuarioSupabaseRow {
+  id: string;
+  auth_user_id?: string | null;
+  nome: string;
+  login?: string | null;
+  whatsapp: string;
+  email: string;
+  senha: string;
+  codigo_indicacao: string;
+  indicado_por?: string | null;
+  saldo: number;
+  tipo: 'Monetizador' | 'Comercio' | 'Colunista';
+  cidade?: string | null;
+  categoria?: string | null;
+  endereco?: string | null;
+  bairro?: string | null;
+  descricao?: string | null;
+  foto?: string | null;
+  lat?: number | null;
+  lng?: number | null;
+  anuncio_titulo?: string | null;
+  anuncio_texto?: string | null;
+  anuncio_preco?: string | null;
+  status_aprovacao?: 'pendente' | 'aprovado' | 'rejeitado' | null;
+  indicados_count?: number | null;
+  indicacao_bonificada?: boolean | null;
+  missoes_concluidas_hoje?: string[] | null;
+  data_missoes?: string | null;
+  data_cadastro: string;
+}
+
+export interface IndicacaoSupabaseRow {
+  id: string;
+  indicador_id: string;
+  indicador_codigo: string;
+  indicado_id: string;
+  indicado_nome: string;
+  indicado_email?: string | null;
+  bonus_valor: number;
+  bonificada: boolean;
+  criado_em: string;
+}
+
+export function converterRowParaMonetizador(
+  row: UsuarioSupabaseRow,
+  hoje: string
+): MonetizadorPerfil & { senhaHash: string } {
+  const dataMissoes = row.data_missoes === hoje ? hoje : hoje;
+  const missoesHoje =
+    row.data_missoes === hoje && Array.isArray(row.missoes_concluidas_hoje)
+      ? row.missoes_concluidas_hoje
+      : [];
+
+  return {
+    id: row.id,
+    tipo: 'Monetizador',
+    nome: row.nome,
+    login: row.login || undefined,
+    whatsapp: row.whatsapp,
+    email: row.email,
+    cidade: row.cidade || 'Indaiatuba',
+    foto: row.foto || undefined,
+    codigoIndicacao: row.codigo_indicacao,
+    indicadoPor: row.indicado_por || undefined,
+    indicacaoBonificada: Boolean(row.indicacao_bonificada),
+    saldo: Number(row.saldo || 0),
+    indicadosCount: Number(row.indicados_count || 0),
+    missoesConcluidasHoje: missoesHoje,
+    dataMissoes,
+    statusAprovacao: row.status_aprovacao || 'pendente',
+    criadoEm: row.data_cadastro,
+    senhaHash: row.senha,
+  };
+}
+
+export function converterRowParaComercio(row: UsuarioSupabaseRow): Comercio {
+  return {
+    id: row.id,
+    nome: row.nome,
+    whatsapp: row.whatsapp,
+    categoria: (row.categoria || 'Comércios') as CategoriaComercio,
+    endereco: row.endereco || 'Indaiatuba - SP',
+    bairro: row.bairro || 'Centro',
+    descricao: row.descricao || '',
+    foto: row.foto || '',
+    lat: typeof row.lat === 'number' ? row.lat : -23.0905,
+    lng: typeof row.lng === 'number' ? row.lng : -47.213,
+    anuncioTitulo: row.anuncio_titulo || undefined,
+    anuncioTexto: row.anuncio_texto || undefined,
+    anuncioPreco: row.anuncio_preco || undefined,
+    statusAprovacao: row.status_aprovacao || 'pendente',
+    criadoEm: row.data_cadastro,
+  };
+}
+
+function normalizarDigitosWhatsapp(valor?: string | null): string {
+  return (valor || '').replace(/\D/g, '');
+}
+
+export async function buscarDuplicidadeUsuarioSupabase(dados: {
+  email: string;
+  whatsapp: string;
+  login?: string;
+}): Promise<{ campo: 'email' | 'whatsapp' | 'login'; erro: string } | null> {
+  if (!supabaseAdmin) return null;
+  const emailLimpo = dados.email.trim().toLowerCase();
+  const loginLimpo = (dados.login || '').trim().toLowerCase();
+  const whatsDigitos = normalizarDigitosWhatsapp(dados.whatsapp);
+
+  try {
+    let { data, error } = await supabaseAdmin
+      .from('usuarios')
+      .select('id, email, login, whatsapp');
+
+    if (error && error.message.toLowerCase().includes('login')) {
+      const retry = await supabaseAdmin.from('usuarios').select('id, email, whatsapp');
+      data = retry.data as typeof data;
+      error = retry.error;
+    }
+
+    if (error || !Array.isArray(data)) {
+      if (error) registrarAvisoSupabase('buscarDuplicidade', error.message);
+      return null;
+    }
+
+    for (const item of data as Array<{
+      id: string;
+      email?: string | null;
+      login?: string | null;
+      whatsapp?: string | null;
+    }>) {
+      if (loginLimpo && item.login && item.login.trim().toLowerCase() === loginLimpo) {
+        return {
+          campo: 'login',
+          erro: 'Este login já está em uso. Escolha outro login ou entre na sua conta.',
+        };
+      }
+      if (emailLimpo && item.email && item.email.trim().toLowerCase() === emailLimpo) {
+        return {
+          campo: 'email',
+          erro: 'Este e-mail já está cadastrado. Use a aba Já tenho conta para entrar.',
+        };
+      }
+      const itemWhats = normalizarDigitosWhatsapp(item.whatsapp);
+      if (whatsDigitos && itemWhats && itemWhats === whatsDigitos) {
+        return {
+          campo: 'whatsapp',
+          erro: 'Este WhatsApp já está cadastrado. Use a aba Já tenho conta para entrar.',
+        };
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export async function buscarUsuarioPorEmailSupabase(
+  email: string
+): Promise<UsuarioSupabaseRow | null> {
+  if (!supabaseAdmin) return null;
+  try {
+    const { data, error } = await supabaseAdmin
+      .from('usuarios')
+      .select('*')
+      .eq('email', email.trim().toLowerCase())
+      .maybeSingle();
+    if (error || !data) {
+      if (error) registrarAvisoSupabase('buscarUsuarioPorEmail', error.message);
+      return null;
+    }
+    return data as UsuarioSupabaseRow;
+  } catch {
+    return null;
+  }
+}
+
+export async function buscarUsuarioPorLoginOuEmailSupabase(
+  identificador: string
+): Promise<{ row: UsuarioSupabaseRow | null; erro?: string }> {
+  if (!supabaseAdmin) {
+    return {
+      row: null,
+      erro: 'Conexão administrativa com o Supabase não configurada (configure SUPABASE_SERVICE_ROLE_KEY).',
+    };
+  }
+  const limpo = identificador.trim().toLowerCase();
+  if (!limpo) return { row: null };
+
+  try {
+    const { data: porEmail, error: errEmail } = await supabaseAdmin
+      .from('usuarios')
+      .select('*')
+      .eq('email', limpo)
+      .maybeSingle();
+    if (errEmail) {
+      registrarAvisoSupabase('loginPorEmail', errEmail.message);
+      return { row: null, erro: traduzirErroSupabase(errEmail.message) };
+    }
+    if (porEmail) return { row: porEmail as UsuarioSupabaseRow };
+
+    const { data: porLogin, error: errLogin } = await supabaseAdmin
+      .from('usuarios')
+      .select('*')
+      .ilike('login', limpo)
+      .maybeSingle();
+    if (errLogin) {
+      if (errLogin.message.toLowerCase().includes('login')) {
+        return { row: null };
+      }
+      registrarAvisoSupabase('loginPorLogin', errLogin.message);
+      return { row: null, erro: traduzirErroSupabase(errLogin.message) };
+    }
+    return { row: (porLogin as UsuarioSupabaseRow) || null };
+  } catch {
+    return { row: null, erro: 'Falha ao consultar usuário no Supabase.' };
+  }
+}
+
+export async function buscarUsuarioPorIdSupabase(
+  id: string
+): Promise<UsuarioSupabaseRow | null> {
+  if (!supabaseAdmin) return null;
+  try {
+    const { data, error } = await supabaseAdmin
+      .from('usuarios')
+      .select('*')
+      .eq('id', id)
+      .maybeSingle();
+    if (error || !data) {
+      if (error) registrarAvisoSupabase('buscarUsuarioPorId', error.message);
+      return null;
+    }
+    return data as UsuarioSupabaseRow;
+  } catch {
+    return null;
+  }
+}
+
+export async function buscarUsuarioPorCodigoIndicacaoSupabase(
+  codigo: string
+): Promise<UsuarioSupabaseRow | null> {
+  if (!supabaseAdmin) return null;
+  try {
+    const { data, error } = await supabaseAdmin
+      .from('usuarios')
+      .select('*')
+      .eq('codigo_indicacao', codigo.trim().toUpperCase())
+      .maybeSingle();
+    if (error || !data) {
+      if (error) registrarAvisoSupabase('buscarUsuarioPorCodigoIndicacao', error.message);
+      return null;
+    }
+    return data as UsuarioSupabaseRow;
+  } catch {
+    return null;
+  }
+}
+
+export async function salvarUsuarioSupabase(
+  row: UsuarioSupabaseRow
+): Promise<{ ok: boolean; erro?: string; row?: UsuarioSupabaseRow }> {
+  if (!supabaseAdmin) {
+    return {
+      ok: false,
+      erro: 'Conexão administrativa com o Supabase não configurada. Adicione SUPABASE_SERVICE_ROLE_KEY nos Segredos do servidor e aplique o supabase/schema.sql.',
+    };
+  }
+  try {
+    const { data, error } = await supabaseAdmin
+      .from('usuarios')
+      .upsert(row, { onConflict: 'id' })
+      .select()
+      .single();
+
+    if (error || !data) {
+      const msg = error?.message || 'O Supabase não confirmou o salvamento do cadastro.';
+      registrarAvisoSupabase('salvarUsuario', msg);
+      return { ok: false, erro: traduzirErroSupabase(msg) };
+    }
+    return { ok: true, row: data as UsuarioSupabaseRow };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Erro desconhecido ao salvar no Supabase.';
+    registrarAvisoSupabase('salvarUsuario', msg);
+    return { ok: false, erro: traduzirErroSupabase(msg) };
+  }
+}
+
+export async function atualizarUsuarioSupabase(
+  id: string,
+  patch: Partial<UsuarioSupabaseRow>
+): Promise<boolean> {
+  if (!supabaseAdmin) return false;
+  try {
+    const { error } = await supabaseAdmin
+      .from('usuarios')
+      .update(patch)
+      .eq('id', id);
+    if (error) {
+      registrarAvisoSupabase('atualizarUsuario', error.message);
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function atualizarUsuarioPorEmailSupabase(
+  email: string,
+  patch: Partial<UsuarioSupabaseRow>
+): Promise<{ ok: boolean; row: UsuarioSupabaseRow | null; erro?: string }> {
+  if (!supabaseAdmin) {
+    return {
+      ok: false,
+      row: null,
+      erro: 'Conexão administrativa com o Supabase não configurada (SUPABASE_SERVICE_ROLE_KEY).',
+    };
+  }
+  const emailLimpo = email.trim().toLowerCase();
+  if (!emailLimpo) return { ok: false, row: null, erro: 'E-mail inválido.' };
+  try {
+    const { data, error } = await supabaseAdmin
+      .from('usuarios')
+      .update(patch)
+      .eq('email', emailLimpo)
+      .select()
+      .maybeSingle();
+    if (error) {
+      registrarAvisoSupabase('atualizarUsuarioPorEmail', error.message);
+      return { ok: false, row: null, erro: traduzirErroSupabase(error.message) };
+    }
+    if (!data) {
+      return { ok: false, row: null, erro: 'Cadastro não encontrado no Supabase para atualização.' };
+    }
+    return { ok: true, row: data as UsuarioSupabaseRow };
+  } catch {
+    return { ok: false, row: null, erro: 'Erro de comunicação ao atualizar usuário no Supabase.' };
+  }
+}
+
+export async function listarUsuariosSupabase(): Promise<UsuarioSupabaseRow[] | null> {
+  if (!supabaseAdmin) return null;
+  try {
+    const { data, error } = await supabaseAdmin
+      .from('usuarios')
+      .select('*')
+      .order('data_cadastro', { ascending: false });
+    if (error || !Array.isArray(data)) {
+      if (error) registrarAvisoSupabase('listarUsuarios', error.message);
+      return null;
+    }
+    return data as UsuarioSupabaseRow[];
+  } catch {
+    return null;
+  }
+}
+
+export async function listarTopGanhadoresSupabase(
+  limite = 5
+): Promise<Array<{ id: string; nome: string; cidade: string; saldo: number; foto?: string }>> {
+  if (!supabaseAdmin) return [];
+  try {
+    const { data, error } = await supabaseAdmin
+      .from('usuarios')
+      .select('id, nome, cidade, saldo, foto, tipo')
+      .eq('tipo', 'Monetizador')
+      .order('saldo', { ascending: false })
+      .limit(limite);
+    if (error || !Array.isArray(data)) return [];
+    return (data as Array<Partial<UsuarioSupabaseRow>>).map((u) => ({
+      id: String(u.id || ''),
+      nome: String(u.nome || 'Monetizador'),
+      cidade: String(u.cidade || 'Indaiatuba'),
+      saldo: Number(u.saldo || 0),
+      foto: u.foto || undefined,
+    }));
+  } catch {
+    return [];
+  }
+}
+
+export async function registrarIndicacaoSupabase(
+  indicacao: IndicacaoSupabaseRow
+): Promise<boolean> {
+  if (!supabaseAdmin) return false;
+  try {
+    const { error } = await supabaseAdmin
+      .from('indicacoes')
+      .upsert(indicacao, { onConflict: 'id' });
+    if (error) {
+      registrarAvisoSupabase('registrarIndicacao', error.message);
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function listarIndicacoesSupabase(): Promise<IndicacaoSupabaseRow[] | null> {
+  if (!supabaseAdmin) return null;
+  try {
+    const { data, error } = await supabaseAdmin
+      .from('indicacoes')
+      .select('*')
+      .order('criado_em', { ascending: false });
+    if (error || !Array.isArray(data)) {
+      if (error) registrarAvisoSupabase('listarIndicacoes', error.message);
+      return null;
+    }
+    return data as IndicacaoSupabaseRow[];
+  } catch {
+    return null;
+  }
+}
+
+export async function salvarPublicacaoSupabase(
+  pub: Publicacao,
+  usuarioId?: string
+): Promise<boolean> {
+  if (!supabaseAdmin) return false;
+  try {
+    const { error } = await supabaseAdmin.from('publicacoes').upsert(
+      {
+        id: pub.id,
+        usuario_id: usuarioId || pub.comercioId || null,
+        tipo: pub.tipo,
+        comercio_id: pub.comercioId || null,
+        autor_nome: pub.autorNome,
+        categoria: pub.categoria || null,
+        profissao: pub.profissao || null,
+        bairro: pub.bairro || null,
+        subtipo_voz: pub.subtipoVoz || null,
+        whatsapp: pub.whatsapp || null,
+        endereco: pub.endereco || null,
+        titulo: pub.titulo || null,
+        texto: pub.texto,
+        preco_promocao: pub.precoPromocao || null,
+        midia_tipo: pub.midiaTipo,
+        midia_url: pub.midiaUrl || null,
+        video_url: pub.videoUrl || null,
+        video_roteiro: pub.videoRoteiro || null,
+        curtidas: pub.curtidas,
+        amei: pub.amei,
+        apoiar: pub.apoiar,
+        visualizacoes: pub.visualizacoes,
+        comentarios: pub.comentarios || [],
+        criado_em: pub.criadoEm,
+      },
+      { onConflict: 'id' }
+    );
+    if (error) {
+      registrarAvisoSupabase('salvarPublicacao', error.message);
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function salvarCupomResgateSupabase(
+  resgate: CupomResgate,
+  usuarioId?: string
+): Promise<boolean> {
+  if (!supabaseAdmin) return false;
+  try {
+    const { error } = await supabaseAdmin.from('cupons').upsert(
+      {
+        id: `resg-${resgate.data}-${resgate.codigo}`,
+        codigo: resgate.codigo,
+        usuario_id: usuarioId || null,
+        visitante_id: resgate.visitanteId,
+        comercio_id: resgate.comercioId,
+        comercio_nome: resgate.comercioNome,
+        data_cupom: resgate.data,
+        tipo_registro: 'resgate',
+        criado_em: resgate.criadoEm,
+      },
+      { onConflict: 'id' }
+    );
+    if (error) registrarAvisoSupabase('salvarCupomResgate', error.message);
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
+export async function salvarCupomConfigSupabase(
+  cfg: CupomDoDiaConfig,
+  comercioNome: string,
+  hoje: string
+): Promise<boolean> {
+  if (!supabaseAdmin) return false;
+  try {
+    const { error } = await supabaseAdmin.from('cupons').upsert(
+      {
+        id: 'cupom-config-atual',
+        codigo: null,
+        usuario_id: null,
+        visitante_id: null,
+        comercio_id: cfg.comercioId,
+        comercio_nome: comercioNome,
+        data_cupom: hoje,
+        titulo: cfg.titulo || null,
+        preco_antigo: cfg.precoAntigo || null,
+        preco_novo: cfg.precoNovo || null,
+        tipo_registro: 'config',
+        criado_em: new Date().toISOString(),
+      },
+      { onConflict: 'id' }
+    );
+    if (error) registrarAvisoSupabase('salvarCupomConfig', error.message);
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
+export async function salvarSorteioConfigSupabase(
+  sorteio: SorteioRelampagoEstado
+): Promise<boolean> {
+  if (!supabaseAdmin) return false;
+  try {
+    const { error } = await supabaseAdmin.from('sorteios').upsert(
+      {
+        id: `sorteio-config-${sorteio.data}`,
+        data_sorteio: sorteio.data,
+        premio: sorteio.premio,
+        horario: sorteio.horario,
+        usuario_id: null,
+        visitante_id: null,
+        tipo_registro: 'config',
+        ganhador_codigo: sorteio.ganhadorCodigo || null,
+        sorteado_em: sorteio.sorteadoEm || null,
+        criado_em: new Date().toISOString(),
+      },
+      { onConflict: 'id' }
+    );
+    if (error) registrarAvisoSupabase('salvarSorteioConfig', error.message);
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
+export async function salvarSorteioParticipacaoSupabase(
+  sorteio: SorteioRelampagoEstado,
+  visitanteId: string,
+  usuarioId?: string
+): Promise<boolean> {
+  if (!supabaseAdmin) return false;
+  try {
+    const { error } = await supabaseAdmin.from('sorteios').upsert(
+      {
+        id: `part-${sorteio.data}-${visitanteId}`,
+        data_sorteio: sorteio.data,
+        premio: sorteio.premio,
+        horario: sorteio.horario,
+        usuario_id: usuarioId || null,
+        visitante_id: visitanteId,
+        tipo_registro: 'participacao',
+        criado_em: new Date().toISOString(),
+      },
+      { onConflict: 'id' }
+    );
+    if (error) registrarAvisoSupabase('salvarSorteioParticipacao', error.message);
+    return !error;
+  } catch {
+    return false;
+  }
+}

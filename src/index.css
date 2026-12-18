@@ -1,0 +1,190 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-display: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    --font-body: 'DM Sans', system-ui, -apple-system, sans-serif;
+  }
+
+  html,
+  body {
+    font-family: var(--font-body);
+    font-size: 16px;
+    line-height: 1.5;
+    background-color: #f8fafc;
+    color: #020617;
+    height: auto;
+    min-height: 100%;
+    overflow-x: clip;
+    touch-action: auto;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  .font-display {
+    font-family: var(--font-display);
+  }
+}
+
+@keyframes marquee-left {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+@keyframes marquee-right {
+  0% {
+    transform: translate3d(-50%, 0, 0);
+  }
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.animate-marquee-left {
+  display: flex;
+  width: max-content;
+  animation: marquee-left 38s linear infinite;
+}
+
+.animate-marquee-right {
+  display: flex;
+  width: max-content;
+  animation: marquee-right 42s linear infinite;
+}
+
+.marquee-wrapper:hover .animate-marquee-left,
+.marquee-wrapper:hover .animate-marquee-right,
+.marquee-wrapper:active .animate-marquee-left,
+.marquee-wrapper:active .animate-marquee-right {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-marquee-left,
+  .animate-marquee-right {
+    animation: none;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+@keyframes borda-cupom-pisca {
+  0%,
+  100% {
+    border-color: #dc2626;
+    box-shadow: 0 0 0 3px rgba(249, 115, 22, 0.45), 0 10px 24px -6px rgba(220, 38, 38, 0.35);
+  }
+  50% {
+    border-color: #f97316;
+    box-shadow: 0 0 0 4px rgba(239, 68, 68, 0.55), 0 10px 28px -4px rgba(249, 115, 22, 0.48);
+  }
+}
+
+.animate-borda-cupom {
+  animation: borda-cupom-pisca 1.8s ease-in-out infinite;
+}
+
+@keyframes pulsar-suave {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.03);
+  }
+}
+
+.animate-pulsar-suave {
+  animation: pulsar-suave 2.2s ease-in-out infinite;
+}
+
+@keyframes pulinho-dinho {
+  0%,
+  74%,
+  100% {
+    transform: translateY(0);
+  }
+  82% {
+    transform: translateY(-9px);
+  }
+  90% {
+    transform: translateY(0);
+  }
+  95% {
+    transform: translateY(-4px);
+  }
+}
+
+.animate-pulinho-dinho {
+  animation: pulinho-dinho 3s ease-in-out infinite;
+}
+
+@keyframes moeda-caindo {
+  0% {
+    transform: translateY(-18px) rotate(0deg);
+    opacity: 0;
+  }
+  20% {
+    opacity: 1;
+  }
+  85% {
+    opacity: 0.95;
+  }
+  100% {
+    transform: translateY(42px) rotate(360deg);
+    opacity: 0;
+  }
+}
+
+.animate-moeda-caindo {
+  animation: moeda-caindo 2.1s ease-in infinite;
+}
+
+@keyframes confete-brilho {
+  0%,
+  100% {
+    transform: translateY(0) rotate(0deg) scale(1);
+    opacity: 0.85;
+  }
+  50% {
+    transform: translateY(-5px) rotate(12deg) scale(1.12);
+    opacity: 1;
+  }
+}
+
+.animate-confete-brilho {
+  animation: confete-brilho 2.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-borda-cupom,
+  .animate-pulsar-suave,
+  .animate-pulinho-dinho,
+  .animate-moeda-caindo,
+  .animate-confete-brilho {
+    animation: none;
+  }
+}
+

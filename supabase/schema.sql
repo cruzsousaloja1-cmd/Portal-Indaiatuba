@@ -1,0 +1,306 @@
+-- Schema e Políticas RLS do Portal Comercial de Indaiatuba
+-- Execute este script no SQL Editor do projeto Supabase: https://pwcrjeypfiskpuywazpr.supabase.co
+
+create extension if not exists pgcrypto;
+
+-- 1. Tabela de usuários (Monetizadores e Comércios)
+create table if not exists public.usuarios (
+  id text primary key,
+  auth_user_id uuid unique references auth.users(id) on delete set null,
+  nome text not null,
+  login text unique,
+  whatsapp text not null,
+  email text not null unique,
+  senha text not null,
+  codigo_indicacao text not null unique,
+  indicado_por text,
+  saldo numeric(12,2) not null default 0,
+  tipo text not null check (tipo in ('Monetizador', 'Comercio', 'Colunista')),
+  cidade text default 'Indaiatuba',
+  categoria text,
+  endereco text,
+  bairro text default 'Centro',
+  descricao text,
+  foto text,
+  lat double precision,
+  lng double precision,
+  anuncio_titulo text,
+  anuncio_texto text,
+  anuncio_preco text,
+  status_aprovacao text not null default 'pendente' check (status_aprovacao in ('pendente', 'aprovado', 'rejeitado')),
+  indicados_count integer not null default 0,
+  indicacao_bonificada boolean not null default false,
+  missoes_concluidas_hoje jsonb not null default '[]'::jsonb,
+  data_missoes text,
+  data_cadastro timestamptz not null default now()
+);
+
+alter table public.usuarios add column if not exists login text;
+alter table public.usuarios add column if not exists foto text;
+alter table public.usuarios drop constraint if exists usuarios_tipo_check;
+alter table public.usuarios add constraint usuarios_tipo_check check (tipo in ('Monetizador', 'Comercio', 'Colunista'));
+
+create index if not exists idx_usuarios_email on public.usuarios (email);
+create unique index if not exists idx_usuarios_login_unique on public.usuarios (lower(login)) where login is not null;
+create index if not exists idx_usuarios_codigo_indicacao on public.usuarios (codigo_indicacao);
+create index if not exists idx_usuarios_tipo on public.usuarios (tipo);
+
+-- 2. Tabela de publicações
+create table if not exists public.publicacoes (
+  id text primary key,
+  usuario_id text references public.usuarios(id) on delete set null,
+  tipo text not null check (tipo in ('comercio', 'anuncio', 'video', 'colunista', 'voz_do_povo')),
+  comercio_id text,
+  autor_nome text not null,
+  categoria text,
+  profissao text,
+  bairro text,
+  subtipo_voz text,
+  whatsapp text,
+  endereco text,
+  titulo text,
+  texto text not null,
+  preco_promocao text,
+  midia_tipo text not null default 'nenhum' check (midia_tipo in ('foto', 'video', 'nenhum')),
+  midia_url text,
+  video_url text,
+  video_roteiro jsonb,
+  curtidas integer not null default 0,
+  amei integer not null default 0,
+  apoiar integer not null default 0,
+  visualizacoes integer not null default 1,
+  comentarios jsonb not null default '[]'::jsonb,
+  criado_em timestamptz not null default now()
+);
+
+create index if not exists idx_publicacoes_tipo on public.publicacoes (tipo);
+create index if not exists idx_publicacoes_criado_em on public.publicacoes (criado_em desc);
+
+-- 3. Tabela de cupons (configuração do Cupom do Dia e resgates)
+create table if not exists public.cupons (
+  id text primary key,
+  codigo text,
+  usuario_id text references public.usuarios(id) on delete set null,
+  visitante_id text,
+  comercio_id text not null,
+  comercio_nome text not null,
+  data_cupom text not null,
+  titulo text,
+  preco_antigo text,
+  preco_novo text,
+  tipo_registro text not null default 'resgate' check (tipo_registro in ('config', 'resgate')),
+  criado_em timestamptz not null default now()
+);
+
+create index if not exists idx_cupons_data on public.cupons (data_cupom);
+create index if not exists idx_cupons_usuario on public.cupons (usuario_id);
+
+-- 4. Tabela de sorteios (Sorteio Relâmpago do dia e participações)
+create table if not exists public.sorteios (
+  id text primary key,
+  data_sorteio text not null,
+  premio text not null,
+  horario text not null default '21h00',
+  usuario_id text references public.usuarios(id) on delete set null,
+  visitante_id text,
+  tipo_registro text not null default 'participacao' check (tipo_registro in ('config', 'participacao')),
+  ganhador_codigo text,
+  sorteado_em text,
+  criado_em timestamptz not null default now()
+);
+
+create index if not exists idx_sorteios_data on public.sorteios (data_sorteio);
+create index if not exists idx_sorteios_usuario on public.sorteios (usuario_id);
+
+-- 5. Tabela de indicações
+create table if not exists public.indicacoes (
+  id text primary key,
+  indicador_id text not null references public.usuarios(id) on delete cascade,
+  indicador_codigo text not null,
+  indicado_id text not null references public.usuarios(id) on delete cascade,
+  indicado_nome text not null,
+  indicado_email text,
+  bonus_valor numeric(12,2) not null default 10.00,
+  bonificada boolean not null default false,
+  criado_em timestamptz not null default now()
+);
+
+create index if not exists idx_indicacoes_indicador on public.indicacoes (indicador_id);
+create index if not exists idx_indicacoes_indicado on public.indicacoes (indicado_id);
+
+-- ATIVAR ROW LEVEL SECURITY (RLS) EM TODAS AS TABELAS
+alter table public.usuarios enable row level security;
+alter table public.publicacoes enable row level security;
+alter table public.cupons enable row level security;
+alter table public.sorteios enable row level security;
+alter table public.indicacoes enable row level security;
+
+-- Políticas RLS: cada usuário só vê e altera os próprios dados; o ADM (service_role ou claim role='adm') vê e gerencia tudo.
+
+drop policy if exists "Usuario ve apenas proprios dados" on public.usuarios;
+create policy "Usuario ve apenas proprios dados"
+  on public.usuarios
+  for select
+  to authenticated
+  using (auth.uid() = auth_user_id or (auth.jwt() ->> 'role') = 'adm');
+
+drop policy if exists "Usuario atualiza apenas proprios dados" on public.usuarios;
+create policy "Usuario atualiza apenas proprios dados"
+  on public.usuarios
+  for update
+  to authenticated
+  using (auth.uid() = auth_user_id or (auth.jwt() ->> 'role') = 'adm')
+  with check (auth.uid() = auth_user_id or (auth.jwt() ->> 'role') = 'adm');
+
+drop policy if exists "ADM gerencia tudo em usuarios" on public.usuarios;
+create policy "ADM gerencia tudo em usuarios"
+  on public.usuarios
+  for all
+  to service_role
+  using (true)
+  with check (true);
+
+drop policy if exists "Publico ve publicacoes do portal" on public.publicacoes;
+create policy "Publico ve publicacoes do portal"
+  on public.publicacoes
+  for select
+  to anon, authenticated
+  using (true);
+
+drop policy if exists "Usuario insere propria publicacao" on public.publicacoes;
+create policy "Usuario insere propria publicacao"
+  on public.publicacoes
+  for insert
+  to authenticated
+  with check (
+    usuario_id is null
+    or exists (
+      select 1 from public.usuarios u
+      where u.id = publicacoes.usuario_id and u.auth_user_id = auth.uid()
+    )
+  );
+
+drop policy if exists "Usuario edita propria publicacao" on public.publicacoes;
+create policy "Usuario edita propria publicacao"
+  on public.publicacoes
+  for update
+  to authenticated
+  using (
+    exists (
+      select 1 from public.usuarios u
+      where u.id = publicacoes.usuario_id and u.auth_user_id = auth.uid()
+    )
+    or (auth.jwt() ->> 'role') = 'adm'
+  );
+
+drop policy if exists "ADM gerencia tudo em publicacoes" on public.publicacoes;
+create policy "ADM gerencia tudo em publicacoes"
+  on public.publicacoes
+  for all
+  to service_role
+  using (true)
+  with check (true);
+
+drop policy if exists "Publico ve configuracao cupom do dia" on public.cupons;
+create policy "Publico ve configuracao cupom do dia"
+  on public.cupons
+  for select
+  to anon, authenticated
+  using (
+    tipo_registro = 'config'
+    or (auth.jwt() ->> 'role') = 'adm'
+    or exists (
+      select 1 from public.usuarios u
+      where u.id = cupons.usuario_id and u.auth_user_id = auth.uid()
+    )
+  );
+
+drop policy if exists "Usuario resgata proprio cupom" on public.cupons;
+create policy "Usuario resgata proprio cupom"
+  on public.cupons
+  for insert
+  to authenticated
+  with check (
+    tipo_registro = 'resgate'
+    and exists (
+      select 1 from public.usuarios u
+      where u.id = cupons.usuario_id and u.auth_user_id = auth.uid()
+    )
+  );
+
+drop policy if exists "ADM gerencia tudo em cupons" on public.cupons;
+create policy "ADM gerencia tudo em cupons"
+  on public.cupons
+  for all
+  to service_role
+  using (true)
+  with check (true);
+
+drop policy if exists "Publico ve sorteio e usuario ve propria participacao" on public.sorteios;
+create policy "Publico ve sorteio e usuario ve propria participacao"
+  on public.sorteios
+  for select
+  to anon, authenticated
+  using (
+    tipo_registro = 'config'
+    or (auth.jwt() ->> 'role') = 'adm'
+    or exists (
+      select 1 from public.usuarios u
+      where u.id = sorteios.usuario_id and u.auth_user_id = auth.uid()
+    )
+  );
+
+drop policy if exists "Usuario registra propria participacao sorteio" on public.sorteios;
+create policy "Usuario registra propria participacao sorteio"
+  on public.sorteios
+  for insert
+  to authenticated
+  with check (
+    tipo_registro = 'participacao'
+    and exists (
+      select 1 from public.usuarios u
+      where u.id = sorteios.usuario_id and u.auth_user_id = auth.uid()
+    )
+  );
+
+drop policy if exists "ADM gerencia tudo em sorteios" on public.sorteios;
+create policy "ADM gerencia tudo em sorteios"
+  on public.sorteios
+  for all
+  to service_role
+  using (true)
+  with check (true);
+
+drop policy if exists "Usuario ve apenas proprias indicacoes" on public.indicacoes;
+create policy "Usuario ve apenas proprias indicacoes"
+  on public.indicacoes
+  for select
+  to authenticated
+  using (
+    (auth.jwt() ->> 'role') = 'adm'
+    or exists (
+      select 1 from public.usuarios u
+      where u.auth_user_id = auth.uid()
+        and (u.id = indicacoes.indicador_id or u.id = indicacoes.indicado_id)
+    )
+  );
+
+drop policy if exists "ADM gerencia tudo em indicacoes" on public.indicacoes;
+create policy "ADM gerencia tudo em indicacoes"
+  on public.indicacoes
+  for all
+  to service_role
+  using (true)
+  with check (true);
+
+-- PERMISSÕES DE TABELA PARA SERVICE_ROLE, AUTHENTICATED E ANON (COM RLS ATIVO)
+grant usage on schema public to anon, authenticated, service_role;
+grant all on all tables in schema public to service_role;
+grant select, update on table public.usuarios to authenticated;
+grant select on table public.publicacoes to anon, authenticated;
+grant insert, update on table public.publicacoes to authenticated;
+grant select on table public.cupons to anon, authenticated;
+grant insert on table public.cupons to authenticated;
+grant select on table public.sorteios to anon, authenticated;
+grant insert on table public.sorteios to authenticated;
+grant select on table public.indicacoes to authenticated;

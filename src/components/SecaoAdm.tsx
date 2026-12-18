@@ -1,0 +1,1411 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  Check,
+  CheckCircle2,
+  Coins,
+  Crown,
+  Eye,
+  Gift,
+  Lock,
+  LogOut,
+  RefreshCw,
+  Search,
+  Ticket,
+  UserCheck,
+  UserPlus,
+  Users,
+  Wallet,
+  XCircle,
+} from 'lucide-react';
+import {
+  formatarMoedaBRL,
+  type Comercio,
+  type CupomDoDiaConfig,
+  type CupomResgate,
+  type EstatisticasVisitas,
+  type FundoMonetizacaoConfig,
+  type MonetizadorPerfil,
+  type PagamentoMonetizador,
+  type PedidoPlano,
+  type PlanoConfigItem,
+  type SorteioRelampagoEstado,
+} from '../types';
+import { BarraVoltar } from './SecoesInternas';
+
+interface RateioPontoAdmItem {
+  id: string;
+  nome: string;
+  tipo: 'Monetizador' | 'Comercio' | 'Colunista';
+  pontosMes: number;
+  percentual: number;
+  valorEstimado: number;
+  saldo: number;
+}
+
+interface ResumoAdm {
+  visitas: EstatisticasVisitas;
+  comercios: Comercio[];
+  monetizadores: MonetizadorPerfil[];
+  pedidosPlanos: PedidoPlano[];
+  pagamentos: PagamentoMonetizador[];
+  planosConfig: PlanoConfigItem[];
+  cupomConfig: CupomDoDiaConfig | null;
+  cupomResgates: CupomResgate[];
+  sorteioRelampago: SorteioRelampagoEstado;
+  fundoMonetizacao?: FundoMonetizacaoConfig;
+  rateioPontos?: RateioPontoAdmItem[];
+}
+
+type AbaAdm =
+  | 'visitas'
+  | 'aprovar'
+  | 'usuarios'
+  | 'pagamentos'
+  | 'indicacoes'
+  | 'planos'
+  | 'cupom_sorteio';
+
+interface SecaoAdmProps {
+  tokenAdm: string;
+  onTokenChange: (novoToken: string) => void;
+  onVoltar: () => void;
+  onPortalAtualizado: () => void;
+}
+
+function rotuloStatusAprovacao(status?: 'pendente' | 'aprovado' | 'rejeitado'): string {
+  if (status === 'rejeitado') return 'Recusado';
+  if (status === 'pendente') return 'Pendente';
+  return 'Aprovado';
+}
+
+export const SecaoAdm: React.FC<SecaoAdmProps> = ({
+  tokenAdm,
+  onTokenChange,
+  onVoltar,
+  onPortalAtualizado,
+}) => {
+  const [codigo, setCodigo] = useState('');
+  const [entrando, setEntrando] = useState(false);
+  const [erroLogin, setErroLogin] = useState('');
+
+  const [abaAtiva, setAbaAtiva] = useState<AbaAdm>('visitas');
+  const [resumo, setResumo] = useState<ResumoAdm | null>(null);
+  const [carregando, setCarregando] = useState(false);
+  const [mensagemAcao, setMensagemAcao] = useState('');
+  const [erroAcao, setErroAcao] = useState('');
+  const [buscaUsuario, setBuscaUsuario] = useState('');
+  const [filtroAprovacao, setFiltroAprovacao] = useState<'pendentes' | 'todos'>('todos');
+
+  const [pagamentoAlvoId, setPagamentoAlvoId] = useState<string>('');
+  const [pagamentoValor, setPagamentoValor] = useState<string>('');
+  const [pagamentoObs, setPagamentoObs] = useState<string>('');
+  const [pagamentoModo, setPagamentoModo] = useState<'pagamento' | 'bonus'>('pagamento');
+
+  const [planosEdit, setPlanosEdit] = useState<PlanoConfigItem[]>([]);
+  const [cupomComercioId, setCupomComercioId] = useState('');
+  const [cupomTitulo, setCupomTitulo] = useState('');
+  const [cupomPrecoAntigo, setCupomPrecoAntigo] = useState('');
+  const [cupomPrecoNovo, setCupomPrecoNovo] = useState('');
+  const [sorteioPremio, setSorteioPremio] = useState('');
+  const [sorteioHorario, setSorteioHorario] = useState('');
+  const [receitaFundoMes, setReceitaFundoMes] = useState<string>('');
+  const [confirmandoFechamentoMes, setConfirmandoFechamentoMes] = useState(false);
+
+  const sincronizarCamposConfig = useCallback((dados: ResumoAdm) => {
+    setPlanosEdit(dados.planosConfig || []);
+    setCupomComercioId(dados.cupomConfig?.comercioId || dados.comercios[0]?.id || '');
+    setCupomTitulo(dados.cupomConfig?.titulo || '');
+    setCupomPrecoAntigo(dados.cupomConfig?.precoAntigo || '');
+    setCupomPrecoNovo(dados.cupomConfig?.precoNovo || '');
+    setSorteioPremio(dados.sorteioRelampago?.premio || '');
+    setSorteioHorario(dados.sorteioRelampago?.horario || '21h00');
+    setReceitaFundoMes(
+      dados.fundoMonetizacao && dados.fundoMonetizacao.receitaPlanosMes > 0
+        ? String(dados.fundoMonetizacao.receitaPlanosMes)
+        : ''
+    );
+  }, []);
+
+  const carregarResumo = useCallback(
+    async (tokenAtual: string) => {
+      if (!tokenAtual) return;
+      setCarregando(true);
+      setErroAcao('');
+      try {
+        const resp = await fetch('/api/adm/resumo', {
+          headers: { Authorization: `Bearer ${tokenAtual}` },
+        });
+        if (resp.status === 401) {
+          onTokenChange('');
+          return;
+        }
+        if (!resp.ok) {
+          throw new Error('Não foi possível carregar os dados do painel.');
+        }
+        const payload = (await resp.json()) as ResumoAdm;
+        setResumo(payload);
+        sincronizarCamposConfig(payload);
+      } catch (err) {
+        setErroAcao(err instanceof Error ? err.message : 'Erro ao carregar Painel ADM.');
+      } finally {
+        setCarregando(false);
+      }
+    },
+    [onTokenChange, sincronizarCamposConfig]
+  );
+
+  useEffect(() => {
+    if (tokenAdm) {
+      carregarResumo(tokenAdm);
+    }
+  }, [tokenAdm, carregarResumo]);
+
+  const enviarLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!codigo.trim()) {
+      setErroLogin('Código incorreto');
+      return;
+    }
+    setEntrando(true);
+    setErroLogin('');
+    try {
+      const resp = await fetch('/api/adm/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ codigo: codigo.trim() }),
+      });
+      const payload = (await resp.json().catch(() => ({}))) as { token?: string; erro?: string };
+      if (!resp.ok || !payload.token) {
+        setErroLogin('Código incorreto');
+        return;
+      }
+      setCodigo('');
+      onTokenChange(payload.token);
+    } catch {
+      setErroLogin('Código incorreto');
+    } finally {
+      setEntrando(false);
+    }
+  };
+
+  const executarPostAdm = async (
+    url: string,
+    corpo: Record<string, unknown>,
+    sucessoMsg: string,
+    atualizarPortal = false
+  ) => {
+    if (!tokenAdm) return;
+    setMensagemAcao('');
+    setErroAcao('');
+    try {
+      const resp = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${tokenAdm}`,
+        },
+        body: JSON.stringify(corpo),
+      });
+      if (resp.status === 401) {
+        onTokenChange('');
+        return;
+      }
+      const payload = (await resp.json().catch(() => ({}))) as ResumoAdm & { erro?: string };
+      if (!resp.ok) {
+        setErroAcao(payload.erro || 'Não foi possível concluir a operação.');
+        return;
+      }
+      setResumo(payload);
+      sincronizarCamposConfig(payload);
+      setMensagemAcao(sucessoMsg);
+      if (atualizarPortal) {
+        onPortalAtualizado();
+      }
+    } catch {
+      setErroAcao('Falha de conexão ao salvar alteração.');
+    }
+  };
+
+  const saldoTotalMonetizadores = useMemo(
+    () => (resumo?.monetizadores || []).reduce((acc, m) => acc + (m.saldo || 0), 0),
+    [resumo?.monetizadores]
+  );
+
+  const indicacoesLista = useMemo(() => {
+    if (!resumo) return [];
+    const mapaPorCodigo = new Map<string, MonetizadorPerfil>();
+    for (const m of resumo.monetizadores) {
+      mapaPorCodigo.set(m.codigoIndicacao, m);
+    }
+    return resumo.monetizadores
+      .filter((m) => Boolean(m.indicadoPor))
+      .map((indicado) => ({
+        indicado,
+        padrinho: indicado.indicadoPor ? mapaPorCodigo.get(indicado.indicadoPor) : undefined,
+      }));
+  }, [resumo]);
+
+  const usuariosFiltrados = useMemo(() => {
+    if (!resumo) return [];
+    const termo = buscaUsuario.trim().toLowerCase();
+    const unificados = [
+      ...resumo.monetizadores.map((m) => ({
+        id: m.id,
+        tipoLabel: 'Monetizador' as const,
+        nome: m.nome,
+        contato: `${m.whatsapp} · ${m.email}`,
+        cidade: m.cidade,
+        status: m.statusAprovacao || 'aprovado',
+        saldo: m.saldo,
+        criadoEm: m.criadoEm,
+      })),
+      ...resumo.comercios.map((c) => ({
+        id: c.id,
+        tipoLabel: 'Comércio' as const,
+        nome: c.nome,
+        contato: `${c.whatsapp} · ${c.categoria}`,
+        cidade: c.bairro || 'Indaiatuba',
+        status: c.statusAprovacao || 'aprovado',
+        saldo: null as number | null,
+        criadoEm: c.criadoEm,
+      })),
+    ];
+    if (!termo) return unificados;
+    return unificados.filter(
+      (u) =>
+        u.nome.toLowerCase().includes(termo) ||
+        u.contato.toLowerCase().includes(termo) ||
+        u.cidade.toLowerCase().includes(termo) ||
+        u.tipoLabel.toLowerCase().includes(termo)
+    );
+  }, [resumo, buscaUsuario]);
+
+  const pendentesCount = useMemo(() => {
+    if (!resumo) return 0;
+    const pCom = resumo.comercios.filter((c) => c.statusAprovacao === 'pendente').length;
+    const pMon = resumo.monetizadores.filter((m) => m.statusAprovacao === 'pendente').length;
+    return pCom + pMon;
+  }, [resumo]);
+
+  if (!tokenAdm) {
+    return (
+      <div className="space-y-6 pb-24">
+        <BarraVoltar
+          titulo="Área ADM"
+          subtitulo="Acesso restrito da administração"
+          onVoltar={onVoltar}
+        />
+
+        <div className="max-w-md mx-auto px-4 pt-4">
+          <form
+            onSubmit={enviarLogin}
+            className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-4"
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-11 h-11 rounded-xl bg-slate-100 text-slate-800 flex items-center justify-center shrink-0">
+                <Lock className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 className="text-lg font-extrabold text-slate-950">Entrar no Painel ADM</h2>
+                <p className="text-sm text-slate-600">Informe o Código ADM para continuar</p>
+              </div>
+            </div>
+
+            <div>
+              <label
+                htmlFor="codigo-adm-input"
+                className="block text-sm font-bold text-slate-800 mb-1.5"
+              >
+                Código ADM
+              </label>
+              <input
+                id="codigo-adm-input"
+                type="password"
+                autoComplete="off"
+                value={codigo}
+                onChange={(e) => {
+                  setCodigo(e.target.value);
+                  if (erroLogin) setErroLogin('');
+                }}
+                placeholder="Digite o Código ADM"
+                className="w-full min-h-[48px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
+              />
+            </div>
+
+            {erroLogin && (
+              <p className="text-sm font-bold text-red-700" role="alert">
+                {erroLogin}
+              </p>
+            )}
+
+            <button
+              type="submit"
+              disabled={entrando}
+              className="w-full min-h-[48px] rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-base font-bold cursor-pointer disabled:opacity-60"
+            >
+              {entrando ? 'Verificando...' : 'Entrar'}
+            </button>
+          </form>
+        </div>
+      </div>
+    );
+  }
+
+  const abas: Array<{ id: AbaAdm; rotulo: string }> = [
+    { id: 'visitas', rotulo: 'Visitas e Resumo' },
+    { id: 'aprovar', rotulo: `Aprovar Cadastros${pendentesCount > 0 ? ` (${pendentesCount})` : ''}` },
+    { id: 'usuarios', rotulo: 'Todos os Usuários' },
+    { id: 'pagamentos', rotulo: 'Saldo e Pagamentos' },
+    { id: 'indicacoes', rotulo: 'Indicações' },
+    { id: 'planos', rotulo: 'Planos Ouro e Rubi' },
+    { id: 'cupom_sorteio', rotulo: 'Cupom do Dia e Sorteios' },
+  ];
+
+  return (
+    <div className="space-y-5 pb-24">
+      <BarraVoltar
+        titulo="Painel ADM"
+        subtitulo="Administração do Portal Comercial de Indaiatuba"
+        onVoltar={onVoltar}
+        acaoDireita={
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => carregarResumo(tokenAdm)}
+              disabled={carregando}
+              className="min-h-[44px] px-3.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-900 text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <RefreshCw className={`w-4 h-4 ${carregando ? 'animate-spin' : ''}`} />
+              <span>Atualizar</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onTokenChange('')}
+              className="min-h-[44px] px-3.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <LogOut className="w-4 h-4" />
+              <span>Sair</span>
+            </button>
+          </div>
+        }
+      />
+
+      <div className="max-w-6xl mx-auto px-3 sm:px-6 space-y-5">
+        {mensagemAcao && (
+          <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-950 text-sm sm:text-base font-bold flex items-center gap-2">
+            <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0" />
+            <span>{mensagemAcao}</span>
+          </div>
+        )}
+
+        {erroAcao && (
+          <div className="p-3.5 rounded-xl bg-red-50 border border-red-300 text-red-900 text-sm sm:text-base font-bold">
+            {erroAcao}
+          </div>
+        )}
+
+        {/* Navegação do Painel ADM */}
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1 border-b border-slate-200">
+          {abas.map((aba) => (
+            <button
+              key={aba.id}
+              type="button"
+              onClick={() => {
+                setAbaAtiva(aba.id);
+                setMensagemAcao('');
+                setErroAcao('');
+              }}
+              className={`min-h-[44px] px-3.5 py-2 rounded-xl text-sm font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                abaAtiva === aba.id
+                  ? 'bg-slate-900 text-white'
+                  : 'bg-slate-100 hover:bg-slate-200 text-slate-800'
+              }`}
+            >
+              {aba.rotulo}
+            </button>
+          ))}
+        </div>
+
+        {!resumo ? (
+          <div className="p-8 text-center text-base font-semibold text-slate-700 bg-white border border-slate-200 rounded-2xl">
+            Carregando informações do Painel ADM...
+          </div>
+        ) : (
+          <>
+            {/* 1. VISITAS E RESUMO */}
+            {abaAtiva === 'visitas' && (
+              <div className="space-y-5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                  <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-1">
+                    <div className="flex items-center gap-2 text-sm font-bold text-slate-600">
+                      <Eye className="w-4 h-4 text-emerald-700" />
+                      <span>Total de visitas</span>
+                    </div>
+                    <p className="text-3xl font-black text-slate-950 tabular-nums">
+                      {resumo.visitas.totalVisitas.toLocaleString('pt-BR')}
+                    </p>
+                  </div>
+
+                  <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-1">
+                    <div className="flex items-center gap-2 text-sm font-bold text-slate-600">
+                      <Users className="w-4 h-4 text-emerald-700" />
+                      <span>Visitas hoje</span>
+                    </div>
+                    <p className="text-3xl font-black text-slate-950 tabular-nums">
+                      {resumo.visitas.visitasHoje.toLocaleString('pt-BR')}
+                    </p>
+                  </div>
+
+                  <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-1">
+                    <div className="flex items-center gap-2 text-sm font-bold text-slate-600">
+                      <Users className="w-4 h-4 text-amber-600" />
+                      <span>Online agora</span>
+                    </div>
+                    <p className="text-3xl font-black text-emerald-700 tabular-nums">
+                      {resumo.visitas.onlineAgora.toLocaleString('pt-BR')}
+                    </p>
+                  </div>
+
+                  <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-1">
+                    <div className="flex items-center gap-2 text-sm font-bold text-slate-600">
+                      <Wallet className="w-4 h-4 text-amber-600" />
+                      <span>Saldo total em carteiras</span>
+                    </div>
+                    <p className="text-3xl font-black text-slate-950 tabular-nums">
+                      {formatarMoedaBRL(saldoTotalMonetizadores)}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-1">
+                    <p className="text-sm font-bold text-slate-600">Total de cadastros</p>
+                    <p className="text-xl font-black text-slate-950 tabular-nums">
+                      {resumo.monetizadores.length} Monetizadores · {resumo.comercios.length} Comércios
+                    </p>
+                  </div>
+                  <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-1">
+                    <p className="text-sm font-bold text-slate-600">Pedidos de Planos</p>
+                    <p className="text-xl font-black text-slate-950 tabular-nums">
+                      {resumo.pedidosPlanos.length} solicitações registradas
+                    </p>
+                  </div>
+                  <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-1">
+                    <p className="text-sm font-bold text-slate-600">Cupons e Sorteio hoje</p>
+                    <p className="text-xl font-black text-slate-950 tabular-nums">
+                      {resumo.cupomResgates.length} cupons · {resumo.sorteioRelampago.totalParticipantes} no sorteio
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* 2. APROVAR CADASTROS */}
+            {abaAtiva === 'aprovar' && (
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <h2 className="text-xl font-black text-slate-950">Aprovação de Cadastros</h2>
+                  <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl">
+                    <button
+                      type="button"
+                      onClick={() => setFiltroAprovacao('todos')}
+                      className={`px-3 py-1.5 rounded-lg text-sm font-bold cursor-pointer ${
+                        filtroAprovacao === 'todos' ? 'bg-white text-slate-950 shadow-xs' : 'text-slate-700'
+                      }`}
+                    >
+                      Todos
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setFiltroAprovacao('pendentes')}
+                      className={`px-3 py-1.5 rounded-lg text-sm font-bold cursor-pointer ${
+                        filtroAprovacao === 'pendentes' ? 'bg-white text-slate-950 shadow-xs' : 'text-slate-700'
+                      }`}
+                    >
+                      Pendentes ({pendentesCount})
+                    </button>
+                  </div>
+                </div>
+
+                <div className="bg-white border border-slate-200 rounded-2xl divide-y divide-slate-200">
+                  {[
+                    ...resumo.monetizadores.map((m) => ({
+                      tipo: 'monetizador' as const,
+                      rotuloTipo: 'Monetizador',
+                      id: m.id,
+                      nome: m.nome,
+                      detalhe: `${m.whatsapp} · ${m.email} · ${m.cidade}`,
+                      status: m.statusAprovacao || 'aprovado',
+                    })),
+                    ...resumo.comercios.map((c) => ({
+                      tipo: 'comercio' as const,
+                      rotuloTipo: 'Comércio',
+                      id: c.id,
+                      nome: c.nome,
+                      detalhe: `${c.categoria} · ${c.whatsapp} · ${c.bairro}`,
+                      status: c.statusAprovacao || 'aprovado',
+                    })),
+                  ]
+                    .filter((item) =>
+                      filtroAprovacao === 'pendentes' ? item.status === 'pendente' : true
+                    )
+                    .map((item) => (
+                      <div
+                        key={`${item.tipo}-${item.id}`}
+                        className="p-4 flex flex-wrap items-center justify-between gap-3"
+                      >
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-slate-600">
+                            <span>{item.rotuloTipo}</span>
+                            <span aria-hidden="true">·</span>
+                            <span
+                              className={
+                                item.status === 'aprovado'
+                                  ? 'text-emerald-700'
+                                  : item.status === 'rejeitado'
+                                  ? 'text-red-700'
+                                  : 'text-amber-700'
+                              }
+                            >
+                              {rotuloStatusAprovacao(item.status)}
+                            </span>
+                          </div>
+                          <p className="text-base font-extrabold text-slate-950">{item.nome}</p>
+                          <p className="text-sm text-slate-600">{item.detalhe}</p>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              executarPostAdm(
+                                `/api/adm/cadastros/${item.tipo}/${item.id}/status`,
+                                { status: 'aprovado' },
+                                `${item.nome} aprovado com sucesso.`
+                              )
+                            }
+                            className="min-h-[44px] px-3.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <Check className="w-4 h-4" />
+                            <span>Aprovar</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              executarPostAdm(
+                                `/api/adm/cadastros/${item.tipo}/${item.id}/status`,
+                                { status: 'rejeitado' },
+                                `${item.nome} marcado como recusado.`
+                              )
+                            }
+                            className="min-h-[44px] px-3.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <XCircle className="w-4 h-4" />
+                            <span>Recusar</span>
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                </div>
+              </div>
+            )}
+
+            {/* 3. TODOS OS USUÁRIOS */}
+            {abaAtiva === 'usuarios' && (
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <h2 className="text-xl font-black text-slate-950">
+                    Todos os Usuários ({usuariosFiltrados.length})
+                  </h2>
+                  <div className="relative w-full sm:w-80">
+                    <Search className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={buscaUsuario}
+                      onChange={(e) => setBuscaUsuario(e.target.value)}
+                      placeholder="Buscar por nome, WhatsApp ou cidade..."
+                      className="w-full min-h-[44px] pl-10 pr-3.5 rounded-xl border border-slate-300 text-sm bg-white text-slate-950"
+                    />
+                  </div>
+                </div>
+
+                <div className="bg-white border border-slate-200 rounded-2xl overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="border-b border-slate-200 bg-slate-50 text-xs font-extrabold text-slate-700">
+                        <th className="py-3 px-4">Nome</th>
+                        <th className="py-3 px-4">Tipo</th>
+                        <th className="py-3 px-4">Contato</th>
+                        <th className="py-3 px-4">Cidade / Bairro</th>
+                        <th className="py-3 px-4">Status</th>
+                        <th className="py-3 px-4 text-right">Saldo</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200 text-sm">
+                      {usuariosFiltrados.map((u) => (
+                        <tr key={`${u.tipoLabel}-${u.id}`} className="hover:bg-slate-50">
+                          <td className="py-3 px-4 font-bold text-slate-950">{u.nome}</td>
+                          <td className="py-3 px-4 text-slate-700">{u.tipoLabel}</td>
+                          <td className="py-3 px-4 text-slate-700">{u.contato}</td>
+                          <td className="py-3 px-4 text-slate-700">{u.cidade}</td>
+                          <td className="py-3 px-4 font-bold text-slate-800">
+                            {rotuloStatusAprovacao(u.status)}
+                          </td>
+                          <td className="py-3 px-4 text-right font-extrabold tabular-nums text-emerald-700">
+                            {u.saldo !== null ? formatarMoedaBRL(u.saldo) : '—'}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {/* 4. SALDO E PAGAMENTOS + FUNDO DE MONETIZAÇÃO DO MÊS */}
+            {abaAtiva === 'pagamentos' && (() => {
+              const receitaDigitada = Math.max(
+                0,
+                Number((receitaFundoMes || '0').replace(',', '.')) || 0
+              );
+              const fundo30Preview = Number((receitaDigitada * 0.3).toFixed(2));
+              const totalPontosMes =
+                resumo.fundoMonetizacao?.totalPontosMes ??
+                (resumo.rateioPontos || []).reduce((acc, u) => acc + u.pontosMes, 0);
+              const listaRateio = resumo.rateioPontos || [];
+
+              return (
+              <div className="space-y-5">
+                <div className="bg-gradient-to-br from-amber-50 via-white to-emerald-50 border-2 border-amber-400 rounded-2xl p-5 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h2 className="text-xl font-black text-slate-950">
+                        Fundo de Monetização do Mês (Planos Ouro/Rubi)
+                      </h2>
+                      <p className="text-sm font-semibold text-slate-700">
+                        Informe quanto entrou dos planos Ouro/Rubi. O sistema calcula 30% e divide proporcionalmente pelos pontos de cada usuário cadastrado.
+                      </p>
+                    </div>
+                    {resumo.fundoMonetizacao?.mesReferencia && (
+                      <span className="px-3 py-1 rounded-xl bg-amber-200 text-slate-950 text-xs font-black">
+                        Mês: {resumo.fundoMonetizacao.mesReferencia}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                    <div className="bg-white border border-slate-200 rounded-xl p-3.5">
+                      <label className="block text-xs font-extrabold text-slate-700 mb-1">
+                        Faturamento Planos Ouro/Rubi no mês (R$)
+                      </label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        value={receitaFundoMes}
+                        onChange={(e) => {
+                          setReceitaFundoMes(e.target.value);
+                          setConfirmandoFechamentoMes(false);
+                        }}
+                        placeholder="Ex: 1000.00"
+                        className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-base font-bold text-slate-950 tabular-nums"
+                      />
+                    </div>
+
+                    <div className="bg-white border border-emerald-300 rounded-xl p-3.5">
+                      <p className="text-xs font-extrabold text-emerald-800">
+                        30% para Monetização
+                      </p>
+                      <p className="text-2xl font-black text-emerald-700 tabular-nums mt-1">
+                        {formatarMoedaBRL(fundo30Preview)}
+                      </p>
+                      <p className="text-xs font-semibold text-slate-600 mt-0.5">
+                        Calculado automaticamente (30% da entrada)
+                      </p>
+                    </div>
+
+                    <div className="bg-white border border-amber-300 rounded-xl p-3.5">
+                      <p className="text-xs font-extrabold text-amber-900">
+                        Total de pontos no mês
+                      </p>
+                      <p className="text-2xl font-black text-amber-800 tabular-nums mt-1">
+                        {totalPontosMes.toLocaleString('pt-BR')} pts
+                      </p>
+                      <p className="text-xs font-semibold text-slate-600 mt-0.5">
+                        Somente usuários cadastrados pontuam
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        executarPostAdm(
+                          '/api/adm/fundo-monetizacao',
+                          { receitaPlanosMes: receitaDigitada },
+                          'Fundo de Monetização do Mês atualizado! Estimativa já visível nas carteiras.',
+                          true
+                        )
+                      }
+                      className="min-h-[46px] px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm sm:text-base font-bold cursor-pointer"
+                    >
+                      Salvar Fundo do Mês
+                    </button>
+
+                    {!confirmandoFechamentoMes ? (
+                      <button
+                        type="button"
+                        disabled={fundo30Preview <= 0 || totalPontosMes <= 0}
+                        onClick={() => setConfirmandoFechamentoMes(true)}
+                        className="min-h-[46px] px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm sm:text-base font-black cursor-pointer disabled:opacity-50"
+                      >
+                        Fechar Mês e Creditar Saldos (30%)
+                      </button>
+                    ) : (
+                      <div className="flex flex-wrap items-center gap-2 bg-emerald-100 border border-emerald-400 rounded-xl px-3 py-1.5">
+                        <span className="text-xs sm:text-sm font-black text-emerald-950">
+                          Confirmar rateio de {formatarMoedaBRL(fundo30Preview)} e zerar pontos do mês?
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setConfirmandoFechamentoMes(false);
+                            void executarPostAdm(
+                              '/api/adm/fechar-mes-monetizacao',
+                              { receitaPlanosMes: receitaDigitada },
+                              'Fechamento mensal concluído e saldos creditados proporcionalmente!',
+                              true
+                            );
+                          }}
+                          className="min-h-[36px] px-3 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-black cursor-pointer"
+                        >
+                          Sim, Creditar Agora
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmandoFechamentoMes(false)}
+                          className="min-h-[36px] px-3 rounded-lg bg-white text-slate-800 text-xs sm:text-sm font-bold cursor-pointer"
+                        >
+                          Cancelar
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {resumo.fundoMonetizacao?.ultimoFechamentoEm && (
+                    <p className="text-xs font-bold text-emerald-900">
+                      Último fechamento: {formatarMoedaBRL(resumo.fundoMonetizacao.ultimoValorDistribuido || 0)} distribuídos para{' '}
+                      {(resumo.fundoMonetizacao.ultimoTotalPontos || 0).toLocaleString('pt-BR')} pontos.
+                    </p>
+                  )}
+
+                  {listaRateio.length > 0 && (
+                    <div className="bg-white border border-slate-200 rounded-xl overflow-x-auto">
+                      <table className="w-full text-left border-collapse text-xs sm:text-sm">
+                        <thead>
+                          <tr className="border-b border-slate-200 bg-slate-50 font-extrabold text-slate-700">
+                            <th className="py-2.5 px-3">Usuário cadastrado</th>
+                            <th className="py-2.5 px-3">Pontos</th>
+                            <th className="py-2.5 px-3">% Rateio</th>
+                            <th className="py-2.5 px-3 text-right">Valor proporcional (30%)</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-200">
+                          {listaRateio.map((item) => {
+                            const pct =
+                              totalPontosMes > 0
+                                ? Number(((item.pontosMes / totalPontosMes) * 100).toFixed(2))
+                                : 0;
+                            const valProp =
+                              totalPontosMes > 0 && fundo30Preview > 0
+                                ? Number(((item.pontosMes / totalPontosMes) * fundo30Preview).toFixed(2))
+                                : 0;
+                            return (
+                              <tr key={item.id}>
+                                <td className="py-2.5 px-3 font-bold text-slate-950">
+                                  {item.nome}{' '}
+                                  <span className="text-xs font-semibold text-slate-500">
+                                    ({item.tipo === 'Comercio' ? 'Comércio' : item.tipo})
+                                  </span>
+                                </td>
+                                <td className="py-2.5 px-3 font-black text-amber-800 tabular-nums">
+                                  {item.pontosMes.toLocaleString('pt-BR')} pts
+                                </td>
+                                <td className="py-2.5 px-3 font-bold text-slate-700 tabular-nums">
+                                  {pct.toFixed(2).replace('.', ',')}%
+                                </td>
+                                <td className="py-2.5 px-3 text-right font-black text-emerald-700 tabular-nums">
+                                  {formatarMoedaBRL(valProp)}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+
+                <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h2 className="text-xl font-black text-slate-950">
+                        Saldo e Pagamentos dos Monetizadores
+                      </h2>
+                      <p className="text-sm text-slate-600">
+                        Saldo total acumulado:{' '}
+                        <strong className="text-emerald-700 tabular-nums">
+                          {formatarMoedaBRL(saldoTotalMonetizadores)}
+                        </strong>
+                      </p>
+                    </div>
+                  </div>
+
+                  {resumo.monetizadores.length === 0 ? (
+                    <p className="text-sm text-slate-600">
+                      Nenhum Monetizador cadastrado até o momento.
+                    </p>
+                  ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      <select
+                        value={pagamentoAlvoId || resumo.monetizadores[0]?.id || ''}
+                        onChange={(e) => setPagamentoAlvoId(e.target.value)}
+                        className="min-h-[46px] px-3.5 rounded-xl border border-slate-300 text-sm bg-white text-slate-950"
+                      >
+                        {resumo.monetizadores.map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.nome} — Saldo: {formatarMoedaBRL(m.saldo)}
+                          </option>
+                        ))}
+                      </select>
+
+                      <select
+                        value={pagamentoModo}
+                        onChange={(e) =>
+                          setPagamentoModo(e.target.value === 'bonus' ? 'bonus' : 'pagamento')
+                        }
+                        className="min-h-[46px] px-3.5 rounded-xl border border-slate-300 text-sm bg-white text-slate-950"
+                      >
+                        <option value="pagamento">Registrar Pagamento Pix (desconta do saldo)</option>
+                        <option value="bonus">Creditar Bônus (soma ao saldo)</option>
+                      </select>
+
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0.01"
+                        value={pagamentoValor}
+                        onChange={(e) => setPagamentoValor(e.target.value)}
+                        placeholder="Valor em R$ (ex: 20.00)"
+                        className="min-h-[46px] px-3.5 rounded-xl border border-slate-300 text-sm text-slate-950"
+                      />
+
+                      <input
+                        type="text"
+                        value={pagamentoObs}
+                        onChange={(e) => setPagamentoObs(e.target.value)}
+                        placeholder="Observação (ex: Pix enviado)"
+                        className="min-h-[46px] px-3.5 rounded-xl border border-slate-300 text-sm text-slate-950"
+                      />
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const alvo = pagamentoAlvoId || resumo.monetizadores[0]?.id;
+                          if (!alvo) return;
+                          executarPostAdm(
+                            `/api/adm/monetizadores/${alvo}/pagamento`,
+                            {
+                              tipo: pagamentoModo,
+                              valor: Number(pagamentoValor),
+                              observacao: pagamentoObs,
+                            },
+                            pagamentoModo === 'pagamento'
+                              ? 'Pagamento registrado com sucesso.'
+                              : 'Bônus creditado com sucesso.'
+                          );
+                          setPagamentoValor('');
+                          setPagamentoObs('');
+                        }}
+                        className="md:col-span-2 min-h-[48px] rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-base font-bold inline-flex items-center justify-center gap-2 cursor-pointer"
+                      >
+                        <Coins className="w-5 h-5" />
+                        <span>Confirmar Lançamento</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3">
+                  <h3 className="text-lg font-black text-slate-950">
+                    Histórico de Pagamentos e Bônus ({resumo.pagamentos.length})
+                  </h3>
+                  {resumo.pagamentos.length === 0 ? (
+                    <p className="text-sm text-slate-600">Nenhum pagamento registrado ainda.</p>
+                  ) : (
+                    <div className="divide-y divide-slate-200">
+                      {resumo.pagamentos.map((pag) => (
+                        <div
+                          key={pag.id}
+                          className="py-3 flex flex-wrap items-center justify-between gap-2 text-sm"
+                        >
+                          <div>
+                            <p className="font-bold text-slate-950">
+                              {pag.monetizadorNome} ·{' '}
+                              {pag.tipo === 'bonus' ? 'Bônus creditado' : 'Pagamento Pix'}
+                            </p>
+                            {pag.observacao && (
+                              <p className="text-slate-600">{pag.observacao}</p>
+                            )}
+                          </div>
+                          <span className="font-black text-emerald-700 tabular-nums">
+                            {formatarMoedaBRL(pag.valor)}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+              );
+            })()}
+
+            {/* 5. INDICAÇÕES */}
+            {abaAtiva === 'indicacoes' && (
+              <div className="space-y-4">
+                <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3">
+                  <div className="flex items-center gap-2">
+                    <UserPlus className="w-5 h-5 text-emerald-700" />
+                    <h2 className="text-xl font-black text-slate-950">
+                      Rede de Indicações ({indicacoesLista.length})
+                    </h2>
+                  </div>
+
+                  {indicacoesLista.length === 0 ? (
+                    <p className="text-sm text-slate-600">
+                      Ainda não há cadastros com código de indicação vinculado.
+                    </p>
+                  ) : (
+                    <div className="divide-y divide-slate-200">
+                      {indicacoesLista.map(({ indicado, padrinho }) => (
+                        <div
+                          key={indicado.id}
+                          className="py-3 flex flex-wrap items-center justify-between gap-2 text-sm"
+                        >
+                          <div>
+                            <p className="font-extrabold text-slate-950">
+                              Indicado: {indicado.nome} ({indicado.whatsapp})
+                            </p>
+                            <p className="text-slate-700">
+                              Indicado por:{' '}
+                              <strong>{padrinho ? padrinho.nome : indicado.indicadoPor}</strong> ·
+                              Código: {indicado.indicadoPor}
+                            </p>
+                          </div>
+                          <span
+                            className={`font-extrabold tabular-nums ${
+                              indicado.indicacaoBonificada ? 'text-emerald-700' : 'text-amber-700'
+                            }`}
+                          >
+                            {indicado.indicacaoBonificada
+                              ? '200 pontos creditados'
+                              : 'Aguardando 1ª publicação'}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3">
+                  <h3 className="text-lg font-black text-slate-950">
+                    Códigos e Totais por Monetizador
+                  </h3>
+                  {resumo.monetizadores.length === 0 ? (
+                    <p className="text-sm text-slate-600">Nenhum monetizador cadastrado.</p>
+                  ) : (
+                    <div className="divide-y divide-slate-200">
+                      {resumo.monetizadores.map((m) => (
+                        <div
+                          key={m.id}
+                          className="py-2.5 flex flex-wrap items-center justify-between gap-2 text-sm"
+                        >
+                          <div>
+                            <p className="font-bold text-slate-950">{m.nome}</p>
+                            <p className="text-slate-600">Código: {m.codigoIndicacao}</p>
+                          </div>
+                          <span className="font-extrabold text-slate-900 tabular-nums">
+                            {m.indicadosCount} indicados válidos
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* 6. GERENCIAR PLANOS OURO E RUBI */}
+            {abaAtiva === 'planos' && (
+              <div className="space-y-5">
+                <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
+                  <div className="flex items-center gap-2">
+                    <Crown className="w-5 h-5 text-amber-600" />
+                    <h2 className="text-xl font-black text-slate-950">
+                      Configurar Planos Ouro e Rubi
+                    </h2>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {planosEdit.map((plano, idx) => (
+                      <div
+                        key={plano.id}
+                        className="border border-slate-200 rounded-2xl p-4 space-y-3"
+                      >
+                        <div className="flex items-center justify-between">
+                          <h3 className="text-lg font-black text-slate-950">{plano.nome}</h3>
+                          <label className="inline-flex items-center gap-2 text-sm font-bold text-slate-800 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={plano.ativo}
+                              onChange={(e) => {
+                                const copia = [...planosEdit];
+                                copia[idx] = { ...plano, ativo: e.target.checked };
+                                setPlanosEdit(copia);
+                              }}
+                              className="w-4 h-4"
+                            />
+                            <span>Plano Ativo</span>
+                          </label>
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-bold text-slate-700 mb-1">
+                            Duração / Chamada
+                          </label>
+                          <input
+                            type="text"
+                            value={plano.duracao}
+                            onChange={(e) => {
+                              const copia = [...planosEdit];
+                              copia[idx] = { ...plano, duracao: e.target.value };
+                              setPlanosEdit(copia);
+                            }}
+                            className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm text-slate-950"
+                          />
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2.5">
+                          <div>
+                            <label className="block text-xs font-bold text-slate-700 mb-1">
+                              Valor Parcelado
+                            </label>
+                            <input
+                              type="text"
+                              value={plano.parcelado}
+                              onChange={(e) => {
+                                const copia = [...planosEdit];
+                                copia[idx] = { ...plano, parcelado: e.target.value };
+                                setPlanosEdit(copia);
+                              }}
+                              className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm text-slate-950"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-xs font-bold text-slate-700 mb-1">
+                              Valor no Pix
+                            </label>
+                            <input
+                              type="text"
+                              value={plano.valorPix}
+                              onChange={(e) => {
+                                const copia = [...planosEdit];
+                                copia[idx] = { ...plano, valorPix: e.target.value };
+                                setPlanosEdit(copia);
+                              }}
+                              className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm text-slate-950"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      executarPostAdm(
+                        '/api/adm/planos-config',
+                        { planos: planosEdit },
+                        'Planos Ouro e Rubi atualizados com sucesso.',
+                        true
+                      )
+                    }
+                    className="min-h-[48px] px-5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-base font-bold cursor-pointer"
+                  >
+                    Salvar Configurações dos Planos
+                  </button>
+                </div>
+
+                <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3">
+                  <h3 className="text-lg font-black text-slate-950">
+                    Pedidos Recebidos ({resumo.pedidosPlanos.length})
+                  </h3>
+                  {resumo.pedidosPlanos.length === 0 ? (
+                    <p className="text-sm text-slate-600">
+                      Nenhum pedido de Plano Ouro ou Rubi recebido ainda.
+                    </p>
+                  ) : (
+                    <div className="divide-y divide-slate-200">
+                      {resumo.pedidosPlanos.map((ped) => (
+                        <div
+                          key={ped.id}
+                          className="py-3 flex flex-wrap items-center justify-between gap-3"
+                        >
+                          <div className="space-y-0.5 text-sm">
+                            <p className="font-extrabold text-slate-950">
+                              {ped.nomeComercio} · {ped.plano}
+                            </p>
+                            <p className="text-slate-700">
+                              {ped.formaPagamento === 'pix' ? 'Pix' : 'Cartão'} · {ped.valor} ·
+                              WhatsApp: {ped.whatsapp}
+                            </p>
+                            <p className="font-bold text-slate-800">
+                              Status: {ped.status === 'pago' ? 'Pago' : ped.status === 'cancelado' ? 'Cancelado' : 'Pendente'}
+                            </p>
+                          </div>
+
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                executarPostAdm(
+                                  `/api/adm/pedidos-planos/${ped.id}/status`,
+                                  { status: 'pago' },
+                                  `Pedido de ${ped.nomeComercio} marcado como pago.`
+                                )
+                              }
+                              className="min-h-[42px] px-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-bold cursor-pointer"
+                            >
+                              Confirmar Pago
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                executarPostAdm(
+                                  `/api/adm/pedidos-planos/${ped.id}/status`,
+                                  { status: 'cancelado' },
+                                  `Pedido de ${ped.nomeComercio} cancelado.`
+                                )
+                              }
+                              className="min-h-[42px] px-3 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-900 text-sm font-bold cursor-pointer"
+                            >
+                              Cancelar
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* 7. GERENCIAR CUPOM DO DIA E SORTEIOS */}
+            {abaAtiva === 'cupom_sorteio' && (
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
+                  <div className="flex items-center gap-2">
+                    <Ticket className="w-5 h-5 text-rose-600" />
+                    <h2 className="text-xl font-black text-slate-950">Gerenciar Cupom do Dia</h2>
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-bold text-slate-800 mb-1">
+                      Comércio em Destaque no Cupom do Dia
+                    </label>
+                    <select
+                      value={cupomComercioId}
+                      onChange={(e) => setCupomComercioId(e.target.value)}
+                      className="w-full min-h-[46px] px-3.5 rounded-xl border border-slate-300 text-sm bg-white text-slate-950"
+                    >
+                      {resumo.comercios.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.nome} ({c.bairro})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-bold text-slate-800 mb-1">
+                      Título da Promoção (opcional)
+                    </label>
+                    <input
+                      type="text"
+                      value={cupomTitulo}
+                      onChange={(e) => setCupomTitulo(e.target.value)}
+                      placeholder="Ex: Pizza Grande + Refrigerante 2L"
+                      className="w-full min-h-[46px] px-3.5 rounded-xl border border-slate-300 text-sm text-slate-950"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-sm font-bold text-slate-800 mb-1">
+                        Preço Antigo
+                      </label>
+                      <input
+                        type="text"
+                        value={cupomPrecoAntigo}
+                        onChange={(e) => setCupomPrecoAntigo(e.target.value)}
+                        placeholder="Ex: R$ 89,90"
+                        className="w-full min-h-[46px] px-3.5 rounded-xl border border-slate-300 text-sm text-slate-950"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-sm font-bold text-slate-800 mb-1">
+                        Preço Novo
+                      </label>
+                      <input
+                        type="text"
+                        value={cupomPrecoNovo}
+                        onChange={(e) => setCupomPrecoNovo(e.target.value)}
+                        placeholder="Ex: R$ 49,90"
+                        className="w-full min-h-[46px] px-3.5 rounded-xl border border-slate-300 text-sm text-slate-950"
+                      />
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      executarPostAdm(
+                        '/api/adm/cupom-do-dia',
+                        {
+                          comercioId: cupomComercioId,
+                          titulo: cupomTitulo,
+                          precoAntigo: cupomPrecoAntigo,
+                          precoNovo: cupomPrecoNovo,
+                        },
+                        'Cupom do Dia atualizado no Portal!',
+                        true
+                      )
+                    }
+                    className="w-full min-h-[48px] rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-base font-bold cursor-pointer"
+                  >
+                    Salvar Cupom do Dia
+                  </button>
+
+                  <div className="pt-3 border-t border-slate-200 space-y-2">
+                    <p className="text-sm font-extrabold text-slate-900">
+                      Cupons resgatados ({resumo.cupomResgates.length})
+                    </p>
+                    {resumo.cupomResgates.length === 0 ? (
+                      <p className="text-sm text-slate-600">Nenhum cupom resgatado ainda.</p>
+                    ) : (
+                      <div className="max-h-44 overflow-y-auto divide-y divide-slate-200">
+                        {resumo.cupomResgates.slice(0, 20).map((r) => (
+                          <div
+                            key={`${r.codigo}-${r.criadoEm}`}
+                            className="py-2 flex items-center justify-between text-xs sm:text-sm"
+                          >
+                            <span className="font-bold text-slate-900">{r.comercioNome}</span>
+                            <span className="font-mono font-bold text-emerald-700">{r.codigo}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
+                  <div className="flex items-center gap-2">
+                    <Gift className="w-5 h-5 text-emerald-700" />
+                    <h2 className="text-xl font-black text-slate-950">
+                      Gerenciar Sorteio Relâmpago
+                    </h2>
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-bold text-slate-800 mb-1">
+                      Prêmio de Hoje
+                    </label>
+                    <input
+                      type="text"
+                      value={sorteioPremio}
+                      onChange={(e) => setSorteioPremio(e.target.value)}
+                      className="w-full min-h-[46px] px-3.5 rounded-xl border border-slate-300 text-sm text-slate-950"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-bold text-slate-800 mb-1">
+                      Horário do Sorteio
+                    </label>
+                    <input
+                      type="text"
+                      value={sorteioHorario}
+                      onChange={(e) => setSorteioHorario(e.target.value)}
+                      className="w-full min-h-[46px] px-3.5 rounded-xl border border-slate-300 text-sm text-slate-950"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        executarPostAdm(
+                          '/api/adm/sorteio-relampago',
+                          { premio: sorteioPremio, horario: sorteioHorario },
+                          'Dados do Sorteio Relâmpago salvos!',
+                          true
+                        )
+                      }
+                      className="min-h-[48px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm sm:text-base font-bold cursor-pointer"
+                    >
+                      Salvar Prêmio e Horário
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        executarPostAdm(
+                          '/api/adm/sorteio-relampago',
+                          {
+                            premio: sorteioPremio,
+                            horario: sorteioHorario,
+                            sortearAgora: true,
+                          },
+                          'Sorteio realizado!',
+                          true
+                        )
+                      }
+                      className="min-h-[48px] px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm sm:text-base font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <UserCheck className="w-4 h-4" />
+                      <span>Sortear Ganhador Agora</span>
+                    </button>
+                  </div>
+
+                  <div className="pt-3 border-t border-slate-200 space-y-2 text-sm">
+                    <p className="font-bold text-slate-800 tabular-nums">
+                      Participantes inscritos hoje: {resumo.sorteioRelampago.totalParticipantes}
+                    </p>
+                    {resumo.sorteioRelampago.ganhadorCodigo && (
+                      <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-950 font-bold">
+                        Resultado do sorteio ({resumo.sorteioRelampago.sorteadoEm || 'Hoje'}):{' '}
+                        <span className="font-mono">{resumo.sorteioRelampago.ganhadorCodigo}</span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+};
