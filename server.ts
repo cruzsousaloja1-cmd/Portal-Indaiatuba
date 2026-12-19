@@ -40,12 +40,21 @@ import {
   salvarPublicacaoSupabaseResultado,
   salvarSorteioConfigSupabase,
   salvarSorteioParticipacaoSupabase,
+  atualizarServicoSupabase,
+  buscarServicoPorIdSupabase,
+  excluirServicoSupabase,
+  incrementarContatoWhatsappServicoSupabase,
+  listarServicosPorUsuarioSupabase,
+  listarServicosSupabase,
+  salvarServicoSupabase,
   salvarUsuarioSupabase,
   supabaseAtivo,
+  type ServicoSupabaseRow,
   type UsuarioSupabaseRow,
 } from './server/supabase.ts';
 import { moderarComentarioComIA } from './server/moderacaoComentarios.ts';
 import {
+  CATEGORIAS_SERVICO,
   CATEGORIAS_TEMPO_REAL_IA,
   SAQUE_MINIMO_PIX,
   type AtualizacaoTempoRealIA,
@@ -63,6 +72,7 @@ import {
   type PagamentoMonetizador,
   type PedidoPlano,
   type PedidoSaquePix,
+  type ServicoAutonomo,
   type PlanoConfigItem,
   type PortalData,
   type Publicacao,
@@ -1812,6 +1822,80 @@ async function startServer() {
     return ordenadas;
   };
 
+  const obterListaServicosLocal = (): ServicoAutonomo[] => {
+    const reg = dbCache as unknown as { servicos?: ServicoAutonomo[] };
+    if (!Array.isArray(reg.servicos)) reg.servicos = [];
+    return reg.servicos;
+  };
+
+  const converterRowParaServico = (row: ServicoSupabaseRow): ServicoAutonomo => ({
+    id: String(row.id),
+    usuarioId: row.usuario_id ? String(row.usuario_id) : undefined,
+    nome: String(row.nome || ''),
+    profissao: String(row.profissao || 'Outro'),
+    descricao: String(row.descricao || ''),
+    bairros: String(row.bairros || ''),
+    whatsapp: String(row.whatsapp || ''),
+    precoAPartir: row.preco_a_partir ? String(row.preco_a_partir) : undefined,
+    foto: row.foto ? String(row.foto) : undefined,
+    planoDestaque:
+      row.plano_destaque === 'ouro' || row.plano_destaque === 'rubi'
+        ? row.plano_destaque
+        : 'basico',
+    statusAprovacao:
+      row.status_aprovacao === 'aprovado' || row.status_aprovacao === 'rejeitado'
+        ? row.status_aprovacao
+        : 'pendente',
+    contatosWhatsapp: Math.max(0, Number(row.contatos_whatsapp || 0)),
+    criadoEm: String(row.criado_em || new Date().toISOString()),
+  });
+
+  const sanitizarServicoPublico = (s: ServicoAutonomo): ServicoAutonomo => ({
+    id: s.id,
+    nome: s.nome,
+    profissao: s.profissao,
+    descricao: s.descricao,
+    bairros: s.bairros,
+    whatsapp: s.whatsapp,
+    precoAPartir: s.precoAPartir,
+    foto: s.foto,
+    planoDestaque: s.planoDestaque,
+    statusAprovacao: s.statusAprovacao,
+    criadoEm: s.criadoEm,
+  });
+
+  const ordenarServicos = (lista: ServicoAutonomo[]): ServicoAutonomo[] =>
+    [...lista].sort((a, b) => {
+      const da = a.planoDestaque === 'rubi' ? 0 : a.planoDestaque === 'ouro' ? 1 : 2;
+      const db = b.planoDestaque === 'rubi' ? 0 : b.planoDestaque === 'ouro' ? 1 : 2;
+      if (da !== db) return da - db;
+      return (Date.parse(a.criadoEm) || 0) - (Date.parse(b.criadoEm) || 0);
+    });
+
+  const listarTodosServicosSincronizados = async (): Promise<ServicoAutonomo[]> => {
+    const locais = obterListaServicosLocal();
+    if (!supabaseAtivo()) return locais;
+    const remotosRows = await listarServicosSupabase();
+    if (!remotosRows) return locais;
+    const remotos = remotosRows.map(converterRowParaServico);
+    const idsRemotos = new Set(remotos.map((s) => s.id));
+    const combinados = [
+      ...remotos,
+      ...locais.filter((l) => !idsRemotos.has(l.id)),
+    ];
+    (dbCache as unknown as { servicos?: ServicoAutonomo[] }).servicos = combinados;
+    return combinados;
+  };
+
+  const urlFotoSegura = (valor: unknown): string | undefined => {
+    if (typeof valor !== 'string') return undefined;
+    const limpo = valor.trim();
+    if (!limpo) return undefined;
+    if (limpo.startsWith('data:image/') && limpo.length < 3_500_000) return limpo;
+    if (/^https?:\/\//i.test(limpo) && limpo.length < 1500) return limpo;
+    return undefined;
+  };
+
   app.get('/api/portal', async (_req, res) => {
     if (garantirDiaAtualSorteio()) {
       saveDb(dbCache);
@@ -1820,6 +1904,10 @@ async function startServer() {
     const publicacoesEnriquecidas = await enriquecerPublicacoesComAutorFoto(
       publicacoesSincronizadas
     );
+    const todosServicos = await listarTodosServicosSincronizados();
+    const servicosPublicos = ordenarServicos(
+      todosServicos.filter((s) => s.statusAprovacao === 'aprovado')
+    ).map(sanitizarServicoPublico);
     res.json({
       comercios: dbCache.comercios,
       publicacoes: publicacoesEnriquecidas,
@@ -1832,8 +1920,145 @@ async function startServer() {
       planosConfig: dbCache.planosConfig || PLANOS_CONFIG_PADRAO,
       fundoMonetizacao: obterFundoMonetizacao(),
       topGanhadores: await obterTopGanhadoresComSupabase(),
+      servicos: servicosPublicos,
       supabaseStatus: obterStatusSupabase(),
     });
+  });
+
+  app.get('/api/servicos', async (_req, res) => {
+    const todos = await listarTodosServicosSincronizados();
+    const aprovados = ordenarServicos(
+      todos.filter((s) => s.statusAprovacao === 'aprovado')
+    ).map(sanitizarServicoPublico);
+    return res.json({ servicos: aprovados });
+  });
+
+  app.get('/api/servicos/meus', async (req, res) => {
+    const sessao = extrairSessaoUsuario(req);
+    if (!sessao?.usuarioId) {
+      return res.status(401).json({ erro: 'Faça login para ver seus serviços.' });
+    }
+    let meus: ServicoAutonomo[] = [];
+    if (supabaseAtivo()) {
+      const remotosRows = await listarServicosPorUsuarioSupabase(sessao.usuarioId);
+      if (remotosRows) {
+        const remotos = remotosRows.map(converterRowParaServico);
+        const idsRemotos = new Set(remotos.map((s) => s.id));
+        const locaisUsuario = obterListaServicosLocal().filter(
+          (s) => s.usuarioId === sessao.usuarioId && !idsRemotos.has(s.id)
+        );
+        meus = [...remotos, ...locaisUsuario];
+      } else {
+        meus = obterListaServicosLocal().filter((s) => s.usuarioId === sessao.usuarioId);
+      }
+    } else {
+      meus = obterListaServicosLocal().filter((s) => s.usuarioId === sessao.usuarioId);
+    }
+    meus.sort((a, b) => (Date.parse(b.criadoEm) || 0) - (Date.parse(a.criadoEm) || 0));
+    return res.json({ servicos: meus });
+  });
+
+  app.post('/api/servicos', async (req, res) => {
+    const sessao = extrairSessaoUsuario(req);
+    if (!sessao?.usuarioId) {
+      return res.status(401).json({ erro: 'Faça login para cadastrar seu serviço.' });
+    }
+    const { nome, profissao, descricao, bairros, whatsapp, precoAPartir, foto } =
+      req.body ?? {};
+    const nomeLimpo = typeof nome === 'string' ? nome.trim().slice(0, 100) : '';
+    const profissaoLimpa =
+      typeof profissao === 'string' &&
+      (CATEGORIAS_SERVICO as readonly string[]).includes(profissao.trim())
+        ? profissao.trim()
+        : 'Outro';
+    const descLimpa = typeof descricao === 'string' ? descricao.trim().slice(0, 800) : '';
+    const bairrosLimpo = typeof bairros === 'string' ? bairros.trim().slice(0, 200) : '';
+    const whatsLimpo = typeof whatsapp === 'string' ? whatsapp.trim().slice(0, 30) : '';
+    const precoLimpo =
+      typeof precoAPartir === 'string' ? precoAPartir.trim().slice(0, 40) : '';
+    const fotoLimpa = urlFotoSegura(foto);
+
+    if (nomeLimpo.length < 2) {
+      return res.status(400).json({ erro: 'Informe seu nome ou nome do serviço.' });
+    }
+    if (descLimpa.length < 10) {
+      return res
+        .status(400)
+        .json({ erro: 'Descreva o que você faz com pelo menos 10 caracteres.' });
+    }
+    if (bairrosLimpo.length < 3) {
+      return res
+        .status(400)
+        .json({ erro: 'Informe os bairros que atende em Indaiatuba.' });
+    }
+    if (whatsLimpo.replace(/\D/g, '').length < 10) {
+      return res.status(400).json({ erro: 'Informe um WhatsApp válido com DDD.' });
+    }
+
+    const novo: ServicoAutonomo = {
+      id: `srv-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      usuarioId: sessao.usuarioId,
+      nome: nomeLimpo,
+      profissao: profissaoLimpa,
+      descricao: descLimpa,
+      bairros: bairrosLimpo,
+      whatsapp: whatsLimpo,
+      precoAPartir: precoLimpo || undefined,
+      foto: fotoLimpa,
+      planoDestaque: 'basico',
+      statusAprovacao: 'pendente',
+      contatosWhatsapp: 0,
+      criadoEm: new Date().toISOString(),
+    };
+
+    const lista = obterListaServicosLocal();
+    lista.unshift(novo);
+    saveDb(dbCache);
+
+    if (supabaseAtivo()) {
+      await salvarServicoSupabase({
+        id: novo.id,
+        usuario_id: novo.usuarioId || null,
+        nome: novo.nome,
+        profissao: novo.profissao,
+        descricao: novo.descricao,
+        bairros: novo.bairros,
+        whatsapp: novo.whatsapp,
+        preco_a_partir: novo.precoAPartir || null,
+        foto: novo.foto || null,
+        plano_destaque: 'basico',
+        status_aprovacao: 'pendente',
+        contatos_whatsapp: 0,
+        criado_em: novo.criadoEm,
+      });
+    }
+
+    return res.status(201).json({ servico: novo });
+  });
+
+  app.post('/api/servicos/:id/contato-whatsapp', async (req, res) => {
+    const id = String(req.params.id || '').trim();
+    if (!id) return res.status(400).json({ erro: 'ID inválido.' });
+
+    const lista = obterListaServicosLocal();
+    const local = lista.find((s) => s.id === id);
+    if (local && local.statusAprovacao === 'aprovado') {
+      local.contatosWhatsapp = Math.max(0, Number(local.contatosWhatsapp || 0)) + 1;
+      saveDb(dbCache);
+    }
+
+    if (supabaseAtivo()) {
+      const remoto = await buscarServicoPorIdSupabase(id);
+      if (remoto && remoto.status_aprovacao === 'aprovado') {
+        const novoTotal = await incrementarContatoWhatsappServicoSupabase(id);
+        if (typeof novoTotal === 'number' && local) {
+          local.contatosWhatsapp = novoTotal;
+          saveDb(dbCache);
+        }
+      }
+    }
+
+    return res.json({ ok: true });
   });
 
   app.get('/api/publicacoes/minhas', async (req, res) => {
@@ -4458,6 +4683,14 @@ async function startServer() {
       }
     }
 
+    const servicosAdm = await listarTodosServicosSincronizados();
+    servicosAdm.sort((a, b) => {
+      const pa = a.statusAprovacao === 'pendente' ? 0 : 1;
+      const pb = b.statusAprovacao === 'pendente' ? 0 : 1;
+      if (pa !== pb) return pa - pb;
+      return (Date.parse(b.criadoEm) || 0) - (Date.parse(a.criadoEm) || 0);
+    });
+
     return {
       visitas: obterResumoVisitas(0),
       comercios: comerciosAdm,
@@ -4472,6 +4705,7 @@ async function startServer() {
       fundoMonetizacao,
       rateioPontos,
       comentariosBloqueados,
+      servicos: servicosAdm,
       supabaseStatus: obterStatusSupabase(),
     };
   };
@@ -4844,6 +5078,62 @@ async function startServer() {
     dbCache.sorteioRelampago = atual;
     saveDb(dbCache);
     await salvarSorteioConfigSupabase(atual);
+    return res.json(await montarResumoAdm());
+  });
+
+  app.get('/api/adm/servicos', exigirAdmin, async (_req, res) => {
+    const todos = await listarTodosServicosSincronizados();
+    return res.json({ servicos: todos });
+  });
+
+  app.post('/api/adm/servicos/:id/status', exigirAdmin, async (req, res) => {
+    const id = String(req.params.id || '').trim();
+    const { statusAprovacao, planoDestaque } = req.body ?? {};
+    const statusValido =
+      statusAprovacao === 'aprovado' ||
+      statusAprovacao === 'rejeitado' ||
+      statusAprovacao === 'pendente'
+        ? statusAprovacao
+        : undefined;
+    const planoValido =
+      planoDestaque === 'basico' ||
+      planoDestaque === 'ouro' ||
+      planoDestaque === 'rubi'
+        ? planoDestaque
+        : undefined;
+
+    if (!statusValido && !planoValido) {
+      return res.status(400).json({ erro: 'Informe um status ou plano válido.' });
+    }
+
+    const lista = obterListaServicosLocal();
+    const local = lista.find((s) => s.id === id);
+    if (local) {
+      if (statusValido) local.statusAprovacao = statusValido;
+      if (planoValido) local.planoDestaque = planoValido;
+      saveDb(dbCache);
+    }
+
+    if (supabaseAtivo()) {
+      const update: Partial<ServicoSupabaseRow> = {};
+      if (statusValido) update.status_aprovacao = statusValido;
+      if (planoValido) update.plano_destaque = planoValido;
+      await atualizarServicoSupabase(id, update);
+    }
+
+    return res.json(await montarResumoAdm());
+  });
+
+  app.delete('/api/adm/servicos/:id', exigirAdmin, async (req, res) => {
+    const id = String(req.params.id || '').trim();
+    const reg = dbCache as unknown as { servicos?: ServicoAutonomo[] };
+    if (Array.isArray(reg.servicos)) {
+      reg.servicos = reg.servicos.filter((s) => s.id !== id);
+      saveDb(dbCache);
+    }
+    if (supabaseAtivo()) {
+      await excluirServicoSupabase(id);
+    }
     return res.json(await montarResumoAdm());
   });
 

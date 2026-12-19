@@ -1213,3 +1213,164 @@ export async function salvarFundoMonetizacaoSupabase(
     return false;
   }
 }
+
+export interface ServicoSupabaseRow {
+  id: string;
+  usuario_id?: string | null;
+  nome: string;
+  profissao: string;
+  descricao: string;
+  bairros: string;
+  whatsapp: string;
+  preco_a_partir?: string | null;
+  foto?: string | null;
+  plano_destaque?: 'basico' | 'ouro' | 'rubi' | null;
+  status_aprovacao?: 'pendente' | 'aprovado' | 'rejeitado' | null;
+  contatos_whatsapp?: number | null;
+  criado_em: string;
+}
+
+export async function listarServicosSupabase(): Promise<ServicoSupabaseRow[] | null> {
+  if (!supabaseAdmin) return null;
+  try {
+    const { data, error } = await supabaseAdmin
+      .from('servicos')
+      .select('*')
+      .order('criado_em', { ascending: true });
+    if (error || !Array.isArray(data)) {
+      if (error) registrarAvisoSupabase('listarServicos', error.message);
+      return null;
+    }
+    return data as ServicoSupabaseRow[];
+  } catch {
+    return null;
+  }
+}
+
+export async function listarServicosPorUsuarioSupabase(
+  usuarioId: string
+): Promise<ServicoSupabaseRow[] | null> {
+  if (!supabaseAdmin || !usuarioId) return null;
+  try {
+    const { data, error } = await supabaseAdmin
+      .from('servicos')
+      .select('*')
+      .eq('usuario_id', usuarioId)
+      .order('criado_em', { ascending: false });
+    if (error || !Array.isArray(data)) {
+      if (error) registrarAvisoSupabase('listarServicosPorUsuario', error.message);
+      return null;
+    }
+    return data as ServicoSupabaseRow[];
+  } catch {
+    return null;
+  }
+}
+
+export async function buscarServicoPorIdSupabase(
+  id: string
+): Promise<ServicoSupabaseRow | null> {
+  if (!supabaseAdmin || !id) return null;
+  try {
+    const { data, error } = await supabaseAdmin
+      .from('servicos')
+      .select('*')
+      .eq('id', id)
+      .maybeSingle();
+    if (error || !data) return null;
+    return data as ServicoSupabaseRow;
+  } catch {
+    return null;
+  }
+}
+
+export async function salvarServicoSupabase(
+  row: ServicoSupabaseRow
+): Promise<{ ok: boolean; erro?: string }> {
+  if (!supabaseAdmin) {
+    return { ok: false, erro: 'Supabase sem chave de administração.' };
+  }
+  try {
+    const { error } = await supabaseAdmin
+      .from('servicos')
+      .upsert(row, { onConflict: 'id' });
+    if (error) {
+      registrarAvisoSupabase('salvarServico', error.message);
+      return { ok: false, erro: traduzirErroSupabase(error.message) };
+    }
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      erro: traduzirErroSupabase(err instanceof Error ? err.message : 'Erro desconhecido'),
+    };
+  }
+}
+
+export async function atualizarServicoSupabase(
+  id: string,
+  campos: Partial<ServicoSupabaseRow>
+): Promise<{ ok: boolean; erro?: string }> {
+  if (!supabaseAdmin) {
+    return { ok: false, erro: 'Supabase sem chave de administração.' };
+  }
+  try {
+    const { error } = await supabaseAdmin
+      .from('servicos')
+      .update(campos)
+      .eq('id', id);
+    if (error) {
+      registrarAvisoSupabase('atualizarServico', error.message);
+      return { ok: false, erro: traduzirErroSupabase(error.message) };
+    }
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      erro: traduzirErroSupabase(err instanceof Error ? err.message : 'Erro desconhecido'),
+    };
+  }
+}
+
+export async function incrementarContatoWhatsappServicoSupabase(
+  id: string
+): Promise<number | null> {
+  if (!supabaseAdmin || !id) return null;
+  try {
+    const atual = await buscarServicoPorIdSupabase(id);
+    if (!atual) return null;
+    const novoTotal = Math.max(0, Number(atual.contatos_whatsapp || 0)) + 1;
+    const { error } = await supabaseAdmin
+      .from('servicos')
+      .update({ contatos_whatsapp: novoTotal })
+      .eq('id', id);
+    if (error) {
+      registrarAvisoSupabase('incrementarContatoWhatsappServico', error.message);
+      return null;
+    }
+    return novoTotal;
+  } catch {
+    return null;
+  }
+}
+
+export async function excluirServicoSupabase(
+  id: string
+): Promise<{ ok: boolean; erro?: string }> {
+  if (!supabaseAdmin) {
+    return { ok: false, erro: 'Supabase sem chave de administração.' };
+  }
+  try {
+    const { error } = await supabaseAdmin.from('servicos').delete().eq('id', id);
+    if (error) {
+      registrarAvisoSupabase('excluirServico', error.message);
+      return { ok: false, erro: traduzirErroSupabase(error.message) };
+    }
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      erro: traduzirErroSupabase(err instanceof Error ? err.message : 'Erro desconhecido'),
+    };
+  }
+}

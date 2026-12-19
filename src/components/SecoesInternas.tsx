@@ -810,6 +810,7 @@ export const TelaCadastro: React.FC<{
   comercioLogado?: ContaUsuarioSaldo | null;
   onAbrirMeuSaldo?: () => void;
   onEditarCadastro?: () => void;
+  onOferecerServico?: () => void;
   onSairConta?: () => void;
   mensagemSucessoConta?: string;
   tokenUsuario?: string;
@@ -824,6 +825,7 @@ export const TelaCadastro: React.FC<{
   comercioLogado,
   onAbrirMeuSaldo,
   onEditarCadastro,
+  onOferecerServico,
   onSairConta,
   mensagemSucessoConta,
   tokenUsuario,
@@ -980,6 +982,15 @@ export const TelaCadastro: React.FC<{
                       >
                         <Pencil className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
                         <span>Editar Cadastro</span>
+                      </button>
+                    )}
+                    {onOferecerServico && (
+                      <button
+                        type="button"
+                        onClick={onOferecerServico}
+                        className="min-h-[36px] px-3 py-1 rounded-xl bg-[#123366] hover:bg-[#0B234A] text-white text-xs sm:text-sm font-black inline-flex items-center gap-1.5 shadow-xs cursor-pointer"
+                      >
+                        <span>Oferecer meu serviço</span>
                       </button>
                     )}
                   </div>

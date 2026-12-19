@@ -12,10 +12,12 @@ import {
   Search,
   ShieldAlert,
   Ticket,
+  Trash2,
   UserCheck,
   UserPlus,
   Users,
   Wallet,
+  Wrench,
   XCircle,
 } from 'lucide-react';
 import {
@@ -30,6 +32,7 @@ import {
   type PagamentoMonetizador,
   type PedidoPlano,
   type PlanoConfigItem,
+  type ServicoAutonomo,
   type SorteioRelampagoEstado,
 } from '../types';
 import { BarraVoltar } from './SecoesInternas';
@@ -57,11 +60,13 @@ interface ResumoAdm {
   fundoMonetizacao?: FundoMonetizacaoConfig;
   rateioPontos?: RateioPontoAdmItem[];
   comentariosBloqueados?: ComentarioBloqueadoAdm[];
+  servicos?: ServicoAutonomo[];
 }
 
 type AbaAdm =
   | 'visitas'
   | 'aprovar'
+  | 'servicos'
   | 'usuarios'
   | 'pagamentos'
   | 'indicacoes'
@@ -366,6 +371,14 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
   const abas: Array<{ id: AbaAdm; rotulo: string }> = [
     { id: 'visitas', rotulo: 'Visitas e Resumo' },
     { id: 'aprovar', rotulo: `Aprovar Cadastros${pendentesCount > 0 ? ` (${pendentesCount})` : ''}` },
+    {
+      id: 'servicos',
+      rotulo: `Serviços${
+        (resumo?.servicos || []).filter((s) => s.statusAprovacao === 'pendente').length > 0
+          ? ` (${(resumo?.servicos || []).filter((s) => s.statusAprovacao === 'pendente').length})`
+          : ''
+      }`,
+    },
     { id: 'usuarios', rotulo: 'Todos os Usuários' },
     { id: 'pagamentos', rotulo: 'Saldo e Pagamentos' },
     { id: 'indicacoes', rotulo: 'Indicações' },
@@ -1545,6 +1558,186 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                         </div>
                       );
                     })}
+                  </div>
+                )}
+              </div>
+            )}
+            {abaAtiva === 'servicos' && (
+              <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <Wrench className="w-6 h-6 text-[#123366] shrink-0" />
+                    <div>
+                      <h2 className="text-lg sm:text-xl font-black text-slate-950">
+                        Serviços de Profissionais Autônomos
+                      </h2>
+                      <p className="text-sm text-slate-600">
+                        Aprove, recuse, exclua, defina destaque Ouro/Rubi e veja os contatos no WhatsApp (visível só para ADM e dono)
+                      </p>
+                    </div>
+                  </div>
+                  <span className="text-sm font-black text-[#123366] bg-slate-100 border border-slate-200 rounded-xl px-3 py-1.5 tabular-nums">
+                    {resumo.servicos?.length || 0} cadastrado(s)
+                  </span>
+                </div>
+
+                {!resumo.servicos || resumo.servicos.length === 0 ? (
+                  <div className="p-6 rounded-xl bg-slate-50 border border-slate-200 text-center text-sm sm:text-base font-semibold text-slate-600">
+                    Nenhum serviço cadastrado ainda.
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {resumo.servicos.map((srv) => (
+                      <div
+                        key={srv.id}
+                        className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3"
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                          <div className="flex items-start gap-3 min-w-0 flex-1">
+                            {srv.foto ? (
+                              <img
+                                src={srv.foto}
+                                alt={srv.nome}
+                                referrerPolicy="no-referrer"
+                                className="w-16 h-16 rounded-xl object-cover border border-slate-300 shrink-0"
+                              />
+                            ) : (
+                              <div className="w-16 h-16 rounded-xl bg-[#123366] text-amber-300 flex items-center justify-center shrink-0">
+                                <Wrench className="w-7 h-7" />
+                              </div>
+                            )}
+                            <div className="min-w-0 space-y-0.5">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <p className="text-base font-black text-slate-950">{srv.nome}</p>
+                                <span className="text-xs font-extrabold text-[#123366]">
+                                  {srv.profissao}
+                                </span>
+                                <span
+                                  className={`px-2 py-0.5 rounded-lg text-xs font-black ${
+                                    srv.statusAprovacao === 'aprovado'
+                                      ? 'bg-emerald-100 text-emerald-900'
+                                      : srv.statusAprovacao === 'rejeitado'
+                                      ? 'bg-red-100 text-red-900'
+                                      : 'bg-amber-200 text-amber-950'
+                                  }`}
+                                >
+                                  {srv.statusAprovacao === 'aprovado'
+                                    ? 'Aprovado'
+                                    : srv.statusAprovacao === 'rejeitado'
+                                    ? 'Recusado'
+                                    : 'Pendente'}
+                                </span>
+                              </div>
+                              <p className="text-xs font-semibold text-slate-700">
+                                Bairros: {srv.bairros} · WhatsApp: {srv.whatsapp}
+                                {srv.precoAPartir ? ` · A partir de ${srv.precoAPartir}` : ''}
+                              </p>
+                              <p className="text-sm text-slate-800">{srv.descricao}</p>
+                            </div>
+                          </div>
+
+                          <div className="px-3 py-1.5 rounded-xl bg-[#123366] text-white text-xs sm:text-sm font-black tabular-nums shrink-0">
+                            {Number(srv.contatosWhatsapp || 0)}{' '}
+                            {Number(srv.contatosWhatsapp || 0) === 1
+                              ? 'contato WhatsApp'
+                              : 'contatos WhatsApp'}
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-200">
+                          <select
+                            aria-label={`Plano de destaque de ${srv.nome}`}
+                            value={srv.planoDestaque || 'basico'}
+                            onChange={(e) =>
+                              void executarPostAdm(
+                                `/api/adm/servicos/${encodeURIComponent(srv.id)}/status`,
+                                {
+                                  statusAprovacao: srv.statusAprovacao,
+                                  planoDestaque: e.target.value,
+                                },
+                                `Plano de destaque de ${srv.nome} atualizado.`,
+                                true
+                              )
+                            }
+                            className="min-h-[40px] px-3 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm font-bold text-slate-900"
+                          >
+                            <option value="basico">Plano Básico (Grátis)</option>
+                            <option value="ouro">Destaque Ouro</option>
+                            <option value="rubi">Destaque Rubi</option>
+                          </select>
+
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void executarPostAdm(
+                                `/api/adm/servicos/${encodeURIComponent(srv.id)}/status`,
+                                { statusAprovacao: 'aprovado', planoDestaque: srv.planoDestaque },
+                                `Serviço de ${srv.nome} aprovado!`,
+                                true
+                              )
+                            }
+                            className="min-h-[40px] px-3.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-black inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Check className="w-4 h-4" />
+                            <span>Aprovar</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void executarPostAdm(
+                                `/api/adm/servicos/${encodeURIComponent(srv.id)}/status`,
+                                { statusAprovacao: 'rejeitado', planoDestaque: srv.planoDestaque },
+                                `Serviço de ${srv.nome} recusado.`,
+                                true
+                              )
+                            }
+                            className="min-h-[40px] px-3.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs sm:text-sm font-black inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <XCircle className="w-4 h-4" />
+                            <span>Recusar</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              if (!tokenAdm) return;
+                              setMensagemAcao('');
+                              setErroAcao('');
+                              try {
+                                const resp = await fetch(
+                                  `/api/adm/servicos/${encodeURIComponent(srv.id)}`,
+                                  {
+                                    method: 'DELETE',
+                                    headers: { Authorization: `Bearer ${tokenAdm}` },
+                                  }
+                                );
+                                if (resp.status === 401) {
+                                  onTokenChange('');
+                                  return;
+                                }
+                                const payload = (await resp.json().catch(() => ({}))) as ResumoAdm & {
+                                  erro?: string;
+                                };
+                                if (!resp.ok) {
+                                  setErroAcao(payload.erro || 'Não foi possível excluir.');
+                                  return;
+                                }
+                                setResumo(payload);
+                                setMensagemAcao(`Serviço de ${srv.nome} excluído.`);
+                                onPortalAtualizado();
+                              } catch {
+                                setErroAcao('Falha de conexão ao excluir serviço.');
+                              }
+                            }}
+                            className="min-h-[40px] px-3.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs sm:text-sm font-black inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                            <span>Excluir</span>
+                          </button>
+                        </div>
+                      </div>
+                    ))}
                   </div>
                 )}
               </div>

@@ -1,0 +1,912 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowRight,
+  CheckCircle2,
+  Crown,
+  MapPin,
+  MessageCircle,
+  Search,
+  Sparkles,
+  Upload,
+  Wrench,
+  X,
+} from 'lucide-react';
+import {
+  CATEGORIAS_SERVICO,
+  formatarWhatsappLink,
+  type ServicoAutonomo,
+} from '../types';
+import { BarraVoltar } from './SecoesInternas';
+
+export const MENSAGEM_WHATSAPP_SERVICO =
+  'Olá, vi seu serviço no Portal Comercial de Indaiatuba';
+
+function abrirWhatsappServico(servico: ServicoAutonomo) {
+  // Conta cada clique no Supabase sem cobrar nada e sem bloquear o botão
+  void fetch(`/api/servicos/${encodeURIComponent(servico.id)}/contato-whatsapp`, {
+    method: 'POST',
+    keepalive: true,
+  }).catch(() => {
+    // não bloqueia o contato se a rede oscilar
+  });
+
+  const url = formatarWhatsappLink(servico.whatsapp, MENSAGEM_WHATSAPP_SERVICO);
+  const a = document.createElement('a');
+  a.href = url;
+  a.target = '_blank';
+  a.rel = 'noopener noreferrer';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+}
+
+function ehDestaque(servico: ServicoAutonomo): boolean {
+  return servico.planoDestaque === 'ouro' || servico.planoDestaque === 'rubi';
+}
+
+function rotuloDestaque(servico: ServicoAutonomo): string {
+  if (servico.planoDestaque === 'rubi') return 'Destaque Rubi';
+  if (servico.planoDestaque === 'ouro') return 'Destaque Ouro';
+  return 'Destaque';
+}
+
+export function ordenarServicosPublicos(lista: ServicoAutonomo[]): ServicoAutonomo[] {
+  return [...lista].sort((a, b) => {
+    const da = ehDestaque(a) ? 0 : 1;
+    const db = ehDestaque(b) ? 0 : 1;
+    if (da !== db) return da - db;
+    if (a.planoDestaque === 'rubi' && b.planoDestaque === 'ouro') return -1;
+    if (a.planoDestaque === 'ouro' && b.planoDestaque === 'rubi') return 1;
+    return (Date.parse(a.criadoEm) || 0) - (Date.parse(b.criadoEm) || 0);
+  });
+}
+
+interface CardServicoPublicoProps {
+  servico: ServicoAutonomo;
+  className?: string;
+  compacto?: boolean;
+}
+
+export const CardServicoPublico: React.FC<CardServicoPublicoProps> = ({
+  servico,
+  className = '',
+  compacto = false,
+}) => {
+  const [erroFoto, setErroFoto] = useState(false);
+  const destaque = ehDestaque(servico);
+  const temFoto = Boolean(servico.foto) && !erroFoto;
+
+  return (
+    <article
+      className={`rounded-2xl bg-white overflow-hidden flex flex-col justify-between ${
+        destaque
+          ? 'border-2 border-amber-400 shadow-md'
+          : 'border border-slate-200/90 shadow-sm'
+      } ${className}`}
+    >
+      <div className={`relative ${compacto ? 'aspect-[16/10]' : 'aspect-[4/3]'} w-full bg-slate-100 overflow-hidden shrink-0`}>
+        {temFoto ? (
+          <img
+            src={servico.foto}
+            alt={`${servico.nome} - ${servico.profissao}`}
+            draggable={false}
+            referrerPolicy="no-referrer"
+            onError={() => setErroFoto(true)}
+            className="w-full h-full object-cover"
+          />
+        ) : (
+          <div className="w-full h-full bg-gradient-to-br from-[#123366] to-[#064E3B] text-amber-200 flex flex-col items-center justify-center gap-1">
+            <Wrench className="w-10 h-10" />
+          </div>
+        )}
+        {destaque && (
+          <span className="absolute top-2.5 left-2.5 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-400 text-slate-950 text-[11px] font-black shadow-sm">
+            <Crown className="w-3.5 h-3.5 shrink-0" />
+            <span>{rotuloDestaque(servico)}</span>
+          </span>
+        )}
+      </div>
+
+      <div className="p-3.5 flex flex-col flex-1 justify-between gap-3">
+        <div className="space-y-1 min-w-0">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <p className="text-[11px] font-extrabold uppercase tracking-wide text-[#123366] truncate">
+              {servico.profissao}
+            </p>
+          </div>
+          <h3 className="text-base font-black text-slate-950 leading-snug truncate">
+            {servico.nome}
+          </h3>
+          <p className="text-xs font-semibold text-slate-600 inline-flex items-center gap-1 min-w-0">
+            <MapPin className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+            <span className="truncate">{servico.bairros}</span>
+          </p>
+          {!compacto && servico.descricao && (
+            <p className="text-xs sm:text-sm text-slate-700 leading-snug line-clamp-2 pt-0.5">
+              {servico.descricao}
+            </p>
+          )}
+          {servico.precoAPartir && (
+            <p className="text-xs sm:text-sm font-extrabold text-emerald-700 tabular-nums pt-0.5">
+              A partir de {servico.precoAPartir}
+            </p>
+          )}
+        </div>
+
+        <button
+          type="button"
+          onClick={() => abrirWhatsappServico(servico)}
+          className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-black inline-flex items-center justify-center gap-1.5 shadow-xs cursor-pointer transition-colors whitespace-nowrap"
+        >
+          <MessageCircle className="w-4 h-4 shrink-0" />
+          <span>Chamar no WhatsApp</span>
+        </button>
+      </div>
+    </article>
+  );
+};
+
+interface CarrosselServicosAutonomosProps {
+  servicos: ServicoAutonomo[];
+  onVerTodos: () => void;
+  onOferecerServico: () => void;
+}
+
+export const CarrosselServicosAutonomos: React.FC<CarrosselServicosAutonomosProps> = ({
+  servicos,
+  onVerTodos,
+  onOferecerServico,
+}) => {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const posRef = useRef(0);
+  const pausadoAteRef = useRef(0);
+  const interagindoRef = useRef(false);
+  const arrastandoMouseRef = useRef(false);
+  const inicioXRef = useRef(0);
+  const scrollInicialRef = useRef(0);
+
+  const ordenados = useMemo(
+    () => ordenarServicosPublicos(servicos.filter((s) => s.statusAprovacao === 'aprovado')),
+    [servicos]
+  );
+
+  const itensLoop = useMemo(() => {
+    if (ordenados.length <= 1) return ordenados;
+    return [...ordenados, ...ordenados, ...ordenados];
+  }, [ordenados]);
+
+  const pausarAteSoltar = useCallback(() => {
+    interagindoRef.current = true;
+    pausadoAteRef.current = Date.now() + 5000;
+  }, []);
+
+  const liberarComEspera = useCallback(() => {
+    interagindoRef.current = false;
+    pausadoAteRef.current = Date.now() + 5000;
+    if (containerRef.current) {
+      posRef.current = containerRef.current.scrollLeft;
+    }
+  }, []);
+
+  useEffect(() => {
+    if (ordenados.length <= 1) return;
+    if (
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    ) {
+      return;
+    }
+
+    let frameId = 0;
+    let ultimoTempo = performance.now();
+    let rolandoPagina = false;
+    let timerRolagem = 0;
+
+    const aoRolarPagina = () => {
+      rolandoPagina = true;
+      window.clearTimeout(timerRolagem);
+      timerRolagem = window.setTimeout(() => {
+        rolandoPagina = false;
+      }, 200);
+    };
+
+    window.addEventListener('scroll', aoRolarPagina, { passive: true });
+
+    const animar = (agora: number) => {
+      const dt = Math.min(64, agora - ultimoTempo);
+      ultimoTempo = agora;
+      const el = containerRef.current;
+      const podeMover =
+        el &&
+        !interagindoRef.current &&
+        !arrastandoMouseRef.current &&
+        !rolandoPagina &&
+        Date.now() >= pausadoAteRef.current;
+
+      if (podeMover && el) {
+        const bloco = el.scrollWidth / 3;
+        if (bloco > 0) {
+          if (Math.abs(el.scrollLeft - posRef.current) > 3) {
+            posRef.current = el.scrollLeft;
+          }
+          posRef.current += (dt * 28) / 1000;
+          if (posRef.current >= bloco) {
+            posRef.current -= bloco;
+          }
+          el.scrollLeft = posRef.current;
+        }
+      }
+      frameId = window.requestAnimationFrame(animar);
+    };
+
+    frameId = window.requestAnimationFrame(animar);
+    return () => {
+      window.cancelAnimationFrame(frameId);
+      window.removeEventListener('scroll', aoRolarPagina);
+      window.clearTimeout(timerRolagem);
+    };
+  }, [ordenados.length]);
+
+  return (
+    <section aria-label="Serviços" className="w-full space-y-3">
+      <div className="flex items-end justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-[11px] font-extrabold tracking-widest uppercase text-[#123366]">
+            Profissionais autônomos
+          </p>
+          <h2 className="text-xl sm:text-2xl font-black text-slate-950 tracking-tight leading-tight">
+            Serviços
+          </h2>
+        </div>
+
+        <button
+          type="button"
+          onClick={onVerTodos}
+          className="text-sm font-extrabold text-[#1A386B] hover:text-[#0F254A] inline-flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap py-1"
+        >
+          <span>Ver todos</span>
+          <ArrowRight className="w-4 h-4 shrink-0" />
+        </button>
+      </div>
+
+      {ordenados.length === 0 ? (
+        <div className="rounded-2xl bg-white border border-slate-200 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
+          <div className="space-y-1">
+            <h3 className="text-base sm:text-lg font-black text-slate-950">
+              Ofereça seu serviço grátis em Indaiatuba
+            </h3>
+            <p className="text-sm text-slate-600">
+              Cadastro gratuito no plano básico e contato direto no seu WhatsApp, sem porcentagem sobre o serviço.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onOferecerServico}
+            className="min-h-[46px] px-4 py-2 rounded-xl bg-[#123366] hover:bg-[#0B234A] text-white text-sm font-black cursor-pointer shrink-0 whitespace-nowrap"
+          >
+            Oferecer meu serviço
+          </button>
+        </div>
+      ) : (
+        <div
+          ref={containerRef}
+          onTouchStart={() => {
+            pausarAteSoltar();
+            if (containerRef.current) posRef.current = containerRef.current.scrollLeft;
+          }}
+          onTouchEnd={liberarComEspera}
+          onTouchCancel={liberarComEspera}
+          onMouseEnter={pausarAteSoltar}
+          onMouseLeave={() => {
+            arrastandoMouseRef.current = false;
+            liberarComEspera();
+          }}
+          onMouseDown={(e) => {
+            const el = containerRef.current;
+            if (!el) return;
+            pausarAteSoltar();
+            arrastandoMouseRef.current = true;
+            inicioXRef.current = e.pageX;
+            scrollInicialRef.current = el.scrollLeft;
+          }}
+          onMouseMove={(e) => {
+            const el = containerRef.current;
+            if (!arrastandoMouseRef.current || !el) return;
+            const delta = e.pageX - inicioXRef.current;
+            el.scrollLeft = scrollInicialRef.current - delta;
+            posRef.current = el.scrollLeft;
+          }}
+          onMouseUp={() => {
+            arrastandoMouseRef.current = false;
+            liberarComEspera();
+          }}
+          className="flex items-stretch gap-3 overflow-x-auto no-scrollbar touch-auto select-none cursor-grab active:cursor-grabbing -mx-3 px-3 sm:mx-0 sm:px-0 pb-1"
+        >
+          {itensLoop.map((servico, idx) => (
+            <CardServicoPublico
+              key={`srv-home-${servico.id}-${idx}`}
+              servico={servico}
+              compacto
+              className="w-[74vw] max-w-[290px] sm:w-[270px] shrink-0"
+            />
+          ))}
+        </div>
+      )}
+    </section>
+  );
+};
+
+interface SecaoServicosProps {
+  servicos: ServicoAutonomo[];
+  onVoltar: () => void;
+  onOferecerServico: () => void;
+  onVerPlanos: () => void;
+}
+
+export const SecaoServicos: React.FC<SecaoServicosProps> = ({
+  servicos,
+  onVoltar,
+  onOferecerServico,
+  onVerPlanos,
+}) => {
+  const [busca, setBusca] = useState('');
+  const [categoriaAtiva, setCategoriaAtiva] = useState<string>('Todas');
+
+  const filtrados = useMemo(() => {
+    const termo = busca.trim().toLowerCase();
+    const aprovados = ordenarServicosPublicos(
+      servicos.filter((s) => s.statusAprovacao === 'aprovado')
+    );
+    return aprovados.filter((s) => {
+      if (categoriaAtiva !== 'Todas' && s.profissao !== categoriaAtiva) {
+        return false;
+      }
+      if (!termo) return true;
+      return `${s.nome} ${s.profissao} ${s.descricao} ${s.bairros}`
+        .toLowerCase()
+        .includes(termo);
+    });
+  }, [servicos, busca, categoriaAtiva]);
+
+  return (
+    <div className="max-w-6xl mx-auto px-3 sm:px-4 pt-3 space-y-4">
+      <BarraVoltar
+        titulo="Serviços em Indaiatuba"
+        onVoltar={onVoltar}
+        acaoDireita={
+          <button
+            type="button"
+            onClick={onOferecerServico}
+            className="min-h-[42px] px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-black cursor-pointer whitespace-nowrap"
+          >
+            Oferecer serviço
+          </button>
+        }
+      />
+
+      {/* Busca */}
+      <div className="relative">
+        <Search className="w-5 h-5 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+        <input
+          type="search"
+          value={busca}
+          onChange={(e) => setBusca(e.target.value)}
+          placeholder="Buscar por profissão, nome ou bairro..."
+          className="w-full h-12 pl-11 pr-10 rounded-2xl bg-white border border-slate-300 text-sm sm:text-base text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-[#123366]"
+        />
+        {busca && (
+          <button
+            type="button"
+            onClick={() => setBusca('')}
+            aria-label="Limpar busca"
+            className="absolute right-2.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full hover:bg-slate-100 text-slate-600 flex items-center justify-center cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        )}
+      </div>
+
+      {/* Categorias (20 profissões) */}
+      <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
+        {['Todas', ...CATEGORIAS_SERVICO].map((cat) => {
+          const ativa = categoriaAtiva === cat;
+          return (
+            <button
+              key={cat}
+              type="button"
+              onClick={() => setCategoriaAtiva(cat)}
+              className={`min-h-[40px] px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                ativa
+                  ? 'bg-[#123366] text-white shadow-xs'
+                  : 'bg-white border border-slate-200 text-slate-800 hover:bg-slate-50'
+              }`}
+            >
+              {cat}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Regra gratuita + Destaque */}
+      <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="space-y-0.5">
+          <p className="text-sm font-black text-emerald-950">
+            Cadastro de serviço GRÁTIS no plano básico
+          </p>
+          <p className="text-xs sm:text-sm text-emerald-900">
+            Sem cobrar para entrar e sem porcentagem sobre o serviço fechado. Quem assina Plano Ouro ou Rubi aparece primeiro com selo Destaque.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={onVerPlanos}
+          className="min-h-[40px] px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 text-xs sm:text-sm font-black cursor-pointer shrink-0 whitespace-nowrap"
+        >
+          Ver Ouro e Rubi
+        </button>
+      </div>
+
+      {/* Grade de Serviços */}
+      {filtrados.length === 0 ? (
+        <div className="rounded-2xl bg-white border border-slate-200 p-8 text-center space-y-3">
+          <Wrench className="w-10 h-10 text-slate-400 mx-auto" />
+          <p className="text-base font-black text-slate-900">
+            Nenhum serviço encontrado para esta busca.
+          </p>
+          <p className="text-sm text-slate-600">
+            É profissional autônomo em Indaiatuba? Cadastre seu serviço gratuitamente agora.
+          </p>
+          <div className="flex flex-wrap justify-center gap-2">
+            {(categoriaAtiva !== 'Todas' || busca.trim()) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setCategoriaAtiva('Todas');
+                  setBusca('');
+                }}
+                className="min-h-[44px] px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-900 text-sm font-bold cursor-pointer"
+              >
+                Limpar filtros
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onOferecerServico}
+              className="min-h-[44px] px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-black cursor-pointer"
+            >
+              Oferecer meu serviço
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 items-stretch">
+          {filtrados.map((servico) => (
+            <CardServicoPublico key={servico.id} servico={servico} className="h-full" />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};
+
+interface SecaoOferecerServicoProps {
+  tokenUsuario: string;
+  nomeInicial: string;
+  whatsappInicial: string;
+  fotoInicial?: string;
+  onVoltar: () => void;
+  onVerPlanos: () => void;
+  onEntrarConta: () => void;
+}
+
+export const SecaoOferecerServico: React.FC<SecaoOferecerServicoProps> = ({
+  tokenUsuario,
+  nomeInicial,
+  whatsappInicial,
+  fotoInicial,
+  onVoltar,
+  onVerPlanos,
+  onEntrarConta,
+}) => {
+  const [nome, setNome] = useState(nomeInicial || '');
+  const [profissao, setProfissao] = useState<string>(CATEGORIAS_SERVICO[0]);
+  const [descricao, setDescricao] = useState('');
+  const [bairros, setBairros] = useState('');
+  const [whatsapp, setWhatsapp] = useState(whatsappInicial || '');
+  const [precoAPartir, setPrecoAPartir] = useState('');
+  const [foto, setFoto] = useState(fotoInicial || '');
+  const [enviando, setEnviando] = useState(false);
+  const [erro, setErro] = useState('');
+  const [sucesso, setSucesso] = useState('');
+  const [meusServicos, setMeusServicos] = useState<ServicoAutonomo[]>([]);
+  const [carregandoMeus, setCarregandoMeus] = useState(false);
+
+  const carregarMeusServicos = useCallback(async () => {
+    if (!tokenUsuario) return;
+    setCarregandoMeus(true);
+    try {
+      const resp = await fetch('/api/servicos/meus', {
+        headers: { Authorization: `Bearer ${tokenUsuario}` },
+      });
+      if (resp.ok) {
+        const data = (await resp.json()) as { servicos?: ServicoAutonomo[] };
+        if (Array.isArray(data.servicos)) setMeusServicos(data.servicos);
+      }
+    } finally {
+      setCarregandoMeus(false);
+    }
+  }, [tokenUsuario]);
+
+  useEffect(() => {
+    void carregarMeusServicos();
+  }, [carregarMeusServicos]);
+
+  const lerFotoArquivo = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 4 * 1024 * 1024) {
+      setErro('Escolha uma imagem menor que 4 MB.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const src = String(reader.result || '');
+      const img = new Image();
+      img.onload = () => {
+        const max = 900;
+        const escala = Math.min(1, max / Math.max(img.width, img.height));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(img.width * escala));
+        canvas.height = Math.max(1, Math.round(img.height * escala));
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          setFoto(canvas.toDataURL('image/jpeg', 0.82));
+        } else {
+          setFoto(src);
+        }
+      };
+      img.src = src;
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const enviar = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErro('');
+    setSucesso('');
+    if (!tokenUsuario) {
+      setErro('Entre na sua conta para cadastrar um serviço.');
+      return;
+    }
+    const whatsDigitos = whatsapp.replace(/\D/g, '');
+    if (nome.trim().length < 2) {
+      setErro('Informe seu nome ou nome do seu serviço.');
+      return;
+    }
+    if (descricao.trim().length < 10) {
+      setErro('Descreva o que você faz com pelo menos 10 caracteres.');
+      return;
+    }
+    if (bairros.trim().length < 3) {
+      setErro('Informe os bairros que você atende em Indaiatuba.');
+      return;
+    }
+    if (whatsDigitos.length < 10) {
+      setErro('Informe um número de WhatsApp válido com DDD.');
+      return;
+    }
+
+    setEnviando(true);
+    try {
+      const resp = await fetch('/api/servicos', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${tokenUsuario}`,
+        },
+        body: JSON.stringify({
+          nome: nome.trim(),
+          profissao,
+          descricao: descricao.trim(),
+          bairros: bairros.trim(),
+          whatsapp: whatsapp.trim(),
+          precoAPartir: precoAPartir.trim() || undefined,
+          foto: foto.trim() || undefined,
+        }),
+      });
+      const data = (await resp.json().catch(() => ({}))) as {
+        erro?: string;
+        servico?: ServicoAutonomo;
+      };
+      if (!resp.ok) {
+        setErro(data.erro || 'Não foi possível enviar seu serviço agora.');
+        return;
+      }
+      setSucesso(
+        'Serviço enviado com sucesso! Ele está como pendente e aparecerá no Portal assim que for aprovado pelo ADM.'
+      );
+      setDescricao('');
+      setBairros('');
+      setPrecoAPartir('');
+      await carregarMeusServicos();
+    } catch {
+      setErro('Erro de conexão. Tente novamente.');
+    } finally {
+      setEnviando(false);
+    }
+  };
+
+  if (!tokenUsuario) {
+    return (
+      <div className="max-w-2xl mx-auto px-3 sm:px-4 pt-3 space-y-4">
+        <BarraVoltar titulo="Oferecer meu serviço" onVoltar={onVoltar} />
+        <div className="rounded-2xl bg-white border border-slate-200 p-6 text-center space-y-3 shadow-sm">
+          <Wrench className="w-10 h-10 text-[#123366] mx-auto" />
+          <h2 className="text-xl font-black text-slate-950">Entre na sua conta</h2>
+          <p className="text-sm text-slate-600">
+            Para cadastrar seu serviço gratuitamente e acompanhar os contatos recebidos no WhatsApp, entre ou faça seu cadastro.
+          </p>
+          <button
+            type="button"
+            onClick={onEntrarConta}
+            className="min-h-[46px] px-5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-black cursor-pointer"
+          >
+            Entrar ou Cadastrar
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="max-w-3xl mx-auto px-3 sm:px-4 pt-3 space-y-5">
+      <BarraVoltar titulo="Oferecer meu serviço" onVoltar={onVoltar} />
+
+      {/* Regra de pagamento */}
+      <div className="rounded-2xl bg-gradient-to-r from-emerald-50 to-amber-50 border border-emerald-300 p-4 space-y-1.5">
+        <div className="flex items-center gap-2 text-emerald-950 font-black text-base">
+          <Sparkles className="w-5 h-5 text-emerald-700 shrink-0" />
+          <span>Cadastro GRÁTIS no plano básico</span>
+        </div>
+        <p className="text-sm text-slate-800 leading-snug">
+          Não cobramos para entrar e não cobramos porcentagem sobre o serviço fechado, porque o cliente chama direto no seu WhatsApp.
+          Quem assinar <strong>Plano Ouro ou Rubi</strong> aparece primeiro no carrossel, primeiro na busca e com selo <strong>Destaque</strong>.
+        </p>
+        <button
+          type="button"
+          onClick={onVerPlanos}
+          className="mt-1 inline-flex items-center gap-1 text-xs sm:text-sm font-black text-[#123366] hover:underline cursor-pointer"
+        >
+          <span>Conhecer planos Ouro e Rubi</span>
+          <ArrowRight className="w-4 h-4" />
+        </button>
+      </div>
+
+      {/* Formulário */}
+      <form
+        onSubmit={enviar}
+        className="rounded-2xl bg-white border border-slate-200 p-5 shadow-sm space-y-4"
+      >
+        <h2 className="text-lg sm:text-xl font-black text-slate-950">
+          Cadastrar serviço
+        </h2>
+
+        {/* Foto */}
+        <div className="space-y-2">
+          <label className="block text-sm font-bold text-slate-800">
+            Foto do profissional ou trabalho (opcional)
+          </label>
+          <div className="flex flex-wrap items-center gap-3">
+            {foto ? (
+              <img
+                src={foto}
+                alt="Prévia da foto"
+                className="w-20 h-20 rounded-xl object-cover border border-slate-300 shrink-0"
+              />
+            ) : (
+              <div className="w-20 h-20 rounded-xl bg-slate-100 border border-dashed border-slate-300 flex items-center justify-center text-slate-400 shrink-0">
+                <Wrench className="w-7 h-7" />
+              </div>
+            )}
+            <label className="min-h-[44px] px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-900 text-sm font-bold inline-flex items-center gap-2 cursor-pointer">
+              <Upload className="w-4 h-4" />
+              <span>Enviar foto</span>
+              <input
+                type="file"
+                accept="image/*"
+                onChange={lerFotoArquivo}
+                className="sr-only"
+              />
+            </label>
+            {foto && (
+              <button
+                type="button"
+                onClick={() => setFoto('')}
+                className="text-xs font-bold text-red-700 hover:underline cursor-pointer"
+              >
+                Remover foto
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label htmlFor="srv-nome" className="block text-sm font-bold text-slate-800 mb-1">
+              Nome *
+            </label>
+            <input
+              id="srv-nome"
+              type="text"
+              required
+              value={nome}
+              onChange={(e) => setNome(e.target.value)}
+              placeholder="Ex: Carlos Silva"
+              className="w-full min-h-[46px] px-3.5 rounded-xl border border-slate-300 text-sm sm:text-base text-slate-950"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="srv-profissao" className="block text-sm font-bold text-slate-800 mb-1">
+              Profissão *
+            </label>
+            <select
+              id="srv-profissao"
+              value={profissao}
+              onChange={(e) => setProfissao(e.target.value)}
+              className="w-full min-h-[46px] px-3.5 rounded-xl border border-slate-300 text-sm sm:text-base text-slate-950 bg-white"
+            >
+              {CATEGORIAS_SERVICO.map((p) => (
+                <option key={p} value={p}>
+                  {p}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <div>
+          <label htmlFor="srv-descricao" className="block text-sm font-bold text-slate-800 mb-1">
+            Descrição do que faz *
+          </label>
+          <textarea
+            id="srv-descricao"
+            required
+            rows={3}
+            value={descricao}
+            onChange={(e) => setDescricao(e.target.value)}
+            placeholder="Conte sua experiência, serviços feitos e horários de atendimento..."
+            className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm sm:text-base text-slate-950"
+          />
+        </div>
+
+        <div>
+          <label htmlFor="srv-bairros" className="block text-sm font-bold text-slate-800 mb-1">
+            Bairros que atende em Indaiatuba *
+          </label>
+          <input
+            id="srv-bairros"
+            type="text"
+            required
+            value={bairros}
+            onChange={(e) => setBairros(e.target.value)}
+            placeholder="Ex: Centro, Cidade Nova, Jardim Esplanada, toda Indaiatuba"
+            className="w-full min-h-[46px] px-3.5 rounded-xl border border-slate-300 text-sm sm:text-base text-slate-950"
+          />
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label htmlFor="srv-whats" className="block text-sm font-bold text-slate-800 mb-1">
+              WhatsApp *
+            </label>
+            <input
+              id="srv-whats"
+              type="tel"
+              required
+              value={whatsapp}
+              onChange={(e) => setWhatsapp(e.target.value)}
+              placeholder="(19) 99999-9999"
+              className="w-full min-h-[46px] px-3.5 rounded-xl border border-slate-300 text-sm sm:text-base text-slate-950"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="srv-preco" className="block text-sm font-bold text-slate-800 mb-1">
+              Preço a partir de (opcional)
+            </label>
+            <input
+              id="srv-preco"
+              type="text"
+              value={precoAPartir}
+              onChange={(e) => setPrecoAPartir(e.target.value)}
+              placeholder="Ex: R$ 120,00"
+              className="w-full min-h-[46px] px-3.5 rounded-xl border border-slate-300 text-sm sm:text-base text-slate-950"
+            />
+          </div>
+        </div>
+
+        {erro && (
+          <p role="alert" className="text-sm font-bold text-red-700">
+            {erro}
+          </p>
+        )}
+
+        {sucesso && (
+          <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-950 text-sm font-bold flex items-start gap-2">
+            <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
+            <span>{sucesso}</span>
+          </div>
+        )}
+
+        <button
+          type="submit"
+          disabled={enviando}
+          className="w-full min-h-[50px] px-5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-base font-black cursor-pointer disabled:opacity-60"
+        >
+          {enviando ? 'Enviando...' : 'Enviar serviço grátis (aguarda aprovação)'}
+        </button>
+      </form>
+
+      {/* Meus serviços cadastrados (somente para o dono vê contatos recebidos) */}
+      <section className="rounded-2xl bg-white border border-slate-200 p-5 shadow-sm space-y-3">
+        <h3 className="text-lg font-black text-slate-950">Meus Serviços Cadastrados</h3>
+        {carregandoMeus ? (
+          <p className="text-sm font-semibold text-slate-600">Carregando...</p>
+        ) : meusServicos.length === 0 ? (
+          <p className="text-sm text-slate-600">
+            Você ainda não cadastrou nenhum serviço.
+          </p>
+        ) : (
+          <div className="divide-y divide-slate-200 rounded-xl border border-slate-200 overflow-hidden">
+            {meusServicos.map((s) => (
+              <div key={s.id} className="p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="space-y-0.5 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="text-base font-black text-slate-950">{s.nome}</p>
+                    <span className="text-xs font-extrabold text-[#123366]">{s.profissao}</span>
+                    {ehDestaque(s) && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-300 text-slate-950 text-[11px] font-black">
+                        <Crown className="w-3 h-3" />
+                        <span>{rotuloDestaque(s)}</span>
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs font-semibold text-slate-600">{s.bairros}</p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <span
+                    className={`px-2.5 py-1 rounded-lg text-xs font-black ${
+                      s.statusAprovacao === 'aprovado'
+                        ? 'bg-emerald-100 text-emerald-900'
+                        : s.statusAprovacao === 'rejeitado'
+                        ? 'bg-red-100 text-red-900'
+                        : 'bg-amber-100 text-amber-950'
+                    }`}
+                  >
+                    {s.statusAprovacao === 'aprovado'
+                      ? 'Aprovado'
+                      : s.statusAprovacao === 'rejeitado'
+                      ? 'Recusado'
+                      : 'Pendente'}
+                  </span>
+                  <span className="px-2.5 py-1 rounded-lg bg-[#123366] text-white text-xs font-black tabular-nums inline-flex items-center gap-1">
+                    <MessageCircle className="w-3.5 h-3.5" />
+                    <span>
+                      {Number(s.contatosWhatsapp || 0)}{' '}
+                      {Number(s.contatosWhatsapp || 0) === 1
+                        ? 'contato recebido'
+                        : 'contatos recebidos'}
+                    </span>
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+};

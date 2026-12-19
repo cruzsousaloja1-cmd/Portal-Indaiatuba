@@ -23,6 +23,13 @@ import { SecaoMeuSaldo } from './components/SecaoMeuSaldo';
 import { SecaoMonetizar, type TopGanhadorItem } from './components/SecaoMonetizar';
 import { SecaoPlanos } from './components/SecaoPlanos';
 import {
+  CardServicoPublico,
+  CarrosselServicosAutonomos,
+  SecaoOferecerServico,
+  SecaoServicos,
+  ordenarServicosPublicos,
+} from './components/SecaoServicos';
+import {
   ModalAnuncio,
   SecaoColunistas,
   SecaoComercios,
@@ -1653,7 +1660,7 @@ export default function App() {
     );
   }, [dados.publicacoes, buscaPortal]);
 
-  const { empresasDestaque, servicosDestaque } = useMemo(() => {
+  const empresasDestaque = useMemo(() => {
     const categoriasServicos = new Set([
       'Serviços',
       'Oficinas',
@@ -1663,16 +1670,27 @@ export default function App() {
     ]);
     const todos = dados.comercios || [];
     const empresas = todos.filter((c) => !categoriasServicos.has(c.categoria));
-    const servicos = todos.filter((c) => categoriasServicos.has(c.categoria));
-    return {
-      empresasDestaque: empresas.length > 0 ? empresas : todos,
-      servicosDestaque: servicos.length > 0 ? servicos : todos,
-    };
+    return empresas.length > 0 ? empresas : todos;
   }, [dados.comercios]);
+
+  const servicosAprovados = useMemo(
+    () => ordenarServicosPublicos(dados.servicos || []),
+    [dados.servicos]
+  );
+
+  const servicosFiltradosBusca = useMemo(() => {
+    const termo = buscaPortal.trim().toLowerCase();
+    if (!termo) return [];
+    return servicosAprovados.filter((item) =>
+      `${item.nome || ''} ${item.profissao || ''} ${item.descricao || ''} ${item.bairros || ''}`
+        .toLowerCase()
+        .includes(termo)
+    );
+  }, [servicosAprovados, buscaPortal]);
 
   const categoriaFaixaExibida = useMemo<AcaoCategoriaHome | null>(() => {
     if (secaoAtiva === 'comercios') return 'empresas';
-    if (secaoAtiva === 'colunistas') return 'especialistas';
+    if (secaoAtiva === 'servicos' || secaoAtiva === 'oferecer_servico') return 'servicos';
     if (secaoAtiva === 'voz_do_povo') return 'voz_do_povo';
     if (secaoAtiva === 'acontecendo_agora') return 'noticias';
     if (secaoAtiva === 'inicio' && categoriaFaixaAtiva !== 'inicio') {
@@ -1721,8 +1739,8 @@ export default function App() {
         case 'cupons':
           irParaCupomDoDia();
           break;
-        case 'especialistas':
-          setSecaoAtiva('colunistas');
+        case 'servicos':
+          setSecaoAtiva('servicos');
           window.scrollTo({ top: 0, behavior: 'smooth' });
           break;
         case 'classificados':
@@ -1907,7 +1925,6 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => {
-                      setCategoriaFaixaAtiva('especialistas');
                       abrirSecao('colunistas');
                     }}
                     className="w-full px-4 py-3 text-left text-base font-bold text-slate-950 hover:bg-emerald-50 flex items-center gap-3 cursor-pointer"
@@ -1958,6 +1975,34 @@ export default function App() {
                 onQueroMonetizar={() => abrirSecao('monetizar')}
               />
 
+              {/* Resultados de Serviços na busca do topo */}
+              {buscaPortal.trim().length > 0 && servicosFiltradosBusca.length > 0 && (
+                <section aria-label="Serviços encontrados" className="space-y-3">
+                  <div className="flex items-center justify-between gap-2 px-1">
+                    <div>
+                      <p className="text-[11px] font-black uppercase tracking-wider text-amber-700">
+                        Busca no portal
+                      </p>
+                      <h2 className="text-xl sm:text-2xl font-black text-slate-950 tracking-tight">
+                        Serviços encontrados
+                      </h2>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => aoSelecionarCategoriaHome('servicos')}
+                      className="min-h-[38px] px-4 rounded-xl bg-[#16366B] hover:bg-[#0F254A] text-white text-xs sm:text-sm font-black cursor-pointer whitespace-nowrap"
+                    >
+                      Ver todos
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                    {servicosFiltradosBusca.slice(0, 6).map((servico) => (
+                      <CardServicoPublico key={servico.id} servico={servico} />
+                    ))}
+                  </div>
+                </section>
+              )}
+
               {/* Seção Notícias com botão "Ver todas" e cards em 2 colunas */}
               <SecaoNoticiasHome
                 atualizacoes={dados.tempoRealIA || DADOS_INICIAIS.tempoRealIA}
@@ -1981,15 +2026,11 @@ export default function App() {
                 onVerTodos={() => aoSelecionarCategoriaHome('empresas')}
               />
 
-              {/* Serviços (carrossel horizontal contínuo suave) */}
-              <CarrosselComerciosHome
-                titulo="Serviços"
-                subtitulo="Profissionais de Indaiatuba"
-                itens={servicosDestaque}
-                tipo="servicos"
-                velocidadePxSeg={28}
-                onVerComercio={(comercio) => setComercioModal(comercio)}
-                onVerTodos={() => aoSelecionarCategoriaHome('empresas')}
+              {/* Serviços autônomos (carrossel horizontal contínuo suave) */}
+              <CarrosselServicosAutonomos
+                servicos={servicosAprovados}
+                onVerTodos={() => aoSelecionarCategoriaHome('servicos')}
+                onOferecerServico={() => abrirSecao('oferecer_servico')}
               />
 
               {/* Cupom do Dia (sem contador público de visitas ou cupons) */}
@@ -2145,6 +2186,35 @@ export default function App() {
           />
         )}
 
+        {secaoAtiva === 'servicos' && (
+          <SecaoServicos
+            servicos={servicosAprovados}
+            onVoltar={() => abrirSecao('inicio')}
+            onOferecerServico={() => abrirSecao('oferecer_servico')}
+            onVerPlanos={() => abrirSecao('planos')}
+          />
+        )}
+
+        {secaoAtiva === 'oferecer_servico' && (
+          <SecaoOferecerServico
+            tokenUsuario={tokenUsuario}
+            nomeInicial={contaAtiva?.nome || ''}
+            whatsappInicial={contaAtiva?.whatsapp || ''}
+            fotoInicial={contaAtiva?.foto}
+            onVoltar={() =>
+              abrirSecao(
+                usuarioLogado
+                  ? monetizador
+                    ? 'monetizar'
+                    : 'cadastro'
+                  : 'servicos'
+              )
+            }
+            onVerPlanos={() => abrirSecao('planos')}
+            onEntrarConta={() => abrirSecao('cadastro_escolha')}
+          />
+        )}
+
         {secaoAtiva === 'colunistas' && (
           <SecaoColunistas
             publicacoes={publicacoesColunistas}
@@ -2203,6 +2273,7 @@ export default function App() {
             onIrComentar={() => abrirSecao('inicio')}
             onAbrirMeuSaldo={() => abrirSecao('meu_saldo')}
             onEditarCadastro={() => abrirSecao('editar_cadastro')}
+            onOferecerServico={() => abrirSecao('oferecer_servico')}
             mensagemSucessoConta={mensagemSucessoConta}
             onSairConta={sairConta}
             tokenUsuario={tokenUsuario}
@@ -2254,6 +2325,7 @@ export default function App() {
             comercioLogado={tokenUsuario ? comercioLogado : null}
             onAbrirMeuSaldo={() => abrirSecao('meu_saldo')}
             onEditarCadastro={() => abrirSecao('editar_cadastro')}
+            onOferecerServico={() => abrirSecao('oferecer_servico')}
             mensagemSucessoConta={mensagemSucessoConta}
             onSairConta={sairConta}
             tokenUsuario={tokenUsuario}

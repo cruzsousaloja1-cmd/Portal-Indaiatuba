@@ -20,6 +20,7 @@ import {
   Trophy,
   UserPlus,
   Wallet,
+  Wrench,
 } from 'lucide-react';
 import {
   formatarMoedaBRL,
@@ -63,6 +64,7 @@ interface SecaoMonetizarProps {
   onSairConta: () => void;
   onAbrirMeuSaldo?: () => void;
   onEditarCadastro?: () => void;
+  onOferecerServico?: () => void;
   mensagemSucessoConta?: string;
   tokenUsuario?: string;
   chavePublicacoes?: number;
@@ -120,6 +122,7 @@ export const SecaoMonetizar: React.FC<SecaoMonetizarProps> = ({
   onSairConta,
   onAbrirMeuSaldo,
   onEditarCadastro,
+  onOferecerServico,
   mensagemSucessoConta,
   tokenUsuario,
   chavePublicacoes,
@@ -674,6 +677,16 @@ export const SecaoMonetizar: React.FC<SecaoMonetizarProps> = ({
                         >
                           <Pencil className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
                           <span>Editar Cadastro</span>
+                        </button>
+                      )}
+                      {onOferecerServico && (
+                        <button
+                          type="button"
+                          onClick={onOferecerServico}
+                          className="min-h-[36px] px-3 py-1 rounded-xl bg-[#123366] hover:bg-[#0B234A] text-white text-xs sm:text-sm font-black inline-flex items-center gap-1.5 shadow-xs cursor-pointer"
+                        >
+                          <Wrench className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                          <span>Oferecer meu serviço</span>
                         </button>
                       )}
                     </div>

@@ -14,6 +14,50 @@ export const CATEGORIAS_COMERCIO = [
 
 export type CategoriaComercio = (typeof CATEGORIAS_COMERCIO)[number];
 
+export const CATEGORIAS_SERVICO = [
+  'Pedreiro',
+  'Servente',
+  'Pintor',
+  'Eletricista',
+  'Encanador',
+  'Marceneiro',
+  'Serralheiro',
+  'Jardineiro',
+  'Diarista',
+  'Cuidadora',
+  'Manicure',
+  'Cabeleireiro',
+  'Mecânico',
+  'Borracheiro',
+  'Freteiro',
+  'Mudança',
+  'Advogado',
+  'Contador',
+  'Corretor',
+  'Outro',
+] as const;
+
+export type CategoriaServico = (typeof CATEGORIAS_SERVICO)[number];
+
+export type PlanoDestaqueServico = 'basico' | 'ouro' | 'rubi';
+
+export interface ServicoAutonomo {
+  id: string;
+  usuarioId?: string;
+  autorNome?: string;
+  nome: string;
+  profissao: CategoriaServico | string;
+  descricao: string;
+  bairros: string;
+  whatsapp: string;
+  precoAPartir?: string;
+  foto?: string;
+  planoDestaque: PlanoDestaqueServico;
+  statusAprovacao: 'pendente' | 'aprovado' | 'rejeitado';
+  contatosWhatsapp?: number;
+  criadoEm: string;
+}
+
 export const CATEGORIAS_TEMPO_REAL_IA = [
   'Comércios',
   'Promoções',
@@ -45,6 +89,8 @@ export type SecaoAtiva =
   | 'acontecendo_agora'
   | 'videos'
   | 'comercios'
+  | 'servicos'
+  | 'oferecer_servico'
   | 'colunistas'
   | 'voz_do_povo'
   | 'anuncio'
@@ -316,6 +362,7 @@ export interface PortalData {
   planosConfig?: PlanoConfigItem[];
   fundoMonetizacao?: FundoMonetizacaoConfig;
   topGanhadores?: Array<{ id: string; nome: string; cidade: string; saldo: number; foto?: string }>;
+  servicos?: ServicoAutonomo[];
 }
 
 export function calcularPontosPublicacao(visualizacoes: number): number {

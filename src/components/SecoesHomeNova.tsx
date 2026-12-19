@@ -15,7 +15,6 @@ import {
   Store,
   Tag,
   Ticket,
-  Users,
   Wrench,
   X,
 } from 'lucide-react';
@@ -39,7 +38,7 @@ export type AcaoCategoriaHome =
   | 'eventos'
   | 'noticias'
   | 'cupons'
-  | 'especialistas'
+  | 'servicos'
   | 'classificados'
   | 'turismo'
   | 'voz_do_povo';
@@ -89,9 +88,9 @@ const CATEGORIAS_FAIXA: CategoriaItem[] = [
     anel: 'ring-yellow-300/75',
   },
   {
-    id: 'especialistas',
-    rotulo: 'Especialistas',
-    icone: Users,
+    id: 'servicos',
+    rotulo: 'Serviços',
+    icone: Wrench,
     gradiente: 'from-violet-500 via-purple-600 to-indigo-700',
     anel: 'ring-violet-300/70',
   },

@@ -160,6 +160,27 @@ create table if not exists public.fundo_monetizacao (
   ultimo_total_pontos integer
 );
 
+-- 8. Tabela de serviços para profissionais autônomos
+create table if not exists public.servicos (
+  id text primary key,
+  usuario_id text references public.usuarios(id) on delete set null,
+  nome text not null,
+  profissao text not null,
+  descricao text not null,
+  bairros text not null,
+  whatsapp text not null,
+  preco_a_partir text,
+  foto text,
+  plano_destaque text not null default 'basico' check (plano_destaque in ('basico', 'ouro', 'rubi')),
+  status_aprovacao text not null default 'pendente' check (status_aprovacao in ('pendente', 'aprovado', 'rejeitado')),
+  contatos_whatsapp integer not null default 0,
+  criado_em timestamptz not null default now()
+);
+
+create index if not exists idx_servicos_status on public.servicos (status_aprovacao);
+create index if not exists idx_servicos_profissao on public.servicos (profissao);
+create index if not exists idx_servicos_usuario on public.servicos (usuario_id);
+
 -- ATIVAR ROW LEVEL SECURITY (RLS) EM TODAS AS TABELAS
 alter table public.usuarios enable row level security;
 alter table public.publicacoes enable row level security;
@@ -168,6 +189,7 @@ alter table public.sorteios enable row level security;
 alter table public.indicacoes enable row level security;
 alter table public.comentarios_bloqueados enable row level security;
 alter table public.fundo_monetizacao enable row level security;
+alter table public.servicos enable row level security;
 
 -- Políticas RLS: cada usuário só vê e altera os próprios dados; o ADM (service_role ou claim role='adm') vê e gerencia tudo.
 
@@ -343,6 +365,34 @@ create policy "ADM gerencia tudo em fundo_monetizacao"
   using (true)
   with check (true);
 
+drop policy if exists "Publico ve apenas servicos aprovados" on public.servicos;
+create policy "Publico ve apenas servicos aprovados"
+  on public.servicos
+  for select
+  to anon, authenticated
+  using (status_aprovacao = 'aprovado' or (auth.jwt() ->> 'role') = 'adm');
+
+drop policy if exists "Usuario insere proprio servico" on public.servicos;
+create policy "Usuario insere proprio servico"
+  on public.servicos
+  for insert
+  to authenticated
+  with check (
+    status_aprovacao = 'pendente'
+    and exists (
+      select 1 from public.usuarios u
+      where u.id = servicos.usuario_id and u.auth_user_id = auth.uid()
+    )
+  );
+
+drop policy if exists "ADM gerencia tudo em servicos" on public.servicos;
+create policy "ADM gerencia tudo em servicos"
+  on public.servicos
+  for all
+  to service_role
+  using (true)
+  with check (true);
+
 -- PERMISSÕES DE TABELA PARA SERVICE_ROLE, AUTHENTICATED E ANON (COM RLS ATIVO)
 grant usage on schema public to anon, authenticated, service_role;
 grant all on all tables in schema public to service_role;
@@ -354,3 +404,5 @@ grant insert on table public.cupons to authenticated;
 grant select on table public.sorteios to anon, authenticated;
 grant insert on table public.sorteios to authenticated;
 grant select on table public.indicacoes to authenticated;
+grant select on table public.servicos to anon, authenticated;
+grant insert on table public.servicos to authenticated;
