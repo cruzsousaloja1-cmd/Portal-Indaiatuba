@@ -434,6 +434,28 @@ export async function buscarUsuarioPorCodigoIndicacaoSupabase(
   }
 }
 
+export async function listarIndicadosPorCodigoSupabase(
+  codigoIndicacao: string
+): Promise<UsuarioSupabaseRow[]> {
+  if (!supabaseAdmin) return [];
+  const codigoLimpo = String(codigoIndicacao || '').trim().toUpperCase();
+  if (!codigoLimpo) return [];
+  try {
+    const { data, error } = await supabaseAdmin
+      .from('usuarios')
+      .select('*')
+      .ilike('indicado_por', codigoLimpo)
+      .order('data_cadastro', { ascending: false });
+    if (error || !Array.isArray(data)) {
+      if (error) registrarAvisoSupabase('listarIndicadosPorCodigo', error.message);
+      return [];
+    }
+    return data as UsuarioSupabaseRow[];
+  } catch {
+    return [];
+  }
+}
+
 export async function salvarUsuarioSupabase(
   row: UsuarioSupabaseRow
 ): Promise<{ ok: boolean; erro?: string; row?: UsuarioSupabaseRow }> {

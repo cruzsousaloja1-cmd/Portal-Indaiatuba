@@ -16,6 +16,7 @@ import {
   buscarUsuarioPorLoginOuEmailSupabase,
   converterRowParaComercio,
   converterRowParaMonetizador,
+  listarIndicadosPorCodigoSupabase,
   listarIndicacoesSupabase,
   listarTopGanhadoresSupabase,
   listarUsuariosSupabase,
@@ -55,6 +56,7 @@ import {
   type CupomResgate,
   type EstatisticasVisitas,
   type FundoMonetizacaoConfig,
+  type IndicadoResumo,
   type MonetizadorPerfil,
   type MovimentoSaldo,
   type OrigemExtrato,
@@ -325,6 +327,7 @@ async function startServer() {
     indicadoPor?: string;
     indicacaoBonificada?: boolean;
     indicadosCount?: number;
+    meusIndicados?: IndicadoResumo[];
     saldo: number;
     saldoPendente?: number;
     pontosHoje?: number;
@@ -630,6 +633,7 @@ async function startServer() {
       mesReferencia: fundo.mesReferencia,
       totalPontosMes: fundo.totalPontosMes,
       extrato: extratoAtual,
+      meusIndicados: Array.isArray(auth?.meusIndicados) ? auth.meusIndicados : [],
     };
   };
 
@@ -738,6 +742,14 @@ async function startServer() {
       bonificada: boolean;
       criado_em: string;
     }>;
+    usuariosIndicacao: Array<{
+      id: string;
+      nome: string;
+      foto?: string;
+      indicadoPor?: string;
+      criadoEm: string;
+      indicacaoBonificada?: boolean;
+    }>;
   } | null = null;
 
   const invalidarCacheReconciliacaoPontos = () => {
@@ -759,6 +771,17 @@ async function startServer() {
       bonificada: boolean;
       criado_em: string;
     }> = [];
+    const mapaUsuariosInd = new Map<
+      string,
+      {
+        id: string;
+        nome: string;
+        foto?: string;
+        indicadoPor?: string;
+        criadoEm: string;
+        indicacaoBonificada?: boolean;
+      }
+    >();
     if (supabaseAtivo()) {
       const mesAtual = mesAtualIndaiatuba();
       const [p, i, fundoSupa, usSupa] = await Promise.all([
@@ -790,8 +813,17 @@ async function startServer() {
         const listaMon = obterListaMonetizadores();
         const listaCom = obterListaComerciosAuth();
         for (const u of usSupa) {
+          mapaUsuariosInd.set(u.id, {
+            id: u.id,
+            nome: u.nome,
+            foto: u.foto || undefined,
+            indicadoPor: u.indicado_por ? u.indicado_por.trim().toUpperCase() : undefined,
+            criadoEm: u.data_cadastro,
+            indicacaoBonificada: Boolean(u.indicacao_bonificada),
+          });
           if (u.tipo === 'Monetizador') {
-            if (!listaMon.some((m) => m.id === u.id)) {
+            const existenteMon = listaMon.find((m) => m.id === u.id);
+            if (!existenteMon) {
               const convertido = converterRowParaMonetizador(u, hoje);
               listaMon.push({
                 ...convertido,
@@ -800,32 +832,56 @@ async function startServer() {
                 pontosMes: 0,
                 extrato: [],
               });
+            } else {
+              if (u.indicado_por && !existenteMon.indicadoPor) {
+                existenteMon.indicadoPor = u.indicado_por.trim().toUpperCase();
+              }
+              if (u.foto !== undefined && u.foto !== null) {
+                existenteMon.foto = u.foto || undefined;
+              }
             }
-          } else if (!listaCom.some((c) => c.id === u.id)) {
-            listaCom.push({
-              id: u.id,
-              tipo: u.tipo === 'Colunista' ? 'Colunista' : 'Comercio',
-              login: u.login || undefined,
-              email: u.email,
-              senhaHash: u.senha,
-              foto: u.foto || undefined,
-              codigoIndicacao: u.codigo_indicacao,
-              indicadoPor: u.indicado_por || undefined,
-              indicacaoBonificada: Boolean(u.indicacao_bonificada),
-              indicadosCount: Number(u.indicados_count || 0),
-              saldo: Number(u.saldo || 0),
-              saldoPendente: 0,
-              pontosHoje: 0,
-              pontosMes: 0,
-              missoesConcluidasHoje:
-                u.data_missoes === hoje && Array.isArray(u.missoes_concluidas_hoje)
-                  ? u.missoes_concluidas_hoje
-                  : [],
-              dataMissoes: hoje,
-              extrato: [],
-            });
+          } else {
+            const existenteCom = listaCom.find((c) => c.id === u.id);
+            if (!existenteCom) {
+              listaCom.push({
+                id: u.id,
+                tipo: u.tipo === 'Colunista' ? 'Colunista' : 'Comercio',
+                login: u.login || undefined,
+                email: u.email,
+                senhaHash: u.senha,
+                foto: u.foto || undefined,
+                codigoIndicacao: u.codigo_indicacao,
+                indicadoPor: u.indicado_por ? u.indicado_por.trim().toUpperCase() : undefined,
+                indicacaoBonificada: Boolean(u.indicacao_bonificada),
+                indicadosCount: Number(u.indicados_count || 0),
+                saldo: Number(u.saldo || 0),
+                saldoPendente: 0,
+                pontosHoje: 0,
+                pontosMes: 0,
+                missoesConcluidasHoje:
+                  u.data_missoes === hoje && Array.isArray(u.missoes_concluidas_hoje)
+                    ? u.missoes_concluidas_hoje
+                    : [],
+                dataMissoes: hoje,
+                extrato: [],
+              });
+            } else if (u.indicado_por && !existenteCom.indicadoPor) {
+              existenteCom.indicadoPor = u.indicado_por.trim().toUpperCase();
+            }
           }
         }
+      }
+    }
+    for (const m of obterListaMonetizadores()) {
+      if (!mapaUsuariosInd.has(m.id)) {
+        mapaUsuariosInd.set(m.id, {
+          id: m.id,
+          nome: m.nome,
+          foto: m.foto || undefined,
+          indicadoPor: m.indicadoPor ? m.indicadoPor.trim().toUpperCase() : undefined,
+          criadoEm: m.criadoEm,
+          indicacaoBonificada: Boolean(m.indicacaoBonificada),
+        });
       }
     }
     const mapaPubs = new Map<string, Publicacao>();
@@ -839,6 +895,7 @@ async function startServer() {
       expiraEm: agora + 10_000,
       publicacoes: Array.from(mapaPubs.values()),
       indicacoes: indSupa,
+      usuariosIndicacao: Array.from(mapaUsuariosInd.values()),
     };
     return cacheReconciliacao;
   };
@@ -848,6 +905,7 @@ async function startServer() {
       id: string;
       codigoIndicacao?: string;
       indicadosCount?: number;
+      meusIndicados?: IndicadoResumo[];
       pontosHoje?: number;
       pontosMes?: number;
       missoesConcluidasHoje?: string[];
@@ -864,7 +922,17 @@ async function startServer() {
       bonificada: boolean;
       criado_em: string;
     }>,
-    opcoes?: { marcarMissoesDePublicacoes?: boolean }
+    opcoes?: {
+      marcarMissoesDePublicacoes?: boolean;
+      usuariosIndicacao?: Array<{
+        id: string;
+        nome: string;
+        foto?: string;
+        indicadoPor?: string;
+        criadoEm: string;
+        indicacaoBonificada?: boolean;
+      }>;
+    }
   ) => {
     const hoje = dataHojeIndaiatuba();
     const mesAtual = mesAtualIndaiatuba();
@@ -1011,26 +1079,70 @@ async function startServer() {
       }
     }
 
-    // 3. Indicações reais bonificadas (ou com amigo que já publicou)
-    for (const ind of indicacoes) {
-      if (
-        ind.indicador_id === alvo.id ||
-        (alvo.codigoIndicacao &&
-          ind.indicador_codigo?.toUpperCase() === alvo.codigoIndicacao.toUpperCase())
-      ) {
-        const amigoPublicou = usuariosQuePublicaram.has(ind.indicado_id);
-        if (ind.bonificada || amigoPublicou) {
-          const diaInd = dataIndaiatubaDeIso(ind.criado_em);
-          if (diaInd.startsWith(mesAtual)) {
-            garantirMov(`indicacao:${ind.id}`, {
-              origem: 'Indicação',
-              descricao: `Amigo indicado (${ind.indicado_nome}) publicou`,
-              pontos: 200,
-              data: ind.criado_em || new Date().toISOString(),
-            });
-          }
+    // 3. Todos os usuários indicados (public.usuarios.indicado_por = meu codigoIndicacao + tabela indicacoes)
+    const meuCodigoUpper = String(alvo.codigoIndicacao || '').trim().toUpperCase();
+    const mapaIndicados = new Map<string, IndicadoResumo>();
+    const usuariosInd = opcoes?.usuariosIndicacao || cacheReconciliacao?.usuariosIndicacao || [];
+
+    if (meuCodigoUpper) {
+      for (const uInd of usuariosInd) {
+        if (
+          uInd.id !== alvo.id &&
+          (uInd.indicadoPor || '').trim().toUpperCase() === meuCodigoUpper
+        ) {
+          const amigoPublicou = usuariosQuePublicaram.has(uInd.id);
+          mapaIndicados.set(uInd.id, {
+            id: uInd.id,
+            nome: uInd.nome,
+            foto: uInd.foto || undefined,
+            dataCadastro: uInd.criadoEm,
+            publicou: amigoPublicou,
+            pontosGanhos: 200,
+            status: amigoPublicou
+              ? 'Cadastrou e publicou · +200 pts'
+              : 'Cadastro confirmado · +200 pts',
+          });
         }
       }
+    }
+
+    for (const ind of indicacoes) {
+      if (
+        ind.indicado_id !== alvo.id &&
+        (ind.indicador_id === alvo.id ||
+          (meuCodigoUpper &&
+            ind.indicador_codigo?.toUpperCase() === meuCodigoUpper))
+      ) {
+        if (!mapaIndicados.has(ind.indicado_id)) {
+          const amigoPublicou = usuariosQuePublicaram.has(ind.indicado_id);
+          const uRef = usuariosInd.find((u) => u.id === ind.indicado_id);
+          mapaIndicados.set(ind.indicado_id, {
+            id: ind.indicado_id,
+            nome: uRef?.nome || ind.indicado_nome,
+            foto: uRef?.foto || undefined,
+            dataCadastro: uRef?.criadoEm || ind.criado_em,
+            publicou: amigoPublicou,
+            pontosGanhos: 200,
+            status: amigoPublicou
+              ? 'Cadastrou e publicou · +200 pts'
+              : 'Cadastro confirmado · +200 pts',
+          });
+        }
+      }
+    }
+
+    const meusIndicadosLista = Array.from(mapaIndicados.values()).sort(
+      (a, b) => new Date(b.dataCadastro).getTime() - new Date(a.dataCadastro).getTime()
+    );
+
+    // Credita automaticamente +200 pontos por cada indicado (sem duplicar ao recarregar)
+    for (const indItem of meusIndicadosLista) {
+      garantirMov(`indicacao:amigo:${indItem.id}`, {
+        origem: 'Indicação',
+        descricao: `Indicação: ${indItem.nome} (${indItem.publicou ? 'cadastrou e publicou' : 'cadastrado'})`,
+        pontos: 200,
+        data: indItem.dataCadastro || new Date().toISOString(),
+      });
     }
 
     const extratoFinal = [...Array.from(porChave.values()), ...semChave]
@@ -1056,6 +1168,10 @@ async function startServer() {
     alvo.extrato = extratoFinal;
     alvo.pontosMes = totalMes;
     alvo.pontosHoje = totalHoje;
+    alvo.meusIndicados = meusIndicadosLista;
+    if (meusIndicadosLista.length > Number(alvo.indicadosCount || 0)) {
+      alvo.indicadosCount = meusIndicadosLista.length;
+    }
   };
 
   const reconciliarPontosUsuarioAsync = async (
@@ -1063,6 +1179,7 @@ async function startServer() {
       id: string;
       codigoIndicacao?: string;
       indicadosCount?: number;
+      meusIndicados?: IndicadoResumo[];
       pontosHoje?: number;
       pontosMes?: number;
       missoesConcluidasHoje?: string[];
@@ -1072,15 +1189,42 @@ async function startServer() {
     opcoes?: { marcarMissoesDePublicacoes?: boolean }
   ) => {
     const dados = await obterDadosReconciliacaoSupabase();
-    reconciliarPontosComDados(alvo, dados.publicacoes, dados.indicacoes, opcoes);
+    let usuariosInd = dados.usuariosIndicacao;
+    if (supabaseAtivo() && alvo.codigoIndicacao) {
+      const indicadosDireto = await listarIndicadosPorCodigoSupabase(alvo.codigoIndicacao).catch(
+        () => []
+      );
+      if (indicadosDireto.length > 0) {
+        const mapa = new Map(usuariosInd.map((u) => [u.id, u]));
+        for (const u of indicadosDireto) {
+          mapa.set(u.id, {
+            id: u.id,
+            nome: u.nome,
+            foto: u.foto || undefined,
+            indicadoPor: u.indicado_por ? u.indicado_por.trim().toUpperCase() : undefined,
+            criadoEm: u.data_cadastro,
+            indicacaoBonificada: Boolean(u.indicacao_bonificada),
+          });
+        }
+        usuariosInd = Array.from(mapa.values());
+      }
+    }
+    reconciliarPontosComDados(alvo, dados.publicacoes, dados.indicacoes, {
+      ...opcoes,
+      usuariosIndicacao: usuariosInd,
+    });
     for (const m of obterListaMonetizadores()) {
       if (m.id !== alvo.id) {
-        reconciliarPontosComDados(m, dados.publicacoes, dados.indicacoes);
+        reconciliarPontosComDados(m, dados.publicacoes, dados.indicacoes, {
+          usuariosIndicacao: usuariosInd,
+        });
       }
     }
     for (const cAuth of obterListaComerciosAuth()) {
       if (cAuth.id !== alvo.id) {
-        reconciliarPontosComDados(cAuth, dados.publicacoes, dados.indicacoes);
+        reconciliarPontosComDados(cAuth, dados.publicacoes, dados.indicacoes, {
+          usuariosIndicacao: usuariosInd,
+        });
       }
     }
   };
@@ -1220,6 +1364,7 @@ async function startServer() {
     limpo.mesReferencia = fundo.mesReferencia;
     limpo.totalPontosMes = fundo.totalPontosMes;
     limpo.extrato = extratoFinal;
+    limpo.meusIndicados = Array.isArray(limpo.meusIndicados) ? limpo.meusIndicados : [];
     return limpo;
   };
 
@@ -3700,6 +3845,8 @@ async function startServer() {
     saveDb(dbCache);
 
     if (indicadorIdFinal && codigoIndicadorFinal) {
+      novo.indicacaoBonificada = true;
+      await atualizarUsuarioSupabase(novo.id, { indicacao_bonificada: true });
       await registrarIndicacaoSupabase({
         id: `ind-${Date.now()}`,
         indicador_id: indicadorIdFinal,
@@ -3708,9 +3855,38 @@ async function startServer() {
         indicado_nome: novo.nome,
         indicado_email: novo.email,
         bonus_valor: 200,
-        bonificada: false,
+        bonificada: true,
         criado_em: novo.criadoEm,
       });
+
+      const padrinhoLocal =
+        lista.find((m) => m.id === indicadorIdFinal) ||
+        listaCom.find((c) => c.id === indicadorIdFinal);
+      if (padrinhoLocal) {
+        padrinhoLocal.indicadosCount = (padrinhoLocal.indicadosCount || 0) + 1;
+        adicionarMovimentoExtrato(padrinhoLocal, {
+          chaveUnica: `indicacao:amigo:${novo.id}`,
+          origem: 'Indicação',
+          descricao: `Indicação: ${novo.nome} (cadastrado)`,
+          valor: 0,
+          pontos: 200,
+          unidade: 'pontos',
+          status: 'liberado',
+          data: novo.criadoEm,
+        });
+        await atualizarUsuarioSupabase(padrinhoLocal.id, {
+          indicados_count: padrinhoLocal.indicadosCount,
+        });
+      } else {
+        const rowPadrinho = await buscarUsuarioPorIdSupabase(indicadorIdFinal);
+        if (rowPadrinho) {
+          await atualizarUsuarioSupabase(indicadorIdFinal, {
+            indicados_count: Number(rowPadrinho.indicados_count || 0) + 1,
+          });
+        }
+      }
+      saveDb(dbCache);
+      invalidarCacheReconciliacaoPontos();
     }
 
     const tokenUsuario = criarTokenUsuario(novo.id, 'Monetizador');

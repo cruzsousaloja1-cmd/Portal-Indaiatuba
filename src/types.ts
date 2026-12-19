@@ -241,6 +241,16 @@ export interface PedidoSaquePix {
   criadoEm: string;
 }
 
+export interface IndicadoResumo {
+  id: string;
+  nome: string;
+  foto?: string;
+  dataCadastro: string;
+  publicou: boolean;
+  pontosGanhos: number;
+  status: string;
+}
+
 export interface ContaUsuarioSaldo {
   id: string;
   tipo: 'Monetizador' | 'Comercio' | 'Colunista';
@@ -261,6 +271,7 @@ export interface ContaUsuarioSaldo {
   mesReferencia?: string;
   totalPontosMes?: number;
   extrato?: MovimentoSaldo[];
+  meusIndicados?: IndicadoResumo[];
 }
 
 export interface MonetizadorPerfil {
@@ -285,6 +296,7 @@ export interface MonetizadorPerfil {
   mesReferencia?: string;
   totalPontosMes?: number;
   indicadosCount: number;
+  meusIndicados?: IndicadoResumo[];
   missoesConcluidasHoje: string[];
   dataMissoes: string;
   extrato?: MovimentoSaldo[];

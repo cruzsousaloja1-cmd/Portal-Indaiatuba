@@ -25,6 +25,7 @@ import {
   type MovimentoSaldo,
   type OrigemExtrato,
 } from '../types';
+import { AvatarUsuario } from './AvatarUsuario';
 import { BarraVoltar } from './SecoesInternas';
 
 interface SecaoMeuSaldoProps {
@@ -106,6 +107,10 @@ export const SecaoMeuSaldo: React.FC<SecaoMeuSaldoProps> = ({
   const pontosMes = Math.max(0, Math.floor(Number(contaLogada?.pontosMes || 0)));
   const saldoEstimadoMes = Number(contaLogada?.saldoEstimadoMes || 0);
   const valorMilPontosEstimado = Number(contaLogada?.valorMilPontosEstimado || 0);
+  const meusIndicados = useMemo(
+    () => (Array.isArray(contaLogada?.meusIndicados) ? contaLogada.meusIndicados : []),
+    [contaLogada?.meusIndicados]
+  );
 
   const extrato: MovimentoSaldo[] = useMemo(() => {
     const lista = Array.isArray(contaLogada?.extrato) ? contaLogada.extrato : [];
@@ -524,7 +529,49 @@ export const SecaoMeuSaldo: React.FC<SecaoMeuSaldoProps> = ({
             })}
           </div>
 
+          {filtroOrigem === 'Indicação' && meusIndicados.length > 0 && (
+            <div className="rounded-2xl bg-emerald-50/70 border border-emerald-200 p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h4 className="text-base font-black text-emerald-950 flex items-center gap-2">
+                  <UserPlus className="w-5 h-5 text-emerald-700 shrink-0" />
+                  <span>Meus Indicados ({meusIndicados.length})</span>
+                </h4>
+              </div>
+              <div className="divide-y divide-emerald-200/80 rounded-xl border border-emerald-200 bg-white overflow-hidden">
+                {meusIndicados.map((ind) => (
+                  <div
+                    key={ind.id}
+                    className="p-3 flex flex-wrap items-center justify-between gap-3"
+                  >
+                    <div className="flex items-center gap-3 min-w-0 flex-1">
+                      <AvatarUsuario
+                        nome={ind.nome}
+                        foto={ind.foto}
+                        tamanho="md"
+                        className="shrink-0"
+                      />
+                      <div className="min-w-0">
+                        <p className="text-sm sm:text-base font-extrabold text-slate-950 truncate">
+                          {ind.nome}
+                        </p>
+                        <p className="text-xs font-semibold text-slate-600 tabular-nums">
+                          Cadastrado em {formatarDataExtrato(ind.dataCadastro)}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-900 text-xs font-extrabold">
+                        {ind.status}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           {extratoFiltrado.length === 0 ? (
+            filtroOrigem === 'Indicação' && meusIndicados.length > 0 ? null : (
             <div className="rounded-2xl bg-slate-50 border border-slate-200 p-5 text-center space-y-2">
               <p className="text-base font-bold text-slate-800">
                 Nenhuma movimentação registrada ainda{filtroOrigem !== 'Todas' ? ` em ${filtroOrigem}` : ''}.
@@ -543,6 +590,7 @@ export const SecaoMeuSaldo: React.FC<SecaoMeuSaldoProps> = ({
                 </button>
               )}
             </div>
+            )
           ) : (
             <div className="divide-y divide-slate-200 border border-slate-200 rounded-2xl overflow-hidden">
               {extratoFiltrado.map((mov) => {
