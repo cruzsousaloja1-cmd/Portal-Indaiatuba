@@ -123,21 +123,32 @@ interface FaixaCategoriasHomeProps {
   onSelecionar: (categoria: AcaoCategoriaHome) => void;
 }
 
+const DURACAO_CICLO_CATEGORIAS_MS = 28000;
+
 export const FaixaCategoriasHome: React.FC<FaixaCategoriasHomeProps> = ({
   ativa,
   onSelecionar,
 }) => {
-  const scrollerRef = useRef<HTMLDivElement | null>(null);
-  const interagiuRef = useRef(false);
+  const trackRef = useRef<HTMLDivElement | null>(null);
+  const primeiroBlocoRef = useRef<HTMLDivElement | null>(null);
+  const posRef = useRef(0);
   const arrastandoRef = useRef(false);
+  const eixoHorizontalRef = useRef(false);
   const inicioXRef = useRef(0);
-  const scrollInicialRef = useRef(0);
+  const inicioYRef = useRef(0);
+  const posInicialRef = useRef(0);
   const moveuRef = useRef(false);
 
-  // Desliza uma única vez para a esquerda e volta ao abrir, mostrando que há mais botões
+  const aplicarPosicao = useCallback((valor: number, bloco: number) => {
+    if (!trackRef.current || bloco <= 0) return;
+    let ajustado = valor % bloco;
+    if (ajustado < 0) ajustado += bloco;
+    posRef.current = ajustado;
+    trackRef.current.style.transform = `translate3d(${-ajustado}px, 0, 0)`;
+  }, []);
+
+  // Movimento contínuo, bem devagar e constante (28s por volta completa), sem acelerar nem pular
   useEffect(() => {
-    const el = scrollerRef.current;
-    if (!el) return;
     if (
       typeof window !== 'undefined' &&
       window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
@@ -145,127 +156,132 @@ export const FaixaCategoriasHome: React.FC<FaixaCategoriasHomeProps> = ({
       return;
     }
 
-    let cancelado = false;
     let frameId = 0;
+    let ultimoTempo = performance.now();
 
-    const animarPara = (destino: number, duracaoMs: number, aoTerminar?: () => void) => {
-      const inicio = el.scrollLeft;
-      const dist = destino - inicio;
-      if (Math.abs(dist) < 1) {
-        aoTerminar?.();
-        return;
-      }
-      const t0 = performance.now();
-      const passo = (agora: number) => {
-        if (cancelado || interagiuRef.current) return;
-        const p = Math.min(1, (agora - t0) / duracaoMs);
-        const eased = 1 - Math.pow(1 - p, 3);
-        el.scrollLeft = inicio + dist * eased;
-        if (p < 1) {
-          frameId = window.requestAnimationFrame(passo);
-        } else {
-          aoTerminar?.();
+    const animar = (agora: number) => {
+      const dt = Math.min(100, Math.max(0, agora - ultimoTempo));
+      ultimoTempo = agora;
+      const blocoEl = primeiroBlocoRef.current;
+      if (!arrastandoRef.current && blocoEl && trackRef.current) {
+        const bloco = blocoEl.getBoundingClientRect().width;
+        if (bloco > 0) {
+          const velocidade = bloco / DURACAO_CICLO_CATEGORIAS_MS;
+          aplicarPosicao(posRef.current + dt * velocidade, bloco);
         }
-      };
-      frameId = window.requestAnimationFrame(passo);
+      }
+      frameId = window.requestAnimationFrame(animar);
     };
 
-    const timerInicio = window.setTimeout(() => {
-      if (cancelado || interagiuRef.current) return;
-      const maximo = el.scrollWidth - el.clientWidth;
-      if (maximo <= 8) return;
-      const alvo = Math.min(92, maximo);
-      animarPara(alvo, 650, () => {
-        window.setTimeout(() => {
-          if (cancelado || interagiuRef.current) return;
-          animarPara(0, 650);
-        }, 220);
-      });
-    }, 450);
-
+    frameId = window.requestAnimationFrame(animar);
     return () => {
-      cancelado = true;
-      window.clearTimeout(timerInicio);
       window.cancelAnimationFrame(frameId);
     };
-  }, []);
+  }, [aplicarPosicao]);
+
+  const iniciarArraste = (clientX: number, clientY: number) => {
+    arrastandoRef.current = true;
+    eixoHorizontalRef.current = false;
+    moveuRef.current = false;
+    inicioXRef.current = clientX;
+    inicioYRef.current = clientY;
+    posInicialRef.current = posRef.current;
+  };
+
+  const moverArraste = (clientX: number, clientY: number) => {
+    if (!arrastandoRef.current || !primeiroBlocoRef.current) return;
+    const dx = clientX - inicioXRef.current;
+    const dy = clientY - inicioYRef.current;
+    if (!eixoHorizontalRef.current) {
+      if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
+      if (Math.abs(dy) > Math.abs(dx)) {
+        // Rolagem vertical da página: solta o arraste imediatamente
+        arrastandoRef.current = false;
+        return;
+      }
+      eixoHorizontalRef.current = true;
+    }
+    if (Math.abs(dx) > 5) moveuRef.current = true;
+    const bloco = primeiroBlocoRef.current.getBoundingClientRect().width;
+    aplicarPosicao(posInicialRef.current - dx, bloco);
+  };
+
+  const finalizarArraste = () => {
+    arrastandoRef.current = false;
+    eixoHorizontalRef.current = false;
+  };
+
+  const renderBloco = (copiaIdx: number) => (
+    <div
+      key={`copia-${copiaIdx}`}
+      ref={copiaIdx === 0 ? primeiroBlocoRef : undefined}
+      aria-hidden={copiaIdx > 0 ? true : undefined}
+      className="flex items-start gap-4 sm:gap-6 shrink-0 pr-4 sm:pr-6"
+    >
+      {CATEGORIAS_FAIXA.map((item) => {
+        const Icone = item.icone;
+        const selecionada = ativa === item.id;
+        return (
+          <button
+            key={`${copiaIdx}-${item.id}`}
+            type="button"
+            tabIndex={copiaIdx > 0 ? -1 : undefined}
+            onClick={() => {
+              if (moveuRef.current) {
+                moveuRef.current = false;
+                return;
+              }
+              onSelecionar(item.id);
+            }}
+            className="flex flex-col items-center gap-1.5 shrink-0 min-w-[70px] sm:min-w-[82px] cursor-pointer group focus:outline-none focus-visible:ring-2 focus-visible:ring-white/80 rounded-xl py-0.5"
+          >
+            <span
+              className={`w-[54px] h-[54px] sm:w-[58px] sm:h-[58px] rounded-full bg-gradient-to-br ${item.gradiente} border-[3px] border-white ring-2 ${item.anel} shadow-lg flex items-center justify-center transition-transform duration-200 group-hover:scale-105 group-active:scale-95`}
+            >
+              <Icone className="w-6 h-6 text-white drop-shadow-xs" />
+            </span>
+            <span
+              className={`text-[11px] sm:text-xs leading-tight whitespace-nowrap ${
+                selecionada ? 'font-black text-white' : 'font-semibold text-slate-100/95'
+              }`}
+            >
+              {item.rotulo}
+            </span>
+            <span
+              aria-hidden="true"
+              className={`h-1 rounded-full transition-all duration-200 ${
+                selecionada ? 'w-6 bg-white' : 'w-0 bg-transparent'
+              }`}
+            />
+          </button>
+        );
+      })}
+    </div>
+  );
 
   return (
     <section
       aria-label="Categorias do Portal"
-      className="w-full bg-gradient-to-r from-[#0B234A] via-[#123366] to-[#0B234A] shadow-md rounded-b-3xl"
+      className="w-full bg-gradient-to-r from-[#0B234A] via-[#123366] to-[#0B234A] shadow-md rounded-b-3xl overflow-hidden"
     >
-      <div className="max-w-6xl mx-auto px-2 sm:px-4 py-3">
+      <div
+        className="w-full py-3 overflow-hidden touch-pan-y select-none cursor-grab active:cursor-grabbing"
+        onTouchStart={(e) => iniciarArraste(e.touches[0].clientX, e.touches[0].clientY)}
+        onTouchMove={(e) => moverArraste(e.touches[0].clientX, e.touches[0].clientY)}
+        onTouchEnd={finalizarArraste}
+        onTouchCancel={finalizarArraste}
+        onMouseDown={(e) => iniciarArraste(e.clientX, e.clientY)}
+        onMouseMove={(e) => moverArraste(e.clientX, e.clientY)}
+        onMouseUp={finalizarArraste}
+        onMouseLeave={finalizarArraste}
+      >
         <div
-          ref={scrollerRef}
-          onTouchStart={() => {
-            interagiuRef.current = true;
-          }}
-          onWheel={() => {
-            interagiuRef.current = true;
-          }}
-          onMouseDown={(e) => {
-            const el = scrollerRef.current;
-            if (!el) return;
-            interagiuRef.current = true;
-            arrastandoRef.current = true;
-            moveuRef.current = false;
-            inicioXRef.current = e.pageX;
-            scrollInicialRef.current = el.scrollLeft;
-          }}
-          onMouseMove={(e) => {
-            const el = scrollerRef.current;
-            if (!arrastandoRef.current || !el) return;
-            const delta = e.pageX - inicioXRef.current;
-            if (Math.abs(delta) > 5) moveuRef.current = true;
-            el.scrollLeft = scrollInicialRef.current - delta;
-          }}
-          onMouseUp={() => {
-            arrastandoRef.current = false;
-          }}
-          onMouseLeave={() => {
-            arrastandoRef.current = false;
-          }}
-          className="flex items-start gap-3 sm:gap-5 overflow-x-auto no-scrollbar touch-auto select-none cursor-grab active:cursor-grabbing sm:justify-start lg:justify-between pb-1"
+          ref={trackRef}
+          className="flex w-max will-change-transform"
         >
-          {CATEGORIAS_FAIXA.map((item) => {
-            const Icone = item.icone;
-            const selecionada = ativa === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => {
-                  if (moveuRef.current) {
-                    moveuRef.current = false;
-                    return;
-                  }
-                  interagiuRef.current = true;
-                  onSelecionar(item.id);
-                }}
-                className="flex flex-col items-center gap-1.5 shrink-0 min-w-[68px] sm:min-w-[78px] cursor-pointer group focus:outline-none focus-visible:ring-2 focus-visible:ring-white/80 rounded-xl py-0.5"
-              >
-                <span
-                  className={`w-[54px] h-[54px] sm:w-[58px] sm:h-[58px] rounded-full bg-gradient-to-br ${item.gradiente} border-[3px] border-white ring-2 ${item.anel} shadow-lg flex items-center justify-center transition-transform duration-200 group-hover:scale-105 group-active:scale-95`}
-                >
-                  <Icone className="w-6 h-6 text-white drop-shadow-xs" />
-                </span>
-                <span
-                  className={`text-[11px] sm:text-xs leading-tight whitespace-nowrap ${
-                    selecionada ? 'font-black text-white' : 'font-semibold text-slate-100/95'
-                  }`}
-                >
-                  {item.rotulo}
-                </span>
-                <span
-                  aria-hidden="true"
-                  className={`h-1 rounded-full transition-all duration-200 ${
-                    selecionada ? 'w-6 bg-white' : 'w-0 bg-transparent'
-                  }`}
-                />
-              </button>
-            );
-          })}
+          {renderBloco(0)}
+          {renderBloco(1)}
+          {renderBloco(2)}
         </div>
       </div>
     </section>
