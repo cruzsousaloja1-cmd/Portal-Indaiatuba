@@ -170,7 +170,7 @@ export const DinhoChat: React.FC<DinhoChatProps> = ({
   onIrCupomDoDia,
 }) => {
   const [aberto, setAberto] = useState(false);
-  const [mostrarBalaoPromo, setMostrarBalaoPromo] = useState(true);
+  const [mostrarBalaoDuvida, setMostrarBalaoDuvida] = useState(true);
   const [mostrarPromoNoChat, setMostrarPromoNoChat] = useState(false);
   const [mensagens, setMensagens] = useState<MensagemDinho[]>([
     {
@@ -190,7 +190,7 @@ export const DinhoChat: React.FC<DinhoChatProps> = ({
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      setMostrarBalaoPromo(false);
+      setMostrarBalaoDuvida(false);
     }, 5000);
 
     return () => {
@@ -461,36 +461,20 @@ export const DinhoChat: React.FC<DinhoChatProps> = ({
       )}
 
       <div className="pointer-events-auto flex items-center gap-1">
-        {!aberto && (
+        {!aberto && mostrarBalaoDuvida && (
           <button
             type="button"
             onClick={() => {
-              if (mostrarBalaoPromo) {
-                setMostrarBalaoPromo(false);
-                onIrCupomDoDia();
-              } else {
-                setAberto(true);
-                setMostrarPromoNoChat(true);
-              }
+              setMostrarBalaoDuvida(false);
+              setAberto(true);
+              setMostrarPromoNoChat(true);
             }}
-            className={`relative text-[11px] sm:text-xs font-black px-2 py-1 rounded-xl shadow-md border-2 transition-colors cursor-pointer max-w-[165px] sm:max-w-none text-left ${
-              mostrarBalaoPromo
-                ? 'bg-amber-300 text-slate-950 border-amber-500 hover:bg-amber-400 leading-tight'
-                : 'bg-white text-slate-950 border-emerald-600 hover:bg-emerald-50 whitespace-nowrap'
-            }`}
+            className="relative text-[11px] sm:text-xs font-black px-2.5 py-1.5 rounded-xl shadow-md border-2 bg-white text-slate-950 border-emerald-600 hover:bg-emerald-50 whitespace-nowrap transition-colors cursor-pointer text-left"
           >
-            <span>
-              {mostrarBalaoPromo
-                ? 'Hoje tem 3 promoções perto de você, quer ver?'
-                : 'Tem alguma dúvida?'}
-            </span>
+            <span>Tem alguma dúvida?</span>
             <span
               aria-hidden="true"
-              className={`absolute -right-1.5 top-1/2 -translate-y-1/2 w-2 h-2 border-r-2 border-t-2 rotate-45 ${
-                mostrarBalaoPromo
-                  ? 'bg-amber-300 border-amber-500'
-                  : 'bg-white border-emerald-600'
-              }`}
+              className="absolute -right-1.5 top-1/2 -translate-y-1/2 w-2 h-2 border-r-2 border-t-2 rotate-45 bg-white border-emerald-600"
             />
           </button>
         )}
@@ -498,7 +482,7 @@ export const DinhoChat: React.FC<DinhoChatProps> = ({
         <button
           type="button"
           onClick={() => {
-            setMostrarBalaoPromo(false);
+            setMostrarBalaoDuvida(false);
             setAberto((v) => {
               const proximo = !v;
               if (proximo) setMostrarPromoNoChat(true);

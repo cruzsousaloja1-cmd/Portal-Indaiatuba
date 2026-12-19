@@ -37,6 +37,7 @@ import {
 } from './components/SecoesAtracao';
 import {
   BannerPlanosCarrossel,
+  CarrosselComerciosHome,
   FaixaCategoriasHome,
   SecaoNoticiasHome,
   type AcaoCategoriaHome,
@@ -1652,6 +1653,34 @@ export default function App() {
     );
   }, [dados.publicacoes, buscaPortal]);
 
+  const { empresasDestaque, servicosDestaque } = useMemo(() => {
+    const categoriasServicos = new Set([
+      'Serviços',
+      'Oficinas',
+      'Profissionais Liberais',
+      'Barbearias',
+      'Salões de Beleza',
+    ]);
+    const todos = dados.comercios || [];
+    const empresas = todos.filter((c) => !categoriasServicos.has(c.categoria));
+    const servicos = todos.filter((c) => categoriasServicos.has(c.categoria));
+    return {
+      empresasDestaque: empresas.length > 0 ? empresas : todos,
+      servicosDestaque: servicos.length > 0 ? servicos : todos,
+    };
+  }, [dados.comercios]);
+
+  const categoriaFaixaExibida = useMemo<AcaoCategoriaHome | null>(() => {
+    if (secaoAtiva === 'comercios') return 'empresas';
+    if (secaoAtiva === 'colunistas') return 'especialistas';
+    if (secaoAtiva === 'voz_do_povo') return 'voz_do_povo';
+    if (secaoAtiva === 'acontecendo_agora') return 'noticias';
+    if (secaoAtiva === 'inicio' && categoriaFaixaAtiva !== 'inicio') {
+      return categoriaFaixaAtiva;
+    }
+    return null;
+  }, [secaoAtiva, categoriaFaixaAtiva]);
+
   const rolarParaElemento = useCallback((id: string) => {
     window.setTimeout(() => {
       const el = document.getElementById(id);
@@ -1912,15 +1941,15 @@ export default function App() {
       </header>
 
       {/* CONTEÚDO PRINCIPAL */}
-      <main className="flex-1 w-full bg-slate-100 overflow-visible">
-        {secaoAtiva === 'inicio' && (
-          <div className="w-full pb-24">
-            {/* Faixa azul escura com botões redondos coloridos roláveis */}
-            <FaixaCategoriasHome
-              ativa={categoriaFaixaAtiva}
-              onSelecionar={aoSelecionarCategoriaHome}
-            />
+      <main className="flex-1 w-full bg-slate-100 overflow-visible pb-8">
+        {/* Faixa azul escura com botões redondos coloridos roláveis em TODAS as páginas */}
+        <FaixaCategoriasHome
+          ativa={categoriaFaixaExibida}
+          onSelecionar={aoSelecionarCategoriaHome}
+        />
 
+        {secaoAtiva === 'inicio' && (
+          <div className="w-full">
             <div className="max-w-6xl mx-auto px-3 sm:px-4 pt-4 space-y-6">
               {/* Banner carrossel grande com setas dos lados para Planos Ouro e Rubi */}
               <BannerPlanosCarrossel
@@ -1939,6 +1968,28 @@ export default function App() {
                   setCategoriaFaixaAtiva('noticias');
                 }}
                 onVerTodas={() => abrirSecao('acontecendo_agora')}
+              />
+
+              {/* Empresas em Destaque (carrossel horizontal contínuo suave) */}
+              <CarrosselComerciosHome
+                titulo="Empresas em Destaque"
+                subtitulo="Guia comercial"
+                itens={empresasDestaque}
+                tipo="empresas"
+                velocidadePxSeg={32}
+                onVerComercio={(comercio) => setComercioModal(comercio)}
+                onVerTodos={() => aoSelecionarCategoriaHome('empresas')}
+              />
+
+              {/* Serviços (carrossel horizontal contínuo suave) */}
+              <CarrosselComerciosHome
+                titulo="Serviços"
+                subtitulo="Profissionais de Indaiatuba"
+                itens={servicosDestaque}
+                tipo="servicos"
+                velocidadePxSeg={28}
+                onVerComercio={(comercio) => setComercioModal(comercio)}
+                onVerTodos={() => aoSelecionarCategoriaHome('empresas')}
               />
 
               {/* Cupom do Dia (sem contador público de visitas ou cupons) */}

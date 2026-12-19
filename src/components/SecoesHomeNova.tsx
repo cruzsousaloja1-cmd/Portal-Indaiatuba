@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   Briefcase,
@@ -9,7 +9,6 @@ import {
   Coins,
   Crown,
   Gem,
-  Home,
   MapPin,
   Megaphone,
   Newspaper,
@@ -17,11 +16,13 @@ import {
   Tag,
   Ticket,
   Users,
+  Wrench,
   X,
 } from 'lucide-react';
 import type {
   AtualizacaoTempoRealIA,
   CategoriaTempoRealIA,
+  Comercio,
   PlanoConfigItem,
 } from '../types';
 import imgParque from '../assets/images/indaiatuba_parque_ecologico_1797461757992.jpg';
@@ -44,7 +45,7 @@ export type AcaoCategoriaHome =
   | 'voz_do_povo';
 
 interface CategoriaItem {
-  id: AcaoCategoriaHome;
+  id: Exclude<AcaoCategoriaHome, 'inicio'>;
   rotulo: string;
   icone: React.ComponentType<{ className?: string }>;
   gradiente: string;
@@ -52,13 +53,6 @@ interface CategoriaItem {
 }
 
 const CATEGORIAS_FAIXA: CategoriaItem[] = [
-  {
-    id: 'inicio',
-    rotulo: 'Início',
-    icone: Home,
-    gradiente: 'from-rose-500 via-pink-600 to-rose-700',
-    anel: 'ring-rose-300/70',
-  },
   {
     id: 'empresas',
     rotulo: 'Empresas',
@@ -125,7 +119,7 @@ const CATEGORIAS_FAIXA: CategoriaItem[] = [
 ];
 
 interface FaixaCategoriasHomeProps {
-  ativa: AcaoCategoriaHome;
+  ativa: AcaoCategoriaHome | null;
   onSelecionar: (categoria: AcaoCategoriaHome) => void;
 }
 
@@ -133,13 +127,107 @@ export const FaixaCategoriasHome: React.FC<FaixaCategoriasHomeProps> = ({
   ativa,
   onSelecionar,
 }) => {
+  const scrollerRef = useRef<HTMLDivElement | null>(null);
+  const interagiuRef = useRef(false);
+  const arrastandoRef = useRef(false);
+  const inicioXRef = useRef(0);
+  const scrollInicialRef = useRef(0);
+  const moveuRef = useRef(false);
+
+  // Desliza uma única vez para a esquerda e volta ao abrir, mostrando que há mais botões
+  useEffect(() => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    if (
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    ) {
+      return;
+    }
+
+    let cancelado = false;
+    let frameId = 0;
+
+    const animarPara = (destino: number, duracaoMs: number, aoTerminar?: () => void) => {
+      const inicio = el.scrollLeft;
+      const dist = destino - inicio;
+      if (Math.abs(dist) < 1) {
+        aoTerminar?.();
+        return;
+      }
+      const t0 = performance.now();
+      const passo = (agora: number) => {
+        if (cancelado || interagiuRef.current) return;
+        const p = Math.min(1, (agora - t0) / duracaoMs);
+        const eased = 1 - Math.pow(1 - p, 3);
+        el.scrollLeft = inicio + dist * eased;
+        if (p < 1) {
+          frameId = window.requestAnimationFrame(passo);
+        } else {
+          aoTerminar?.();
+        }
+      };
+      frameId = window.requestAnimationFrame(passo);
+    };
+
+    const timerInicio = window.setTimeout(() => {
+      if (cancelado || interagiuRef.current) return;
+      const maximo = el.scrollWidth - el.clientWidth;
+      if (maximo <= 8) return;
+      const alvo = Math.min(92, maximo);
+      animarPara(alvo, 650, () => {
+        window.setTimeout(() => {
+          if (cancelado || interagiuRef.current) return;
+          animarPara(0, 650);
+        }, 220);
+      });
+    }, 450);
+
+    return () => {
+      cancelado = true;
+      window.clearTimeout(timerInicio);
+      window.cancelAnimationFrame(frameId);
+    };
+  }, []);
+
   return (
     <section
       aria-label="Categorias do Portal"
-      className="w-full bg-gradient-to-r from-[#0B234A] via-[#123366] to-[#0B234A] shadow-md rounded-b-3xl sm:rounded-b-3xl"
+      className="w-full bg-gradient-to-r from-[#0B234A] via-[#123366] to-[#0B234A] shadow-md rounded-b-3xl"
     >
-      <div className="max-w-6xl mx-auto px-2 sm:px-4 py-3.5">
-        <div className="flex items-start gap-3 sm:gap-5 overflow-x-auto no-scrollbar snap-x touch-auto sm:justify-start lg:justify-between pb-1">
+      <div className="max-w-6xl mx-auto px-2 sm:px-4 py-3">
+        <div
+          ref={scrollerRef}
+          onTouchStart={() => {
+            interagiuRef.current = true;
+          }}
+          onWheel={() => {
+            interagiuRef.current = true;
+          }}
+          onMouseDown={(e) => {
+            const el = scrollerRef.current;
+            if (!el) return;
+            interagiuRef.current = true;
+            arrastandoRef.current = true;
+            moveuRef.current = false;
+            inicioXRef.current = e.pageX;
+            scrollInicialRef.current = el.scrollLeft;
+          }}
+          onMouseMove={(e) => {
+            const el = scrollerRef.current;
+            if (!arrastandoRef.current || !el) return;
+            const delta = e.pageX - inicioXRef.current;
+            if (Math.abs(delta) > 5) moveuRef.current = true;
+            el.scrollLeft = scrollInicialRef.current - delta;
+          }}
+          onMouseUp={() => {
+            arrastandoRef.current = false;
+          }}
+          onMouseLeave={() => {
+            arrastandoRef.current = false;
+          }}
+          className="flex items-start gap-3 sm:gap-5 overflow-x-auto no-scrollbar touch-auto select-none cursor-grab active:cursor-grabbing sm:justify-start lg:justify-between pb-1"
+        >
           {CATEGORIAS_FAIXA.map((item) => {
             const Icone = item.icone;
             const selecionada = ativa === item.id;
@@ -147,8 +235,15 @@ export const FaixaCategoriasHome: React.FC<FaixaCategoriasHomeProps> = ({
               <button
                 key={item.id}
                 type="button"
-                onClick={() => onSelecionar(item.id)}
-                className="flex flex-col items-center gap-1.5 shrink-0 min-w-[66px] sm:min-w-[76px] snap-start cursor-pointer group focus:outline-none focus-visible:ring-2 focus-visible:ring-white/80 rounded-xl py-0.5"
+                onClick={() => {
+                  if (moveuRef.current) {
+                    moveuRef.current = false;
+                    return;
+                  }
+                  interagiuRef.current = true;
+                  onSelecionar(item.id);
+                }}
+                className="flex flex-col items-center gap-1.5 shrink-0 min-w-[68px] sm:min-w-[78px] cursor-pointer group focus:outline-none focus-visible:ring-2 focus-visible:ring-white/80 rounded-xl py-0.5"
               >
                 <span
                   className={`w-[54px] h-[54px] sm:w-[58px] sm:h-[58px] rounded-full bg-gradient-to-br ${item.gradiente} border-[3px] border-white ring-2 ${item.anel} shadow-lg flex items-center justify-center transition-transform duration-200 group-hover:scale-105 group-active:scale-95`}
@@ -270,95 +365,144 @@ export const BannerPlanosCarrossel: React.FC<BannerPlanosCarrosselProps> = ({
   }, [ouro, rubi, onVerPlanos, onQueroMonetizar]);
 
   const [indice, setIndice] = useState(0);
-  const [pausado, setPausado] = useState(false);
+  const pausadoAteRef = useRef(0);
+  const touchXRef = useRef<number | null>(null);
+  const touchYRef = useRef<number | null>(null);
 
   const indiceSeguro = indice % slides.length;
   const slideAtual = slides[indiceSeguro];
 
-  useEffect(() => {
-    if (slides.length <= 1 || pausado) return;
-    const timer = window.setInterval(() => {
-      setIndice((prev) => (prev + 1) % slides.length);
-    }, 6500);
-    return () => window.clearInterval(timer);
-  }, [slides.length, pausado]);
+  const pausarPor10Segundos = useCallback(() => {
+    pausadoAteRef.current = Date.now() + 10000;
+  }, []);
 
-  const anterior = () => setIndice((prev) => (prev - 1 + slides.length) % slides.length);
-  const proximo = () => setIndice((prev) => (prev + 1) % slides.length);
+  // Troca de slide automaticamente a cada 5 segundos (pausando por 10s após interação)
+  useEffect(() => {
+    if (slides.length <= 1) return;
+    const timer = window.setInterval(() => {
+      if (Date.now() < pausadoAteRef.current) return;
+      setIndice((prev) => (prev + 1) % slides.length);
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [slides.length]);
+
+  const anterior = () => {
+    pausarPor10Segundos();
+    setIndice((prev) => (prev - 1 + slides.length) % slides.length);
+  };
+
+  const proximo = () => {
+    pausarPor10Segundos();
+    setIndice((prev) => (prev + 1) % slides.length);
+  };
+
+  const aoIniciarToque = (e: React.TouchEvent) => {
+    pausarPor10Segundos();
+    const t = e.touches[0];
+    touchXRef.current = t.clientX;
+    touchYRef.current = t.clientY;
+  };
+
+  const aoFinalizarToque = (e: React.TouchEvent) => {
+    pausarPor10Segundos();
+    if (touchXRef.current === null || touchYRef.current === null) return;
+    const t = e.changedTouches[0];
+    const dx = t.clientX - touchXRef.current;
+    const dy = t.clientY - touchYRef.current;
+    touchXRef.current = null;
+    touchYRef.current = null;
+    if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+      if (dx < 0) {
+        setIndice((prev) => (prev + 1) % slides.length);
+      } else {
+        setIndice((prev) => (prev - 1 + slides.length) % slides.length);
+      }
+    }
+  };
 
   return (
     <section
       aria-label="Destaques dos planos Ouro e Rubi"
-      className="relative w-full"
-      onMouseEnter={() => setPausado(true)}
-      onMouseLeave={() => setPausado(false)}
+      className="w-full"
     >
       <div
-        className={`relative overflow-hidden rounded-2xl bg-gradient-to-r ${slideAtual.fundo} border ${slideAtual.borda} shadow-lg min-h-[176px] sm:min-h-[205px] px-11 sm:px-16 py-5 sm:py-6 flex items-center justify-between gap-4 text-white`}
+        onTouchStart={aoIniciarToque}
+        onTouchEnd={aoFinalizarToque}
+        onMouseDown={pausarPor10Segundos}
+        className={`overflow-hidden rounded-2xl bg-gradient-to-r ${slideAtual.fundo} border ${slideAtual.borda} shadow-lg min-h-[184px] sm:min-h-[210px] px-2 sm:px-4 py-5 flex items-center gap-2 sm:gap-4 text-white touch-auto transition-colors duration-300`}
       >
-        <div className="min-w-0 flex-1 space-y-1.5 sm:space-y-2">
-          <p className="text-[11px] sm:text-xs font-bold text-amber-200 tracking-wide">
-            {slideAtual.selo}
-          </p>
-          <h2 className="text-xl sm:text-3xl font-black tracking-tight leading-tight">
-            {slideAtual.titulo}{' '}
-            <span className="inline-block bg-amber-400 text-slate-950 px-2 py-0.5 rounded-md mt-0.5 sm:mt-0">
-              {slideAtual.destaque}
-            </span>
-          </h2>
-          <p className="text-xs sm:text-sm text-slate-100/95 max-w-xl leading-snug">
-            {slideAtual.subtitulo}
-          </p>
-          <div className="pt-1 flex flex-wrap items-center gap-2.5 sm:gap-3">
-            <button
-              type="button"
-              onClick={slideAtual.aoClicar}
-              className="min-h-[40px] px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs sm:text-sm font-black shadow-sm cursor-pointer transition-colors whitespace-nowrap"
-            >
-              {slideAtual.cta}
-            </button>
-            <span className="text-xs sm:text-sm font-extrabold text-amber-300 tabular-nums">
-              {slideAtual.precoLinha}
-            </span>
-          </div>
-        </div>
-
-        <div className="hidden sm:flex w-28 h-28 md:w-32 md:h-32 rounded-2xl bg-white/10 border border-white/25 items-center justify-center shrink-0">
-          {slideAtual.icone === 'ouro' && <Crown className="w-14 h-14 text-amber-300" />}
-          {slideAtual.icone === 'rubi' && <Gem className="w-14 h-14 text-rose-300" />}
-          {slideAtual.icone === 'monetizar' && <Coins className="w-14 h-14 text-amber-300" />}
-        </div>
-
-        {/* Seta Esquerda */}
+        {/* Seta Esquerda em coluna própria (nunca fica por cima do texto) */}
         <button
           type="button"
           onClick={anterior}
           aria-label="Banner anterior"
-          className="absolute left-2 sm:left-3 top-1/2 -translate-y-1/2 w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white hover:bg-slate-100 text-[#0F2D5C] border border-amber-400/70 shadow-md flex items-center justify-center cursor-pointer transition-transform active:scale-95"
+          className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white hover:bg-slate-100 text-[#0F2D5C] border border-amber-400/70 shadow-md flex items-center justify-center cursor-pointer shrink-0 transition-transform active:scale-95"
         >
           <ChevronLeft className="w-5 h-5" />
         </button>
 
-        {/* Seta Direita */}
+        {/* Área central do texto e ícone */}
+        <div className="min-w-0 flex-1 flex items-center justify-between gap-4">
+          <div className="min-w-0 flex-1 space-y-1.5 sm:space-y-2">
+            <p className="text-[11px] sm:text-xs font-bold text-amber-200 tracking-wide">
+              {slideAtual.selo}
+            </p>
+            <h2 className="text-lg sm:text-3xl font-black tracking-tight leading-tight">
+              {slideAtual.titulo}{' '}
+              <span className="inline-block bg-amber-400 text-slate-950 px-2 py-0.5 rounded-md mt-0.5 sm:mt-0">
+                {slideAtual.destaque}
+              </span>
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-100/95 max-w-xl leading-snug">
+              {slideAtual.subtitulo}
+            </p>
+            <div className="pt-1 flex flex-wrap items-center gap-2 sm:gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  pausarPor10Segundos();
+                  slideAtual.aoClicar();
+                }}
+                className="min-h-[40px] px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs sm:text-sm font-black shadow-sm cursor-pointer transition-colors whitespace-nowrap"
+              >
+                {slideAtual.cta}
+              </button>
+              <span className="text-xs sm:text-sm font-extrabold text-amber-300 tabular-nums">
+                {slideAtual.precoLinha}
+              </span>
+            </div>
+          </div>
+
+          <div className="hidden sm:flex w-28 h-28 md:w-32 md:h-32 rounded-2xl bg-white/10 border border-white/25 items-center justify-center shrink-0">
+            {slideAtual.icone === 'ouro' && <Crown className="w-14 h-14 text-amber-300" />}
+            {slideAtual.icone === 'rubi' && <Gem className="w-14 h-14 text-rose-300" />}
+            {slideAtual.icone === 'monetizar' && <Coins className="w-14 h-14 text-amber-300" />}
+          </div>
+        </div>
+
+        {/* Seta Direita em coluna própria (nunca fica por cima do texto) */}
         <button
           type="button"
           onClick={proximo}
           aria-label="Próximo banner"
-          className="absolute right-2 sm:right-3 top-1/2 -translate-y-1/2 w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white hover:bg-slate-100 text-[#0F2D5C] border border-amber-400/70 shadow-md flex items-center justify-center cursor-pointer transition-transform active:scale-95"
+          className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white hover:bg-slate-100 text-[#0F2D5C] border border-amber-400/70 shadow-md flex items-center justify-center cursor-pointer shrink-0 transition-transform active:scale-95"
         >
           <ChevronRight className="w-5 h-5" />
         </button>
       </div>
 
-      {/* Indicadores */}
-      <div className="flex items-center justify-center gap-1.5 mt-2">
+      {/* Pontinhos indicadores acompanhando o slide */}
+      <div className="flex items-center justify-center gap-1.5 mt-2.5">
         {slides.map((s, idx) => (
           <button
             key={s.id}
             type="button"
             aria-label={`Ir para slide ${idx + 1}: ${s.destaque}`}
-            onClick={() => setIndice(idx)}
-            className={`h-1.5 rounded-full transition-all cursor-pointer ${
+            onClick={() => {
+              pausarPor10Segundos();
+              setIndice(idx);
+            }}
+            className={`h-2 rounded-full transition-all duration-200 cursor-pointer ${
               idx === indiceSeguro ? 'w-6 bg-[#123366]' : 'w-2 bg-slate-300 hover:bg-slate-400'
             }`}
           />
@@ -476,7 +620,6 @@ export const SecaoNoticiasHome: React.FC<SecaoNoticiasHomeProps> = ({
 }) => {
   const [noticiaAberta, setNoticiaAberta] = useState<AtualizacaoTempoRealIA | null>(null);
   const [errosFoto, setErrosFoto] = useState<Record<string, boolean>>({});
-  const secaoRef = useRef<HTMLElement | null>(null);
 
   const filtradas = useMemo(() => {
     const termo = filtroTexto.trim().toLowerCase();
@@ -498,10 +641,9 @@ export const SecaoNoticiasHome: React.FC<SecaoNoticiasHomeProps> = ({
 
   return (
     <section
-      ref={secaoRef}
       id="secao-noticias-home"
       aria-label="Notícias de Indaiatuba"
-      className="w-full space-y-3.5 scroll-mt-20"
+      className="w-full space-y-3.5 scroll-mt-24"
     >
       <div className="flex items-end justify-between gap-3">
         <div className="min-w-0">
@@ -563,9 +705,10 @@ export const SecaoNoticiasHome: React.FC<SecaoNoticiasHomeProps> = ({
               imgLanche,
               imgBarbearia,
             ];
-            const fotoSrc = idx === 0 || item.categoria !== 'Comércios'
-              ? estilo.foto
-              : fotosAlternadas[idx % fotosAlternadas.length];
+            const fotoSrc =
+              idx === 0 || item.categoria !== 'Comércios'
+                ? estilo.foto
+                : fotosAlternadas[idx % fotosAlternadas.length];
             const falhou = Boolean(errosFoto[item.id]);
 
             return (
@@ -684,6 +827,262 @@ export const SecaoNoticiasHome: React.FC<SecaoNoticiasHomeProps> = ({
           </div>
         </div>
       )}
+    </section>
+  );
+};
+
+interface CarrosselComerciosHomeProps {
+  titulo: string;
+  subtitulo: string;
+  itens: Comercio[];
+  tipo: 'empresas' | 'servicos';
+  velocidadePxSeg?: number;
+  onVerComercio: (comercio: Comercio) => void;
+  onVerTodos: () => void;
+}
+
+export const CarrosselComerciosHome: React.FC<CarrosselComerciosHomeProps> = ({
+  titulo,
+  subtitulo,
+  itens,
+  tipo,
+  velocidadePxSeg = 34,
+  onVerComercio,
+  onVerTodos,
+}) => {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const posRef = useRef(0);
+  const pausadoAteRef = useRef(0);
+  const interagindoRef = useRef(false);
+  const arrastandoMouseRef = useRef(false);
+  const inicioXRef = useRef(0);
+  const scrollInicialRef = useRef(0);
+  const moveuRef = useRef(false);
+  const [errosFoto, setErrosFoto] = useState<Record<string, boolean>>({});
+
+  const itensLoop = useMemo(() => {
+    if (itens.length === 0) return [];
+    const base = itens.length === 1 ? [itens[0], itens[0]] : itens;
+    return [...base, ...base, ...base];
+  }, [itens]);
+
+  const pausarAteSoltar = useCallback(() => {
+    interagindoRef.current = true;
+    pausadoAteRef.current = Date.now() + 5000;
+  }, []);
+
+  const liberarComEspera = useCallback(() => {
+    interagindoRef.current = false;
+    pausadoAteRef.current = Date.now() + 5000;
+    if (containerRef.current) {
+      posRef.current = containerRef.current.scrollLeft;
+    }
+  }, []);
+
+  // Movimento contínuo suave para a esquerda sem pulo ao voltar ao início
+  useEffect(() => {
+    if (itensLoop.length === 0) return;
+    if (
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    ) {
+      return;
+    }
+
+    let frameId = 0;
+    let ultimoTempo = performance.now();
+    let rolandoPagina = false;
+    let timerRolagem = 0;
+
+    const aoRolarPagina = () => {
+      rolandoPagina = true;
+      window.clearTimeout(timerRolagem);
+      timerRolagem = window.setTimeout(() => {
+        rolandoPagina = false;
+      }, 200);
+    };
+
+    window.addEventListener('scroll', aoRolarPagina, { passive: true });
+
+    const animar = (agora: number) => {
+      const dt = Math.min(64, agora - ultimoTempo);
+      ultimoTempo = agora;
+      const el = containerRef.current;
+      const podeMover =
+        el &&
+        !interagindoRef.current &&
+        !arrastandoMouseRef.current &&
+        !rolandoPagina &&
+        Date.now() >= pausadoAteRef.current;
+
+      if (podeMover && el) {
+        const bloco = el.scrollWidth / 3;
+        if (bloco > 0) {
+          if (Math.abs(el.scrollLeft - posRef.current) > 3) {
+            posRef.current = el.scrollLeft;
+          }
+          posRef.current += (dt * velocidadePxSeg) / 1000;
+          if (posRef.current >= bloco) {
+            posRef.current -= bloco;
+          }
+          el.scrollLeft = posRef.current;
+        }
+      }
+      frameId = window.requestAnimationFrame(animar);
+    };
+
+    frameId = window.requestAnimationFrame(animar);
+    return () => {
+      window.cancelAnimationFrame(frameId);
+      window.removeEventListener('scroll', aoRolarPagina);
+      window.clearTimeout(timerRolagem);
+    };
+  }, [itensLoop.length, velocidadePxSeg]);
+
+  if (itensLoop.length === 0) return null;
+
+  const isServico = tipo === 'servicos';
+
+  return (
+    <section
+      aria-label={titulo}
+      className="w-full space-y-3"
+    >
+      <div className="flex items-end justify-between gap-3">
+        <div className="min-w-0">
+          <p
+            className={`text-[11px] font-extrabold tracking-widest uppercase ${
+              isServico ? 'text-[#123366]' : 'text-emerald-700'
+            }`}
+          >
+            {subtitulo}
+          </p>
+          <h2 className="text-xl sm:text-2xl font-black text-slate-950 tracking-tight leading-tight">
+            {titulo}
+          </h2>
+        </div>
+
+        <button
+          type="button"
+          onClick={onVerTodos}
+          className="text-sm font-extrabold text-[#1A386B] hover:text-[#0F254A] inline-flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap py-1"
+        >
+          <span>Ver todos</span>
+          <ArrowRight className="w-4 h-4 shrink-0" />
+        </button>
+      </div>
+
+      <div
+        ref={containerRef}
+        onTouchStart={() => {
+          pausarAteSoltar();
+          if (containerRef.current) posRef.current = containerRef.current.scrollLeft;
+        }}
+        onTouchEnd={liberarComEspera}
+        onTouchCancel={liberarComEspera}
+        onMouseEnter={pausarAteSoltar}
+        onMouseLeave={() => {
+          arrastandoMouseRef.current = false;
+          liberarComEspera();
+        }}
+        onMouseDown={(e) => {
+          const el = containerRef.current;
+          if (!el) return;
+          pausarAteSoltar();
+          arrastandoMouseRef.current = true;
+          moveuRef.current = false;
+          inicioXRef.current = e.pageX;
+          scrollInicialRef.current = el.scrollLeft;
+        }}
+        onMouseMove={(e) => {
+          const el = containerRef.current;
+          if (!arrastandoMouseRef.current || !el) return;
+          const delta = e.pageX - inicioXRef.current;
+          if (Math.abs(delta) > 5) moveuRef.current = true;
+          el.scrollLeft = scrollInicialRef.current - delta;
+          posRef.current = el.scrollLeft;
+        }}
+        onMouseUp={() => {
+          arrastandoMouseRef.current = false;
+          liberarComEspera();
+        }}
+        className="flex items-stretch gap-3 overflow-x-auto no-scrollbar touch-auto select-none cursor-grab active:cursor-grabbing -mx-3 px-3 sm:mx-0 sm:px-0 pb-1"
+      >
+        {itensLoop.map((item, idx) => {
+          const chaveErro = `${tipo}-${item.id}`;
+          const temFoto = Boolean(item.foto) && !errosFoto[chaveErro];
+
+          return (
+            <article
+              key={`${tipo}-${item.id}-${idx}`}
+              className="w-[74vw] max-w-[290px] sm:w-[270px] shrink-0 rounded-2xl bg-white border border-slate-200/90 shadow-sm overflow-hidden flex flex-col justify-between"
+            >
+              <div className="aspect-[16/10] w-full bg-slate-100 overflow-hidden shrink-0">
+                {temFoto ? (
+                  <img
+                    src={item.foto}
+                    alt={item.nome}
+                    draggable={false}
+                    referrerPolicy="no-referrer"
+                    onError={() =>
+                      setErrosFoto((prev) => ({ ...prev, [chaveErro]: true }))
+                    }
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <div
+                    className={`w-full h-full flex items-center justify-center ${
+                      isServico
+                        ? 'bg-gradient-to-br from-[#123366] to-[#1D4E89] text-amber-200'
+                        : 'bg-gradient-to-br from-emerald-800 to-teal-700 text-amber-200'
+                    }`}
+                  >
+                    {isServico ? (
+                      <Wrench className="w-10 h-10" />
+                    ) : (
+                      <Store className="w-10 h-10" />
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <div className="p-3.5 flex flex-col flex-1 justify-between gap-3">
+                <div className="space-y-0.5 min-w-0">
+                  <p
+                    className={`text-[11px] font-extrabold uppercase tracking-wide truncate ${
+                      isServico ? 'text-[#123366]' : 'text-emerald-700'
+                    }`}
+                  >
+                    {item.categoria}
+                  </p>
+                  <h3 className="text-base font-black text-slate-950 leading-snug truncate">
+                    {item.nome}
+                  </h3>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (moveuRef.current) {
+                      moveuRef.current = false;
+                      return;
+                    }
+                    pausarAteSoltar();
+                    onVerComercio(item);
+                  }}
+                  className={`w-full min-h-[42px] px-4 py-2 rounded-xl text-white text-sm font-black shadow-xs cursor-pointer transition-colors whitespace-nowrap ${
+                    isServico
+                      ? 'bg-[#123366] hover:bg-[#0B234A]'
+                      : 'bg-emerald-700 hover:bg-emerald-800'
+                  }`}
+                >
+                  Ver
+                </button>
+              </div>
+            </article>
+          );
+        })}
+      </div>
     </section>
   );
 };
