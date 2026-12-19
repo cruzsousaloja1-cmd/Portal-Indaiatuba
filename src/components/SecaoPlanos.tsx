@@ -6,12 +6,11 @@ import {
   CreditCard,
   Crown,
   Gem,
-  Phone,
   QrCode,
   Sparkles,
   X,
 } from 'lucide-react';
-import { CATEGORIAS_COMERCIO, formatarWhatsappLink, type PlanoConfigItem } from '../types';
+import { CATEGORIAS_COMERCIO, type PlanoConfigItem } from '../types';
 import { BarraVoltar } from './SecoesInternas';
 
 type PlanoId = 'ouro' | 'rubi';
@@ -511,35 +510,22 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                     <span>Pedido do {pagamentoAberto.plano.nome} registrado com sucesso!</span>
                   </div>
                   <p className="text-sm sm:text-base text-slate-800">
-                    Você já pode criar seu anúncio agora ou falar direto no WhatsApp comercial para ativação imediata.
+                    Você já pode criar seu anúncio agora. A ativação do plano é confirmada pelo ADM do Portal.
                   </p>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div className="flex flex-col gap-2.5">
                     <button
                       type="button"
                       onClick={() => {
                         setPagamentoAberto(null);
                         onIrCriarAnuncio();
                       }}
-                      className="min-h-[46px] px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm sm:text-base font-extrabold cursor-pointer"
+                      className="w-full min-h-[46px] px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm sm:text-base font-extrabold cursor-pointer"
                     >
                       Criar Anúncio Agora
                     </button>
-                    <a
-                      href={formatarWhatsappLink(
-                        '19991234501',
-                        `Olá! Escolhi o ${pagamentoAberto.plano.nome} (${
-                          pagamentoAberto.forma === 'pix'
-                            ? pagamentoAberto.plano.valorPix + ' no Pix'
-                            : pagamentoAberto.plano.parcelado + ' no Cartão'
-                        }) para ${pagNomeComercio}.`
-                      )}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="min-h-[46px] px-4 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 text-sm sm:text-base font-extrabold inline-flex items-center justify-center gap-1.5"
-                    >
-                      <Phone className="w-4 h-4" />
-                      <span>Enviar Comprovante</span>
-                    </a>
+                    <p className="text-xs sm:text-sm font-semibold text-slate-600 text-center">
+                      Pedido registrado para {pagNomeComercio} ({pagamentoAberto.plano.nome}). A aprovação é feita pelo ADM do Portal.
+                    </p>
                   </div>
                 </div>
               ) : (

@@ -56,7 +56,7 @@ interface ResumoAdm {
   planosConfig: PlanoConfigItem[];
   cupomConfig: CupomDoDiaConfig | null;
   cupomResgates: CupomResgate[];
-  sorteioRelampago: SorteioRelampagoEstado;
+  sorteioRelampago: SorteioRelampagoEstado | null;
   fundoMonetizacao?: FundoMonetizacaoConfig;
   rateioPontos?: RateioPontoAdmItem[];
   comentariosBloqueados?: ComentarioBloqueadoAdm[];
@@ -526,7 +526,7 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                   <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-1">
                     <p className="text-sm font-bold text-slate-600">Cupons e Sorteio hoje</p>
                     <p className="text-xl font-black text-slate-950 tabular-nums">
-                      {resumo.cupomResgates.length} cupons · {resumo.sorteioRelampago.totalParticipantes} no sorteio
+                      {resumo.cupomResgates.length} cupons · {resumo.sorteioRelampago?.totalParticipantes || 0} no sorteio
                     </p>
                   </div>
                 </div>
@@ -1349,6 +1349,7 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
 
                   <button
                     type="button"
+                    disabled={!cupomComercioId}
                     onClick={() =>
                       executarPostAdm(
                         '/api/adm/cupom-do-dia',
@@ -1362,10 +1363,30 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                         true
                       )
                     }
-                    className="w-full min-h-[48px] rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-base font-bold cursor-pointer"
+                    className="w-full min-h-[48px] rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-base font-bold cursor-pointer"
                   >
                     Salvar Cupom do Dia
                   </button>
+                  {resumo.cupomConfig && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const res = await fetch('/api/adm/cupom-do-dia', {
+                          method: 'DELETE',
+                          headers: { Authorization: `Bearer ${tokenAdm}` },
+                        });
+                        if (res.ok) {
+                          const data = (await res.json()) as ResumoAdm;
+                          setResumo(data);
+                          setMensagemAcao('Cupom do Dia desativado e ocultado da página inicial.');
+                          await onPortalAtualizado();
+                        }
+                      }}
+                      className="w-full min-h-[42px] rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-sm font-bold cursor-pointer"
+                    >
+                      Desativar Cupom do Dia
+                    </button>
+                  )}
 
                   <div className="pt-3 border-t border-slate-200 space-y-2">
                     <p className="text-sm font-extrabold text-slate-900">
@@ -1460,13 +1481,33 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
 
                   <div className="pt-3 border-t border-slate-200 space-y-2 text-sm">
                     <p className="font-bold text-slate-800 tabular-nums">
-                      Participantes inscritos hoje: {resumo.sorteioRelampago.totalParticipantes}
+                      Participantes inscritos hoje: {resumo.sorteioRelampago?.totalParticipantes || 0}
                     </p>
-                    {resumo.sorteioRelampago.ganhadorCodigo && (
+                    {resumo.sorteioRelampago?.ganhadorCodigo && (
                       <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-950 font-bold">
                         Resultado do sorteio ({resumo.sorteioRelampago.sorteadoEm || 'Hoje'}):{' '}
                         <span className="font-mono">{resumo.sorteioRelampago.ganhadorCodigo}</span>
                       </div>
+                    )}
+                    {resumo.sorteioRelampago && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const res = await fetch('/api/adm/sorteio-relampago', {
+                            method: 'DELETE',
+                            headers: { Authorization: `Bearer ${tokenAdm}` },
+                          });
+                          if (res.ok) {
+                            const data = (await res.json()) as ResumoAdm;
+                            setResumo(data);
+                            setMensagemAcao('Sorteio Relâmpago desativado e ocultado da página inicial.');
+                            await onPortalAtualizado();
+                          }
+                        }}
+                        className="w-full min-h-[42px] rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-sm font-bold cursor-pointer"
+                      >
+                        Desativar Sorteio Relâmpago
+                      </button>
                     )}
                   </div>
                 </div>

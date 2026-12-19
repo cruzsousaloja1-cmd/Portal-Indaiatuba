@@ -166,7 +166,15 @@ export const SecaoComercios: React.FC<{
   onVoltar: () => void;
   onVerAnuncio: (comercio: Comercio) => void;
   onIrCadastro: () => void;
-}> = ({ comercios, categoriaInicial = 'Todas', onVoltar, onVerAnuncio, onIrCadastro }) => {
+  onIrPlanos?: () => void;
+}> = ({
+  comercios,
+  categoriaInicial = 'Todas',
+  onVoltar,
+  onVerAnuncio,
+  onIrCadastro,
+  onIrPlanos,
+}) => {
   const [busca, setBusca] = useState('');
   const [categoria, setCategoria] = useState<string>(categoriaInicial);
 
@@ -234,10 +242,25 @@ export const SecaoComercios: React.FC<{
         </div>
 
         {filtrados.length === 0 ? (
-          <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center">
-            <p className="text-base font-bold text-slate-800">
-              Nenhum comércio encontrado para essa busca.
+          <div className="bg-white border border-dashed border-amber-400 rounded-2xl p-6 sm:p-8 text-center space-y-3">
+            <div className="w-12 h-12 rounded-2xl bg-[#0F2D5C] text-amber-300 flex items-center justify-center mx-auto">
+              <Megaphone className="w-6 h-6" />
+            </div>
+            <h3 className="text-lg sm:text-xl font-black text-slate-950">
+              {comercios.length === 0
+                ? 'Seu comércio aqui - Anuncie no Portal'
+                : 'Nenhum comércio aprovado encontrado para essa busca.'}
+            </h3>
+            <p className="text-sm sm:text-base text-slate-600 max-w-md mx-auto">
+              Conheça os planos Ouro e Rubi para destacar sua empresa para toda Indaiatuba após aprovação no ADM.
             </p>
+            <button
+              type="button"
+              onClick={onIrPlanos || onIrCadastro}
+              className="min-h-[46px] px-5 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 text-sm sm:text-base font-black cursor-pointer"
+            >
+              Ver planos Ouro e Rubi
+            </button>
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

@@ -174,6 +174,17 @@ export default function App() {
   }
 
   const [dados, setDados] = useState<PortalData>(() => {
+    const idsComerciosFake = new Set(['com-1', 'com-2', 'com-3', 'com-4', 'com-5', 'com-6', 'com-7']);
+    const idsPubsFake = new Set([
+      'pub-1',
+      'pub-2',
+      'pub-3',
+      'pub-4',
+      'pub-col-1',
+      'pub-col-2',
+      'pub-voz-1',
+      'pub-voz-2',
+    ]);
     try {
       const salvo = localStorage.getItem(CHAVE_CACHE_PORTAL);
       if (salvo) {
@@ -181,10 +192,11 @@ export default function App() {
         if (Array.isArray(parsed.comercios) && Array.isArray(parsed.publicacoes)) {
           return {
             ...parsed,
-            tempoRealIA:
-              Array.isArray(parsed.tempoRealIA) && parsed.tempoRealIA.length > 0
-                ? parsed.tempoRealIA
-                : DADOS_INICIAIS.tempoRealIA,
+            comercios: parsed.comercios.filter((c) => !idsComerciosFake.has(c.id)),
+            publicacoes: parsed.publicacoes.filter((p) => !idsPubsFake.has(p.id)),
+            tempoReal: [],
+            tempoRealIA: [],
+            servicos: Array.isArray(parsed.servicos) ? parsed.servicos : [],
           };
         }
       }
@@ -300,11 +312,11 @@ export default function App() {
         });
         const normalizado: PortalData = {
           ...remoto,
+          comercios: Array.isArray(remoto.comercios) ? remoto.comercios : [],
           publicacoes: publicacoesOrdenadas,
-          tempoRealIA:
-            Array.isArray(remoto.tempoRealIA) && remoto.tempoRealIA.length > 0
-              ? remoto.tempoRealIA
-              : DADOS_INICIAIS.tempoRealIA,
+          tempoReal: Array.isArray(remoto.tempoReal) ? remoto.tempoReal : [],
+          tempoRealIA: Array.isArray(remoto.tempoRealIA) ? remoto.tempoRealIA : [],
+          servicos: Array.isArray(remoto.servicos) ? remoto.servicos : [],
         };
         setDados(normalizado);
         localStorage.setItem(CHAVE_CACHE_PORTAL, JSON.stringify(normalizado));
@@ -1631,15 +1643,11 @@ export default function App() {
     return (dados.cupomResgates || []).filter((r) => r.data === hoje).length;
   }, [dados.cupomResgates]);
 
-  const sorteioAtual: SorteioRelampagoEstado = useMemo(() => {
-    if (dados.sorteioRelampago) return dados.sorteioRelampago;
-    return {
-      data: dataHojeLocal(),
-      premio: 'Vale-Pizza Família + Refrigerante 2L (Forneria Villa Indaiá)',
-      horario: '21h00',
-      participantesIds: [],
-      totalParticipantes: 0,
-    };
+  const sorteioAtual: SorteioRelampagoEstado | null = useMemo(() => {
+    if (dados.sorteioRelampago && dados.sorteioRelampago.premio?.trim()) {
+      return dados.sorteioRelampago;
+    }
+    return null;
   }, [dados.sorteioRelampago]);
 
   const saldoEstimadoUsuario = useMemo(
@@ -2005,7 +2013,7 @@ export default function App() {
 
               {/* Seção Notícias com botão "Ver todas" e cards em 2 colunas */}
               <SecaoNoticiasHome
-                atualizacoes={dados.tempoRealIA || DADOS_INICIAIS.tempoRealIA}
+                atualizacoes={dados.tempoRealIA || []}
                 filtroTexto={buscaPortal}
                 filtroCategoria={filtroCategoriaNoticia}
                 onLimparFiltroCategoria={() => {
@@ -2013,6 +2021,7 @@ export default function App() {
                   setCategoriaFaixaAtiva('noticias');
                 }}
                 onVerTodas={() => abrirSecao('acontecendo_agora')}
+                onPublicar={() => abrirSecao('cadastro_escolha')}
               />
 
               {/* Empresas em Destaque (carrossel horizontal contínuo suave) */}
@@ -2024,6 +2033,7 @@ export default function App() {
                 velocidadePxSeg={32}
                 onVerComercio={(comercio) => setComercioModal(comercio)}
                 onVerTodos={() => aoSelecionarCategoriaHome('empresas')}
+                onAnunciar={() => abrirSecao('planos')}
               />
 
               {/* Serviços autônomos (carrossel horizontal contínuo suave) */}
@@ -2033,26 +2043,30 @@ export default function App() {
                 onOferecerServico={() => abrirSecao('oferecer_servico')}
               />
 
-              {/* Cupom do Dia (sem contador público de visitas ou cupons) */}
-              <CupomDoDiaCard
-                comercios={dados.comercios}
-                cupomConfig={dados.cupomConfig}
-                visitas={visitas}
-                codigoResgatado={codigoCupomHoje}
-                totalResgatesHoje={totalResgatesCupomHoje}
-                resgatando={resgatandoCupom}
-                onResgatar={resgatarCupomDoDia}
-                onVerComercio={(comercio) => setComercioModal(comercio)}
-              />
+              {/* Cupom do Dia (só aparece se houver cupom real configurado no ADM) */}
+              {dados.cupomConfig?.comercioId && (
+                <CupomDoDiaCard
+                  comercios={dados.comercios}
+                  cupomConfig={dados.cupomConfig}
+                  visitas={visitas}
+                  codigoResgatado={codigoCupomHoje}
+                  totalResgatesHoje={totalResgatesCupomHoje}
+                  resgatando={resgatandoCupom}
+                  onResgatar={resgatarCupomDoDia}
+                  onVerComercio={(comercio) => setComercioModal(comercio)}
+                />
+              )}
 
-              {/* Sorteio Relâmpago (sem contador público de visitas) */}
-              <SorteioRelampagoCard
-                sorteio={sorteioAtual}
-                visitas={visitas}
-                participando={participandoSorteio}
-                enviando={enviandoSorteio}
-                onParticipar={participarSorteioRelampago}
-              />
+              {/* Sorteio Relâmpago (só aparece se houver sorteio real configurado no ADM) */}
+              {sorteioAtual && (
+                <SorteioRelampagoCard
+                  sorteio={sorteioAtual}
+                  visitas={visitas}
+                  participando={participandoSorteio}
+                  enviando={enviandoSorteio}
+                  onParticipar={participarSorteioRelampago}
+                />
+              )}
 
               {/* Feed de Publicações do Portal */}
               <section
@@ -2096,17 +2110,36 @@ export default function App() {
 
                 <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm">
                   {publicacoesFiltradasHome.length === 0 ? (
-                    <div className="p-6 text-center space-y-2">
-                      <p className="text-base font-bold text-slate-900">
-                        Nenhuma publicação encontrada para "{buscaPortal.trim()}".
+                    <div className="p-6 text-center space-y-3">
+                      <p className="text-base font-black text-slate-950">
+                        {buscaPortal.trim()
+                          ? `Nenhuma publicação encontrada para "${buscaPortal.trim()}".`
+                          : 'Publique aqui e ganhe pontos'}
                       </p>
-                      <button
-                        type="button"
-                        onClick={() => setBuscaPortal('')}
-                        className="min-h-[40px] px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-900 text-sm font-bold cursor-pointer"
-                      >
-                        Limpar busca
-                      </button>
+                      <p className="text-sm text-slate-600 max-w-md mx-auto">
+                        {buscaPortal.trim()
+                          ? 'Tente outro termo ou limpe a busca.'
+                          : 'Cadastre-se no Portal para divulgar seu comércio, novidade ou dica real de Indaiatuba e somar pontos.'}
+                      </p>
+                      <div className="flex flex-wrap items-center justify-center gap-2">
+                        {buscaPortal.trim() ? (
+                          <button
+                            type="button"
+                            onClick={() => setBuscaPortal('')}
+                            className="min-h-[42px] px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-900 text-sm font-bold cursor-pointer"
+                          >
+                            Limpar busca
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => abrirSecao('cadastro_escolha')}
+                            className="min-h-[44px] px-5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-black cursor-pointer"
+                          >
+                            Cadastre-se e publique
+                          </button>
+                        )}
+                      </div>
                     </div>
                   ) : (
                     publicacoesFiltradasHome.map((pub) => (
@@ -2144,7 +2177,7 @@ export default function App() {
 
         {secaoAtiva === 'acontecendo_agora' && (
           <SecaoAcontecendoAgora
-            atualizacoes={dados.tempoRealIA || DADOS_INICIAIS.tempoRealIA}
+            atualizacoes={dados.tempoRealIA || []}
             atualizandoAuto={atualizandoAutoIA}
             ultimaSincronizacao={ultimaSincronizacaoIA}
             onVoltar={() => abrirSecao('inicio')}
@@ -2183,6 +2216,7 @@ export default function App() {
             onVoltar={() => abrirSecao('inicio')}
             onVerAnuncio={(comercio) => setComercioModal(comercio)}
             onIrCadastro={() => abrirSecao('cadastro')}
+            onIrPlanos={() => abrirSecao('planos')}
           />
         )}
 

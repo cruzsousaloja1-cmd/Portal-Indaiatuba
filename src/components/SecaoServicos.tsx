@@ -170,6 +170,40 @@ export const CarrosselServicosAutonomos: React.FC<CarrosselServicosAutonomosProp
     [servicos]
   );
 
+  const usandoConvites = ordenados.length === 0;
+
+  const convitesBase = useMemo(
+    () => [
+      {
+        id: 'convite-srv-1',
+        selo: 'Grátis no Básico',
+        titulo: 'Cadastre seu serviço grátis',
+        descricao:
+          'Sem cobrar para entrar e sem porcentagem sobre o serviço. Contato direto no seu WhatsApp.',
+      },
+      {
+        id: 'convite-srv-2',
+        selo: 'Destaque Ouro/Rubi',
+        titulo: 'Cadastre seu serviço grátis',
+        descricao:
+          'Pedreiro, pintor, eletricista, diarista, manicure, mecânico, freteiro e muito mais.',
+      },
+      {
+        id: 'convite-srv-3',
+        selo: 'Indaiatuba',
+        titulo: 'Cadastre seu serviço grátis',
+        descricao:
+          'Após aprovação no ADM, seu cartão aparece aqui, na página Serviços e na busca do topo.',
+      },
+    ],
+    []
+  );
+
+  const convitesLoop = useMemo(
+    () => [...convitesBase, ...convitesBase, ...convitesBase],
+    [convitesBase]
+  );
+
   const itensLoop = useMemo(() => {
     if (ordenados.length <= 1) return ordenados;
     return [...ordenados, ...ordenados, ...ordenados];
@@ -189,7 +223,7 @@ export const CarrosselServicosAutonomos: React.FC<CarrosselServicosAutonomosProp
   }, []);
 
   useEffect(() => {
-    if (ordenados.length <= 1) return;
+    if (!usandoConvites && ordenados.length <= 1) return;
     if (
       typeof window !== 'undefined' &&
       window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
@@ -245,7 +279,7 @@ export const CarrosselServicosAutonomos: React.FC<CarrosselServicosAutonomosProp
       window.removeEventListener('scroll', aoRolarPagina);
       window.clearTimeout(timerRolagem);
     };
-  }, [ordenados.length]);
+  }, [usandoConvites, ordenados.length]);
 
   return (
     <section aria-label="Serviços" className="w-full space-y-3">
@@ -269,69 +303,87 @@ export const CarrosselServicosAutonomos: React.FC<CarrosselServicosAutonomosProp
         </button>
       </div>
 
-      {ordenados.length === 0 ? (
-        <div className="rounded-2xl bg-white border border-slate-200 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
-          <div className="space-y-1">
-            <h3 className="text-base sm:text-lg font-black text-slate-950">
-              Ofereça seu serviço grátis em Indaiatuba
-            </h3>
-            <p className="text-sm text-slate-600">
-              Cadastro gratuito no plano básico e contato direto no seu WhatsApp, sem porcentagem sobre o serviço.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onOferecerServico}
-            className="min-h-[46px] px-4 py-2 rounded-xl bg-[#123366] hover:bg-[#0B234A] text-white text-sm font-black cursor-pointer shrink-0 whitespace-nowrap"
-          >
-            Oferecer meu serviço
-          </button>
-        </div>
-      ) : (
-        <div
-          ref={containerRef}
-          onTouchStart={() => {
-            pausarAteSoltar();
-            if (containerRef.current) posRef.current = containerRef.current.scrollLeft;
-          }}
-          onTouchEnd={liberarComEspera}
-          onTouchCancel={liberarComEspera}
-          onMouseEnter={pausarAteSoltar}
-          onMouseLeave={() => {
-            arrastandoMouseRef.current = false;
-            liberarComEspera();
-          }}
-          onMouseDown={(e) => {
-            const el = containerRef.current;
-            if (!el) return;
-            pausarAteSoltar();
-            arrastandoMouseRef.current = true;
-            inicioXRef.current = e.pageX;
-            scrollInicialRef.current = el.scrollLeft;
-          }}
-          onMouseMove={(e) => {
-            const el = containerRef.current;
-            if (!arrastandoMouseRef.current || !el) return;
-            const delta = e.pageX - inicioXRef.current;
-            el.scrollLeft = scrollInicialRef.current - delta;
-            posRef.current = el.scrollLeft;
-          }}
-          onMouseUp={() => {
-            arrastandoMouseRef.current = false;
-            liberarComEspera();
-          }}
-          className="flex items-stretch gap-3 overflow-x-auto no-scrollbar touch-auto select-none cursor-grab active:cursor-grabbing -mx-3 px-3 sm:mx-0 sm:px-0 pb-1"
-        >
-          {itensLoop.map((servico, idx) => (
-            <CardServicoPublico
-              key={`srv-home-${servico.id}-${idx}`}
-              servico={servico}
-              compacto
-              className="w-[74vw] max-w-[290px] sm:w-[270px] shrink-0"
-            />
-          ))}
-        </div>
-      )}
+      <div
+        ref={containerRef}
+        onTouchStart={() => {
+          pausarAteSoltar();
+          if (containerRef.current) posRef.current = containerRef.current.scrollLeft;
+        }}
+        onTouchEnd={liberarComEspera}
+        onTouchCancel={liberarComEspera}
+        onMouseEnter={pausarAteSoltar}
+        onMouseLeave={() => {
+          arrastandoMouseRef.current = false;
+          liberarComEspera();
+        }}
+        onMouseDown={(e) => {
+          const el = containerRef.current;
+          if (!el) return;
+          pausarAteSoltar();
+          arrastandoMouseRef.current = true;
+          inicioXRef.current = e.pageX;
+          scrollInicialRef.current = el.scrollLeft;
+        }}
+        onMouseMove={(e) => {
+          const el = containerRef.current;
+          if (!arrastandoMouseRef.current || !el) return;
+          const delta = e.pageX - inicioXRef.current;
+          el.scrollLeft = scrollInicialRef.current - delta;
+          posRef.current = el.scrollLeft;
+        }}
+        onMouseUp={() => {
+          arrastandoMouseRef.current = false;
+          liberarComEspera();
+        }}
+        className="flex items-stretch gap-3 overflow-x-auto no-scrollbar touch-auto select-none cursor-grab active:cursor-grabbing -mx-3 px-3 sm:mx-0 sm:px-0 pb-1"
+      >
+        {usandoConvites
+          ? convitesLoop.map((convite, idx) => (
+              <article
+                key={`${convite.id}-${idx}`}
+                className="w-[74vw] max-w-[290px] sm:w-[270px] shrink-0 rounded-2xl bg-white border border-dashed border-[#123366]/45 shadow-sm overflow-hidden flex flex-col justify-between"
+              >
+                <div className="aspect-[16/10] w-full bg-gradient-to-br from-[#123366] via-[#1C4989] to-sky-700 flex flex-col items-center justify-center gap-2 text-amber-200 px-4 text-center shrink-0">
+                  <div className="w-11 h-11 rounded-2xl bg-white/15 flex items-center justify-center">
+                    <Wrench className="w-6 h-6 text-amber-200" />
+                  </div>
+                  <span className="text-[11px] font-black uppercase tracking-wider text-white/95">
+                    {convite.selo}
+                  </span>
+                </div>
+
+                <div className="p-3.5 flex flex-col flex-1 justify-between gap-3">
+                  <div className="space-y-1 min-w-0">
+                    <h3 className="text-base font-black text-slate-950 leading-snug">
+                      {convite.titulo}
+                    </h3>
+                    <p className="text-xs font-medium text-slate-600 leading-relaxed line-clamp-2">
+                      {convite.descricao}
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      pausarAteSoltar();
+                      onOferecerServico();
+                    }}
+                    className="w-full min-h-[42px] px-4 py-2 rounded-xl bg-[#123366] hover:bg-[#0B234A] text-white text-sm font-black shadow-xs cursor-pointer transition-colors whitespace-nowrap"
+                  >
+                    Oferecer meu serviço
+                  </button>
+                </div>
+              </article>
+            ))
+          : itensLoop.map((servico, idx) => (
+              <CardServicoPublico
+                key={`srv-home-${servico.id}-${idx}`}
+                servico={servico}
+                compacto
+                className="w-[74vw] max-w-[290px] sm:w-[270px] shrink-0"
+              />
+            ))}
+      </div>
     </section>
   );
 };

@@ -24,12 +24,6 @@ import type {
   Comercio,
   PlanoConfigItem,
 } from '../types';
-import imgParque from '../assets/images/indaiatuba_parque_ecologico_1797461757992.jpg';
-import imgPizzaria from '../assets/images/comercio_pizzaria_artesanal_1797461758150.jpg';
-import imgLanche from '../assets/images/comercio_hamburgueria_lanche_1797461758779.jpg';
-import imgBarbearia from '../assets/images/comercio_barbearia_moderna_1797461758877.jpg';
-import imgSalao from '../assets/images/comercio_salao_beleza_1797461759018.jpg';
-import imgColunista from '../assets/images/colunista_profissional_liberal_1797461759341.jpg';
 
 export type AcaoCategoriaHome =
   | 'inicio'
@@ -531,7 +525,7 @@ interface EstiloNoticia {
   texto: string;
   ponto: string;
   topo: string;
-  foto: string;
+  gradiente: string;
 }
 
 const ESTILO_NOTICIA_CATEGORIA: Record<CategoriaTempoRealIA, EstiloNoticia> = {
@@ -539,61 +533,61 @@ const ESTILO_NOTICIA_CATEGORIA: Record<CategoriaTempoRealIA, EstiloNoticia> = {
     texto: 'text-emerald-700',
     ponto: 'bg-emerald-600',
     topo: 'bg-emerald-500',
-    foto: imgPizzaria,
+    gradiente: 'from-emerald-800 to-teal-700',
   },
   Promoções: {
     texto: 'text-amber-700',
     ponto: 'bg-amber-600',
     topo: 'bg-amber-500',
-    foto: imgLanche,
+    gradiente: 'from-amber-600 to-orange-600',
   },
   Trânsito: {
     texto: 'text-rose-700',
     ponto: 'bg-rose-600',
     topo: 'bg-rose-500',
-    foto: imgParque,
+    gradiente: 'from-rose-700 to-red-700',
   },
   Clima: {
     texto: 'text-violet-700',
     ponto: 'bg-violet-600',
     topo: 'bg-violet-500',
-    foto: imgParque,
+    gradiente: 'from-violet-700 to-indigo-700',
   },
   Eventos: {
     texto: 'text-orange-700',
     ponto: 'bg-orange-600',
     topo: 'bg-orange-500',
-    foto: imgParque,
+    gradiente: 'from-orange-600 to-amber-600',
   },
   Vagas: {
     texto: 'text-blue-700',
     ponto: 'bg-blue-600',
     topo: 'bg-blue-500',
-    foto: imgColunista,
+    gradiente: 'from-blue-800 to-indigo-800',
   },
   Saúde: {
     texto: 'text-teal-700',
     ponto: 'bg-teal-600',
     topo: 'bg-teal-500',
-    foto: imgSalao,
+    gradiente: 'from-teal-700 to-emerald-700',
   },
   Segurança: {
     texto: 'text-slate-700',
     ponto: 'bg-slate-600',
     topo: 'bg-slate-500',
-    foto: imgParque,
+    gradiente: 'from-slate-800 to-slate-700',
   },
   Esportes: {
     texto: 'text-red-700',
     ponto: 'bg-red-600',
     topo: 'bg-red-500',
-    foto: imgBarbearia,
+    gradiente: 'from-red-700 to-rose-700',
   },
   'Voz do Povo': {
     texto: 'text-amber-700',
     ponto: 'bg-amber-600',
     topo: 'bg-amber-500',
-    foto: imgParque,
+    gradiente: 'from-amber-700 to-yellow-600',
   },
 };
 
@@ -624,6 +618,7 @@ interface SecaoNoticiasHomeProps {
   filtroCategoria: CategoriaTempoRealIA | null;
   onLimparFiltroCategoria: () => void;
   onVerTodas: () => void;
+  onPublicar?: () => void;
 }
 
 export const SecaoNoticiasHome: React.FC<SecaoNoticiasHomeProps> = ({
@@ -632,9 +627,9 @@ export const SecaoNoticiasHome: React.FC<SecaoNoticiasHomeProps> = ({
   filtroCategoria,
   onLimparFiltroCategoria,
   onVerTodas,
+  onPublicar,
 }) => {
   const [noticiaAberta, setNoticiaAberta] = useState<AtualizacaoTempoRealIA | null>(null);
-  const [errosFoto, setErrosFoto] = useState<Record<string, boolean>>({});
 
   const filtradas = useMemo(() => {
     const termo = filtroTexto.trim().toLowerCase();
@@ -693,38 +688,68 @@ export const SecaoNoticiasHome: React.FC<SecaoNoticiasHomeProps> = ({
       </div>
 
       {visiveis.length === 0 ? (
-        <div className="rounded-2xl bg-white border border-slate-200 p-6 text-center space-y-2">
-          <p className="text-base font-bold text-slate-900">
-            Nenhuma notícia encontrada para este filtro.
-          </p>
-          {filtroCategoria && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
+          {[
+            {
+              id: 'convite-noticia-1',
+              categoria: 'COMUNIDADE',
+              titulo: 'Publique aqui e ganhe pontos',
+              descricao:
+                'Cadastre-se no Portal, compartilhe novidades, promoções e acontecimentos reais de Indaiatuba.',
+            },
+            {
+              id: 'convite-noticia-2',
+              categoria: 'EM DESTAQUE',
+              titulo: 'Publique aqui e ganhe pontos',
+              descricao:
+                'Apenas notícias reais e aprovadas pelo ADM aparecem nesta seção.',
+            },
+          ].map((convite) => (
             <button
+              key={convite.id}
               type="button"
-              onClick={onLimparFiltroCategoria}
-              className="min-h-[40px] px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-bold cursor-pointer"
+              onClick={onPublicar || onVerTodas}
+              className="text-left bg-white rounded-2xl overflow-hidden shadow-sm border border-dashed border-[#1A386B]/40 hover:border-[#1A386B] hover:shadow-md transition-all flex flex-col cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1A386B]"
             >
-              Mostrar todas as notícias
+              <div className="h-1 w-full bg-amber-400 shrink-0" />
+              <div className="p-4 sm:p-5 flex flex-col flex-1 justify-between gap-3">
+                <div className="space-y-1.5">
+                  <div className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wide text-[#1A386B]">
+                    <span className="w-2 h-2 rounded-xs shrink-0 bg-amber-500" aria-hidden="true" />
+                    <span>{convite.categoria}</span>
+                  </div>
+                  <h3 className="text-base sm:text-lg font-black text-slate-950 leading-snug">
+                    {convite.titulo}
+                  </h3>
+                  <p className="text-xs sm:text-sm font-medium text-slate-600 leading-relaxed">
+                    {convite.descricao}
+                  </p>
+                </div>
+                <span className="inline-flex items-center gap-1.5 text-sm font-black text-emerald-700">
+                  <Coins className="w-4 h-4 shrink-0" />
+                  <span>Cadastre-se grátis</span>
+                  <ArrowRight className="w-4 h-4 shrink-0" />
+                </span>
+              </div>
             </button>
+          ))}
+          {filtroCategoria && (
+            <div className="sm:col-span-2 text-center pt-1">
+              <button
+                type="button"
+                onClick={onLimparFiltroCategoria}
+                className="min-h-[40px] px-4 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-900 text-sm font-bold cursor-pointer"
+              >
+                Limpar filtro ({filtroCategoria})
+              </button>
+            </div>
           )}
         </div>
       ) : (
         <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4 items-stretch">
-          {visiveis.map((item, idx) => {
+          {visiveis.map((item) => {
             const estilo =
               ESTILO_NOTICIA_CATEGORIA[item.categoria] || ESTILO_NOTICIA_CATEGORIA.Comércios;
-            const fotosAlternadas = [
-              estilo.foto,
-              imgParque,
-              imgPizzaria,
-              imgColunista,
-              imgLanche,
-              imgBarbearia,
-            ];
-            const fotoSrc =
-              idx === 0 || item.categoria !== 'Comércios'
-                ? estilo.foto
-                : fotosAlternadas[idx % fotosAlternadas.length];
-            const falhou = Boolean(errosFoto[item.id]);
 
             return (
               <article
@@ -737,22 +762,13 @@ export const SecaoNoticiasHome: React.FC<SecaoNoticiasHomeProps> = ({
                   className="text-left flex flex-col flex-1 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1A386B] focus-visible:ring-inset"
                 >
                   <div className={`h-1 w-full ${estilo.topo} shrink-0`} />
-                  <div className="aspect-[4/3] w-full bg-slate-100 overflow-hidden shrink-0">
-                    {!falhou ? (
-                      <img
-                        src={fotoSrc}
-                        alt={item.titulo}
-                        referrerPolicy="no-referrer"
-                        onError={() =>
-                          setErrosFoto((prev) => ({ ...prev, [item.id]: true }))
-                        }
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      <div className="w-full h-full bg-gradient-to-br from-slate-200 to-slate-100 flex items-center justify-center text-slate-500">
-                        <Newspaper className="w-8 h-8" />
-                      </div>
-                    )}
+                  <div
+                    className={`aspect-[4/3] w-full bg-gradient-to-br ${estilo.gradiente} flex flex-col items-center justify-center gap-1.5 text-white shrink-0 px-3 text-center`}
+                  >
+                    <Newspaper className="w-9 h-9 text-white/90" />
+                    <span className="text-[11px] font-extrabold uppercase tracking-wider text-white/90">
+                      {item.categoria}
+                    </span>
                   </div>
 
                   <div className="p-3 sm:p-3.5 flex flex-col flex-1 justify-between gap-2.5">
@@ -854,7 +870,29 @@ interface CarrosselComerciosHomeProps {
   velocidadePxSeg?: number;
   onVerComercio: (comercio: Comercio) => void;
   onVerTodos: () => void;
+  onAnunciar?: () => void;
 }
+
+const CONVITES_EMPRESA_CARROSSEL = [
+  {
+    id: 'convite-emp-1',
+    selo: 'Planos Ouro e Rubi',
+    titulo: 'Seu comércio aqui - Anuncie no Portal',
+    descricao: 'Destaque sua loja para toda Indaiatuba com contato direto no seu WhatsApp.',
+  },
+  {
+    id: 'convite-emp-2',
+    selo: 'Destaque Local',
+    titulo: 'Seu comércio aqui - Anuncie no Portal',
+    descricao: 'Apareça primeiro no Guia Comercial e nas buscas do Portal.',
+  },
+  {
+    id: 'convite-emp-3',
+    selo: 'Ouro & Rubi',
+    titulo: 'Seu comércio aqui - Anuncie no Portal',
+    descricao: 'Sem comissão sobre suas vendas. Divulgação real para clientes da cidade.',
+  },
+];
 
 export const CarrosselComerciosHome: React.FC<CarrosselComerciosHomeProps> = ({
   titulo,
@@ -864,6 +902,7 @@ export const CarrosselComerciosHome: React.FC<CarrosselComerciosHomeProps> = ({
   velocidadePxSeg = 34,
   onVerComercio,
   onVerTodos,
+  onAnunciar,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const posRef = useRef(0);
@@ -875,11 +914,22 @@ export const CarrosselComerciosHome: React.FC<CarrosselComerciosHomeProps> = ({
   const moveuRef = useRef(false);
   const [errosFoto, setErrosFoto] = useState<Record<string, boolean>>({});
 
+  const usandoConvites = itens.length === 0;
+
   const itensLoop = useMemo(() => {
     if (itens.length === 0) return [];
     const base = itens.length === 1 ? [itens[0], itens[0]] : itens;
     return [...base, ...base, ...base];
   }, [itens]);
+
+  const convitesLoop = useMemo(
+    () => [
+      ...CONVITES_EMPRESA_CARROSSEL,
+      ...CONVITES_EMPRESA_CARROSSEL,
+      ...CONVITES_EMPRESA_CARROSSEL,
+    ],
+    []
+  );
 
   const pausarAteSoltar = useCallback(() => {
     interagindoRef.current = true;
@@ -896,7 +946,6 @@ export const CarrosselComerciosHome: React.FC<CarrosselComerciosHomeProps> = ({
 
   // Movimento contínuo suave para a esquerda sem pulo ao voltar ao início
   useEffect(() => {
-    if (itensLoop.length === 0) return;
     if (
       typeof window !== 'undefined' &&
       window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
@@ -952,9 +1001,7 @@ export const CarrosselComerciosHome: React.FC<CarrosselComerciosHomeProps> = ({
       window.removeEventListener('scroll', aoRolarPagina);
       window.clearTimeout(timerRolagem);
     };
-  }, [itensLoop.length, velocidadePxSeg]);
-
-  if (itensLoop.length === 0) return null;
+  }, [usandoConvites, itensLoop.length, velocidadePxSeg]);
 
   const isServico = tipo === 'servicos';
 
@@ -1023,7 +1070,49 @@ export const CarrosselComerciosHome: React.FC<CarrosselComerciosHomeProps> = ({
         }}
         className="flex items-stretch gap-3 overflow-x-auto no-scrollbar touch-auto select-none cursor-grab active:cursor-grabbing -mx-3 px-3 sm:mx-0 sm:px-0 pb-1"
       >
-        {itensLoop.map((item, idx) => {
+        {usandoConvites
+          ? convitesLoop.map((convite, idx) => (
+              <article
+                key={`${convite.id}-${idx}`}
+                className="w-[74vw] max-w-[290px] sm:w-[270px] shrink-0 rounded-2xl bg-white border border-dashed border-amber-400/90 shadow-sm overflow-hidden flex flex-col justify-between"
+              >
+                <div className="aspect-[16/10] w-full bg-gradient-to-br from-[#0F2D5C] via-[#163B75] to-emerald-800 flex flex-col items-center justify-center gap-2 text-amber-300 px-4 text-center shrink-0">
+                  <div className="w-11 h-11 rounded-2xl bg-white/15 flex items-center justify-center">
+                    <Megaphone className="w-6 h-6 text-amber-300" />
+                  </div>
+                  <span className="text-[11px] font-black uppercase tracking-wider text-white/95">
+                    {convite.selo}
+                  </span>
+                </div>
+
+                <div className="p-3.5 flex flex-col flex-1 justify-between gap-3">
+                  <div className="space-y-1 min-w-0">
+                    <h3 className="text-base font-black text-slate-950 leading-snug">
+                      {convite.titulo}
+                    </h3>
+                    <p className="text-xs font-medium text-slate-600 leading-relaxed line-clamp-2">
+                      {convite.descricao}
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (moveuRef.current) {
+                        moveuRef.current = false;
+                        return;
+                      }
+                      pausarAteSoltar();
+                      (onAnunciar || onVerTodos)();
+                    }}
+                    className="w-full min-h-[42px] px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 text-sm font-black shadow-xs cursor-pointer transition-colors whitespace-nowrap"
+                  >
+                    Anunciar no Portal
+                  </button>
+                </div>
+              </article>
+            ))
+          : itensLoop.map((item, idx) => {
           const chaveErro = `${tipo}-${item.id}`;
           const temFoto = Boolean(item.foto) && !errosFoto[chaveErro];
 

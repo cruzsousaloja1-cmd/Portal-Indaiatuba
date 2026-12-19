@@ -25,6 +25,10 @@ import {
   marcarIndicacaoBonificadaSupabase,
   registrarIndicacaoSupabase,
   salvarFundoMonetizacaoSupabase,
+  buscarCupomConfigAtualSupabase,
+  buscarSorteioConfigHojeSupabase,
+  removerCupomConfigSupabase,
+  removerSorteioConfigSupabase,
   salvarCupomConfigSupabase,
   salvarCupomResgateSupabase,
   atualizarPublicacaoSupabaseResultado,
@@ -122,8 +126,8 @@ function ensureDb(): PortalData {
       throw new Error('Estrutura inválida');
     }
     let alterou = false;
-    if (!Array.isArray(parsed.tempoRealIA) || parsed.tempoRealIA.length === 0) {
-      parsed.tempoRealIA = structuredClone(DADOS_INICIAIS.tempoRealIA);
+    if (!Array.isArray(parsed.tempoRealIA)) {
+      parsed.tempoRealIA = [];
       alterou = true;
     }
     if (!parsed.visitas || typeof parsed.visitas.totalVisitas !== 'number') {
@@ -194,30 +198,10 @@ function garantirDiaAtualVisitas(): boolean {
   return false;
 }
 
-const PREMIOS_SORTEIO_BASE = [
-  'Vale-Pizza Família + Refrigerante 2L (Forneria Villa Indaiá)',
-  'Combo Duplo Cheddar Bacon + Fritas (Brava Smash Burger)',
-  'Corte Degradê + Barba Terapia VIP (Barbearia Dom Pedro)',
-  'Vale-Hidratação + Escova Modelada (Estúdio Aurora Beleza)',
-  'Semana de Marmitas Executivas (Sabor do Parque Marmitaria)',
-];
-
-function criarSorteioDoDia(hoje: string): SorteioRelampagoEstado {
-  const numDia = Number(hoje.replace(/-/g, '')) || 1;
-  const premio = PREMIOS_SORTEIO_BASE[numDia % PREMIOS_SORTEIO_BASE.length];
-  return {
-    data: hoje,
-    premio,
-    horario: '21h00',
-    participantesIds: [],
-    totalParticipantes: 0,
-  };
-}
-
 function garantirDiaAtualSorteio(): boolean {
   const hoje = dataHojeIndaiatuba();
-  if (!dbCache.sorteioRelampago || dbCache.sorteioRelampago.data !== hoje) {
-    dbCache.sorteioRelampago = criarSorteioDoDia(hoje);
+  if (dbCache.sorteioRelampago && dbCache.sorteioRelampago.data !== hoje) {
+    dbCache.sorteioRelampago = undefined;
     return true;
   }
   return false;
@@ -1652,7 +1636,7 @@ async function startServer() {
     return {};
   };
 
-  const IDS_PUBLICACOES_SEED = new Set(DADOS_INICIAIS.publicacoes.map((p) => p.id));
+  // Nenhum ID de seed fictício: apenas publicações reais vindas do Supabase são exibidas.
 
   const enriquecerPublicacoesComAutorFoto = async (
     pubs: Publicacao[]
@@ -1792,34 +1776,50 @@ async function startServer() {
       );
 
     if (!supabaseAtivo()) {
-      return ordenarMaisNovas(dbCache.publicacoes);
+      return [];
     }
 
     const remotas = await listarPublicacoesSupabase();
     if (!remotas) {
-      return ordenarMaisNovas(dbCache.publicacoes);
+      return [];
     }
 
-    const idsRemotos = new Set<string>();
-    const mescladas: Publicacao[] = remotas.map((rem) => {
-      idsRemotos.add(rem.id);
-      const local = locaisPorId.get(rem.id);
-      return {
-        ...rem,
-        blocos100ViewsCreditados: local?.blocos100ViewsCreditados ?? 0,
-      };
-    });
-
-    // Mantém publicações iniciais (seed) caso ainda não estejam na tabela publicacoes do Supabase
-    for (const local of dbCache.publicacoes) {
-      if (IDS_PUBLICACOES_SEED.has(local.id) && !idsRemotos.has(local.id)) {
-        mescladas.push(local);
-      }
-    }
+    const idsSeedFicticios = new Set([
+      'pub-1',
+      'pub-2',
+      'pub-3',
+      'pub-4',
+      'pub-col-1',
+      'pub-col-2',
+      'pub-voz-1',
+      'pub-voz-2',
+    ]);
+    const mescladas: Publicacao[] = remotas
+      .filter((rem) => !idsSeedFicticios.has(rem.id))
+      .map((rem) => {
+        const local = locaisPorId.get(rem.id);
+        return {
+          ...rem,
+          blocos100ViewsCreditados: local?.blocos100ViewsCreditados ?? 0,
+        };
+      });
 
     const ordenadas = ordenarMaisNovas(mescladas);
     dbCache.publicacoes = ordenadas;
     return ordenadas;
+  };
+
+  const listarComerciosAprovadosSupabase = async (): Promise<Comercio[]> => {
+    if (!supabaseAtivo()) return [];
+    const usuariosSupa = await listarUsuariosSupabase();
+    if (!Array.isArray(usuariosSupa)) return [];
+    return usuariosSupa
+      .filter(
+        (u) =>
+          (u.tipo === 'Comercio' || u.tipo === 'Colunista') &&
+          u.status_aprovacao === 'aprovado'
+      )
+      .map((u) => converterRowParaComercio(u));
   };
 
   const obterListaServicosLocal = (): ServicoAutonomo[] => {
@@ -1896,27 +1896,57 @@ async function startServer() {
     return undefined;
   };
 
+  const listarServicosAprovadosPublico = async (): Promise<ServicoAutonomo[]> => {
+    if (!supabaseAtivo()) return [];
+    const remotosRows = await listarServicosSupabase();
+    if (!remotosRows) return [];
+    return ordenarServicos(
+      remotosRows
+        .map(converterRowParaServico)
+        .filter((s) => s.statusAprovacao === 'aprovado')
+    ).map(sanitizarServicoPublico);
+  };
+
   app.get('/api/portal', async (_req, res) => {
     if (garantirDiaAtualSorteio()) {
       saveDb(dbCache);
     }
-    const publicacoesSincronizadas = await sincronizarPublicacoesComSupabase();
+    const hoje = dataHojeIndaiatuba();
+    const [
+      comerciosAprovados,
+      publicacoesSincronizadas,
+      servicosPublicos,
+      cupomConfigSupa,
+      sorteioConfigSupa,
+    ] = await Promise.all([
+      listarComerciosAprovadosSupabase(),
+      sincronizarPublicacoesComSupabase(),
+      listarServicosAprovadosPublico(),
+      supabaseAtivo() ? buscarCupomConfigAtualSupabase() : Promise.resolve(null),
+      supabaseAtivo() ? buscarSorteioConfigHojeSupabase(hoje) : Promise.resolve(null),
+    ]);
     const publicacoesEnriquecidas = await enriquecerPublicacoesComAutorFoto(
       publicacoesSincronizadas
     );
-    const todosServicos = await listarTodosServicosSincronizados();
-    const servicosPublicos = ordenarServicos(
-      todosServicos.filter((s) => s.statusAprovacao === 'aprovado')
-    ).map(sanitizarServicoPublico);
+    const cupomConfigReal =
+      cupomConfigSupa &&
+      comerciosAprovados.some((c) => c.id === cupomConfigSupa.comercioId)
+        ? cupomConfigSupa
+        : null;
+    const sorteioReal =
+      sorteioConfigSupa && sorteioConfigSupa.premio?.trim()
+        ? sorteioConfigSupa
+        : null;
+
     res.json({
-      comercios: dbCache.comercios,
+      comercios: comerciosAprovados,
       publicacoes: publicacoesEnriquecidas,
-      tempoReal: dbCache.tempoReal,
-      tempoRealIA: dbCache.tempoRealIA,
+      tempoReal: [],
+      tempoRealIA: [],
       visitas: obterResumoVisitas(0),
       cupomResgates: dbCache.cupomResgates || [],
-      sorteioRelampago: dbCache.sorteioRelampago || criarSorteioDoDia(dataHojeIndaiatuba()),
-      cupomConfig: dbCache.cupomConfig,
+      sorteioRelampago: sorteioReal,
+      cupomConfig: cupomConfigReal,
       planosConfig: dbCache.planosConfig || PLANOS_CONFIG_PADRAO,
       fundoMonetizacao: obterFundoMonetizacao(),
       topGanhadores: await obterTopGanhadoresComSupabase(),
@@ -1926,10 +1956,7 @@ async function startServer() {
   });
 
   app.get('/api/servicos', async (_req, res) => {
-    const todos = await listarTodosServicosSincronizados();
-    const aprovados = ordenarServicos(
-      todos.filter((s) => s.statusAprovacao === 'aprovado')
-    ).map(sanitizarServicoPublico);
+    const aprovados = await listarServicosAprovadosPublico();
     return res.json({ servicos: aprovados });
   });
 
@@ -2148,13 +2175,19 @@ async function startServer() {
         ? visitanteId.trim().slice(0, 80)
         : `visitante-${Date.now()}`;
 
-    const atual = dbCache.sorteioRelampago || criarSorteioDoDia(hoje);
+    const atual =
+      (supabaseAtivo() ? await buscarSorteioConfigHojeSupabase(hoje) : null) ||
+      (dbCache.sorteioRelampago?.data === hoje && dbCache.sorteioRelampago?.premio?.trim()
+        ? dbCache.sorteioRelampago
+        : null);
+    if (!atual) {
+      return res.status(404).json({ erro: 'Nenhum Sorteio Relâmpago ativo hoje.' });
+    }
     const jaParticipa = atual.participantesIds.includes(visitante);
     if (!jaParticipa) {
       atual.participantesIds = [...atual.participantesIds, visitante];
       atual.totalParticipantes = atual.participantesIds.length;
       dbCache.sorteioRelampago = atual;
-      addTempoReal(`Novo participante no Sorteio Relâmpago de hoje (${atual.totalParticipantes} inscritos)`);
       if (sessao?.usuarioId) {
         const alvoSorteio =
           obterListaMonetizadores().find((m) => m.id === sessao.usuarioId) ||
@@ -2174,7 +2207,7 @@ async function startServer() {
 
     return res.status(jaParticipa ? 200 : 201).json({
       participando: true,
-      sorteioRelampago: dbCache.sorteioRelampago,
+      sorteioRelampago: atual,
     });
   });
 
@@ -3237,7 +3270,8 @@ async function startServer() {
     }
 
     try {
-      const catalogoResumo = dbCache.comercios.map((c) => ({
+      const comerciosAprovados = await listarComerciosAprovadosSupabase();
+      const catalogoResumo = comerciosAprovados.map((c) => ({
         id: c.id,
         nome: c.nome,
         categoria: c.categoria,
@@ -3308,10 +3342,7 @@ async function startServer() {
   app.post('/api/bobi/chat', responderChatDinho);
 
   app.get('/api/tempo-real-ia', (_req, res) => {
-    const ordenadas = [...(dbCache.tempoRealIA || [])].sort(
-      (a, b) => new Date(b.criadoEm).getTime() - new Date(a.criadoEm).getTime()
-    );
-    res.json({ atualizacoes: ordenadas });
+    res.json({ atualizacoes: [] });
   });
 
   app.post('/api/tempo-real-ia/atualizar', async (req, res) => {
@@ -4699,9 +4730,16 @@ async function startServer() {
       pedidosPlanos: obterListaPedidosPlanos(),
       pagamentos: obterListaPagamentos(),
       planosConfig: dbCache.planosConfig || PLANOS_CONFIG_PADRAO,
-      cupomConfig: dbCache.cupomConfig || null,
+      cupomConfig:
+        (supabaseAtivo() ? await buscarCupomConfigAtualSupabase() : null) ||
+        dbCache.cupomConfig ||
+        null,
       cupomResgates: dbCache.cupomResgates || [],
-      sorteioRelampago: dbCache.sorteioRelampago || criarSorteioDoDia(dataHojeIndaiatuba()),
+      sorteioRelampago:
+        (supabaseAtivo() ? await buscarSorteioConfigHojeSupabase(dataHojeIndaiatuba()) : null) ||
+        (dbCache.sorteioRelampago?.data === dataHojeIndaiatuba()
+          ? dbCache.sorteioRelampago
+          : null),
       fundoMonetizacao,
       rateioPontos,
       comentariosBloqueados,
@@ -5051,15 +5089,36 @@ async function startServer() {
     return res.json(await montarResumoAdm());
   });
 
+  app.delete('/api/adm/cupom-do-dia', exigirAdmin, async (_req, res) => {
+    dbCache.cupomConfig = undefined;
+    saveDb(dbCache);
+    await removerCupomConfigSupabase();
+    return res.json(await montarResumoAdm());
+  });
+
   app.post('/api/adm/sorteio-relampago', exigirAdmin, async (req, res) => {
     const { premio, horario, sortearAgora } = req.body ?? {};
     const hoje = dataHojeIndaiatuba();
     garantirDiaAtualSorteio();
-    const atual = dbCache.sorteioRelampago || criarSorteioDoDia(hoje);
+    const existente =
+      (supabaseAtivo() ? await buscarSorteioConfigHojeSupabase(hoje) : null) ||
+      (dbCache.sorteioRelampago?.data === hoje ? dbCache.sorteioRelampago : null);
 
-    if (typeof premio === 'string' && premio.trim()) {
-      atual.premio = premio.trim().slice(0, 140);
+    const premioFinal =
+      typeof premio === 'string' && premio.trim()
+        ? premio.trim().slice(0, 140)
+        : existente?.premio || '';
+    if (!premioFinal) {
+      return res.status(400).json({ erro: 'Informe o prêmio real do Sorteio Relâmpago.' });
     }
+    const atual: SorteioRelampagoEstado = existente || {
+      data: hoje,
+      premio: premioFinal,
+      horario: '21h00',
+      participantesIds: [],
+      totalParticipantes: 0,
+    };
+    atual.premio = premioFinal;
     if (typeof horario === 'string' && horario.trim()) {
       atual.horario = horario.trim().slice(0, 30);
     }
@@ -5068,7 +5127,6 @@ async function startServer() {
         const indice = Math.floor(Math.random() * atual.participantesIds.length);
         atual.ganhadorCodigo = atual.participantesIds[indice];
         atual.sorteadoEm = horaAtualIndaiatuba();
-        addTempoReal(`Sorteio Relâmpago realizado pelo ADM! Ganhador: ${atual.ganhadorCodigo}`);
       } else {
         atual.ganhadorCodigo = 'Nenhum participante inscrito hoje';
         atual.sorteadoEm = horaAtualIndaiatuba();
@@ -5078,6 +5136,14 @@ async function startServer() {
     dbCache.sorteioRelampago = atual;
     saveDb(dbCache);
     await salvarSorteioConfigSupabase(atual);
+    return res.json(await montarResumoAdm());
+  });
+
+  app.delete('/api/adm/sorteio-relampago', exigirAdmin, async (_req, res) => {
+    const hoje = dataHojeIndaiatuba();
+    dbCache.sorteioRelampago = undefined;
+    saveDb(dbCache);
+    await removerSorteioConfigSupabase(hoje);
     return res.json(await montarResumoAdm());
   });
 

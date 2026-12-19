@@ -101,17 +101,9 @@ export const CupomDoDiaCard: React.FC<CupomDoDiaCardProps> = ({
   }, []);
 
   const comercioDoDia = useMemo(() => {
-    if (cupomConfig?.comercioId) {
-      const configurado = comercios.find((c) => c.id === cupomConfig.comercioId);
-      if (configurado) return configurado;
-    }
-    const elegiveis = comercios.filter((c) => c.anuncioTitulo || c.anuncioPreco);
-    const lista = elegiveis.length > 0 ? elegiveis : comercios;
-    if (lista.length === 0) return null;
-    const hoje = new Date();
-    const chaveDia =
-      hoje.getFullYear() * 1000 + (hoje.getMonth() + 1) * 40 + hoje.getDate();
-    return lista[chaveDia % lista.length];
+    if (!cupomConfig?.comercioId) return null;
+    const configurado = comercios.find((c) => c.id === cupomConfig.comercioId);
+    return configurado || null;
   }, [comercios, cupomConfig?.comercioId]);
 
   if (!comercioDoDia) return null;
@@ -254,7 +246,7 @@ export const CupomDoDiaCard: React.FC<CupomDoDiaCardProps> = ({
 };
 
 interface SorteioRelampagoCardProps {
-  sorteio: SorteioRelampagoEstado;
+  sorteio: SorteioRelampagoEstado | null | undefined;
   visitas: EstatisticasVisitas;
   participando: boolean;
   enviando: boolean;
@@ -268,6 +260,8 @@ export const SorteioRelampagoCard: React.FC<SorteioRelampagoCardProps> = ({
   enviando,
   onParticipar,
 }) => {
+  if (!sorteio || !sorteio.premio || !sorteio.premio.trim()) return null;
+
   return (
     <section
       aria-label="Sorteio Relâmpago"

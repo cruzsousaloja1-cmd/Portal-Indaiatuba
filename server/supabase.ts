@@ -1139,6 +1139,101 @@ export async function salvarSorteioConfigSupabase(
   }
 }
 
+export async function buscarCupomConfigAtualSupabase(): Promise<CupomDoDiaConfig | null> {
+  if (!supabaseAdmin) return null;
+  try {
+    const { data, error } = await supabaseAdmin
+      .from('cupons')
+      .select('comercio_id, titulo, preco_antigo, preco_novo')
+      .eq('id', 'cupom-config-atual')
+      .eq('tipo_registro', 'config')
+      .maybeSingle();
+    if (error) {
+      registrarAvisoSupabase('buscarCupomConfigAtual', error.message);
+      return null;
+    }
+    if (!data || !data.comercio_id) return null;
+    return {
+      comercioId: String(data.comercio_id),
+      titulo: data.titulo ? String(data.titulo) : undefined,
+      precoAntigo: data.preco_antigo ? String(data.preco_antigo) : undefined,
+      precoNovo: data.preco_novo ? String(data.preco_novo) : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function removerCupomConfigSupabase(): Promise<boolean> {
+  if (!supabaseAdmin) return false;
+  try {
+    const { error } = await supabaseAdmin
+      .from('cupons')
+      .delete()
+      .eq('id', 'cupom-config-atual');
+    if (error) registrarAvisoSupabase('removerCupomConfig', error.message);
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
+export async function buscarSorteioConfigHojeSupabase(
+  hoje: string
+): Promise<SorteioRelampagoEstado | null> {
+  if (!supabaseAdmin) return null;
+  try {
+    const { data, error } = await supabaseAdmin
+      .from('sorteios')
+      .select('data_sorteio, premio, horario, ganhador_codigo, sorteado_em')
+      .eq('id', `sorteio-config-${hoje}`)
+      .eq('tipo_registro', 'config')
+      .maybeSingle();
+    if (error) {
+      registrarAvisoSupabase('buscarSorteioConfigHoje', error.message);
+      return null;
+    }
+    if (!data || !data.premio || !String(data.premio).trim()) return null;
+
+    const { data: partRows } = await supabaseAdmin
+      .from('sorteios')
+      .select('visitante_id')
+      .eq('data_sorteio', hoje)
+      .eq('tipo_registro', 'participacao');
+    const participantesIds = Array.isArray(partRows)
+      ? partRows
+          .map((r) => (r.visitante_id ? String(r.visitante_id) : ''))
+          .filter(Boolean)
+      : [];
+
+    return {
+      data: String(data.data_sorteio || hoje),
+      premio: String(data.premio),
+      horario: String(data.horario || '21h00'),
+      participantesIds,
+      totalParticipantes: participantesIds.length,
+      ganhadorCodigo: data.ganhador_codigo ? String(data.ganhador_codigo) : undefined,
+      sorteadoEm: data.sorteado_em ? String(data.sorteado_em) : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function removerSorteioConfigSupabase(hoje: string): Promise<boolean> {
+  if (!supabaseAdmin) return false;
+  try {
+    const { error } = await supabaseAdmin
+      .from('sorteios')
+      .delete()
+      .eq('id', `sorteio-config-${hoje}`);
+    if (error) registrarAvisoSupabase('removerSorteioConfig', error.message);
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
 export async function salvarSorteioParticipacaoSupabase(
   sorteio: SorteioRelampagoEstado,
   visitanteId: string,
