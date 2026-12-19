@@ -247,17 +247,6 @@ export const CupomDoDiaCard: React.FC<CupomDoDiaCardProps> = ({
               <span>{resgatando ? 'Gerando código...' : 'Resgatar Cupom'}</span>
             </button>
           )}
-
-          <div className="flex flex-wrap items-center justify-between gap-2 text-sm font-bold text-slate-700 pt-0.5 border-t border-slate-200">
-            <span className="inline-flex items-center gap-1.5 tabular-nums">
-              <Eye className="w-4 h-4 text-rose-700" />
-              <span>{visitas.visitasHoje.toLocaleString('pt-BR')} visitas hoje</span>
-            </span>
-            <span className="tabular-nums">
-              {totalResgatesHoje.toLocaleString('pt-BR')}{' '}
-              {totalResgatesHoje === 1 ? 'cupom resgatado hoje' : 'cupons resgatados hoje'}
-            </span>
-          </div>
         </div>
       </div>
     </section>
