@@ -406,3 +406,108 @@ grant insert on table public.sorteios to authenticated;
 grant select on table public.indicacoes to authenticated;
 grant select on table public.servicos to anon, authenticated;
 grant insert on table public.servicos to authenticated;
+
+-- 9. Área de Representantes: vínculo travado no comércio + cadastro de representantes + comissões
+alter table public.usuarios add column if not exists representante_codigo text;
+create index if not exists idx_usuarios_representante_codigo on public.usuarios (representante_codigo);
+
+create table if not exists public.representantes (
+  id text primary key,
+  usuario_id text not null references public.usuarios(id) on delete cascade,
+  nome text not null,
+  whatsapp text not null,
+  regiao text not null,
+  chave_pix text,
+  codigo text unique not null,
+  status_aprovacao text not null default 'pendente' check (status_aprovacao in ('pendente', 'aprovado', 'rejeitado')),
+  criado_em timestamptz not null default now(),
+  aprovado_em timestamptz
+);
+
+create index if not exists idx_representantes_usuario on public.representantes (usuario_id);
+create index if not exists idx_representantes_codigo on public.representantes (codigo);
+create index if not exists idx_representantes_status on public.representantes (status_aprovacao);
+
+create table if not exists public.comissoes_representantes (
+  id text primary key,
+  representante_id text not null references public.representantes(id) on delete cascade,
+  representante_codigo text not null,
+  comercio_id text not null,
+  comercio_nome text not null,
+  pedido_plano_id text,
+  plano text not null check (plano in ('ouro', 'rubi')),
+  tipo_venda text not null check (tipo_venda in ('primeira_venda', 'renovacao')),
+  valor_plano numeric(12, 2) not null,
+  percentual numeric(5, 2) not null,
+  valor_comissao numeric(12, 2) not null,
+  status text not null default 'a_receber' check (status in ('a_receber', 'paga')),
+  criado_em timestamptz not null default now(),
+  paga_em timestamptz
+);
+
+create index if not exists idx_comissoes_rep_id on public.comissoes_representantes (representante_id);
+create index if not exists idx_comissoes_rep_comercio on public.comissoes_representantes (comercio_id);
+create index if not exists idx_comissoes_rep_status on public.comissoes_representantes (status);
+
+alter table public.representantes enable row level security;
+alter table public.comissoes_representantes enable row level security;
+
+drop policy if exists "Usuario ve proprio cadastro representante" on public.representantes;
+create policy "Usuario ve proprio cadastro representante"
+  on public.representantes
+  for select
+  to authenticated
+  using (
+    exists (
+      select 1 from public.usuarios u
+      where u.id = representantes.usuario_id and u.auth_user_id = auth.uid()
+    )
+    or (auth.jwt() ->> 'role') = 'adm'
+  );
+
+drop policy if exists "Usuario solicita cadastro representante" on public.representantes;
+create policy "Usuario solicita cadastro representante"
+  on public.representantes
+  for insert
+  to authenticated
+  with check (
+    status_aprovacao = 'pendente'
+    and exists (
+      select 1 from public.usuarios u
+      where u.id = representantes.usuario_id and u.auth_user_id = auth.uid()
+    )
+  );
+
+drop policy if exists "ADM gerencia tudo em representantes" on public.representantes;
+create policy "ADM gerencia tudo em representantes"
+  on public.representantes
+  for all
+  to service_role
+  using (true)
+  with check (true);
+
+drop policy if exists "Representante ve proprias comissoes" on public.comissoes_representantes;
+create policy "Representante ve proprias comissoes"
+  on public.comissoes_representantes
+  for select
+  to authenticated
+  using (
+    exists (
+      select 1 from public.representantes r
+      join public.usuarios u on u.id = r.usuario_id
+      where r.id = comissoes_representantes.representante_id and u.auth_user_id = auth.uid()
+    )
+    or (auth.jwt() ->> 'role') = 'adm'
+  );
+
+drop policy if exists "ADM gerencia tudo em comissoes_representantes" on public.comissoes_representantes;
+create policy "ADM gerencia tudo em comissoes_representantes"
+  on public.comissoes_representantes
+  for all
+  to service_role
+  using (true)
+  with check (true);
+
+grant select, insert on table public.representantes to authenticated;
+grant select on table public.comissoes_representantes to authenticated;
+

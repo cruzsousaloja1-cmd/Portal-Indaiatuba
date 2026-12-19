@@ -52,7 +52,20 @@ import {
   listarServicosSupabase,
   salvarServicoSupabase,
   salvarUsuarioSupabase,
+  atualizarComissaoRepresentanteSupabase,
+  atualizarRepresentanteSupabase,
+  buscarRepresentantePorCodigoSupabase,
+  buscarRepresentantePorIdSupabase,
+  buscarRepresentantePorUsuarioSupabase,
+  listarComerciosPorRepresentanteCodigoSupabase,
+  listarComissoesPorRepresentanteSupabase,
+  listarComissoesRepresentantesSupabase,
+  listarRepresentantesSupabase,
+  salvarComissaoRepresentanteSupabase,
+  salvarRepresentanteSupabase,
   supabaseAtivo,
+  type ComissaoRepresentanteSupabaseRow,
+  type RepresentanteSupabaseRow,
   type ServicoSupabaseRow,
   type UsuarioSupabaseRow,
 } from './server/supabase.ts';
@@ -61,9 +74,13 @@ import {
   CATEGORIAS_SERVICO,
   CATEGORIAS_TEMPO_REAL_IA,
   SAQUE_MINIMO_PIX,
+  VALORES_COMISSAO_REPRESENTANTE,
+  montarLinkRepresentantePublico,
   type AtualizacaoTempoRealIA,
   type CategoriaTempoRealIA,
   type Comercio,
+  type ComissaoRepresentante,
+  type ComercioRepresentanteResumo,
   type ContaUsuarioSaldo,
   type CupomDoDiaConfig,
   type CupomResgate,
@@ -76,6 +93,7 @@ import {
   type PagamentoMonetizador,
   type PedidoPlano,
   type PedidoSaquePix,
+  type RepresentantePerfil,
   type ServicoAutonomo,
   type PlanoConfigItem,
   type PortalData,
@@ -2276,6 +2294,7 @@ async function startServer() {
       bairro,
       descricao,
       foto,
+      representanteCodigo,
     } = req.body ?? {};
     if (!nome || !whatsapp || !categoria || !endereco || !descricao) {
       return res.status(400).json({ erro: 'Preencha todos os campos obrigatórios do cadastro.' });
@@ -2349,6 +2368,31 @@ async function startServer() {
 
     const fotoLimpa = validacaoFoto.valor || '';
 
+    // Vincula código de representante de forma travada (apenas se aprovado)
+    const repCodigoBruto =
+      typeof representanteCodigo === 'string'
+        ? representanteCodigo.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 30)
+        : '';
+    let repCodigoConfirmado: string | undefined;
+    if (repCodigoBruto) {
+      const repLocal = (
+        Array.isArray((dbCache as unknown as { representantes?: RepresentantePerfil[] }).representantes)
+          ? ((dbCache as unknown as { representantes?: RepresentantePerfil[] }).representantes as RepresentantePerfil[])
+          : []
+      ).find(
+        (r) => r.codigo.toUpperCase() === repCodigoBruto && r.statusAprovacao === 'aprovado'
+      );
+      const repSupa = supabaseAtivo()
+        ? await buscarRepresentantePorCodigoSupabase(repCodigoBruto)
+        : null;
+      if (
+        (repSupa && repSupa.status_aprovacao === 'aprovado') ||
+        repLocal
+      ) {
+        repCodigoConfirmado = (repSupa?.codigo || repLocal?.codigo || repCodigoBruto).toUpperCase();
+      }
+    }
+
     const novoComercio: Comercio = {
       id: comercioId,
       nome: nomeLimpo,
@@ -2360,6 +2404,7 @@ async function startServer() {
       foto: fotoLimpa,
       lat: -23.0905 + offsetLat,
       lng: -47.213 + offsetLng,
+      representanteCodigo: repCodigoConfirmado,
       statusAprovacao: 'pendente',
       criadoEm,
     };
@@ -2397,6 +2442,7 @@ async function startServer() {
       senha: senhaHashComercio,
       codigo_indicacao: codigoIndicacao,
       indicado_por: null,
+      representante_codigo: repCodigoConfirmado || null,
       saldo: 0,
       tipo: 'Comercio',
       cidade: 'Indaiatuba',
@@ -3530,11 +3576,30 @@ async function startServer() {
     }
   });
 
-  app.post('/api/planos/pedido', (req, res) => {
-    const { plano, formaPagamento, valor, nomeComercio, whatsapp } = req.body ?? {};
+  app.post('/api/planos/pedido', async (req, res) => {
+    const { plano, formaPagamento, valor, nomeComercio, whatsapp, representanteCodigo } =
+      req.body ?? {};
     if (!nomeComercio || !whatsapp) {
       return res.status(400).json({ erro: 'Informe o nome do comércio e o WhatsApp.' });
     }
+    const sessao = extrairSessaoUsuario(req);
+    let repCodPedido: string | undefined;
+    let comercioIdPedido: string | undefined;
+    if (sessao?.usuarioId) {
+      comercioIdPedido = sessao.usuarioId;
+      const comLocal = dbCache.comercios.find((c) => c.id === sessao.usuarioId);
+      if (comLocal?.representanteCodigo) {
+        repCodPedido = comLocal.representanteCodigo;
+      } else if (supabaseAtivo()) {
+        const uSupa = await buscarUsuarioPorIdSupabase(sessao.usuarioId);
+        if (uSupa?.representante_codigo) repCodPedido = uSupa.representante_codigo;
+      }
+    }
+    if (!repCodPedido && typeof representanteCodigo === 'string' && representanteCodigo.trim()) {
+      const limpo = representanteCodigo.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 30);
+      if (limpo) repCodPedido = limpo;
+    }
+
     const pedido: PedidoPlano = {
       id: `ped-${Date.now()}`,
       plano: String(plano || 'PLANO OURO').slice(0, 40),
@@ -3542,6 +3607,8 @@ async function startServer() {
       valor: String(valor || '').slice(0, 40),
       nomeComercio: String(nomeComercio).trim().slice(0, 100),
       whatsapp: String(whatsapp).trim().slice(0, 30),
+      comercioId: comercioIdPedido,
+      representanteCodigo: repCodPedido,
       status: 'pendente',
       criadoEm: new Date().toISOString(),
     };
@@ -4744,6 +4811,8 @@ async function startServer() {
       rateioPontos,
       comentariosBloqueados,
       servicos: servicosAdm,
+      representantes: await listarRepresentantesAdm(),
+      comissoesRepresentantes: await listarTodasComissoesSincronizadas(),
       supabaseStatus: obterStatusSupabase(),
     };
   };
@@ -5036,6 +5105,41 @@ async function startServer() {
     }
     pedido.status = status;
     saveDb(dbCache);
+
+    if (status === 'pago') {
+      const planoNorm = pedido.plano.toLowerCase().includes('rubi')
+        ? 'rubi'
+        : pedido.plano.toLowerCase().includes('ouro')
+          ? 'ouro'
+          : null;
+      if (planoNorm) {
+        let repCodigo = pedido.representanteCodigo;
+        let comId = pedido.comercioId;
+        if ((!repCodigo || !comId) && supabaseAtivo()) {
+          const digitos = normalizarDigitsWhatsapp(pedido.whatsapp);
+          const usuariosSupa = await listarUsuariosSupabase();
+          const encontrado = (usuariosSupa || []).find(
+            (u) =>
+              (comId && u.id === comId) ||
+              (digitos.length >= 8 && normalizarDigitsWhatsapp(u.whatsapp) === digitos)
+          );
+          if (encontrado) {
+            comId = comId || encontrado.id;
+            repCodigo = repCodigo || encontrado.representante_codigo || undefined;
+          }
+        }
+        if (repCodigo) {
+          await gerarComissaoParaVendaPlano({
+            representanteCodigo: repCodigo,
+            comercioId: comId || pedido.id,
+            comercioNome: pedido.nomeComercio,
+            pedidoPlanoId: pedido.id,
+            plano: planoNorm,
+          });
+        }
+      }
+    }
+
     return res.json(await montarResumoAdm());
   });
 
@@ -5199,6 +5303,456 @@ async function startServer() {
     }
     if (supabaseAtivo()) {
       await excluirServicoSupabase(id);
+    }
+    return res.json(await montarResumoAdm());
+  });
+
+  // =========================================================================
+  // ÁREA DE REPRESENTANTES (100% isolada de indicação de usuário / pontos)
+  // =========================================================================
+  const obterRepresentantesLocal = (): RepresentantePerfil[] => {
+    const reg = dbCache as unknown as { representantes?: RepresentantePerfil[] };
+    if (!Array.isArray(reg.representantes)) reg.representantes = [];
+    return reg.representantes;
+  };
+
+  const obterComissoesLocal = (): ComissaoRepresentante[] => {
+    const reg = dbCache as unknown as { comissoesRepresentantes?: ComissaoRepresentante[] };
+    if (!Array.isArray(reg.comissoesRepresentantes)) reg.comissoesRepresentantes = [];
+    return reg.comissoesRepresentantes;
+  };
+
+  const converterRowParaRepresentante = (row: RepresentanteSupabaseRow): RepresentantePerfil => ({
+    id: String(row.id),
+    usuarioId: String(row.usuario_id),
+    nome: String(row.nome || ''),
+    whatsapp: String(row.whatsapp || ''),
+    regiao: String(row.regiao || ''),
+    chavePix: row.chave_pix ? String(row.chave_pix) : undefined,
+    codigo: String(row.codigo || '').toUpperCase(),
+    statusAprovacao:
+      row.status_aprovacao === 'aprovado' || row.status_aprovacao === 'rejeitado'
+        ? row.status_aprovacao
+        : 'pendente',
+    criadoEm: String(row.criado_em || new Date().toISOString()),
+    aprovadoEm: row.aprovado_em ? String(row.aprovado_em) : undefined,
+  });
+
+  const converterRowParaComissao = (
+    row: ComissaoRepresentanteSupabaseRow
+  ): ComissaoRepresentante => ({
+    id: String(row.id),
+    representanteId: String(row.representante_id),
+    representanteCodigo: String(row.representante_codigo || '').toUpperCase(),
+    comercioId: String(row.comercio_id),
+    comercioNome: String(row.comercio_nome || ''),
+    pedidoPlanoId: row.pedido_plano_id ? String(row.pedido_plano_id) : undefined,
+    plano: row.plano === 'rubi' ? 'rubi' : 'ouro',
+    tipoVenda: row.tipo_venda === 'renovacao' ? 'renovacao' : 'primeira_venda',
+    valorPlano: Number(row.valor_plano || 0),
+    percentual: Number(row.percentual || 0),
+    valorComissao: Number(row.valor_comissao || 0),
+    status: row.status === 'paga' ? 'paga' : 'a_receber',
+    criadoEm: String(row.criado_em || new Date().toISOString()),
+    pagaEm: row.paga_em ? String(row.paga_em) : undefined,
+  });
+
+  const listarTodosRepresentantesSincronizados = async (): Promise<RepresentantePerfil[]> => {
+    const locais = obterRepresentantesLocal();
+    if (!supabaseAtivo()) return locais;
+    const rows = await listarRepresentantesSupabase();
+    if (!rows) return locais;
+    const remotos = rows.map(converterRowParaRepresentante);
+    const idsRemotos = new Set(remotos.map((r) => r.id));
+    const combinados = [...remotos, ...locais.filter((l) => !idsRemotos.has(l.id))];
+    (dbCache as unknown as { representantes?: RepresentantePerfil[] }).representantes = combinados;
+    return combinados;
+  };
+
+  const listarTodasComissoesSincronizadas = async (): Promise<ComissaoRepresentante[]> => {
+    const locais = obterComissoesLocal();
+    if (!supabaseAtivo()) return locais;
+    const rows = await listarComissoesRepresentantesSupabase();
+    if (!rows) return locais;
+    const remotos = rows.map(converterRowParaComissao);
+    const idsRemotos = new Set(remotos.map((c) => c.id));
+    const combinados = [...remotos, ...locais.filter((l) => !idsRemotos.has(l.id))];
+    (dbCache as unknown as { comissoesRepresentantes?: ComissaoRepresentante[] }).comissoesRepresentantes =
+      combinados;
+    return combinados;
+  };
+
+  const listarComerciosPorCodigoRep = async (
+    codigo: string
+  ): Promise<Array<{ id: string; nome: string; categoria: string; bairro: string; statusAprovacao: 'pendente' | 'aprovado' | 'rejeitado'; criadoEm: string }>> => {
+    const limpo = codigo.trim().toUpperCase();
+    if (!limpo) return [];
+    const locais = dbCache.comercios
+      .filter((c) => (c.representanteCodigo || '').toUpperCase() === limpo)
+      .map((c) => ({
+        id: c.id,
+        nome: c.nome,
+        categoria: c.categoria,
+        bairro: c.bairro,
+        statusAprovacao: c.statusAprovacao || 'pendente',
+        criadoEm: c.criadoEm,
+      }));
+    if (!supabaseAtivo()) return locais;
+    const rows = await listarComerciosPorRepresentanteCodigoSupabase(limpo);
+    if (!rows) return locais;
+    const remotos = rows.map((u) => ({
+      id: u.id,
+      nome: u.nome,
+      categoria: String(u.categoria || 'Comércio'),
+      bairro: String(u.bairro || 'Indaiatuba'),
+      statusAprovacao: (u.status_aprovacao || 'pendente') as 'pendente' | 'aprovado' | 'rejeitado',
+      criadoEm: u.data_cadastro,
+    }));
+    const idsRemotos = new Set(remotos.map((r) => r.id));
+    return [...remotos, ...locais.filter((l) => !idsRemotos.has(l.id))];
+  };
+
+  const gerarComissaoParaVendaPlano = async (params: {
+    representanteCodigo: string;
+    comercioId: string;
+    comercioNome: string;
+    pedidoPlanoId?: string;
+    plano: 'ouro' | 'rubi';
+    tipoVendaForcado?: 'primeira_venda' | 'renovacao';
+  }): Promise<ComissaoRepresentante | null> => {
+    const codigoLimpo = params.representanteCodigo.trim().toUpperCase();
+    const todosReps = await listarTodosRepresentantesSincronizados();
+    const rep = todosReps.find(
+      (r) => r.codigo.toUpperCase() === codigoLimpo && r.statusAprovacao === 'aprovado'
+    );
+    if (!rep) return null;
+
+    const todasComissoes = await listarTodasComissoesSincronizadas();
+    if (
+      params.pedidoPlanoId &&
+      todasComissoes.some((c) => c.pedidoPlanoId === params.pedidoPlanoId)
+    ) {
+      return null;
+    }
+
+    const jaTeveVendaNesteComercio = todasComissoes.some(
+      (c) => c.representanteId === rep.id && c.comercioId === params.comercioId
+    );
+    const tipoVenda: 'primeira_venda' | 'renovacao' =
+      params.tipoVendaForcado || (jaTeveVendaNesteComercio ? 'renovacao' : 'primeira_venda');
+
+    const tabela = VALORES_COMISSAO_REPRESENTANTE[params.plano];
+    const valorPlano = tabela.valorPlano;
+    const percentual =
+      tipoVenda === 'primeira_venda' ? tabela.percentualPrimeira : tabela.percentualRenovacao;
+    const valorComissao =
+      tipoVenda === 'primeira_venda' ? tabela.comissaoPrimeira : tabela.comissaoRenovacao;
+
+    const nova: ComissaoRepresentante = {
+      id: `crep-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      representanteId: rep.id,
+      representanteCodigo: rep.codigo,
+      comercioId: params.comercioId,
+      comercioNome: params.comercioNome,
+      pedidoPlanoId: params.pedidoPlanoId,
+      plano: params.plano,
+      tipoVenda,
+      valorPlano,
+      percentual,
+      valorComissao,
+      status: 'a_receber',
+      criadoEm: new Date().toISOString(),
+    };
+
+    const listaLocal = obterComissoesLocal();
+    listaLocal.unshift(nova);
+    saveDb(dbCache);
+
+    if (supabaseAtivo()) {
+      await salvarComissaoRepresentanteSupabase({
+        id: nova.id,
+        representante_id: nova.representanteId,
+        representante_codigo: nova.representanteCodigo,
+        comercio_id: nova.comercioId,
+        comercio_nome: nova.comercioNome,
+        pedido_plano_id: nova.pedidoPlanoId || null,
+        plano: nova.plano,
+        tipo_venda: nova.tipoVenda,
+        valor_plano: nova.valorPlano,
+        percentual: nova.percentual,
+        valor_comissao: nova.valorComissao,
+        status: nova.status,
+        criado_em: nova.criadoEm,
+        paga_em: null,
+      });
+    }
+
+    return nova;
+  };
+
+  const listarRepresentantesAdm = async () => {
+    const [reps, comissoes] = await Promise.all([
+      listarTodosRepresentantesSincronizados(),
+      listarTodasComissoesSincronizadas(),
+    ]);
+    const resultado = await Promise.all(
+      reps.map(async (rep) => {
+        const minhasComissoes = comissoes.filter((c) => c.representanteId === rep.id);
+        const comercios = await listarComerciosPorCodigoRep(rep.codigo);
+        const aReceber = minhasComissoes
+          .filter((c) => c.status === 'a_receber')
+          .reduce((acc, c) => acc + c.valorComissao, 0);
+        const jaPaga = minhasComissoes
+          .filter((c) => c.status === 'paga')
+          .reduce((acc, c) => acc + c.valorComissao, 0);
+        return {
+          ...rep,
+          linkCompartilhamento:
+            rep.statusAprovacao === 'aprovado' ? montarLinkRepresentantePublico(rep.codigo) : undefined,
+          totalComercios: comercios.length,
+          totalVendas: minhasComissoes.length,
+          comissaoAReceber: Number(aReceber.toFixed(2)),
+          comissaoJaPaga: Number(jaPaga.toFixed(2)),
+          comercios,
+        };
+      })
+    );
+    return resultado.sort((a, b) => {
+      const pa = a.statusAprovacao === 'pendente' ? 0 : a.statusAprovacao === 'aprovado' ? 1 : 2;
+      const pb = b.statusAprovacao === 'pendente' ? 0 : b.statusAprovacao === 'aprovado' ? 1 : 2;
+      if (pa !== pb) return pa - pb;
+      return (Date.parse(b.criadoEm) || 0) - (Date.parse(a.criadoEm) || 0);
+    });
+  };
+
+  app.get('/api/representantes/meu', async (req, res) => {
+    const sessao = extrairSessaoUsuario(req);
+    if (!sessao?.usuarioId) {
+      return res.status(401).json({ erro: 'Faça login para acessar seu Painel do Representante.' });
+    }
+    const localRep = obterRepresentantesLocal().find((r) => r.usuarioId === sessao.usuarioId) || null;
+    const supaRepRow = supabaseAtivo()
+      ? await buscarRepresentantePorUsuarioSupabase(sessao.usuarioId)
+      : null;
+    const rep = supaRepRow ? converterRowParaRepresentante(supaRepRow) : localRep;
+
+    if (!rep) {
+      return res.json({
+        representante: null,
+        comerciosCadastrados: [],
+        comissoes: [],
+        comissaoAReceber: 0,
+        comissaoJaPaga: 0,
+        totalVendasConfirmadas: 0,
+      });
+    }
+
+    const supaComissoesRows = supabaseAtivo()
+      ? await listarComissoesPorRepresentanteSupabase(rep.id)
+      : null;
+    const locaisComissoes = obterComissoesLocal().filter((c) => c.representanteId === rep.id);
+    const comissoes = supaComissoesRows
+      ? [
+          ...supaComissoesRows.map(converterRowParaComissao),
+          ...locaisComissoes.filter(
+            (l) => !supaComissoesRows.some((r) => String(r.id) === l.id)
+          ),
+        ]
+      : locaisComissoes;
+
+    const comerciosBase = await listarComerciosPorCodigoRep(rep.codigo);
+    const comerciosCadastrados: ComercioRepresentanteResumo[] = comerciosBase.map((c) => {
+      const vendasDoCom = comissoes.filter((v) => v.comercioId === c.id);
+      const ultima = vendasDoCom[0];
+      return {
+        ...c,
+        pagouOuroRubi: vendasDoCom.length > 0,
+        ultimoPlanoPago: ultima?.plano,
+      };
+    });
+
+    const comissaoAReceber = Number(
+      comissoes
+        .filter((c) => c.status === 'a_receber')
+        .reduce((acc, c) => acc + c.valorComissao, 0)
+        .toFixed(2)
+    );
+    const comissaoJaPaga = Number(
+      comissoes
+        .filter((c) => c.status === 'paga')
+        .reduce((acc, c) => acc + c.valorComissao, 0)
+        .toFixed(2)
+    );
+
+    return res.json({
+      representante: rep,
+      linkCompartilhamento:
+        rep.statusAprovacao === 'aprovado' ? montarLinkRepresentantePublico(rep.codigo) : undefined,
+      comerciosCadastrados,
+      comissoes,
+      comissaoAReceber,
+      comissaoJaPaga,
+      totalVendasConfirmadas: comissoes.length,
+    });
+  });
+
+  app.post('/api/representantes/solicitar', async (req, res) => {
+    const sessao = extrairSessaoUsuario(req);
+    if (!sessao?.usuarioId) {
+      return res.status(401).json({ erro: 'Faça login para se cadastrar como Representante.' });
+    }
+    const { nome, whatsapp, regiao, chavePix } = req.body ?? {};
+    const nomeLimpo = typeof nome === 'string' ? nome.trim().slice(0, 100) : '';
+    const whatsappLimpo = typeof whatsapp === 'string' ? whatsapp.trim().slice(0, 30) : '';
+    const regiaoLimpa = typeof regiao === 'string' ? regiao.trim().slice(0, 120) : '';
+    const pixLimpo = typeof chavePix === 'string' ? chavePix.trim().slice(0, 120) : '';
+
+    if (nomeLimpo.length < 2) {
+      return res.status(400).json({ erro: 'Informe seu nome completo.' });
+    }
+    if (normalizarDigitsWhatsapp(whatsappLimpo).length < 8) {
+      return res.status(400).json({ erro: 'Informe um WhatsApp válido com DDD.' });
+    }
+    if (regiaoLimpa.length < 3) {
+      return res.status(400).json({ erro: 'Informe o bairro ou cidade que vai divulgar.' });
+    }
+
+    const todosExistentes = await listarTodosRepresentantesSincronizados();
+    const jaExiste = todosExistentes.find((r) => r.usuarioId === sessao.usuarioId);
+    if (jaExiste) {
+      return res.status(409).json({
+        erro:
+          jaExiste.statusAprovacao === 'aprovado'
+            ? 'Você já é um representante aprovado do Portal.'
+            : 'Sua solicitação de representante já foi enviada e está aguardando análise do ADM.',
+      });
+    }
+
+    const prefixo = nomeLimpo
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^A-Za-z]/g, '')
+      .slice(0, 3)
+      .toUpperCase()
+      .padEnd(3, 'R');
+    const codigo = `REP-${prefixo}${Math.floor(100 + Math.random() * 900)}`;
+
+    const novoRep: RepresentantePerfil = {
+      id: `rep-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      usuarioId: sessao.usuarioId,
+      nome: nomeLimpo,
+      whatsapp: whatsappLimpo,
+      regiao: regiaoLimpa,
+      chavePix: pixLimpo || undefined,
+      codigo,
+      statusAprovacao: 'pendente',
+      criadoEm: new Date().toISOString(),
+    };
+
+    const locais = obterRepresentantesLocal();
+    locais.unshift(novoRep);
+    saveDb(dbCache);
+
+    if (supabaseAtivo()) {
+      await salvarRepresentanteSupabase({
+        id: novoRep.id,
+        usuario_id: novoRep.usuarioId,
+        nome: novoRep.nome,
+        whatsapp: novoRep.whatsapp,
+        regiao: novoRep.regiao,
+        chave_pix: novoRep.chavePix || null,
+        codigo: novoRep.codigo,
+        status_aprovacao: 'pendente',
+        criado_em: novoRep.criadoEm,
+        aprovado_em: null,
+      });
+    }
+
+    return res.status(201).json({ representante: novoRep });
+  });
+
+  app.get('/api/adm/representantes', exigirAdmin, async (_req, res) => {
+    return res.json({
+      representantes: await listarRepresentantesAdm(),
+      comissoesRepresentantes: await listarTodasComissoesSincronizadas(),
+    });
+  });
+
+  app.post('/api/adm/representantes/:id/status', exigirAdmin, async (req, res) => {
+    const id = String(req.params.id || '').trim();
+    const { statusAprovacao } = req.body ?? {};
+    if (
+      statusAprovacao !== 'aprovado' &&
+      statusAprovacao !== 'rejeitado' &&
+      statusAprovacao !== 'pendente'
+    ) {
+      return res.status(400).json({ erro: 'Status inválido.' });
+    }
+
+    const aprovadoEm = statusAprovacao === 'aprovado' ? new Date().toISOString() : undefined;
+    const local = obterRepresentantesLocal().find((r) => r.id === id);
+    if (local) {
+      local.statusAprovacao = statusAprovacao;
+      if (aprovadoEm) local.aprovadoEm = aprovadoEm;
+      saveDb(dbCache);
+    }
+
+    if (supabaseAtivo()) {
+      const existeSupa = await buscarRepresentantePorIdSupabase(id);
+      if (existeSupa) {
+        await atualizarRepresentanteSupabase(id, {
+          status_aprovacao: statusAprovacao,
+          ...(aprovadoEm ? { aprovado_em: aprovadoEm } : {}),
+        });
+      }
+    }
+
+    return res.json(await montarResumoAdm());
+  });
+
+  app.post('/api/adm/representantes/registrar-pagamento-plano', exigirAdmin, async (req, res) => {
+    const { representanteCodigo, comercioId, comercioNome, plano, tipoVenda } = req.body ?? {};
+    if (!representanteCodigo || !comercioId || !comercioNome) {
+      return res.status(400).json({ erro: 'Informe o representante e o comércio.' });
+    }
+    const planoValido = plano === 'rubi' ? 'rubi' : plano === 'ouro' ? 'ouro' : null;
+    if (!planoValido) {
+      return res.status(400).json({ erro: 'Escolha o plano Ouro ou Rubi.' });
+    }
+    const tipoValido =
+      tipoVenda === 'renovacao'
+        ? 'renovacao'
+        : tipoVenda === 'primeira_venda'
+          ? 'primeira_venda'
+          : undefined;
+
+    const comissao = await gerarComissaoParaVendaPlano({
+      representanteCodigo: String(representanteCodigo),
+      comercioId: String(comercioId),
+      comercioNome: String(comercioNome).trim().slice(0, 120),
+      plano: planoValido,
+      tipoVendaForcado: tipoValido,
+    });
+    if (!comissao) {
+      return res.status(404).json({ erro: 'Representante aprovado não encontrado.' });
+    }
+    return res.json(await montarResumoAdm());
+  });
+
+  app.post('/api/adm/comissoes/:id/pagar', exigirAdmin, async (req, res) => {
+    const id = String(req.params.id || '').trim();
+    const pagaEm = new Date().toISOString();
+    const local = obterComissoesLocal().find((c) => c.id === id);
+    if (local) {
+      local.status = 'paga';
+      local.pagaEm = pagaEm;
+      saveDb(dbCache);
+    }
+    if (supabaseAtivo()) {
+      await atualizarComissaoRepresentanteSupabase(id, {
+        status: 'paga',
+        paga_em: pagaEm,
+      });
     }
     return res.json(await montarResumoAdm());
   });

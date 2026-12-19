@@ -4,6 +4,8 @@ import {
   Briefcase,
   Camera,
   CheckCircle2,
+  Handshake,
+  Lock,
   LogOut,
   MapPin,
   Megaphone,
@@ -828,12 +830,15 @@ export const TelaCadastro: React.FC<{
     bairro: string;
     descricao: string;
     foto: string;
+    representanteCodigo?: string;
   }) => Promise<void>;
   onLogin?: (dados: { loginOuEmail: string; senha: string }) => Promise<void>;
   comercioLogado?: ContaUsuarioSaldo | null;
+  representanteCodigoInicial?: string;
   onAbrirMeuSaldo?: () => void;
   onEditarCadastro?: () => void;
   onOferecerServico?: () => void;
+  onPainelRepresentante?: () => void;
   onSairConta?: () => void;
   mensagemSucessoConta?: string;
   tokenUsuario?: string;
@@ -846,9 +851,11 @@ export const TelaCadastro: React.FC<{
   onSalvarComercio,
   onLogin,
   comercioLogado,
+  representanteCodigoInicial = '',
   onAbrirMeuSaldo,
   onEditarCadastro,
   onOferecerServico,
+  onPainelRepresentante,
   onSairConta,
   mensagemSucessoConta,
   tokenUsuario,
@@ -873,6 +880,7 @@ export const TelaCadastro: React.FC<{
   const [erro, setErro] = useState('');
   const [sucesso, setSucesso] = useState(false);
   const [loginSucessoNome, setLoginSucessoNome] = useState('');
+  const representanteTravado = representanteCodigoInicial.trim().toUpperCase();
 
   const aoSelecionarFoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const arq = e.target.files?.[0];
@@ -938,6 +946,7 @@ export const TelaCadastro: React.FC<{
         bairro: bairro.trim() || 'Centro',
         descricao: descricao.trim(),
         foto,
+        representanteCodigo: representanteTravado || undefined,
       });
       setSucesso(true);
       setNome('');
@@ -1014,6 +1023,16 @@ export const TelaCadastro: React.FC<{
                         className="min-h-[36px] px-3 py-1 rounded-xl bg-[#123366] hover:bg-[#0B234A] text-white text-xs sm:text-sm font-black inline-flex items-center gap-1.5 shadow-xs cursor-pointer"
                       >
                         <span>Oferecer meu serviço</span>
+                      </button>
+                    )}
+                    {onPainelRepresentante && (
+                      <button
+                        type="button"
+                        onClick={onPainelRepresentante}
+                        className="min-h-[36px] px-3 py-1 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs sm:text-sm font-black inline-flex items-center gap-1.5 shadow-xs cursor-pointer"
+                      >
+                        <Handshake className="w-3.5 h-3.5 text-slate-950 shrink-0" />
+                        <span>Painel do Representante</span>
                       </button>
                     )}
                   </div>
@@ -1280,6 +1299,26 @@ export const TelaCadastro: React.FC<{
                   className="w-full p-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
                 />
               </div>
+
+              {representanteTravado && (
+                <div className="p-3.5 rounded-xl bg-amber-50 border-2 border-amber-400 space-y-1.5">
+                  <label className="flex items-center gap-1.5 text-xs font-black text-amber-950 uppercase tracking-wide">
+                    <Lock className="w-3.5 h-3.5 shrink-0" />
+                    <span>Código do representante (travado)</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={representanteTravado}
+                    readOnly
+                    tabIndex={-1}
+                    aria-label="Código do representante travado"
+                    className="w-full min-h-[44px] px-3.5 rounded-xl bg-white border border-amber-300 text-base font-black text-slate-950 tracking-wider select-none"
+                  />
+                  <p className="text-xs font-semibold text-amber-900">
+                    Este comércio ficará vinculado ao representante acima após o cadastro. Não pode ser alterado ou apagado.
+                  </p>
+                </div>
+              )}
 
             </>
           )}

@@ -183,6 +183,7 @@ export interface UsuarioSupabaseRow {
   senha: string;
   codigo_indicacao: string;
   indicado_por?: string | null;
+  representante_codigo?: string | null;
   saldo: number;
   tipo: 'Monetizador' | 'Comercio' | 'Colunista';
   cidade?: string | null;
@@ -265,6 +266,7 @@ export function converterRowParaComercio(row: UsuarioSupabaseRow): Comercio {
     anuncioTitulo: row.anuncio_titulo || undefined,
     anuncioTexto: row.anuncio_texto || undefined,
     anuncioPreco: row.anuncio_preco || undefined,
+    representanteCodigo: row.representante_codigo || undefined,
     statusAprovacao: row.status_aprovacao || 'pendente',
     criadoEm: row.data_cadastro,
   };
@@ -1459,6 +1461,267 @@ export async function excluirServicoSupabase(
     const { error } = await supabaseAdmin.from('servicos').delete().eq('id', id);
     if (error) {
       registrarAvisoSupabase('excluirServico', error.message);
+      return { ok: false, erro: traduzirErroSupabase(error.message) };
+    }
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      erro: traduzirErroSupabase(err instanceof Error ? err.message : 'Erro desconhecido'),
+    };
+  }
+}
+
+export interface RepresentanteSupabaseRow {
+  id: string;
+  usuario_id: string;
+  nome: string;
+  whatsapp: string;
+  regiao: string;
+  chave_pix?: string | null;
+  codigo: string;
+  status_aprovacao: 'pendente' | 'aprovado' | 'rejeitado';
+  criado_em: string;
+  aprovado_em?: string | null;
+}
+
+export interface ComissaoRepresentanteSupabaseRow {
+  id: string;
+  representante_id: string;
+  representante_codigo: string;
+  comercio_id: string;
+  comercio_nome: string;
+  pedido_plano_id?: string | null;
+  plano: 'ouro' | 'rubi';
+  tipo_venda: 'primeira_venda' | 'renovacao';
+  valor_plano: number;
+  percentual: number;
+  valor_comissao: number;
+  status: 'a_receber' | 'paga';
+  criado_em: string;
+  paga_em?: string | null;
+}
+
+export async function listarRepresentantesSupabase(): Promise<RepresentanteSupabaseRow[] | null> {
+  if (!supabaseAdmin) return null;
+  try {
+    const { data, error } = await supabaseAdmin
+      .from('representantes')
+      .select('*')
+      .order('criado_em', { ascending: false });
+    if (error) {
+      registrarAvisoSupabase('listarRepresentantes', error.message);
+      return null;
+    }
+    return (data || []) as RepresentanteSupabaseRow[];
+  } catch {
+    return null;
+  }
+}
+
+export async function buscarRepresentantePorUsuarioSupabase(
+  usuarioId: string
+): Promise<RepresentanteSupabaseRow | null> {
+  if (!supabaseAdmin || !usuarioId) return null;
+  try {
+    const { data, error } = await supabaseAdmin
+      .from('representantes')
+      .select('*')
+      .eq('usuario_id', usuarioId)
+      .maybeSingle();
+    if (error) {
+      registrarAvisoSupabase('buscarRepresentantePorUsuario', error.message);
+      return null;
+    }
+    return (data as RepresentanteSupabaseRow) || null;
+  } catch {
+    return null;
+  }
+}
+
+export async function buscarRepresentantePorCodigoSupabase(
+  codigo: string
+): Promise<RepresentanteSupabaseRow | null> {
+  const limpo = codigo.trim().toUpperCase();
+  if (!supabaseAdmin || !limpo) return null;
+  try {
+    const { data, error } = await supabaseAdmin
+      .from('representantes')
+      .select('*')
+      .ilike('codigo', limpo)
+      .maybeSingle();
+    if (error) {
+      registrarAvisoSupabase('buscarRepresentantePorCodigo', error.message);
+      return null;
+    }
+    return (data as RepresentanteSupabaseRow) || null;
+  } catch {
+    return null;
+  }
+}
+
+export async function buscarRepresentantePorIdSupabase(
+  id: string
+): Promise<RepresentanteSupabaseRow | null> {
+  if (!supabaseAdmin || !id) return null;
+  try {
+    const { data, error } = await supabaseAdmin
+      .from('representantes')
+      .select('*')
+      .eq('id', id)
+      .maybeSingle();
+    if (error) {
+      registrarAvisoSupabase('buscarRepresentantePorId', error.message);
+      return null;
+    }
+    return (data as RepresentanteSupabaseRow) || null;
+  } catch {
+    return null;
+  }
+}
+
+export async function salvarRepresentanteSupabase(
+  row: RepresentanteSupabaseRow
+): Promise<{ ok: boolean; erro?: string }> {
+  if (!supabaseAdmin) {
+    return { ok: false, erro: 'Supabase sem chave de administração.' };
+  }
+  try {
+    const { error } = await supabaseAdmin.from('representantes').upsert(row, {
+      onConflict: 'id',
+    });
+    if (error) {
+      registrarAvisoSupabase('salvarRepresentante', error.message);
+      return { ok: false, erro: traduzirErroSupabase(error.message) };
+    }
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      erro: traduzirErroSupabase(err instanceof Error ? err.message : 'Erro desconhecido'),
+    };
+  }
+}
+
+export async function atualizarRepresentanteSupabase(
+  id: string,
+  campos: Partial<RepresentanteSupabaseRow>
+): Promise<{ ok: boolean; erro?: string }> {
+  if (!supabaseAdmin) {
+    return { ok: false, erro: 'Supabase sem chave de administração.' };
+  }
+  try {
+    const { error } = await supabaseAdmin.from('representantes').update(campos).eq('id', id);
+    if (error) {
+      registrarAvisoSupabase('atualizarRepresentante', error.message);
+      return { ok: false, erro: traduzirErroSupabase(error.message) };
+    }
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      erro: traduzirErroSupabase(err instanceof Error ? err.message : 'Erro desconhecido'),
+    };
+  }
+}
+
+export async function listarComerciosPorRepresentanteCodigoSupabase(
+  codigo: string
+): Promise<UsuarioSupabaseRow[] | null> {
+  const limpo = codigo.trim().toUpperCase();
+  if (!supabaseAdmin || !limpo) return null;
+  try {
+    const { data, error } = await supabaseAdmin
+      .from('usuarios')
+      .select('*')
+      .ilike('representante_codigo', limpo)
+      .order('data_cadastro', { ascending: false });
+    if (error) {
+      registrarAvisoSupabase('listarComerciosPorRepresentanteCodigo', error.message);
+      return null;
+    }
+    return (data || []) as UsuarioSupabaseRow[];
+  } catch {
+    return null;
+  }
+}
+
+export async function listarComissoesRepresentantesSupabase(): Promise<
+  ComissaoRepresentanteSupabaseRow[] | null
+> {
+  if (!supabaseAdmin) return null;
+  try {
+    const { data, error } = await supabaseAdmin
+      .from('comissoes_representantes')
+      .select('*')
+      .order('criado_em', { ascending: false });
+    if (error) {
+      registrarAvisoSupabase('listarComissoesRepresentantes', error.message);
+      return null;
+    }
+    return (data || []) as ComissaoRepresentanteSupabaseRow[];
+  } catch {
+    return null;
+  }
+}
+
+export async function listarComissoesPorRepresentanteSupabase(
+  representanteId: string
+): Promise<ComissaoRepresentanteSupabaseRow[] | null> {
+  if (!supabaseAdmin || !representanteId) return null;
+  try {
+    const { data, error } = await supabaseAdmin
+      .from('comissoes_representantes')
+      .select('*')
+      .eq('representante_id', representanteId)
+      .order('criado_em', { ascending: false });
+    if (error) {
+      registrarAvisoSupabase('listarComissoesPorRepresentante', error.message);
+      return null;
+    }
+    return (data || []) as ComissaoRepresentanteSupabaseRow[];
+  } catch {
+    return null;
+  }
+}
+
+export async function salvarComissaoRepresentanteSupabase(
+  row: ComissaoRepresentanteSupabaseRow
+): Promise<{ ok: boolean; erro?: string }> {
+  if (!supabaseAdmin) {
+    return { ok: false, erro: 'Supabase sem chave de administração.' };
+  }
+  try {
+    const { error } = await supabaseAdmin
+      .from('comissoes_representantes')
+      .upsert(row, { onConflict: 'id' });
+    if (error) {
+      registrarAvisoSupabase('salvarComissaoRepresentante', error.message);
+      return { ok: false, erro: traduzirErroSupabase(error.message) };
+    }
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      erro: traduzirErroSupabase(err instanceof Error ? err.message : 'Erro desconhecido'),
+    };
+  }
+}
+
+export async function atualizarComissaoRepresentanteSupabase(
+  id: string,
+  campos: Partial<ComissaoRepresentanteSupabaseRow>
+): Promise<{ ok: boolean; erro?: string }> {
+  if (!supabaseAdmin) {
+    return { ok: false, erro: 'Supabase sem chave de administração.' };
+  }
+  try {
+    const { error } = await supabaseAdmin
+      .from('comissoes_representantes')
+      .update(campos)
+      .eq('id', id);
+    if (error) {
+      registrarAvisoSupabase('atualizarComissaoRepresentante', error.message);
       return { ok: false, erro: traduzirErroSupabase(error.message) };
     }
     return { ok: true };

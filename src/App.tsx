@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bell,
+  Handshake,
   Home,
   Megaphone,
   Menu,
@@ -22,6 +23,11 @@ import { SecaoEditarCadastro } from './components/SecaoEditarCadastro';
 import { SecaoMeuSaldo } from './components/SecaoMeuSaldo';
 import { SecaoMonetizar, type TopGanhadorItem } from './components/SecaoMonetizar';
 import { SecaoPlanos } from './components/SecaoPlanos';
+import {
+  CardConviteRepresentanteHome,
+  SecaoPainelRepresentante,
+  SecaoSejaRepresentante,
+} from './components/SecaoRepresentantes';
 import {
   CardServicoPublico,
   CarrosselServicosAutonomos,
@@ -167,10 +173,59 @@ function lerRefDaUrlOuStorage(): { codigo: string; veioDaUrl: boolean } {
   }
 }
 
+const CHAVE_REP_INDICACAO = 'portal_indaiatuba_rep_v1';
+
+function lerRepDaUrlOuStorage(): { codigo: string; veioDaUrl: boolean } {
+  try {
+    const href = window.location.href || '';
+    let rep = '';
+    const params = new URLSearchParams(window.location.search);
+    rep = (params.get('rep') || '').trim();
+    if (!rep && window.location.hash.includes('rep=')) {
+      const hashQuery = window.location.hash.split('?')[1] || window.location.hash.replace(/^#/, '');
+      rep = (new URLSearchParams(hashQuery).get('rep') || '').trim();
+    }
+    if (!rep) {
+      const match = href.match(/[?&#]rep=([A-Za-z0-9_-]+)/i);
+      if (match?.[1]) rep = match[1].trim();
+    }
+    rep = rep.toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 30);
+    if (rep) {
+      try {
+        localStorage.setItem(CHAVE_REP_INDICACAO, rep);
+      } catch {
+        // ignora
+      }
+      try {
+        sessionStorage.setItem(CHAVE_REP_INDICACAO, rep);
+      } catch {
+        // ignora
+      }
+      return { codigo: rep, veioDaUrl: true };
+    }
+    const salvo = (
+      localStorage.getItem(CHAVE_REP_INDICACAO) ||
+      sessionStorage.getItem(CHAVE_REP_INDICACAO) ||
+      ''
+    )
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9_-]/g, '')
+      .slice(0, 30);
+    return { codigo: salvo, veioDaUrl: false };
+  } catch {
+    return { codigo: '', veioDaUrl: false };
+  }
+}
+
 export default function App() {
   const refInicial = useRef<{ codigo: string; veioDaUrl: boolean } | null>(null);
   if (refInicial.current === null) {
     refInicial.current = lerRefDaUrlOuStorage();
+  }
+  const repInicial = useRef<{ codigo: string; veioDaUrl: boolean } | null>(null);
+  if (repInicial.current === null) {
+    repInicial.current = lerRepDaUrlOuStorage();
   }
 
   const [dados, setDados] = useState<PortalData>(() => {
@@ -207,7 +262,11 @@ export default function App() {
   });
 
   const [secaoAtiva, setSecaoAtiva] = useState<SecaoAtiva>(() =>
-    refInicial.current?.veioDaUrl ? 'monetizar' : 'inicio'
+    repInicial.current?.veioDaUrl
+      ? 'cadastro'
+      : refInicial.current?.veioDaUrl
+      ? 'monetizar'
+      : 'inicio'
   );
   const [comercioModal, setComercioModal] = useState<Comercio | null>(null);
   const [reacoes, setReacoes] = useState<ReacoesUsuario>(carregarReacoesLocais);
@@ -280,6 +339,9 @@ export default function App() {
   const [chavePublicacoes, setChavePublicacoes] = useState(0);
   const [codigoRefUrl, setCodigoRefUrl] = useState<string>(
     () => refInicial.current?.codigo || ''
+  );
+  const [codigoRepUrl, setCodigoRepUrl] = useState<string>(
+    () => repInicial.current?.codigo || ''
   );
 
   const filaVisualizacoesRef = useRef<Set<string>>(new Set());
@@ -913,7 +975,9 @@ export default function App() {
       bairro: string;
       descricao: string;
       foto: string;
+      representanteCodigo?: string;
     }) => {
+      const codigoRepEnvio = (novo.representanteCodigo || codigoRepUrl || '').trim().toUpperCase();
       const resp = await fetch('/api/comercios', {
         method: 'POST',
         credentials: 'include',
@@ -921,11 +985,23 @@ export default function App() {
           'Content-Type': 'application/json',
           'X-Requested-With': 'XMLHttpRequest',
         },
-        body: JSON.stringify(novo),
+        body: JSON.stringify({
+          ...novo,
+          representanteCodigo: codigoRepEnvio || undefined,
+        }),
       });
       if (!resp.ok) {
         const err = (await resp.json().catch(() => ({}))) as { erro?: string };
         throw new Error(err.erro || 'Erro ao salvar comércio no Supabase.');
+      }
+      if (codigoRepEnvio) {
+        try {
+          localStorage.removeItem(CHAVE_REP_INDICACAO);
+          sessionStorage.removeItem(CHAVE_REP_INDICACAO);
+        } catch {
+          // ignora
+        }
+        setCodigoRepUrl('');
       }
       const payload = (await resp.json()) as {
         comercio: Comercio;
@@ -958,7 +1034,7 @@ export default function App() {
         tempoRealIA: payload.tempoRealIA || dados.tempoRealIA,
       });
     },
-    [dados, persistirDadosLocal]
+    [codigoRepUrl, dados, persistirDadosLocal]
   );
 
   const publicarAnuncio = useCallback(
@@ -1953,6 +2029,14 @@ export default function App() {
                   </button>
                   <button
                     type="button"
+                    onClick={() => abrirSecao('seja_representante')}
+                    className="w-full px-4 py-3 text-left text-base font-bold text-slate-950 hover:bg-amber-50 flex items-center gap-3 cursor-pointer"
+                  >
+                    <Handshake className="w-5 h-5 text-[#123366] shrink-0" />
+                    <span>Seja Representante</span>
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => abrirSecao('adm')}
                     className="w-full px-4 py-2.5 text-left text-xs font-medium text-slate-500 hover:text-slate-800 hover:bg-slate-50 border-t border-slate-100 cursor-pointer"
                   >
@@ -2041,6 +2125,11 @@ export default function App() {
                 servicos={servicosAprovados}
                 onVerTodos={() => aoSelecionarCategoriaHome('servicos')}
                 onOferecerServico={() => abrirSecao('oferecer_servico')}
+              />
+
+              {/* Convite Seja Representante */}
+              <CardConviteRepresentanteHome
+                onAbrir={() => abrirSecao('seja_representante')}
               />
 
               {/* Cupom do Dia (só aparece se houver cupom real configurado no ADM) */}
@@ -2249,6 +2338,34 @@ export default function App() {
           />
         )}
 
+        {secaoAtiva === 'seja_representante' && (
+          <SecaoSejaRepresentante
+            tokenUsuario={tokenUsuario}
+            nomeInicial={contaAtiva?.nome || ''}
+            whatsappInicial={contaAtiva?.whatsapp || ''}
+            onVoltar={() => abrirSecao('inicio')}
+            onEntrarConta={() => abrirSecao('cadastro_escolha')}
+            onAbrirPainel={() => abrirSecao('painel_representante')}
+          />
+        )}
+
+        {secaoAtiva === 'painel_representante' && (
+          <SecaoPainelRepresentante
+            tokenUsuario={tokenUsuario}
+            onVoltar={() =>
+              abrirSecao(
+                usuarioLogado
+                  ? monetizador
+                    ? 'monetizar'
+                    : 'cadastro'
+                  : 'inicio'
+              )
+            }
+            onAbrirSejaRepresentante={() => abrirSecao('seja_representante')}
+            onEntrarConta={() => abrirSecao('cadastro_escolha')}
+          />
+        )}
+
         {secaoAtiva === 'colunistas' && (
           <SecaoColunistas
             publicacoes={publicacoesColunistas}
@@ -2308,6 +2425,7 @@ export default function App() {
             onAbrirMeuSaldo={() => abrirSecao('meu_saldo')}
             onEditarCadastro={() => abrirSecao('editar_cadastro')}
             onOferecerServico={() => abrirSecao('oferecer_servico')}
+            onPainelRepresentante={() => abrirSecao('painel_representante')}
             mensagemSucessoConta={mensagemSucessoConta}
             onSairConta={sairConta}
             tokenUsuario={tokenUsuario}
@@ -2357,9 +2475,11 @@ export default function App() {
             onSalvarComercio={salvarComercio}
             onLogin={entrarUsuario}
             comercioLogado={tokenUsuario ? comercioLogado : null}
+            representanteCodigoInicial={codigoRepUrl}
             onAbrirMeuSaldo={() => abrirSecao('meu_saldo')}
             onEditarCadastro={() => abrirSecao('editar_cadastro')}
             onOferecerServico={() => abrirSecao('oferecer_servico')}
+            onPainelRepresentante={() => abrirSecao('painel_representante')}
             mensagemSucessoConta={mensagemSucessoConta}
             onSairConta={sairConta}
             tokenUsuario={tokenUsuario}

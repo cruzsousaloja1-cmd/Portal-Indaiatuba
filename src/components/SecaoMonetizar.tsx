@@ -8,6 +8,7 @@ import {
   Copy,
   Eye,
   Gift,
+  Handshake,
   Link2,
   Lock,
   LogOut,
@@ -65,6 +66,7 @@ interface SecaoMonetizarProps {
   onAbrirMeuSaldo?: () => void;
   onEditarCadastro?: () => void;
   onOferecerServico?: () => void;
+  onPainelRepresentante?: () => void;
   mensagemSucessoConta?: string;
   tokenUsuario?: string;
   chavePublicacoes?: number;
@@ -123,6 +125,7 @@ export const SecaoMonetizar: React.FC<SecaoMonetizarProps> = ({
   onAbrirMeuSaldo,
   onEditarCadastro,
   onOferecerServico,
+  onPainelRepresentante,
   mensagemSucessoConta,
   tokenUsuario,
   chavePublicacoes,
@@ -687,6 +690,16 @@ export const SecaoMonetizar: React.FC<SecaoMonetizarProps> = ({
                         >
                           <Wrench className="w-3.5 h-3.5 text-amber-300 shrink-0" />
                           <span>Oferecer meu serviço</span>
+                        </button>
+                      )}
+                      {onPainelRepresentante && (
+                        <button
+                          type="button"
+                          onClick={onPainelRepresentante}
+                          className="min-h-[36px] px-3 py-1 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs sm:text-sm font-black inline-flex items-center gap-1.5 shadow-xs cursor-pointer"
+                        >
+                          <Handshake className="w-3.5 h-3.5 text-slate-950 shrink-0" />
+                          <span>Painel do Representante</span>
                         </button>
                       )}
                     </div>

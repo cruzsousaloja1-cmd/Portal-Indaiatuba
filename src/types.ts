@@ -91,6 +91,8 @@ export type SecaoAtiva =
   | 'comercios'
   | 'servicos'
   | 'oferecer_servico'
+  | 'seja_representante'
+  | 'painel_representante'
   | 'colunistas'
   | 'voz_do_povo'
   | 'anuncio'
@@ -99,6 +101,80 @@ export type SecaoAtiva =
   | 'meu_saldo'
   | 'editar_cadastro'
   | 'adm';
+
+export type StatusRepresentante = 'pendente' | 'aprovado' | 'rejeitado';
+export type TipoVendaRepresentante = 'primeira_venda' | 'renovacao';
+export type StatusComissaoRepresentante = 'a_receber' | 'paga';
+
+export const VALORES_COMISSAO_REPRESENTANTE = {
+  ouro: {
+    nome: 'Plano Ouro',
+    valorPlano: 299.4,
+    percentualPrimeira: 30,
+    percentualRenovacao: 10,
+    comissaoPrimeira: 89.82,
+    comissaoRenovacao: 29.94,
+  },
+  rubi: {
+    nome: 'Plano Rubi',
+    valorPlano: 598.8,
+    percentualPrimeira: 30,
+    percentualRenovacao: 10,
+    comissaoPrimeira: 179.64,
+    comissaoRenovacao: 59.88,
+  },
+} as const;
+
+export interface RepresentantePerfil {
+  id: string;
+  usuarioId: string;
+  nome: string;
+  whatsapp: string;
+  regiao: string;
+  chavePix?: string;
+  codigo: string;
+  statusAprovacao: StatusRepresentante;
+  criadoEm: string;
+  aprovadoEm?: string;
+}
+
+export interface ComissaoRepresentante {
+  id: string;
+  representanteId: string;
+  representanteCodigo: string;
+  comercioId: string;
+  comercioNome: string;
+  pedidoPlanoId?: string;
+  plano: 'ouro' | 'rubi';
+  tipoVenda: TipoVendaRepresentante;
+  valorPlano: number;
+  percentual: number;
+  valorComissao: number;
+  status: StatusComissaoRepresentante;
+  criadoEm: string;
+  pagaEm?: string;
+}
+
+export interface ComercioRepresentanteResumo {
+  id: string;
+  nome: string;
+  categoria: string;
+  bairro: string;
+  statusAprovacao: 'pendente' | 'aprovado' | 'rejeitado';
+  criadoEm: string;
+  pagouOuroRubi: boolean;
+  ultimoPlanoPago?: 'ouro' | 'rubi';
+}
+
+export interface ResumoPainelRepresentante {
+  representante: RepresentantePerfil | null;
+  linkCompartilhamento?: string;
+  comerciosCadastrados: ComercioRepresentanteResumo[];
+  comissoes: ComissaoRepresentante[];
+  comissaoAReceber: number;
+  comissaoJaPaga: number;
+  totalVendasConfirmadas: number;
+}
 
 export type TipoPublicacao =
   | 'comercio'
@@ -121,6 +197,7 @@ export interface Comercio {
   anuncioTitulo?: string;
   anuncioTexto?: string;
   anuncioPreco?: string;
+  representanteCodigo?: string;
   statusAprovacao?: 'pendente' | 'aprovado' | 'rejeitado';
   criadoEm: string;
 }
@@ -233,6 +310,8 @@ export interface PedidoPlano {
   valor: string;
   nomeComercio: string;
   whatsapp: string;
+  comercioId?: string;
+  representanteCodigo?: string;
   status?: 'pendente' | 'pago' | 'cancelado';
   criadoEm: string;
 }
@@ -390,6 +469,12 @@ export function montarLinkIndicacaoPublico(codigoIndicacao?: string): string {
   const codigoLimpo = (codigoIndicacao || '').trim().toUpperCase();
   if (!codigoLimpo) return LINK_PUBLICO_PORTAL;
   return `${LINK_PUBLICO_PORTAL}/?ref=${encodeURIComponent(codigoLimpo)}`;
+}
+
+export function montarLinkRepresentantePublico(codigoRepresentante?: string): string {
+  const codigoLimpo = (codigoRepresentante || '').trim().toUpperCase();
+  if (!codigoLimpo) return LINK_PUBLICO_PORTAL;
+  return `${LINK_PUBLICO_PORTAL}/?rep=${encodeURIComponent(codigoLimpo)}`;
 }
 
 export function montarMensagemIndicacao(codigoIndicacao: string): string {
