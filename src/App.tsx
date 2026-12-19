@@ -13,7 +13,6 @@ import {
 } from 'lucide-react';
 import { BotaoInstalarApp } from './components/BotaoInstalarApp';
 import { DinhoChat } from './components/DinhoChat';
-import { MostradorVisitas } from './components/MostradorVisitas';
 import { PublicacaoCard } from './components/PublicacaoCard';
 import { SecaoAdm } from './components/SecaoAdm';
 import { SecaoCadastroEscolha } from './components/SecaoCadastroEscolha';
@@ -1733,14 +1732,8 @@ export default function App() {
       {/* CONTEÚDO PRINCIPAL */}
       <main className="flex-1 w-full bg-slate-100 overflow-visible">
         {secaoAtiva === 'inicio' && (
-          <div className="max-w-4xl mx-auto px-3 pt-3 pb-24 space-y-4 sm:space-y-5">
-            {/* Botão Instalar como App bem visível no topo do Portal */}
-            <BotaoInstalarApp />
-
-            {/* 2. Contador de visitas em 1 linha só: Online agora, Hoje, Total */}
-            <MostradorVisitas visitas={visitas} />
-
-            {/* 3. Botão grande "QUERO MONETIZAR" verde e dourado */}
+          <div className="max-w-4xl mx-auto px-3 pt-2.5 pb-24 space-y-4 sm:space-y-5">
+            {/* Botão grande "QUERO MONETIZAR" verde e dourado logo abaixo do título */}
             <section aria-label="Quero Monetizar" className="w-full">
               <button
                 type="button"
@@ -1751,6 +1744,9 @@ export default function App() {
                 <span>QUERO MONETIZAR</span>
               </button>
             </section>
+
+            {/* Botão Instalar como App */}
+            <BotaoInstalarApp />
 
             {/* 4. Carrossel de destaques em movimento lateral contínuo, sem o card "Criar Story" */}
             <section
