@@ -20,8 +20,10 @@ import {
   listarTopGanhadoresSupabase,
   listarUsuariosSupabase,
   obterStatusSupabase,
+  buscarFundoMonetizacaoSupabase,
   marcarIndicacaoBonificadaSupabase,
   registrarIndicacaoSupabase,
+  salvarFundoMonetizacaoSupabase,
   salvarCupomConfigSupabase,
   salvarCupomResgateSupabase,
   atualizarPublicacaoSupabaseResultado,
@@ -335,6 +337,7 @@ async function startServer() {
   type FundoMonetizacaoArmazenado = {
     mesReferencia: string;
     receitaPlanosMes: number;
+    percentualFundo?: number;
     atualizadoEm?: string;
     ultimoFechamentoEm?: string;
     ultimoValorDistribuido?: number;
@@ -503,6 +506,12 @@ async function startServer() {
     };
   };
 
+  const normalizarPercentualFundo = (valor?: unknown): number => {
+    const num = Number(valor);
+    if (!Number.isFinite(num) || num <= 0) return 30;
+    return Number(Math.min(100, Math.max(1, num)).toFixed(2));
+  };
+
   const obterFundoMonetizacaoArmazenado = (): FundoMonetizacaoArmazenado => {
     const reg = dbCache as unknown as { fundoMonetizacao?: FundoMonetizacaoArmazenado };
     const mesAtual = mesAtualIndaiatuba();
@@ -510,7 +519,10 @@ async function startServer() {
       reg.fundoMonetizacao = {
         mesReferencia: mesAtual,
         receitaPlanosMes: 0,
+        percentualFundo: 30,
       };
+    } else if (typeof reg.fundoMonetizacao.percentualFundo !== 'number') {
+      reg.fundoMonetizacao.percentualFundo = 30;
     }
     return reg.fundoMonetizacao;
   };
@@ -531,18 +543,31 @@ async function startServer() {
     return total;
   };
 
+  const calcularValorMilPontosEstimado = (
+    fundoDistribuivel: number,
+    totalPontosMes: number
+  ): number => {
+    if (fundoDistribuivel <= 0 || totalPontosMes <= 0) return 0;
+    return Number(((fundoDistribuivel / totalPontosMes) * 1000).toFixed(2));
+  };
+
   const obterFundoMonetizacao = (): FundoMonetizacaoConfig => {
     const arm = obterFundoMonetizacaoArmazenado();
     const receitaPlanosMes = Math.max(0, Number(Number(arm.receitaPlanosMes || 0).toFixed(2)));
-    const percentualFundo = 30;
-    const fundoDistribuivel = Number((receitaPlanosMes * 0.3).toFixed(2));
+    const percentualFundo = normalizarPercentualFundo(arm.percentualFundo);
+    const fundoDistribuivel = Number((receitaPlanosMes * (percentualFundo / 100)).toFixed(2));
     const totalPontosMes = calcularTotalPontosMes();
+    const valorMilPontosEstimado = calcularValorMilPontosEstimado(
+      fundoDistribuivel,
+      totalPontosMes
+    );
     return {
       mesReferencia: arm.mesReferencia || mesAtualIndaiatuba(),
       receitaPlanosMes,
       percentualFundo,
       fundoDistribuivel,
       totalPontosMes,
+      valorMilPontosEstimado,
       atualizadoEm: arm.atualizadoEm,
       ultimoFechamentoEm: arm.ultimoFechamentoEm,
       ultimoValorDistribuido: arm.ultimoValorDistribuido,
@@ -556,7 +581,7 @@ async function startServer() {
     if (pts <= 0 || cfg.totalPontosMes <= 0 || cfg.fundoDistribuivel <= 0) {
       return 0;
     }
-    return Number(((pts / cfg.totalPontosMes) * cfg.fundoDistribuivel).toFixed(2));
+    return Number(((cfg.fundoDistribuivel / cfg.totalPontosMes) * pts).toFixed(2));
   };
 
   const montarContaSaldoComercio = (
@@ -600,6 +625,8 @@ async function startServer() {
       pontosHoje,
       pontosMes,
       saldoEstimadoMes: calcularSaldoEstimadoMes(pontosMes, fundo),
+      valorMilPontosEstimado: fundo.valorMilPontosEstimado || 0,
+      percentualFundo: fundo.percentualFundo,
       mesReferencia: fundo.mesReferencia,
       totalPontosMes: fundo.totalPontosMes,
       extrato: extratoAtual,
@@ -733,12 +760,73 @@ async function startServer() {
       criado_em: string;
     }> = [];
     if (supabaseAtivo()) {
-      const [p, i] = await Promise.all([
+      const mesAtual = mesAtualIndaiatuba();
+      const [p, i, fundoSupa, usSupa] = await Promise.all([
         listarPublicacoesSupabase().catch(() => null),
         listarIndicacoesSupabase().catch(() => null),
+        buscarFundoMonetizacaoSupabase(mesAtual).catch(() => null),
+        listarUsuariosSupabase().catch(() => null),
       ]);
       if (Array.isArray(p)) pubsSupa = p;
       if (Array.isArray(i)) indSupa = i;
+      if (fundoSupa) {
+        const arm = obterFundoMonetizacaoArmazenado();
+        arm.mesReferencia = fundoSupa.mes_referencia || mesAtual;
+        arm.receitaPlanosMes = Math.max(0, Number(fundoSupa.receita_planos_mes || 0));
+        arm.percentualFundo = normalizarPercentualFundo(fundoSupa.percentual_fundo);
+        if (fundoSupa.atualizado_em) arm.atualizadoEm = fundoSupa.atualizado_em;
+        if (fundoSupa.ultimo_fechamento_em) {
+          arm.ultimoFechamentoEm = fundoSupa.ultimo_fechamento_em;
+        }
+        if (typeof fundoSupa.ultimo_valor_distribuido === 'number') {
+          arm.ultimoValorDistribuido = fundoSupa.ultimo_valor_distribuido;
+        }
+        if (typeof fundoSupa.ultimo_total_pontos === 'number') {
+          arm.ultimoTotalPontos = fundoSupa.ultimo_total_pontos;
+        }
+      }
+      if (Array.isArray(usSupa) && usSupa.length > 0) {
+        const hoje = dataHojeIndaiatuba();
+        const listaMon = obterListaMonetizadores();
+        const listaCom = obterListaComerciosAuth();
+        for (const u of usSupa) {
+          if (u.tipo === 'Monetizador') {
+            if (!listaMon.some((m) => m.id === u.id)) {
+              const convertido = converterRowParaMonetizador(u, hoje);
+              listaMon.push({
+                ...convertido,
+                saldoPendente: 0,
+                pontosHoje: 0,
+                pontosMes: 0,
+                extrato: [],
+              });
+            }
+          } else if (!listaCom.some((c) => c.id === u.id)) {
+            listaCom.push({
+              id: u.id,
+              tipo: u.tipo === 'Colunista' ? 'Colunista' : 'Comercio',
+              login: u.login || undefined,
+              email: u.email,
+              senhaHash: u.senha,
+              foto: u.foto || undefined,
+              codigoIndicacao: u.codigo_indicacao,
+              indicadoPor: u.indicado_por || undefined,
+              indicacaoBonificada: Boolean(u.indicacao_bonificada),
+              indicadosCount: Number(u.indicados_count || 0),
+              saldo: Number(u.saldo || 0),
+              saldoPendente: 0,
+              pontosHoje: 0,
+              pontosMes: 0,
+              missoesConcluidasHoje:
+                u.data_missoes === hoje && Array.isArray(u.missoes_concluidas_hoje)
+                  ? u.missoes_concluidas_hoje
+                  : [],
+              dataMissoes: hoje,
+              extrato: [],
+            });
+          }
+        }
+      }
     }
     const mapaPubs = new Map<string, Publicacao>();
     for (const pub of dbCache.publicacoes || []) {
@@ -985,6 +1073,16 @@ async function startServer() {
   ) => {
     const dados = await obterDadosReconciliacaoSupabase();
     reconciliarPontosComDados(alvo, dados.publicacoes, dados.indicacoes, opcoes);
+    for (const m of obterListaMonetizadores()) {
+      if (m.id !== alvo.id) {
+        reconciliarPontosComDados(m, dados.publicacoes, dados.indicacoes);
+      }
+    }
+    for (const cAuth of obterListaComerciosAuth()) {
+      if (cAuth.id !== alvo.id) {
+        reconciliarPontosComDados(cAuth, dados.publicacoes, dados.indicacoes);
+      }
+    }
   };
 
   const hidratarMonetizadorLocal = (monSupa: MonetizadorArmazenado): MonetizadorArmazenado => {
@@ -1117,6 +1215,8 @@ async function startServer() {
     limpo.pontosHoje = pontosHoje;
     limpo.pontosMes = pontosMes;
     limpo.saldoEstimadoMes = calcularSaldoEstimadoMes(pontosMes, fundo);
+    limpo.valorMilPontosEstimado = fundo.valorMilPontosEstimado || 0;
+    limpo.percentualFundo = fundo.percentualFundo;
     limpo.mesReferencia = fundo.mesReferencia;
     limpo.totalPontosMes = fundo.totalPontosMes;
     limpo.extrato = extratoFinal;
@@ -4213,22 +4313,46 @@ async function startServer() {
   });
 
   app.post('/api/adm/fundo-monetizacao', exigirAdmin, async (req, res) => {
-    const { receitaPlanosMes } = req.body ?? {};
+    const { receitaPlanosMes, percentualFundo } = req.body ?? {};
     const receitaNum = Number(Number(receitaPlanosMes).toFixed(2));
     if (!Number.isFinite(receitaNum) || receitaNum < 0) {
       return res.status(400).json({ erro: 'Informe um valor válido em R$ para a receita dos planos Ouro/Rubi.' });
     }
     const arm = obterFundoMonetizacaoArmazenado();
-    arm.mesReferencia = mesAtualIndaiatuba();
+    if (percentualFundo !== undefined && percentualFundo !== null && percentualFundo !== '') {
+      const pctNum = Number(Number(percentualFundo).toFixed(2));
+      if (!Number.isFinite(pctNum) || pctNum < 1 || pctNum > 100) {
+        return res.status(400).json({ erro: 'A porcentagem do bolo deve ficar entre 1% e 100%.' });
+      }
+      arm.percentualFundo = pctNum;
+    } else {
+      arm.percentualFundo = normalizarPercentualFundo(arm.percentualFundo);
+    }
+    const mesRef = mesAtualIndaiatuba();
+    const agoraIso = new Date().toISOString();
+    arm.mesReferencia = mesRef;
     arm.receitaPlanosMes = receitaNum;
-    arm.atualizadoEm = new Date().toISOString();
+    arm.atualizadoEm = agoraIso;
     saveDb(dbCache);
+    await salvarFundoMonetizacaoSupabase({
+      id: `fundo-${mesRef}`,
+      mes_referencia: mesRef,
+      receita_planos_mes: receitaNum,
+      percentual_fundo: arm.percentualFundo,
+      atualizado_em: agoraIso,
+      ultimo_fechamento_em: arm.ultimoFechamentoEm || null,
+      ultimo_valor_distribuido:
+        typeof arm.ultimoValorDistribuido === 'number' ? arm.ultimoValorDistribuido : null,
+      ultimo_total_pontos:
+        typeof arm.ultimoTotalPontos === 'number' ? arm.ultimoTotalPontos : null,
+    });
+    invalidarCacheReconciliacaoPontos();
     return res.json(await montarResumoAdm());
   });
 
   app.post('/api/adm/fechar-mes-monetizacao', exigirAdmin, async (req, res) => {
     const arm = obterFundoMonetizacaoArmazenado();
-    const { receitaPlanosMes } = req.body ?? {};
+    const { receitaPlanosMes, percentualFundo } = req.body ?? {};
     if (receitaPlanosMes !== undefined && receitaPlanosMes !== null && receitaPlanosMes !== '') {
       const receitaInformada = Number(Number(receitaPlanosMes).toFixed(2));
       if (!Number.isFinite(receitaInformada) || receitaInformada < 0) {
@@ -4236,12 +4360,19 @@ async function startServer() {
       }
       arm.receitaPlanosMes = receitaInformada;
     }
-
-    const fundo30 = Number((Math.max(0, arm.receitaPlanosMes) * 0.3).toFixed(2));
+    if (percentualFundo !== undefined && percentualFundo !== null && percentualFundo !== '') {
+      const pctNum = Number(Number(percentualFundo).toFixed(2));
+      if (!Number.isFinite(pctNum) || pctNum < 1 || pctNum > 100) {
+        return res.status(400).json({ erro: 'A porcentagem do bolo deve ficar entre 1% e 100%.' });
+      }
+      arm.percentualFundo = pctNum;
+    }
+    const pctFundo = normalizarPercentualFundo(arm.percentualFundo);
+    const fundoDistribuivel = Number((Math.max(0, arm.receitaPlanosMes) * (pctFundo / 100)).toFixed(2));
     const totalPontos = calcularTotalPontosMes();
-    if (fundo30 <= 0) {
+    if (fundoDistribuivel <= 0) {
       return res.status(400).json({
-        erro: 'Informe quanto entrou dos planos Ouro/Rubi no mês para calcular os 30% do rateio.',
+        erro: `Informe quanto entrou dos planos Ouro/Rubi no mês para calcular os ${pctFundo}% do bolo.`,
       });
     }
     if (totalPontos <= 0) {
@@ -4268,12 +4399,12 @@ async function startServer() {
         conta.pontosMes = 0;
         return;
       }
-      const valorRateio = Number(((pts / totalPontos) * fundo30).toFixed(2));
+      const valorRateio = Number(((fundoDistribuivel / totalPontos) * pts).toFixed(2));
       if (valorRateio > 0) {
         conta.saldo = Number(((conta.saldo || 0) + valorRateio).toFixed(2));
         adicionarMovimentoExtrato(conta, {
           origem: 'Views',
-          descricao: `Fechamento ${mesRef} · Rateio 30% planos Ouro/Rubi (${pts} pts)`,
+          descricao: `Fechamento ${mesRef} · Rateio ${pctFundo}% planos Ouro/Rubi (${pts} pts)`,
           valor: valorRateio,
           unidade: 'BRL',
           status: 'liberado',
@@ -4303,16 +4434,28 @@ async function startServer() {
     }
 
     arm.ultimoFechamentoEm = agoraIso;
-    arm.ultimoValorDistribuido = fundo30;
+    arm.ultimoValorDistribuido = fundoDistribuivel;
     arm.ultimoTotalPontos = totalPontos;
     arm.receitaPlanosMes = 0;
+    arm.percentualFundo = pctFundo;
     arm.mesReferencia = mesAtualIndaiatuba();
     arm.atualizadoEm = agoraIso;
 
     addTempoReal(
-      `Fechamento do mês concluído: R$ ${fundo30.toFixed(2).replace('.', ',')} (30% dos planos) divididos por pontos!`
+      `Fechamento do mês concluído: R$ ${fundoDistribuivel.toFixed(2).replace('.', ',')} (${pctFundo}% dos planos) divididos por pontos!`
     );
     saveDb(dbCache);
+    await salvarFundoMonetizacaoSupabase({
+      id: `fundo-${arm.mesReferencia}`,
+      mes_referencia: arm.mesReferencia,
+      receita_planos_mes: 0,
+      percentual_fundo: pctFundo,
+      atualizado_em: agoraIso,
+      ultimo_fechamento_em: agoraIso,
+      ultimo_valor_distribuido: fundoDistribuivel,
+      ultimo_total_pontos: totalPontos,
+    });
+    invalidarCacheReconciliacaoPontos();
     return res.json(await montarResumoAdm());
   });
 

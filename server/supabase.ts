@@ -1143,3 +1143,51 @@ export async function salvarSorteioParticipacaoSupabase(
     return false;
   }
 }
+
+export interface FundoMonetizacaoSupabaseRow {
+  id: string;
+  mes_referencia: string;
+  receita_planos_mes: number;
+  percentual_fundo: number;
+  atualizado_em?: string | null;
+  ultimo_fechamento_em?: string | null;
+  ultimo_valor_distribuido?: number | null;
+  ultimo_total_pontos?: number | null;
+}
+
+export async function buscarFundoMonetizacaoSupabase(
+  mesReferencia: string
+): Promise<FundoMonetizacaoSupabaseRow | null> {
+  if (!supabaseAdmin) return null;
+  try {
+    const { data, error } = await supabaseAdmin
+      .from('fundo_monetizacao')
+      .select('*')
+      .eq('id', `fundo-${mesReferencia}`)
+      .maybeSingle();
+    if (error || !data) {
+      return null;
+    }
+    return data as FundoMonetizacaoSupabaseRow;
+  } catch {
+    return null;
+  }
+}
+
+export async function salvarFundoMonetizacaoSupabase(
+  row: FundoMonetizacaoSupabaseRow
+): Promise<boolean> {
+  if (!supabaseAdmin) return false;
+  try {
+    const { error } = await supabaseAdmin
+      .from('fundo_monetizacao')
+      .upsert(row, { onConflict: 'id' });
+    if (error) {
+      registrarAvisoSupabase('salvarFundoMonetizacao', error.message);
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}

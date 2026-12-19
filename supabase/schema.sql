@@ -148,6 +148,18 @@ create table if not exists public.comentarios_bloqueados (
 create index if not exists idx_comentarios_bloqueados_criado_em on public.comentarios_bloqueados (criado_em desc);
 create index if not exists idx_comentarios_bloqueados_identidade on public.comentarios_bloqueados (identidade_hash);
 
+-- 7. Configuração do Fundo de Monetização do Mês (receita Ouro/Rubi e porcentagem configurável pelo ADM)
+create table if not exists public.fundo_monetizacao (
+  id text primary key,
+  mes_referencia text not null,
+  receita_planos_mes numeric(12,2) not null default 0,
+  percentual_fundo numeric(5,2) not null default 30,
+  atualizado_em timestamptz not null default now(),
+  ultimo_fechamento_em timestamptz,
+  ultimo_valor_distribuido numeric(12,2),
+  ultimo_total_pontos integer
+);
+
 -- ATIVAR ROW LEVEL SECURITY (RLS) EM TODAS AS TABELAS
 alter table public.usuarios enable row level security;
 alter table public.publicacoes enable row level security;
@@ -155,6 +167,7 @@ alter table public.cupons enable row level security;
 alter table public.sorteios enable row level security;
 alter table public.indicacoes enable row level security;
 alter table public.comentarios_bloqueados enable row level security;
+alter table public.fundo_monetizacao enable row level security;
 
 -- Políticas RLS: cada usuário só vê e altera os próprios dados; o ADM (service_role ou claim role='adm') vê e gerencia tudo.
 
@@ -317,6 +330,14 @@ create policy "ADM gerencia tudo em indicacoes"
 drop policy if exists "ADM gerencia tudo em comentarios_bloqueados" on public.comentarios_bloqueados;
 create policy "ADM gerencia tudo em comentarios_bloqueados"
   on public.comentarios_bloqueados
+  for all
+  to service_role
+  using (true)
+  with check (true);
+
+drop policy if exists "ADM gerencia tudo em fundo_monetizacao" on public.fundo_monetizacao;
+create policy "ADM gerencia tudo em fundo_monetizacao"
+  on public.fundo_monetizacao
   for all
   to service_role
   using (true)

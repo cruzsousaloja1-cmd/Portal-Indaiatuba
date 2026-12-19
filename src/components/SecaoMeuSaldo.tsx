@@ -105,6 +105,7 @@ export const SecaoMeuSaldo: React.FC<SecaoMeuSaldoProps> = ({
   const pontosHoje = Math.max(0, Math.floor(Number(contaLogada?.pontosHoje || 0)));
   const pontosMes = Math.max(0, Math.floor(Number(contaLogada?.pontosMes || 0)));
   const saldoEstimadoMes = Number(contaLogada?.saldoEstimadoMes || 0);
+  const valorMilPontosEstimado = Number(contaLogada?.valorMilPontosEstimado || 0);
 
   const extrato: MovimentoSaldo[] = useMemo(() => {
     const lista = Array.isArray(contaLogada?.extrato) ? contaLogada.extrato : [];
@@ -312,8 +313,8 @@ export const SecaoMeuSaldo: React.FC<SecaoMeuSaldoProps> = ({
               <p className="text-2xl sm:text-3xl font-black text-emerald-800 tabular-nums mt-1">
                 {formatarMoedaBRL(saldoEstimadoMes)}
               </p>
-              <p className="text-xs font-semibold text-slate-700 mt-0.5">
-                Previsão proporcional pelos seus pontos no mês
+              <p className="text-xs font-bold text-emerald-900 mt-1">
+                Valor estimado de 1.000 pontos no mês: {formatarMoedaBRL(valorMilPontosEstimado)}
               </p>
             </div>
           </div>
@@ -328,7 +329,7 @@ export const SecaoMeuSaldo: React.FC<SecaoMeuSaldoProps> = ({
                 {formatarMoedaBRL(saldoLiberado)}
               </p>
               <p className="text-xs font-semibold text-slate-600 mt-0.5">
-                Saque mínimo via Pix: {formatarMoedaBRL(SAQUE_MINIMO_PIX)}
+                Saque somente no fechamento do mês se for de {formatarMoedaBRL(SAQUE_MINIMO_PIX)} ou mais. Abaixo disso, acumula para o mês seguinte.
               </p>
             </div>
 
@@ -348,7 +349,7 @@ export const SecaoMeuSaldo: React.FC<SecaoMeuSaldoProps> = ({
 
           <div className="rounded-2xl bg-white/15 border border-amber-300/60 px-4 py-3 flex items-start gap-2.5 text-sm font-bold text-amber-100">
             <Info className="w-5 h-5 text-amber-300 shrink-0 mt-0.5" />
-            <p>Valor final calculado no fechamento do mês conforme receita dos planos Ouro/Rubi</p>
+            <p>Valor estimado. Aumenta conforme entram comércios nos planos Ouro/Rubi. Fechamento no fim do mês.</p>
           </div>
 
           <button
@@ -357,7 +358,7 @@ export const SecaoMeuSaldo: React.FC<SecaoMeuSaldoProps> = ({
             className="w-full min-h-[54px] px-5 py-3 rounded-2xl bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-500 hover:from-amber-500 hover:to-amber-600 text-slate-950 text-lg sm:text-xl font-black shadow-md inline-flex items-center justify-center gap-2.5 cursor-pointer"
           >
             <ArrowDownToLine className="w-6 h-6 shrink-0" />
-            <span>SACAR VIA PIX (MÍNIMO R$ 50,00)</span>
+            <span>SACAR VIA PIX (MÍNIMO {formatarMoedaBRL(SAQUE_MINIMO_PIX)})</span>
           </button>
 
           {sucessoSaque && (
@@ -417,7 +418,7 @@ export const SecaoMeuSaldo: React.FC<SecaoMeuSaldoProps> = ({
                       inputMode="decimal"
                       value={valorSaque}
                       onChange={(e) => setValorSaque(e.target.value)}
-                      placeholder="Ex: 50,00"
+                      placeholder="Ex: 20,00"
                       className="w-full min-h-[48px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950 tabular-nums"
                     />
                   </div>

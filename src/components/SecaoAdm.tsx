@@ -113,6 +113,7 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
   const [sorteioPremio, setSorteioPremio] = useState('');
   const [sorteioHorario, setSorteioHorario] = useState('');
   const [receitaFundoMes, setReceitaFundoMes] = useState<string>('');
+  const [percentualFundoMes, setPercentualFundoMes] = useState<string>('30');
   const [confirmandoFechamentoMes, setConfirmandoFechamentoMes] = useState(false);
 
   const sincronizarCamposConfig = useCallback((dados: ResumoAdm) => {
@@ -127,6 +128,13 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
       dados.fundoMonetizacao && dados.fundoMonetizacao.receitaPlanosMes > 0
         ? String(dados.fundoMonetizacao.receitaPlanosMes)
         : ''
+    );
+    setPercentualFundoMes(
+      String(
+        dados.fundoMonetizacao && typeof dados.fundoMonetizacao.percentualFundo === 'number'
+          ? dados.fundoMonetizacao.percentualFundo
+          : 30
+      )
     );
   }, []);
 
@@ -680,10 +688,21 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                 0,
                 Number((receitaFundoMes || '0').replace(',', '.')) || 0
               );
-              const fundo30Preview = Number((receitaDigitada * 0.3).toFixed(2));
+              const pctRaw = Number((percentualFundoMes || '30').replace(',', '.'));
+              const percentualDigitado =
+                Number.isFinite(pctRaw) && pctRaw >= 1 && pctRaw <= 100
+                  ? Number(pctRaw.toFixed(2))
+                  : 30;
+              const fundoPreview = Number(
+                (receitaDigitada * (percentualDigitado / 100)).toFixed(2)
+              );
               const totalPontosMes =
                 resumo.fundoMonetizacao?.totalPontosMes ??
                 (resumo.rateioPontos || []).reduce((acc, u) => acc + u.pontosMes, 0);
+              const valorMilPtsPreview =
+                totalPontosMes > 0 && fundoPreview > 0
+                  ? Number(((fundoPreview / totalPontosMes) * 1000).toFixed(2))
+                  : 0;
               const listaRateio = resumo.rateioPontos || [];
 
               return (
@@ -695,7 +714,7 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                         Fundo de Monetização do Mês (Planos Ouro/Rubi)
                       </h2>
                       <p className="text-sm font-semibold text-slate-700">
-                        Informe quanto entrou dos planos Ouro/Rubi. O sistema calcula 30% e divide proporcionalmente pelos pontos de cada usuário cadastrado.
+                        Informe quanto entrou dos planos Ouro/Rubi e a porcentagem do bolo. O sistema calcula {percentualDigitado}% e divide proporcionalmente pelos pontos de todos os usuários no mês.
                       </p>
                     </div>
                     {resumo.fundoMonetizacao?.mesReferencia && (
@@ -705,10 +724,10 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                     )}
                   </div>
 
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
                     <div className="bg-white border border-slate-200 rounded-xl p-3.5">
                       <label className="block text-xs font-extrabold text-slate-700 mb-1">
-                        Faturamento Planos Ouro/Rubi no mês (R$)
+                        Receita Planos Ouro/Rubi (R$)
                       </label>
                       <input
                         type="number"
@@ -724,15 +743,34 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                       />
                     </div>
 
+                    <div className="bg-white border border-slate-200 rounded-xl p-3.5">
+                      <label className="block text-xs font-extrabold text-slate-700 mb-1">
+                        Porcentagem do bolo (%)
+                      </label>
+                      <input
+                        type="number"
+                        step="1"
+                        min="1"
+                        max="100"
+                        value={percentualFundoMes}
+                        onChange={(e) => {
+                          setPercentualFundoMes(e.target.value);
+                          setConfirmandoFechamentoMes(false);
+                        }}
+                        placeholder="30"
+                        className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-base font-bold text-slate-950 tabular-nums"
+                      />
+                    </div>
+
                     <div className="bg-white border border-emerald-300 rounded-xl p-3.5">
                       <p className="text-xs font-extrabold text-emerald-800">
-                        30% para Monetização
+                        Bolo do mês ({percentualDigitado}%)
                       </p>
                       <p className="text-2xl font-black text-emerald-700 tabular-nums mt-1">
-                        {formatarMoedaBRL(fundo30Preview)}
+                        {formatarMoedaBRL(fundoPreview)}
                       </p>
                       <p className="text-xs font-semibold text-slate-600 mt-0.5">
-                        Calculado automaticamente (30% da entrada)
+                        1.000 pts ≈ {formatarMoedaBRL(valorMilPtsPreview)}
                       </p>
                     </div>
 
@@ -755,7 +793,10 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                       onClick={() =>
                         executarPostAdm(
                           '/api/adm/fundo-monetizacao',
-                          { receitaPlanosMes: receitaDigitada },
+                          {
+                            receitaPlanosMes: receitaDigitada,
+                            percentualFundo: percentualDigitado,
+                          },
                           'Fundo de Monetização do Mês atualizado! Estimativa já visível nas carteiras.',
                           true
                         )
@@ -768,16 +809,16 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                     {!confirmandoFechamentoMes ? (
                       <button
                         type="button"
-                        disabled={fundo30Preview <= 0 || totalPontosMes <= 0}
+                        disabled={fundoPreview <= 0 || totalPontosMes <= 0}
                         onClick={() => setConfirmandoFechamentoMes(true)}
                         className="min-h-[46px] px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm sm:text-base font-black cursor-pointer disabled:opacity-50"
                       >
-                        Fechar Mês e Creditar Saldos (30%)
+                        Fechar Mês e Creditar Saldos ({percentualDigitado}%)
                       </button>
                     ) : (
                       <div className="flex flex-wrap items-center gap-2 bg-emerald-100 border border-emerald-400 rounded-xl px-3 py-1.5">
                         <span className="text-xs sm:text-sm font-black text-emerald-950">
-                          Confirmar rateio de {formatarMoedaBRL(fundo30Preview)} e zerar pontos do mês?
+                          Confirmar rateio de {formatarMoedaBRL(fundoPreview)} e zerar pontos do mês?
                         </span>
                         <button
                           type="button"
@@ -785,7 +826,10 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                             setConfirmandoFechamentoMes(false);
                             void executarPostAdm(
                               '/api/adm/fechar-mes-monetizacao',
-                              { receitaPlanosMes: receitaDigitada },
+                              {
+                                receitaPlanosMes: receitaDigitada,
+                                percentualFundo: percentualDigitado,
+                              },
                               'Fechamento mensal concluído e saldos creditados proporcionalmente!',
                               true
                             );
@@ -820,7 +864,7 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                             <th className="py-2.5 px-3">Usuário cadastrado</th>
                             <th className="py-2.5 px-3">Pontos</th>
                             <th className="py-2.5 px-3">% Rateio</th>
-                            <th className="py-2.5 px-3 text-right">Valor proporcional (30%)</th>
+                            <th className="py-2.5 px-3 text-right">Valor proporcional ({percentualDigitado}%)</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-200">
@@ -830,8 +874,8 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                                 ? Number(((item.pontosMes / totalPontosMes) * 100).toFixed(2))
                                 : 0;
                             const valProp =
-                              totalPontosMes > 0 && fundo30Preview > 0
-                                ? Number(((item.pontosMes / totalPontosMes) * fundo30Preview).toFixed(2))
+                              totalPontosMes > 0 && fundoPreview > 0
+                                ? Number(((fundoPreview / totalPontosMes) * item.pontosMes).toFixed(2))
                                 : 0;
                             return (
                               <tr key={item.id}>

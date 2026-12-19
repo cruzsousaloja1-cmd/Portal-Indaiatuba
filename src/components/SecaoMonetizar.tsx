@@ -709,14 +709,14 @@ export const SecaoMonetizar: React.FC<SecaoMonetizarProps> = ({
                     </p>
                   </div>
                   <div className="text-left sm:text-right">
-                    <p className="text-xs sm:text-sm font-bold text-slate-700">Amigos indicados</p>
-                    <p className="text-2xl font-black text-slate-950 tabular-nums">
-                      {monetizador.indicadosCount}
+                    <p className="text-xs sm:text-sm font-bold text-slate-700">1.000 pontos no mês</p>
+                    <p className="text-xl sm:text-2xl font-black text-slate-950 tabular-nums leading-tight mt-0.5">
+                      {formatarMoedaBRL(monetizador.valorMilPontosEstimado || 0)}
                     </p>
                   </div>
                 </div>
                 <p className="text-xs font-bold text-slate-700 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
-                  Valor final calculado no fechamento do mês conforme receita dos planos Ouro/Rubi
+                  Valor estimado. Aumenta conforme entram comércios nos planos Ouro/Rubi. Fechamento no fim do mês.
                 </p>
 
                 {/* Extrato simples de ganhos em pontos */}

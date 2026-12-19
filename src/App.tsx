@@ -1628,12 +1628,9 @@ export default function App() {
     };
   }, [dados.sorteioRelampago]);
 
-  const saldoTotalUsuario = useMemo(
-    () =>
-      usuarioLogado
-        ? Number(((contaAtiva?.saldo || 0) + (contaAtiva?.saldoPendente || 0)).toFixed(2))
-        : 0,
-    [usuarioLogado, contaAtiva?.saldo, contaAtiva?.saldoPendente]
+  const saldoEstimadoUsuario = useMemo(
+    () => (usuarioLogado ? Math.max(0, Number(contaAtiva?.saldoEstimadoMes || 0)) : 0),
+    [usuarioLogado, contaAtiva?.saldoEstimadoMes]
   );
 
   return (
@@ -2223,7 +2220,7 @@ export default function App() {
                     : 'bg-emerald-700 text-white'
                 }`}
               >
-                {formatarMoedaBRL(saldoTotalUsuario)}
+                {formatarMoedaBRL(saldoEstimadoUsuario)}
               </span>
             </button>
           )}

@@ -204,7 +204,7 @@ export interface PagamentoMonetizador {
 
 export type OrigemExtrato = 'Indicação' | 'Views' | 'Sorteio' | 'Cupom';
 
-export const SAQUE_MINIMO_PIX = 50;
+export const SAQUE_MINIMO_PIX = 20;
 
 export interface FundoMonetizacaoConfig {
   mesReferencia: string;
@@ -212,6 +212,7 @@ export interface FundoMonetizacaoConfig {
   percentualFundo: number;
   fundoDistribuivel: number;
   totalPontosMes: number;
+  valorMilPontosEstimado?: number;
   atualizadoEm?: string;
   ultimoFechamentoEm?: string;
   ultimoValorDistribuido?: number;
@@ -255,6 +256,8 @@ export interface ContaUsuarioSaldo {
   pontosHoje?: number;
   pontosMes?: number;
   saldoEstimadoMes?: number;
+  valorMilPontosEstimado?: number;
+  percentualFundo?: number;
   mesReferencia?: string;
   totalPontosMes?: number;
   extrato?: MovimentoSaldo[];
@@ -277,6 +280,8 @@ export interface MonetizadorPerfil {
   pontosHoje?: number;
   pontosMes?: number;
   saldoEstimadoMes?: number;
+  valorMilPontosEstimado?: number;
+  percentualFundo?: number;
   mesReferencia?: string;
   totalPontosMes?: number;
   indicadosCount: number;
