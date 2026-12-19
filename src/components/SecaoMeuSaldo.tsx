@@ -541,28 +541,26 @@ export const SecaoMeuSaldo: React.FC<SecaoMeuSaldoProps> = ({
                 {meusIndicados.map((ind) => (
                   <div
                     key={ind.id}
-                    className="p-3 flex flex-wrap items-center justify-between gap-3"
+                    className="p-3.5 flex items-start gap-3"
                   >
-                    <div className="flex items-center gap-3 min-w-0 flex-1">
-                      <AvatarUsuario
-                        nome={ind.nome}
-                        foto={ind.foto}
-                        tamanho="md"
-                        className="shrink-0"
-                      />
-                      <div className="min-w-0">
-                        <p className="text-sm sm:text-base font-extrabold text-slate-950 truncate">
-                          {ind.nome}
-                        </p>
-                        <p className="text-xs font-semibold text-slate-600 tabular-nums">
-                          Cadastrado em {formatarDataExtrato(ind.dataCadastro)}
-                        </p>
+                    <AvatarUsuario
+                      nome={ind.nome}
+                      foto={ind.foto}
+                      tamanho="md"
+                      className="shrink-0 mt-0.5"
+                    />
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <p className="text-sm sm:text-base font-extrabold text-slate-950 leading-snug break-words">
+                        {ind.nome}
+                      </p>
+                      <p className="text-xs font-semibold text-slate-600 tabular-nums leading-snug">
+                        Cadastrado em {formatarDataExtrato(ind.dataCadastro)}
+                      </p>
+                      <div className="pt-0.5">
+                        <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-900 text-xs font-extrabold leading-tight">
+                          {ind.status}
+                        </span>
                       </div>
-                    </div>
-                    <div className="text-right shrink-0">
-                      <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-900 text-xs font-extrabold">
-                        {ind.status}
-                      </span>
                     </div>
                   </div>
                 ))}

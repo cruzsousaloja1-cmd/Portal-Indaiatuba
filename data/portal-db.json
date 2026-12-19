@@ -127,7 +127,7 @@
       "curtidas": 0,
       "amei": 0,
       "apoiar": 0,
-      "visualizacoes": 3,
+      "visualizacoes": 5,
       "comentarios": [
         {
           "id": "comen-1797628319772",
@@ -210,7 +210,7 @@
       "curtidas": 77,
       "amei": 49,
       "apoiar": 132,
-      "visualizacoes": 1095,
+      "visualizacoes": 1098,
       "comentarios": [
         {
           "id": "c-4",
@@ -305,7 +305,7 @@
       "curtidas": 35,
       "amei": 4,
       "apoiar": 94,
-      "visualizacoes": 563,
+      "visualizacoes": 565,
       "comentarios": [],
       "criadoEm": "2026-12-16T09:05:00+00:00",
       "blocos100ViewsCreditados": 0
@@ -325,7 +325,7 @@
       "curtidas": 41,
       "amei": 18,
       "apoiar": 0,
-      "visualizacoes": 533,
+      "visualizacoes": 534,
       "comentarios": [],
       "criadoEm": "2026-12-16T08:30:00+00:00",
       "blocos100ViewsCreditados": 0
@@ -494,16 +494,14 @@
   ],
   "visitas": {
     "onlineAgora": 0,
-    "visitasHoje": 1,
+    "visitasHoje": 0,
     "totalVisitas": 3,
-    "dataHoje": "2026-12-18",
-    "visitantesHojeIds": [
-      "vis-975dea3c-3081-4a88-9d80-2f278037f2d1"
-    ]
+    "dataHoje": "2026-12-19",
+    "visitantesHojeIds": []
   },
   "sorteioRelampago": {
-    "data": "2026-12-18",
-    "premio": "Vale-Hidratação + Escova Modelada (Estúdio Aurora Beleza)",
+    "data": "2026-12-19",
+    "premio": "Semana de Marmitas Executivas (Sabor do Parque Marmitaria)",
     "horario": "21h00",
     "participantesIds": [],
     "totalParticipantes": 0
