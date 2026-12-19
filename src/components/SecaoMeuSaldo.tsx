@@ -3,6 +3,7 @@ import {
   ArrowDownToLine,
   Check,
   CheckCircle2,
+  ClipboardList,
   Clock3,
   Coins,
   Copy,
@@ -12,6 +13,7 @@ import {
   LogOut,
   ReceiptText,
   Sparkles,
+  Store,
   Ticket,
   TrendingUp,
   UserPlus,
@@ -38,7 +40,14 @@ interface SecaoMeuSaldoProps {
   onSairConta?: () => void;
 }
 
-const ORIGENS: OrigemExtrato[] = ['Indicação', 'Views', 'Sorteio', 'Cupom'];
+const ORIGENS: OrigemExtrato[] = [
+  'Indicação',
+  'Views',
+  'Sorteio',
+  'Cupom',
+  'Tarefa',
+  'Bônus Comércio',
+];
 
 function formatarDataExtrato(iso: string): string {
   try {
@@ -71,6 +80,16 @@ function estiloOrigem(origem: OrigemExtrato) {
       return {
         icone: Gift,
         badge: 'bg-rose-100 text-rose-900 border-rose-300',
+      };
+    case 'Tarefa':
+      return {
+        icone: ClipboardList,
+        badge: 'bg-indigo-100 text-indigo-900 border-indigo-300',
+      };
+    case 'Bônus Comércio':
+      return {
+        icone: Store,
+        badge: 'bg-amber-200 text-amber-950 border-amber-400',
       };
     case 'Cupom':
     default:
@@ -528,6 +547,13 @@ export const SecaoMeuSaldo: React.FC<SecaoMeuSaldoProps> = ({
               );
             })}
           </div>
+
+          {filtroOrigem === 'Bônus Comércio' && (
+            <div className="rounded-xl bg-amber-50 border border-amber-300 p-3 text-xs sm:text-sm font-semibold text-amber-950">
+              Quem indica um comércio pelo próprio link recebe <strong>R$ 30,00 no Ouro</strong> e{' '}
+              <strong>R$ 60,00 no Rubi</strong> após confirmação de pagamento no ADM. Não acumula com comissão de Representante aprovado.
+            </div>
+          )}
 
           {filtroOrigem === 'Indicação' && meusIndicados.length > 0 && (
             <div className="rounded-2xl bg-emerald-50/70 border border-emerald-200 p-4 space-y-3">

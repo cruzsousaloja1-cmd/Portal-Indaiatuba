@@ -29,6 +29,11 @@ import {
   SecaoSejaRepresentante,
 } from './components/SecaoRepresentantes';
 import {
+  SecaoCriadorLocal,
+  SecaoMeusGanhosCriador,
+  SecaoTarefasPontos,
+} from './components/SecaoRendaExtra';
+import {
   CardServicoPublico,
   CarrosselServicosAutonomos,
   SecaoOferecerServico,
@@ -2366,6 +2371,46 @@ export default function App() {
           />
         )}
 
+        {secaoAtiva === 'criador_local' && (
+          <SecaoCriadorLocal
+            tokenUsuario={tokenUsuario}
+            nomeInicial={contaAtiva?.nome || ''}
+            whatsappInicial={contaAtiva?.whatsapp || ''}
+            onVoltar={() =>
+              abrirSecao(
+                usuarioLogado ? (monetizador ? 'monetizar' : 'cadastro') : 'inicio'
+              )
+            }
+            onEntrarConta={() => abrirSecao('cadastro_escolha')}
+            onAbrirMeusGanhos={() => abrirSecao('meus_ganhos')}
+          />
+        )}
+
+        {secaoAtiva === 'meus_ganhos' && (
+          <SecaoMeusGanhosCriador
+            tokenUsuario={tokenUsuario}
+            onVoltar={() =>
+              abrirSecao(
+                usuarioLogado ? (monetizador ? 'monetizar' : 'cadastro') : 'inicio'
+              )
+            }
+            onAbrirCriadorLocal={() => abrirSecao('criador_local')}
+            onEntrarConta={() => abrirSecao('cadastro_escolha')}
+          />
+        )}
+
+        {secaoAtiva === 'tarefas_pontos' && (
+          <SecaoTarefasPontos
+            tokenUsuario={tokenUsuario}
+            onVoltar={() =>
+              abrirSecao(
+                usuarioLogado ? (monetizador ? 'monetizar' : 'cadastro') : 'inicio'
+              )
+            }
+            onEntrarConta={() => abrirSecao('cadastro_escolha')}
+          />
+        )}
+
         {secaoAtiva === 'colunistas' && (
           <SecaoColunistas
             publicacoes={publicacoesColunistas}
@@ -2426,6 +2471,9 @@ export default function App() {
             onEditarCadastro={() => abrirSecao('editar_cadastro')}
             onOferecerServico={() => abrirSecao('oferecer_servico')}
             onPainelRepresentante={() => abrirSecao('painel_representante')}
+            onCriadorLocal={() => abrirSecao('criador_local')}
+            onMeusGanhos={() => abrirSecao('meus_ganhos')}
+            onTarefasPontos={() => abrirSecao('tarefas_pontos')}
             mensagemSucessoConta={mensagemSucessoConta}
             onSairConta={sairConta}
             tokenUsuario={tokenUsuario}
@@ -2480,6 +2528,9 @@ export default function App() {
             onEditarCadastro={() => abrirSecao('editar_cadastro')}
             onOferecerServico={() => abrirSecao('oferecer_servico')}
             onPainelRepresentante={() => abrirSecao('painel_representante')}
+            onCriadorLocal={() => abrirSecao('criador_local')}
+            onMeusGanhos={() => abrirSecao('meus_ganhos')}
+            onTarefasPontos={() => abrirSecao('tarefas_pontos')}
             mensagemSucessoConta={mensagemSucessoConta}
             onSairConta={sairConta}
             tokenUsuario={tokenUsuario}

@@ -839,6 +839,9 @@ export const TelaCadastro: React.FC<{
   onEditarCadastro?: () => void;
   onOferecerServico?: () => void;
   onPainelRepresentante?: () => void;
+  onCriadorLocal?: () => void;
+  onMeusGanhos?: () => void;
+  onTarefasPontos?: () => void;
   onSairConta?: () => void;
   mensagemSucessoConta?: string;
   tokenUsuario?: string;
@@ -856,6 +859,9 @@ export const TelaCadastro: React.FC<{
   onEditarCadastro,
   onOferecerServico,
   onPainelRepresentante,
+  onCriadorLocal,
+  onMeusGanhos,
+  onTarefasPontos,
   onSairConta,
   mensagemSucessoConta,
   tokenUsuario,
@@ -1033,6 +1039,35 @@ export const TelaCadastro: React.FC<{
                       >
                         <Handshake className="w-3.5 h-3.5 text-slate-950 shrink-0" />
                         <span>Painel do Representante</span>
+                      </button>
+                    )}
+                    {onCriadorLocal && (
+                      <button
+                        type="button"
+                        onClick={onCriadorLocal}
+                        className="min-h-[36px] px-3 py-1 rounded-xl bg-sky-700 hover:bg-sky-800 text-white text-xs sm:text-sm font-black inline-flex items-center gap-1.5 shadow-xs cursor-pointer"
+                      >
+                        <Camera className="w-3.5 h-3.5 text-white shrink-0" />
+                        <span>Ser Criador Local</span>
+                      </button>
+                    )}
+                    {onMeusGanhos && (
+                      <button
+                        type="button"
+                        onClick={onMeusGanhos}
+                        className="min-h-[36px] px-3 py-1 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-black inline-flex items-center gap-1.5 shadow-xs cursor-pointer"
+                      >
+                        <Wallet className="w-3.5 h-3.5 text-white shrink-0" />
+                        <span>Meus Ganhos</span>
+                      </button>
+                    )}
+                    {onTarefasPontos && (
+                      <button
+                        type="button"
+                        onClick={onTarefasPontos}
+                        className="min-h-[36px] px-3 py-1 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white text-xs sm:text-sm font-black inline-flex items-center gap-1.5 shadow-xs cursor-pointer"
+                      >
+                        <span>Tarefas para Ganhar Pontos</span>
                       </button>
                     )}
                   </div>

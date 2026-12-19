@@ -63,38 +63,67 @@ import {
   listarRepresentantesSupabase,
   salvarComissaoRepresentanteSupabase,
   salvarRepresentanteSupabase,
+  atualizarBonusComercioSupabase,
+  atualizarCriadorSupabase,
+  atualizarEnvioTarefaSupabase,
+  atualizarPedidoCriadorSupabase,
+  atualizarTarefaDivulgacaoSupabase,
+  excluirTarefaDivulgacaoSupabase,
+  listarBonusComercioSupabase,
+  listarCriadoresSupabase,
+  listarEnviosTarefasSupabase,
+  listarPedidosCriadoresSupabase,
+  listarTarefasDivulgacaoSupabase,
+  salvarBonusComercioSupabase,
+  salvarCriadorSupabase,
+  salvarEnvioTarefaSupabase,
+  salvarPedidoCriadorSupabase,
+  salvarTarefaDivulgacaoSupabase,
   supabaseAtivo,
+  type BonusComercioSupabaseRow,
   type ComissaoRepresentanteSupabaseRow,
+  type CriadorLocalSupabaseRow,
+  type EnvioTarefaSupabaseRow,
+  type PedidoCriadorSupabaseRow,
   type RepresentanteSupabaseRow,
   type ServicoSupabaseRow,
+  type TarefaDivulgacaoSupabaseRow,
   type UsuarioSupabaseRow,
 } from './server/supabase.ts';
 import { moderarComentarioComIA } from './server/moderacaoComentarios.ts';
 import {
+  BONUS_COMERCIO_VALORES,
   CATEGORIAS_SERVICO,
   CATEGORIAS_TEMPO_REAL_IA,
   SAQUE_MINIMO_PIX,
   VALORES_COMISSAO_REPRESENTANTE,
   montarLinkRepresentantePublico,
   type AtualizacaoTempoRealIA,
+  type BonusComercioRegistro,
   type CategoriaTempoRealIA,
   type Comercio,
   type ComissaoRepresentante,
   type ComercioRepresentanteResumo,
   type ContaUsuarioSaldo,
+  type CriadorLocalPerfil,
   type CupomDoDiaConfig,
   type CupomResgate,
+  type EnvioTarefaUsuario,
   type EstatisticasVisitas,
   type FundoMonetizacaoConfig,
+  type HabilidadeCriador,
   type IndicadoResumo,
   type MonetizadorPerfil,
   type MovimentoSaldo,
   type OrigemExtrato,
   type PagamentoMonetizador,
+  type PedidoCriadorLocal,
   type PedidoPlano,
   type PedidoSaquePix,
   type RepresentantePerfil,
   type ServicoAutonomo,
+  type TarefaDivulgacao,
+  type TipoPedidoCriador,
   type PlanoConfigItem,
   type PortalData,
   type Publicacao,
@@ -4813,6 +4842,11 @@ async function startServer() {
       servicos: servicosAdm,
       representantes: await listarRepresentantesAdm(),
       comissoesRepresentantes: await listarTodasComissoesSincronizadas(),
+      criadoresLocais: await listarTodosCriadoresSincronizados(),
+      pedidosCriadores: await listarTodosPedidosCriadoresSincronizados(),
+      tarefasDivulgacao: await listarTodasTarefasSincronizadas(),
+      enviosTarefas: await listarTodosEnviosTarefasSincronizados(),
+      bonusComercio: await listarTodosBonusComercioSincronizados(),
       supabaseStatus: obterStatusSupabase(),
     };
   };
@@ -5115,8 +5149,18 @@ async function startServer() {
       if (planoNorm) {
         let repCodigo = pedido.representanteCodigo;
         let comId = pedido.comercioId;
-        if ((!repCodigo || !comId) && supabaseAtivo()) {
-          const digitos = normalizarDigitsWhatsapp(pedido.whatsapp);
+        let indicadoPorCodigo: string | undefined;
+        const digitos = normalizarDigitsWhatsapp(pedido.whatsapp);
+        const comLocal = dbCache.comercios.find(
+          (c) =>
+            (comId && c.id === comId) ||
+            (digitos.length >= 8 && normalizarDigitsWhatsapp(c.whatsapp) === digitos)
+        );
+        if (comLocal) {
+          comId = comId || comLocal.id;
+          repCodigo = repCodigo || comLocal.representanteCodigo || undefined;
+        }
+        if (supabaseAtivo()) {
           const usuariosSupa = await listarUsuariosSupabase();
           const encontrado = (usuariosSupa || []).find(
             (u) =>
@@ -5126,11 +5170,24 @@ async function startServer() {
           if (encontrado) {
             comId = comId || encontrado.id;
             repCodigo = repCodigo || encontrado.representante_codigo || undefined;
+            indicadoPorCodigo = encontrado.indicado_por || undefined;
           }
         }
+        let comissaoRepGerada = false;
         if (repCodigo) {
-          await gerarComissaoParaVendaPlano({
+          const comissaoRep = await gerarComissaoParaVendaPlano({
             representanteCodigo: repCodigo,
+            comercioId: comId || pedido.id,
+            comercioNome: pedido.nomeComercio,
+            pedidoPlanoId: pedido.id,
+            plano: planoNorm,
+          });
+          comissaoRepGerada = Boolean(comissaoRep);
+        }
+        // Regra: Bônus Comércio só vale se NÃO houver representante aprovado na venda
+        if (!comissaoRepGerada && indicadoPorCodigo) {
+          await gerarBonusComercioPorIndicacao({
+            indicadorCodigo: indicadoPorCodigo,
             comercioId: comId || pedido.id,
             comercioNome: pedido.nomeComercio,
             pedidoPlanoId: pedido.id,
@@ -5752,6 +5809,1040 @@ async function startServer() {
       await atualizarComissaoRepresentanteSupabase(id, {
         status: 'paga',
         paga_em: pagaEm,
+      });
+    }
+    return res.json(await montarResumoAdm());
+  });
+
+  // =========================================================================
+  // 10. TRÊS NOVAS FORMAS DE RENDA:
+  //     (1) Criador Local  (2) Tarefas para Ganhar Pontos  (3) Bônus Comércio
+  // =========================================================================
+  const validarLinkExternoSeguro = (raw: unknown): string | null => {
+    if (typeof raw !== 'string') return null;
+    const limpo = raw.trim();
+    if (!limpo) return null;
+    if (limpo.length > 500) return null;
+    if (/^https?:\/\/[^\s]+$/i.test(limpo)) return limpo;
+    return null;
+  };
+
+  const obterCriadoresLocal = (): CriadorLocalPerfil[] => {
+    const reg = dbCache as unknown as { criadoresLocais?: CriadorLocalPerfil[] };
+    if (!Array.isArray(reg.criadoresLocais)) reg.criadoresLocais = [];
+    return reg.criadoresLocais;
+  };
+  const obterPedidosCriadoresLocal = (): PedidoCriadorLocal[] => {
+    const reg = dbCache as unknown as { pedidosCriadores?: PedidoCriadorLocal[] };
+    if (!Array.isArray(reg.pedidosCriadores)) reg.pedidosCriadores = [];
+    return reg.pedidosCriadores;
+  };
+  const obterTarefasLocal = (): TarefaDivulgacao[] => {
+    const reg = dbCache as unknown as { tarefasDivulgacao?: TarefaDivulgacao[] };
+    if (!Array.isArray(reg.tarefasDivulgacao)) reg.tarefasDivulgacao = [];
+    return reg.tarefasDivulgacao;
+  };
+  const obterEnviosTarefasLocal = (): EnvioTarefaUsuario[] => {
+    const reg = dbCache as unknown as { enviosTarefas?: EnvioTarefaUsuario[] };
+    if (!Array.isArray(reg.enviosTarefas)) reg.enviosTarefas = [];
+    return reg.enviosTarefas;
+  };
+  const obterBonusComercioLocal = (): BonusComercioRegistro[] => {
+    const reg = dbCache as unknown as { bonusComercio?: BonusComercioRegistro[] };
+    if (!Array.isArray(reg.bonusComercio)) reg.bonusComercio = [];
+    return reg.bonusComercio;
+  };
+
+  const convCriadorRow = (r: CriadorLocalSupabaseRow): CriadorLocalPerfil => ({
+    id: String(r.id),
+    usuarioId: String(r.usuario_id),
+    nome: String(r.nome || ''),
+    whatsapp: String(r.whatsapp || ''),
+    bairro: String(r.bairro || ''),
+    habilidades: (Array.isArray(r.habilidades) ? r.habilidades : []) as HabilidadeCriador[],
+    portfolioUrl: r.portfolio_url || undefined,
+    portfolioFoto: r.portfolio_foto || undefined,
+    chavePix: r.chave_pix || undefined,
+    statusAprovacao:
+      r.status_aprovacao === 'aprovado' || r.status_aprovacao === 'rejeitado'
+        ? r.status_aprovacao
+        : 'pendente',
+    criadoEm: String(r.criado_em || new Date().toISOString()),
+    aprovadoEm: r.aprovado_em || undefined,
+  });
+
+  const convPedidoCriadorRow = (r: PedidoCriadorSupabaseRow): PedidoCriadorLocal => ({
+    id: String(r.id),
+    comercioId: String(r.comercio_id),
+    comercioUsuarioId: r.comercio_usuario_id || undefined,
+    comercioNome: String(r.comercio_nome || ''),
+    planoComercio: r.plano_comercio === 'rubi' ? 'rubi' : 'ouro',
+    tipoPedido:
+      r.tipo_pedido === 'video_curto' || r.tipo_pedido === 'banner'
+        ? r.tipo_pedido
+        : 'fotos_produtos',
+    descricao: String(r.descricao || ''),
+    criadorId: r.criador_id || undefined,
+    criadorNome: r.criador_nome || undefined,
+    valorTarefa: typeof r.valor_tarefa === 'number' ? r.valor_tarefa : r.valor_tarefa ? Number(r.valor_tarefa) : undefined,
+    linkEntrega: r.link_entrega || undefined,
+    status: r.status || 'pendente_adm',
+    motivoRejeicao: r.motivo_rejeicao || undefined,
+    saqueStatus: r.saque_status || 'nao_solicitado',
+    saqueChavePix: r.saque_chave_pix || undefined,
+    saquePagoEm: r.saque_pago_em || undefined,
+    criadoEm: String(r.criado_em || new Date().toISOString()),
+    atualizadoEm: r.atualizado_em || undefined,
+  });
+
+  const convTarefaRow = (r: TarefaDivulgacaoSupabaseRow): TarefaDivulgacao => ({
+    id: String(r.id),
+    titulo: String(r.titulo || ''),
+    descricao: String(r.descricao || ''),
+    pontos: Math.max(1, Math.floor(Number(r.pontos || 0))),
+    prazo: String(r.prazo || ''),
+    ativa: Boolean(r.ativa),
+    criadoEm: String(r.criado_em || new Date().toISOString()),
+  });
+
+  const convEnvioRow = (r: EnvioTarefaSupabaseRow): EnvioTarefaUsuario => ({
+    id: String(r.id),
+    tarefaId: String(r.tarefa_id),
+    tarefaTitulo: String(r.tarefa_titulo || ''),
+    pontos: Math.max(1, Math.floor(Number(r.pontos || 0))),
+    usuarioId: String(r.usuario_id),
+    usuarioNome: String(r.usuario_nome || ''),
+    provaUrl: r.prova_url || undefined,
+    provaTexto: r.prova_texto || undefined,
+    provaFoto: r.prova_foto || undefined,
+    status: r.status || 'aceita',
+    motivoRecusa: r.motivo_recusa || undefined,
+    criadoEm: String(r.criado_em || new Date().toISOString()),
+    enviadoEm: r.enviado_em || undefined,
+    analisadoEm: r.analisado_em || undefined,
+  });
+
+  const convBonusRow = (r: BonusComercioSupabaseRow): BonusComercioRegistro => ({
+    id: String(r.id),
+    indicadorId: String(r.indicador_id),
+    indicadorNome: String(r.indicador_nome || ''),
+    indicadorCodigo: String(r.indicador_codigo || '').toUpperCase(),
+    comercioId: String(r.comercio_id),
+    comercioNome: String(r.comercio_nome || ''),
+    pedidoPlanoId: r.pedido_plano_id || undefined,
+    plano: r.plano === 'rubi' ? 'rubi' : 'ouro',
+    valorBonus: Number(r.valor_bonus || 0),
+    status: r.status === 'pago' ? 'pago' : 'a_pagar',
+    criadoEm: String(r.criado_em || new Date().toISOString()),
+    pagoEm: r.pago_em || undefined,
+  });
+
+  const sincronizarLista = <T extends { id: string }>(locais: T[], remotos: T[]): T[] => {
+    const idsRemotos = new Set(remotos.map((x) => x.id));
+    return [...remotos, ...locais.filter((l) => !idsRemotos.has(l.id))];
+  };
+
+  const listarTodosCriadoresSincronizados = async (): Promise<CriadorLocalPerfil[]> => {
+    const locais = obterCriadoresLocal();
+    if (!supabaseAtivo()) return locais;
+    const rows = await listarCriadoresSupabase();
+    if (!rows) return locais;
+    const combinados = sincronizarLista(locais, rows.map(convCriadorRow));
+    (dbCache as unknown as { criadoresLocais?: CriadorLocalPerfil[] }).criadoresLocais = combinados;
+    return combinados;
+  };
+
+  const listarTodosPedidosCriadoresSincronizados = async (): Promise<PedidoCriadorLocal[]> => {
+    const locais = obterPedidosCriadoresLocal();
+    if (!supabaseAtivo()) return locais;
+    const rows = await listarPedidosCriadoresSupabase();
+    if (!rows) return locais;
+    const combinados = sincronizarLista(locais, rows.map(convPedidoCriadorRow));
+    (dbCache as unknown as { pedidosCriadores?: PedidoCriadorLocal[] }).pedidosCriadores = combinados;
+    return combinados;
+  };
+
+  const listarTodasTarefasSincronizadas = async (): Promise<TarefaDivulgacao[]> => {
+    const locais = obterTarefasLocal();
+    if (!supabaseAtivo()) return locais;
+    const rows = await listarTarefasDivulgacaoSupabase();
+    if (!rows) return locais;
+    const combinados = sincronizarLista(locais, rows.map(convTarefaRow));
+    (dbCache as unknown as { tarefasDivulgacao?: TarefaDivulgacao[] }).tarefasDivulgacao = combinados;
+    return combinados;
+  };
+
+  const listarTodosEnviosTarefasSincronizados = async (): Promise<EnvioTarefaUsuario[]> => {
+    const locais = obterEnviosTarefasLocal();
+    if (!supabaseAtivo()) return locais;
+    const rows = await listarEnviosTarefasSupabase();
+    if (!rows) return locais;
+    const combinados = sincronizarLista(locais, rows.map(convEnvioRow));
+    (dbCache as unknown as { enviosTarefas?: EnvioTarefaUsuario[] }).enviosTarefas = combinados;
+    return combinados;
+  };
+
+  const listarTodosBonusComercioSincronizados = async (): Promise<BonusComercioRegistro[]> => {
+    const locais = obterBonusComercioLocal();
+    if (!supabaseAtivo()) return locais;
+    const rows = await listarBonusComercioSupabase();
+    if (!rows) return locais;
+    const combinados = sincronizarLista(locais, rows.map(convBonusRow));
+    (dbCache as unknown as { bonusComercio?: BonusComercioRegistro[] }).bonusComercio = combinados;
+    return combinados;
+  };
+
+  const localizarComercioOuroRubiDoUsuario = (usuarioId: string, whatsapp?: string) => {
+    const pedidos = obterListaPedidosPlanos().filter((p) => p.status === 'pago');
+    const digitos = normalizarDigitsWhatsapp(whatsapp || '');
+    const pedidoPago = pedidos.find((p) => {
+      const ehOuroRubi = p.plano.toLowerCase().includes('rubi') || p.plano.toLowerCase().includes('ouro');
+      if (!ehOuroRubi) return false;
+      if (p.comercioId && p.comercioId === usuarioId) return true;
+      if (digitos.length >= 8 && normalizarDigitsWhatsapp(p.whatsapp) === digitos) return true;
+      return false;
+    });
+    if (!pedidoPago) return null;
+    const plano: 'ouro' | 'rubi' = pedidoPago.plano.toLowerCase().includes('rubi') ? 'rubi' : 'ouro';
+    return {
+      id: pedidoPago.comercioId || usuarioId,
+      nome: pedidoPago.nomeComercio,
+      plano,
+    };
+  };
+
+  const buscarContaExtratoUsuario = async (usuarioId: string) => {
+    const localMon = obterListaMonetizadores().find((m) => m.id === usuarioId);
+    if (localMon) return { tipo: 'mon' as const, local: localMon, nome: localMon.nome };
+    const localAuth = obterListaComerciosAuth().find((c) => c.id === usuarioId);
+    if (localAuth) {
+      const comLocal = dbCache.comercios.find((c) => c.id === usuarioId);
+      return { tipo: 'auth' as const, local: localAuth, nome: comLocal?.nome || 'Usuário' };
+    }
+    if (supabaseAtivo()) {
+      const supa = await buscarUsuarioPorIdSupabase(usuarioId);
+      if (supa) {
+        return {
+          tipo: 'supa' as const,
+          supa,
+          nome: supa.nome,
+        };
+      }
+    }
+    return null;
+  };
+
+  const creditarExtratoPontosUsuario = async (params: {
+    usuarioId: string;
+    chaveUnica: string;
+    origem: OrigemExtrato;
+    descricao: string;
+    pontos: number;
+  }) => {
+    const pontosLimpos = Math.max(1, Math.floor(params.pontos));
+    const alvo = await buscarContaExtratoUsuario(params.usuarioId);
+    if (!alvo) return;
+    if (alvo.tipo === 'mon' || alvo.tipo === 'auth') {
+      const conta = alvo.local as {
+        extrato?: MovimentoSaldo[];
+        pontosMes?: number;
+        pontosHoje?: number;
+      };
+      const jaTinha =
+        Array.isArray(conta.extrato) &&
+        conta.extrato.some((m) => identificarChaveMovimento(m) === params.chaveUnica);
+      if (jaTinha) return;
+      adicionarMovimentoExtrato(conta, {
+        chaveUnica: params.chaveUnica,
+        origem: params.origem,
+        descricao: params.descricao,
+        valor: 0,
+        pontos: pontosLimpos,
+        unidade: 'pontos',
+        status: 'liberado',
+      });
+      conta.pontosMes = Math.max(0, Math.floor(Number(conta.pontosMes || 0))) + pontosLimpos;
+      conta.pontosHoje = Math.max(0, Math.floor(Number(conta.pontosHoje || 0))) + pontosLimpos;
+      saveDb(dbCache);
+      if (supabaseAtivo()) {
+        await atualizarUsuarioSupabase(params.usuarioId, {
+          pontos_mes: conta.pontosMes,
+        });
+      }
+    } else if (alvo.tipo === 'supa' && supabaseAtivo()) {
+      await atualizarUsuarioSupabase(params.usuarioId, {
+        pontos_mes: Math.max(0, Math.floor(Number(alvo.supa.pontos_mes || 0))) + pontosLimpos,
+      });
+    }
+  };
+
+  const gerarBonusComercioPorIndicacao = async (params: {
+    indicadorCodigo: string;
+    comercioId: string;
+    comercioNome: string;
+    pedidoPlanoId?: string;
+    plano: 'ouro' | 'rubi';
+  }): Promise<BonusComercioRegistro | null> => {
+    const codigoLimpo = params.indicadorCodigo.trim().toUpperCase();
+    if (!codigoLimpo) return null;
+
+    // Encontra o usuário dono do código de indicação
+    let indicadorId = '';
+    let indicadorNome = '';
+    const monLocal = obterListaMonetizadores().find(
+      (m) => (m.codigoIndicacao || '').trim().toUpperCase() === codigoLimpo
+    );
+    if (monLocal) {
+      indicadorId = monLocal.id;
+      indicadorNome = monLocal.nome;
+    } else if (supabaseAtivo()) {
+      const usuariosSupa = await listarUsuariosSupabase();
+      const dono = (usuariosSupa || []).find(
+        (u) => (u.codigo_indicacao || '').trim().toUpperCase() === codigoLimpo
+      );
+      if (dono) {
+        indicadorId = dono.id;
+        indicadorNome = dono.nome;
+      }
+    }
+    if (!indicadorId) return null;
+
+    // Regra: se quem indicou for Representante aprovado, NÃO acumula com Bônus Comércio
+    const reps = await listarTodosRepresentantesSincronizados();
+    const ehRepAprovado = reps.some(
+      (r) => r.usuarioId === indicadorId && r.statusAprovacao === 'aprovado'
+    );
+    if (ehRepAprovado) return null;
+
+    // Evita duplicidade para o mesmo pedido ou comércio+plano
+    const todosBonus = await listarTodosBonusComercioSincronizados();
+    if (
+      params.pedidoPlanoId &&
+      todosBonus.some((b) => b.pedidoPlanoId === params.pedidoPlanoId)
+    ) {
+      return null;
+    }
+    if (
+      todosBonus.some(
+        (b) => b.indicadorId === indicadorId && b.comercioId === params.comercioId && b.plano === params.plano && b.pedidoPlanoId === params.pedidoPlanoId
+      )
+    ) {
+      return null;
+    }
+
+    const valorBonus = BONUS_COMERCIO_VALORES[params.plano];
+    const novo: BonusComercioRegistro = {
+      id: `bcom-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      indicadorId,
+      indicadorNome,
+      indicadorCodigo: codigoLimpo,
+      comercioId: params.comercioId,
+      comercioNome: params.comercioNome,
+      pedidoPlanoId: params.pedidoPlanoId,
+      plano: params.plano,
+      valorBonus,
+      status: 'a_pagar',
+      criadoEm: new Date().toISOString(),
+    };
+
+    const lista = obterBonusComercioLocal();
+    lista.unshift(novo);
+
+    // Registra imediatamente no Extrato do indicador com origem "Bônus Comércio"
+    const chaveUnica = `bonus-comercio:${params.pedidoPlanoId || `${params.comercioId}:${params.plano}:${Date.now()}`}`;
+    const alvo = await buscarContaExtratoUsuario(indicadorId);
+    if (alvo && (alvo.tipo === 'mon' || alvo.tipo === 'auth')) {
+      const conta = alvo.local as { extrato?: MovimentoSaldo[]; saldoPendente?: number };
+      adicionarMovimentoExtrato(conta, {
+        chaveUnica,
+        origem: 'Bônus Comércio',
+        descricao: `Indicação de comércio: ${params.comercioNome} · Plano ${params.plano.toUpperCase()}`,
+        valor: valorBonus,
+        unidade: 'BRL',
+        status: 'pendente',
+      });
+      conta.saldoPendente = Number(((conta.saldoPendente || 0) + valorBonus).toFixed(2));
+    }
+    saveDb(dbCache);
+
+    if (supabaseAtivo()) {
+      await salvarBonusComercioSupabase({
+        id: novo.id,
+        indicador_id: novo.indicadorId,
+        indicador_nome: novo.indicadorNome,
+        indicador_codigo: novo.indicadorCodigo,
+        comercio_id: novo.comercioId,
+        comercio_nome: novo.comercioNome,
+        pedido_plano_id: novo.pedidoPlanoId || null,
+        plano: novo.plano,
+        valor_bonus: novo.valorBonus,
+        status: novo.status,
+        criado_em: novo.criadoEm,
+        pago_em: null,
+      });
+    }
+
+    return novo;
+  };
+
+  // --- Rotas públicas/logadas: Criador Local ---
+  app.get('/api/criadores/meu', async (req, res) => {
+    const sessao = extrairSessaoUsuario(req);
+    if (!sessao?.usuarioId) {
+      return res.status(401).json({ erro: 'Faça login para acessar Criador Local.' });
+    }
+    const [criadores, pedidos] = await Promise.all([
+      listarTodosCriadoresSincronizados(),
+      listarTodosPedidosCriadoresSincronizados(),
+    ]);
+    const criador = criadores.find((c) => c.usuarioId === sessao.usuarioId) || null;
+    const pedidosAtribuidos = criador
+      ? pedidos.filter((p) => p.criadorId === criador.id)
+      : [];
+    const meusPedidosComercio = pedidos.filter(
+      (p) => p.comercioUsuarioId === sessao.usuarioId
+    );
+    const monLocal = obterListaMonetizadores().find((m) => m.id === sessao.usuarioId);
+    const comLocal = dbCache.comercios.find((c) => c.id === sessao.usuarioId);
+    const comercioElegivel = localizarComercioOuroRubiDoUsuario(
+      sessao.usuarioId,
+      comLocal?.whatsapp || monLocal?.whatsapp
+    );
+
+    const ganhosEmAberto = Number(
+      pedidosAtribuidos
+        .filter((p) => p.status === 'atribuido' || p.status === 'entregue')
+        .reduce((acc, p) => acc + Number(p.valorTarefa || 0), 0)
+        .toFixed(2)
+    );
+    const ganhosLiberados = Number(
+      pedidosAtribuidos
+        .filter((p) => p.status === 'aprovado' && p.saqueStatus !== 'pago')
+        .reduce((acc, p) => acc + Number(p.valorTarefa || 0), 0)
+        .toFixed(2)
+    );
+    const ganhosPagos = Number(
+      pedidosAtribuidos
+        .filter((p) => p.status === 'aprovado' && p.saqueStatus === 'pago')
+        .reduce((acc, p) => acc + Number(p.valorTarefa || 0), 0)
+        .toFixed(2)
+    );
+
+    return res.json({
+      criador,
+      pedidosAtribuidos,
+      meusPedidosComercio,
+      comercioElegivel,
+      ganhosEmAberto,
+      ganhosLiberados,
+      ganhosPagos,
+    });
+  });
+
+  app.post('/api/criadores/solicitar', async (req, res) => {
+    const sessao = extrairSessaoUsuario(req);
+    if (!sessao?.usuarioId) {
+      return res.status(401).json({ erro: 'Faça login para se cadastrar como Criador Local.' });
+    }
+    const { nome, whatsapp, bairro, habilidades, portfolioUrl, portfolioFoto, chavePix } =
+      req.body ?? {};
+    const nomeLimpo = typeof nome === 'string' ? nome.trim().slice(0, 100) : '';
+    const whatsappLimpo = typeof whatsapp === 'string' ? whatsapp.trim().slice(0, 30) : '';
+    const bairroLimpo = typeof bairro === 'string' ? bairro.trim().slice(0, 100) : '';
+    const pixLimpo = typeof chavePix === 'string' ? chavePix.trim().slice(0, 120) : '';
+    const validas = new Set(['foto', 'video', 'banner', 'redes_sociais']);
+    const habs: HabilidadeCriador[] = Array.isArray(habilidades)
+      ? habilidades.filter((h): h is HabilidadeCriador => typeof h === 'string' && validas.has(h))
+      : [];
+    const linkPort = validarLinkExternoSeguro(portfolioUrl);
+    const fotoCheck = validarUrlFotoPerfil(portfolioFoto);
+
+    if (nomeLimpo.length < 2) {
+      return res.status(400).json({ erro: 'Informe seu nome completo.' });
+    }
+    if (normalizarDigitsWhatsapp(whatsappLimpo).length < 8) {
+      return res.status(400).json({ erro: 'Informe um WhatsApp válido com DDD.' });
+    }
+    if (bairroLimpo.length < 2) {
+      return res.status(400).json({ erro: 'Informe seu bairro em Indaiatuba.' });
+    }
+    if (habs.length === 0) {
+      return res.status(400).json({ erro: 'Marque pelo menos uma habilidade (foto, vídeo, banner ou redes sociais).' });
+    }
+    if (!linkPort && (!fotoCheck.valida || !fotoCheck.valor)) {
+      return res.status(400).json({ erro: 'Envie um link (https://...) ou foto de exemplo do seu trabalho.' });
+    }
+    if (!fotoCheck.valida) {
+      return res.status(400).json({ erro: 'Foto de exemplo inválida.' });
+    }
+
+    const todos = await listarTodosCriadoresSincronizados();
+    if (todos.some((c) => c.usuarioId === sessao.usuarioId)) {
+      return res.status(409).json({ erro: 'Você já enviou seu cadastro de Criador Local.' });
+    }
+
+    const novo: CriadorLocalPerfil = {
+      id: `cri-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      usuarioId: sessao.usuarioId,
+      nome: nomeLimpo,
+      whatsapp: whatsappLimpo,
+      bairro: bairroLimpo,
+      habilidades: habs,
+      portfolioUrl: linkPort || undefined,
+      portfolioFoto: fotoCheck.valor || undefined,
+      chavePix: pixLimpo || undefined,
+      statusAprovacao: 'pendente',
+      criadoEm: new Date().toISOString(),
+    };
+    obterCriadoresLocal().unshift(novo);
+    saveDb(dbCache);
+    if (supabaseAtivo()) {
+      await salvarCriadorSupabase({
+        id: novo.id,
+        usuario_id: novo.usuarioId,
+        nome: novo.nome,
+        whatsapp: novo.whatsapp,
+        bairro: novo.bairro,
+        habilidades: novo.habilidades,
+        portfolio_url: novo.portfolioUrl || null,
+        portfolio_foto: novo.portfolioFoto || null,
+        chave_pix: novo.chavePix || null,
+        status_aprovacao: 'pendente',
+        criado_em: novo.criadoEm,
+        aprovado_em: null,
+      });
+    }
+    return res.status(201).json({ criador: novo });
+  });
+
+  app.post('/api/criadores/pedidos', async (req, res) => {
+    const sessao = extrairSessaoUsuario(req);
+    if (!sessao?.usuarioId) {
+      return res.status(401).json({ erro: 'Faça login na conta do seu comércio.' });
+    }
+    const monLocal = obterListaMonetizadores().find((m) => m.id === sessao.usuarioId);
+    const comLocal = dbCache.comercios.find((c) => c.id === sessao.usuarioId);
+    const elegivel = localizarComercioOuroRubiDoUsuario(
+      sessao.usuarioId,
+      comLocal?.whatsapp || monLocal?.whatsapp
+    );
+    if (!elegivel) {
+      return res.status(403).json({
+        erro: 'Este recurso é exclusivo para comércios com plano Ouro ou Rubi pago e confirmado no ADM.',
+      });
+    }
+    const { tipoPedido, descricao } = req.body ?? {};
+    const tipoValido: TipoPedidoCriador | null =
+      tipoPedido === 'fotos_produtos' || tipoPedido === 'video_curto' || tipoPedido === 'banner'
+        ? tipoPedido
+        : null;
+    const descLimpa = typeof descricao === 'string' ? descricao.trim().slice(0, 500) : '';
+    if (!tipoValido) {
+      return res.status(400).json({ erro: 'Escolha o tipo de material (fotos, vídeo curto ou banner).' });
+    }
+    if (descLimpa.length < 5) {
+      return res.status(400).json({ erro: 'Descreva brevemente o material que você precisa.' });
+    }
+
+    const novo: PedidoCriadorLocal = {
+      id: `pcri-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      comercioId: elegivel.id,
+      comercioUsuarioId: sessao.usuarioId,
+      comercioNome: elegivel.nome,
+      planoComercio: elegivel.plano,
+      tipoPedido: tipoValido,
+      descricao: descLimpa,
+      status: 'pendente_adm',
+      saqueStatus: 'nao_solicitado',
+      criadoEm: new Date().toISOString(),
+    };
+    obterPedidosCriadoresLocal().unshift(novo);
+    saveDb(dbCache);
+    if (supabaseAtivo()) {
+      await salvarPedidoCriadorSupabase({
+        id: novo.id,
+        comercio_id: novo.comercioId,
+        comercio_usuario_id: novo.comercioUsuarioId || null,
+        comercio_nome: novo.comercioNome,
+        plano_comercio: novo.planoComercio,
+        tipo_pedido: novo.tipoPedido,
+        descricao: novo.descricao,
+        status: 'pendente_adm',
+        saque_status: 'nao_solicitado',
+        criado_em: novo.criadoEm,
+      });
+    }
+    return res.status(201).json({ pedido: novo });
+  });
+
+  app.post('/api/criadores/pedidos/:id/entregar', async (req, res) => {
+    const sessao = extrairSessaoUsuario(req);
+    if (!sessao?.usuarioId) {
+      return res.status(401).json({ erro: 'Faça login para entregar o material.' });
+    }
+    const id = String(req.params.id || '').trim();
+    const link = validarLinkExternoSeguro(req.body?.linkEntrega);
+    if (!link) {
+      return res.status(400).json({ erro: 'Informe um link válido (começando com https://) com o material entregue.' });
+    }
+    const criadores = await listarTodosCriadoresSincronizados();
+    const meuCriador = criadores.find((c) => c.usuarioId === sessao.usuarioId);
+    if (!meuCriador || meuCriador.statusAprovacao !== 'aprovado') {
+      return res.status(403).json({ erro: 'Apenas criadores aprovados podem enviar entregas.' });
+    }
+    const pedidos = await listarTodosPedidosCriadoresSincronizados();
+    const pedido = pedidos.find((p) => p.id === id);
+    if (!pedido || pedido.criadorId !== meuCriador.id) {
+      return res.status(404).json({ erro: 'Tarefa não encontrada para sua conta.' });
+    }
+    if (pedido.status !== 'atribuido' && pedido.status !== 'rejeitado') {
+      return res.status(409).json({ erro: 'Esta tarefa não está aguardando entrega.' });
+    }
+    pedido.linkEntrega = link;
+    pedido.status = 'entregue';
+    pedido.atualizadoEm = new Date().toISOString();
+    pedido.motivoRejeicao = undefined;
+    saveDb(dbCache);
+    if (supabaseAtivo()) {
+      await atualizarPedidoCriadorSupabase(id, {
+        link_entrega: link,
+        status: 'entregue',
+        motivo_rejeicao: null,
+        atualizado_em: pedido.atualizadoEm,
+      });
+    }
+    return res.json({ pedido });
+  });
+
+  app.post('/api/criadores/saque-pix', async (req, res) => {
+    const sessao = extrairSessaoUsuario(req);
+    if (!sessao?.usuarioId) {
+      return res.status(401).json({ erro: 'Faça login para solicitar saque via Pix.' });
+    }
+    const chavePix = typeof req.body?.chavePix === 'string' ? req.body.chavePix.trim().slice(0, 120) : '';
+    if (chavePix.length < 5) {
+      return res.status(400).json({ erro: 'Informe uma chave Pix válida.' });
+    }
+    const criadores = await listarTodosCriadoresSincronizados();
+    const meuCriador = criadores.find((c) => c.usuarioId === sessao.usuarioId);
+    if (!meuCriador) {
+      return res.status(404).json({ erro: 'Cadastro de Criador Local não encontrado.' });
+    }
+    const pedidos = await listarTodosPedidosCriadoresSincronizados();
+    const elegiveis = pedidos.filter(
+      (p) =>
+        p.criadorId === meuCriador.id &&
+        p.status === 'aprovado' &&
+        (p.saqueStatus === 'nao_solicitado' || !p.saqueStatus)
+    );
+    if (elegiveis.length === 0) {
+      return res.status(400).json({ erro: 'Não há valores liberados para saque no momento.' });
+    }
+    meuCriador.chavePix = chavePix;
+    const agora = new Date().toISOString();
+    for (const p of elegiveis) {
+      p.saqueStatus = 'solicitado';
+      p.saqueChavePix = chavePix;
+      p.atualizadoEm = agora;
+      if (supabaseAtivo()) {
+        await atualizarPedidoCriadorSupabase(p.id, {
+          saque_status: 'solicitado',
+          saque_chave_pix: chavePix,
+          atualizado_em: agora,
+        });
+      }
+    }
+    saveDb(dbCache);
+    if (supabaseAtivo()) {
+      await atualizarCriadorSupabase(meuCriador.id, { chave_pix: chavePix });
+    }
+    return res.json({
+      ok: true,
+      quantidade: elegiveis.length,
+      valorSolicitado: Number(
+        elegiveis.reduce((acc, p) => acc + Number(p.valorTarefa || 0), 0).toFixed(2)
+      ),
+    });
+  });
+
+  // --- Rotas logadas: Tarefas para Ganhar Pontos ---
+  app.get('/api/tarefas', async (req, res) => {
+    const sessao = extrairSessaoUsuario(req);
+    if (!sessao?.usuarioId) {
+      return res.status(401).json({ erro: 'Faça login para ver as Tarefas para Ganhar Pontos.' });
+    }
+    const [tarefas, envios] = await Promise.all([
+      listarTodasTarefasSincronizadas(),
+      listarTodosEnviosTarefasSincronizados(),
+    ]);
+    return res.json({
+      tarefas: tarefas.filter((t) => t.ativa),
+      meusEnvios: envios.filter((e) => e.usuarioId === sessao.usuarioId),
+    });
+  });
+
+  app.post('/api/tarefas/:id/aceitar', async (req, res) => {
+    const sessao = extrairSessaoUsuario(req);
+    if (!sessao?.usuarioId) {
+      return res.status(401).json({ erro: 'Faça login para aceitar uma tarefa.' });
+    }
+    const tarefaId = String(req.params.id || '').trim();
+    const [tarefas, envios] = await Promise.all([
+      listarTodasTarefasSincronizadas(),
+      listarTodosEnviosTarefasSincronizados(),
+    ]);
+    const tarefa = tarefas.find((t) => t.id === tarefaId && t.ativa);
+    if (!tarefa) {
+      return res.status(404).json({ erro: 'Tarefa não encontrada ou encerrada.' });
+    }
+    // Regra: cada tarefa só pode ser feita 1 vez por usuário
+    if (envios.some((e) => e.tarefaId === tarefaId && e.usuarioId === sessao.usuarioId)) {
+      return res.status(409).json({ erro: 'Você já aceitou ou realizou esta tarefa.' });
+    }
+    const alvo = await buscarContaExtratoUsuario(sessao.usuarioId);
+    const novo: EnvioTarefaUsuario = {
+      id: `envt-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      tarefaId: tarefa.id,
+      tarefaTitulo: tarefa.titulo,
+      pontos: tarefa.pontos,
+      usuarioId: sessao.usuarioId,
+      usuarioNome: alvo?.nome || 'Usuário',
+      status: 'aceita',
+      criadoEm: new Date().toISOString(),
+    };
+    obterEnviosTarefasLocal().unshift(novo);
+    saveDb(dbCache);
+    if (supabaseAtivo()) {
+      await salvarEnvioTarefaSupabase({
+        id: novo.id,
+        tarefa_id: novo.tarefaId,
+        tarefa_titulo: novo.tarefaTitulo,
+        pontos: novo.pontos,
+        usuario_id: novo.usuarioId,
+        usuario_nome: novo.usuarioNome,
+        status: 'aceita',
+        criado_em: novo.criadoEm,
+      });
+    }
+    return res.status(201).json({ envio: novo });
+  });
+
+  app.post('/api/tarefas/:id/enviar-prova', async (req, res) => {
+    const sessao = extrairSessaoUsuario(req);
+    if (!sessao?.usuarioId) {
+      return res.status(401).json({ erro: 'Faça login para enviar a prova da tarefa.' });
+    }
+    const tarefaId = String(req.params.id || '').trim();
+    const { provaUrl, provaTexto, provaFoto } = req.body ?? {};
+    const urlLimpa = validarLinkExternoSeguro(provaUrl);
+    const textoLimpo = typeof provaTexto === 'string' ? provaTexto.trim().slice(0, 400) : '';
+    const fotoCheck = validarUrlFotoPerfil(provaFoto);
+    if (!urlLimpa && (!fotoCheck.valida || !fotoCheck.valor)) {
+      return res.status(400).json({ erro: 'Envie um print (foto) ou um link válido (https://...) como prova.' });
+    }
+    if (!fotoCheck.valida) {
+      return res.status(400).json({ erro: 'Imagem da prova inválida.' });
+    }
+    const envios = await listarTodosEnviosTarefasSincronizados();
+    const envio = envios.find((e) => e.tarefaId === tarefaId && e.usuarioId === sessao.usuarioId);
+    if (!envio) {
+      return res.status(404).json({ erro: 'Aceite a tarefa antes de enviar a prova.' });
+    }
+    if (envio.status !== 'aceita') {
+      return res.status(409).json({
+        erro: 'Cada tarefa só pode ser enviada uma vez por usuário.',
+      });
+    }
+    envio.provaUrl = urlLimpa || undefined;
+    envio.provaTexto = textoLimpo || undefined;
+    envio.provaFoto = fotoCheck.valor || undefined;
+    envio.status = 'enviada';
+    envio.enviadoEm = new Date().toISOString();
+    saveDb(dbCache);
+    if (supabaseAtivo()) {
+      await atualizarEnvioTarefaSupabase(envio.id, {
+        prova_url: envio.provaUrl || null,
+        prova_texto: envio.provaTexto || null,
+        prova_foto: envio.provaFoto || null,
+        status: 'enviada',
+        enviado_em: envio.enviadoEm,
+      });
+    }
+    return res.json({ envio });
+  });
+
+  // --- Rota logada: Bônus Comércio do próprio usuário ---
+  app.get('/api/bonus-comercio/meu', async (req, res) => {
+    const sessao = extrairSessaoUsuario(req);
+    if (!sessao?.usuarioId) {
+      return res.status(401).json({ erro: 'Faça login para consultar seus bônus.' });
+    }
+    const todos = await listarTodosBonusComercioSincronizados();
+    return res.json({
+      bonus: todos.filter((b) => b.indicadorId === sessao.usuarioId),
+    });
+  });
+
+  // --- Rotas ADM: Criadores Locais, Tarefas e Bônus Comércio ---
+  app.post('/api/adm/criadores/:id/status', exigirAdmin, async (req, res) => {
+    const id = String(req.params.id || '').trim();
+    const { statusAprovacao } = req.body ?? {};
+    if (statusAprovacao !== 'aprovado' && statusAprovacao !== 'rejeitado' && statusAprovacao !== 'pendente') {
+      return res.status(400).json({ erro: 'Status inválido.' });
+    }
+    const criadores = await listarTodosCriadoresSincronizados();
+    const alvo = criadores.find((c) => c.id === id);
+    if (!alvo) return res.status(404).json({ erro: 'Criador não encontrado.' });
+    alvo.statusAprovacao = statusAprovacao;
+    if (statusAprovacao === 'aprovado') alvo.aprovadoEm = new Date().toISOString();
+    saveDb(dbCache);
+    if (supabaseAtivo()) {
+      await atualizarCriadorSupabase(id, {
+        status_aprovacao: statusAprovacao,
+        ...(alvo.aprovadoEm ? { aprovado_em: alvo.aprovadoEm } : {}),
+      });
+    }
+    return res.json(await montarResumoAdm());
+  });
+
+  app.post('/api/adm/criadores/pedidos/:id/atribuir', exigirAdmin, async (req, res) => {
+    const id = String(req.params.id || '').trim();
+    const { criadorId, valorTarefa } = req.body ?? {};
+    const valorNum = Number(Number(valorTarefa).toFixed(2));
+    if (!Number.isFinite(valorNum) || valorNum <= 0) {
+      return res.status(400).json({ erro: 'Defina um valor válido maior que zero para a tarefa.' });
+    }
+    const [criadores, pedidos] = await Promise.all([
+      listarTodosCriadoresSincronizados(),
+      listarTodosPedidosCriadoresSincronizados(),
+    ]);
+    const criador = criadores.find((c) => c.id === String(criadorId) && c.statusAprovacao === 'aprovado');
+    if (!criador) {
+      return res.status(404).json({ erro: 'Escolha um criador aprovado.' });
+    }
+    const pedido = pedidos.find((p) => p.id === id);
+    if (!pedido) return res.status(404).json({ erro: 'Pedido não encontrado.' });
+    pedido.criadorId = criador.id;
+    pedido.criadorNome = criador.nome;
+    pedido.valorTarefa = valorNum;
+    pedido.status = 'atribuido';
+    pedido.atualizadoEm = new Date().toISOString();
+    saveDb(dbCache);
+    if (supabaseAtivo()) {
+      await atualizarPedidoCriadorSupabase(id, {
+        criador_id: criador.id,
+        criador_nome: criador.nome,
+        valor_tarefa: valorNum,
+        status: 'atribuido',
+        atualizado_em: pedido.atualizadoEm,
+      });
+    }
+    return res.json(await montarResumoAdm());
+  });
+
+  app.post('/api/adm/criadores/pedidos/:id/avaliar', exigirAdmin, async (req, res) => {
+    const id = String(req.params.id || '').trim();
+    const { decisao, motivoRejeicao } = req.body ?? {};
+    if (decisao !== 'aprovado' && decisao !== 'rejeitado') {
+      return res.status(400).json({ erro: 'Decisão inválida.' });
+    }
+    const pedidos = await listarTodosPedidosCriadoresSincronizados();
+    const pedido = pedidos.find((p) => p.id === id);
+    if (!pedido) return res.status(404).json({ erro: 'Pedido não encontrado.' });
+    if (decisao === 'rejeitado') {
+      const motivo = typeof motivoRejeicao === 'string' ? motivoRejeicao.trim().slice(0, 240) : '';
+      if (!motivo) return res.status(400).json({ erro: 'Informe o motivo para o criador ajustar a entrega.' });
+      pedido.status = 'rejeitado';
+      pedido.motivoRejeicao = motivo;
+    } else {
+      pedido.status = 'aprovado';
+      pedido.motivoRejeicao = undefined;
+    }
+    pedido.atualizadoEm = new Date().toISOString();
+    saveDb(dbCache);
+    if (supabaseAtivo()) {
+      await atualizarPedidoCriadorSupabase(id, {
+        status: pedido.status,
+        motivo_rejeicao: pedido.motivoRejeicao || null,
+        atualizado_em: pedido.atualizadoEm,
+      });
+    }
+    return res.json(await montarResumoAdm());
+  });
+
+  app.post('/api/adm/criadores/pedidos/:id/pagar-pix', exigirAdmin, async (req, res) => {
+    const id = String(req.params.id || '').trim();
+    const pedidos = await listarTodosPedidosCriadoresSincronizados();
+    const pedido = pedidos.find((p) => p.id === id);
+    if (!pedido || pedido.status !== 'aprovado') {
+      return res.status(404).json({ erro: 'Pedido aprovado não encontrado.' });
+    }
+    pedido.saqueStatus = 'pago';
+    pedido.saquePagoEm = new Date().toISOString();
+    pedido.atualizadoEm = pedido.saquePagoEm;
+    saveDb(dbCache);
+    if (supabaseAtivo()) {
+      await atualizarPedidoCriadorSupabase(id, {
+        saque_status: 'pago',
+        saque_pago_em: pedido.saquePagoEm,
+        atualizado_em: pedido.atualizadoEm,
+      });
+    }
+    return res.json(await montarResumoAdm());
+  });
+
+  app.post('/api/adm/tarefas', exigirAdmin, async (req, res) => {
+    const { titulo, descricao, pontos, prazo } = req.body ?? {};
+    const tituloLimpo = typeof titulo === 'string' ? titulo.trim().slice(0, 100) : '';
+    const descLimpa = typeof descricao === 'string' ? descricao.trim().slice(0, 500) : '';
+    const prazoLimpo = typeof prazo === 'string' ? prazo.trim().slice(0, 60) : '';
+    const pts = Math.floor(Number(pontos));
+    if (tituloLimpo.length < 3 || descLimpa.length < 5 || !prazoLimpo) {
+      return res.status(400).json({ erro: 'Preencha título, explicação e prazo da tarefa.' });
+    }
+    if (!Number.isFinite(pts) || pts < 1 || pts > 10000) {
+      return res.status(400).json({ erro: 'Informe uma quantidade de pontos válida.' });
+    }
+    const nova: TarefaDivulgacao = {
+      id: `tar-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      titulo: tituloLimpo,
+      descricao: descLimpa,
+      pontos: pts,
+      prazo: prazoLimpo,
+      ativa: true,
+      criadoEm: new Date().toISOString(),
+    };
+    obterTarefasLocal().unshift(nova);
+    saveDb(dbCache);
+    if (supabaseAtivo()) {
+      await salvarTarefaDivulgacaoSupabase({
+        id: nova.id,
+        titulo: nova.titulo,
+        descricao: nova.descricao,
+        pontos: nova.pontos,
+        prazo: nova.prazo,
+        ativa: true,
+        criado_em: nova.criadoEm,
+      });
+    }
+    return res.json(await montarResumoAdm());
+  });
+
+  app.post('/api/adm/tarefas/:id/status', exigirAdmin, async (req, res) => {
+    const id = String(req.params.id || '').trim();
+    const ativa = Boolean(req.body?.ativa);
+    const tarefas = await listarTodasTarefasSincronizadas();
+    const t = tarefas.find((x) => x.id === id);
+    if (!t) return res.status(404).json({ erro: 'Tarefa não encontrada.' });
+    t.ativa = ativa;
+    saveDb(dbCache);
+    if (supabaseAtivo()) await atualizarTarefaDivulgacaoSupabase(id, { ativa });
+    return res.json(await montarResumoAdm());
+  });
+
+  app.delete('/api/adm/tarefas/:id', exigirAdmin, async (req, res) => {
+    const id = String(req.params.id || '').trim();
+    const reg = dbCache as unknown as { tarefasDivulgacao?: TarefaDivulgacao[] };
+    reg.tarefasDivulgacao = obterTarefasLocal().filter((t) => t.id !== id);
+    saveDb(dbCache);
+    if (supabaseAtivo()) await excluirTarefaDivulgacaoSupabase(id);
+    return res.json(await montarResumoAdm());
+  });
+
+  app.post('/api/adm/tarefas/envios/:id/avaliar', exigirAdmin, async (req, res) => {
+    const id = String(req.params.id || '').trim();
+    const { decisao, motivoRecusa } = req.body ?? {};
+    if (decisao !== 'aprovada' && decisao !== 'recusada') {
+      return res.status(400).json({ erro: 'Decisão inválida.' });
+    }
+    const envios = await listarTodosEnviosTarefasSincronizados();
+    const envio = envios.find((e) => e.id === id);
+    if (!envio) return res.status(404).json({ erro: 'Envio não encontrado.' });
+    if (envio.status === 'aprovada') {
+      return res.status(409).json({ erro: 'Esta prova já foi aprovada anteriormente.' });
+    }
+    if (decisao === 'recusada') {
+      const motivo = typeof motivoRecusa === 'string' ? motivoRecusa.trim().slice(0, 240) : '';
+      if (!motivo) {
+        return res.status(400).json({ erro: 'Informe o motivo da recusa.' });
+      }
+      envio.status = 'recusada';
+      envio.motivoRecusa = motivo;
+      envio.analisadoEm = new Date().toISOString();
+    } else {
+      envio.status = 'aprovada';
+      envio.motivoRecusa = undefined;
+      envio.analisadoEm = new Date().toISOString();
+      await creditarExtratoPontosUsuario({
+        usuarioId: envio.usuarioId,
+        chaveUnica: `tarefa:${envio.id}`,
+        origem: 'Tarefa',
+        descricao: `Tarefa concluída: ${envio.tarefaTitulo}`,
+        pontos: envio.pontos,
+      });
+    }
+    saveDb(dbCache);
+    if (supabaseAtivo()) {
+      await atualizarEnvioTarefaSupabase(id, {
+        status: envio.status,
+        motivo_recusa: envio.motivoRecusa || null,
+        analisado_em: envio.analisadoEm,
+      });
+    }
+    return res.json(await montarResumoAdm());
+  });
+
+  app.post('/api/adm/bonus-comercio/registrar-pagamento', exigirAdmin, async (req, res) => {
+    const { indicadorCodigo, comercioNome, plano, comercioId } = req.body ?? {};
+    const cod = typeof indicadorCodigo === 'string' ? indicadorCodigo.trim().toUpperCase() : '';
+    const nomeCom = typeof comercioNome === 'string' ? comercioNome.trim().slice(0, 120) : '';
+    const planoValido = plano === 'rubi' ? 'rubi' : plano === 'ouro' ? 'ouro' : null;
+    if (!cod || !nomeCom || !planoValido) {
+      return res.status(400).json({ erro: 'Informe código de indicação, nome do comércio e plano Ouro ou Rubi.' });
+    }
+    const criado = await gerarBonusComercioPorIndicacao({
+      indicadorCodigo: cod,
+      comercioId: typeof comercioId === 'string' && comercioId.trim() ? comercioId.trim() : `com-${Date.now()}`,
+      comercioNome: nomeCom,
+      plano: planoValido,
+    });
+    if (!criado) {
+      return res.status(400).json({
+        erro: 'Não foi possível gerar o bônus: verifique se o código existe e se quem indicou NÃO é Representante aprovado (não acumula).',
+      });
+    }
+    return res.json(await montarResumoAdm());
+  });
+
+  app.post('/api/adm/bonus-comercio/:id/pagar-pix', exigirAdmin, async (req, res) => {
+    const id = String(req.params.id || '').trim();
+    const lista = await listarTodosBonusComercioSincronizados();
+    const bonus = lista.find((b) => b.id === id);
+    if (!bonus) return res.status(404).json({ erro: 'Bônus não encontrado.' });
+    bonus.status = 'pago';
+    bonus.pagoEm = new Date().toISOString();
+    const alvo = await buscarContaExtratoUsuario(bonus.indicadorId);
+    if (alvo && (alvo.tipo === 'mon' || alvo.tipo === 'auth')) {
+      const conta = alvo.local as { extrato?: MovimentoSaldo[]; saldoPendente?: number };
+      if (Array.isArray(conta.extrato)) {
+        const mov = conta.extrato.find(
+          (m) =>
+            m.origem === 'Bônus Comércio' &&
+            m.descricao.includes(bonus.comercioNome) &&
+            m.status === 'pendente'
+        );
+        if (mov) mov.status = 'liberado';
+      }
+      conta.saldoPendente = Math.max(
+        0,
+        Number(((conta.saldoPendente || 0) - bonus.valorBonus).toFixed(2))
+      );
+    }
+    saveDb(dbCache);
+    if (supabaseAtivo()) {
+      await atualizarBonusComercioSupabase(id, {
+        status: 'pago',
+        pago_em: bonus.pagoEm,
       });
     }
     return res.json(await montarResumoAdm());

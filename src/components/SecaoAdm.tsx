@@ -23,21 +23,31 @@ import {
 } from 'lucide-react';
 import {
   formatarMoedaBRL,
+  type BonusComercioRegistro,
   type ComentarioBloqueadoAdm,
   type Comercio,
   type ComissaoRepresentante,
+  type CriadorLocalPerfil,
   type CupomDoDiaConfig,
   type CupomResgate,
+  type EnvioTarefaUsuario,
   type EstatisticasVisitas,
   type FundoMonetizacaoConfig,
   type MonetizadorPerfil,
   type PagamentoMonetizador,
+  type PedidoCriadorLocal,
   type PedidoPlano,
   type PlanoConfigItem,
   type RepresentantePerfil,
   type ServicoAutonomo,
   type SorteioRelampagoEstado,
+  type TarefaDivulgacao,
 } from '../types';
+import {
+  AbaAdmBonusComercio,
+  AbaAdmCriadores,
+  AbaAdmTarefas,
+} from './SecaoAdmRendaExtra';
 import { BarraVoltar } from './SecoesInternas';
 
 interface RateioPontoAdmItem {
@@ -82,6 +92,11 @@ interface ResumoAdm {
   servicos?: ServicoAutonomo[];
   representantes?: RepresentanteAdmItem[];
   comissoesRepresentantes?: ComissaoRepresentante[];
+  criadoresLocais?: CriadorLocalPerfil[];
+  pedidosCriadores?: PedidoCriadorLocal[];
+  tarefasDivulgacao?: TarefaDivulgacao[];
+  enviosTarefas?: EnvioTarefaUsuario[];
+  bonusComercio?: BonusComercioRegistro[];
 }
 
 type AbaAdm =
@@ -89,6 +104,9 @@ type AbaAdm =
   | 'aprovar'
   | 'servicos'
   | 'representantes'
+  | 'criadores'
+  | 'tarefas'
+  | 'bonus_comercio'
   | 'usuarios'
   | 'pagamentos'
   | 'indicacoes'
@@ -410,6 +428,42 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
       rotulo: `Representantes${
         (resumo?.representantes || []).filter((r) => r.statusAprovacao === 'pendente').length > 0
           ? ` (${(resumo?.representantes || []).filter((r) => r.statusAprovacao === 'pendente').length})`
+          : ''
+      }`,
+    },
+    {
+      id: 'criadores',
+      rotulo: `Criadores${
+        (resumo?.criadoresLocais || []).filter((c) => c.statusAprovacao === 'pendente').length +
+          (resumo?.pedidosCriadores || []).filter(
+            (p) => p.status === 'pendente_adm' || p.status === 'entregue' || p.saqueStatus === 'solicitado'
+          ).length >
+        0
+          ? ` (${
+              (resumo?.criadoresLocais || []).filter((c) => c.statusAprovacao === 'pendente').length +
+              (resumo?.pedidosCriadores || []).filter(
+                (p) =>
+                  p.status === 'pendente_adm' ||
+                  p.status === 'entregue' ||
+                  p.saqueStatus === 'solicitado'
+              ).length
+            })`
+          : ''
+      }`,
+    },
+    {
+      id: 'tarefas',
+      rotulo: `Tarefas${
+        (resumo?.enviosTarefas || []).filter((e) => e.status === 'enviada').length > 0
+          ? ` (${(resumo?.enviosTarefas || []).filter((e) => e.status === 'enviada').length})`
+          : ''
+      }`,
+    },
+    {
+      id: 'bonus_comercio',
+      rotulo: `Bônus Comércio${
+        (resumo?.bonusComercio || []).filter((b) => b.status === 'a_pagar').length > 0
+          ? ` (${(resumo?.bonusComercio || []).filter((b) => b.status === 'a_pagar').length})`
           : ''
       }`,
     },
@@ -2145,6 +2199,32 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                 </div>
               );
             })()}
+
+            {abaAtiva === 'criadores' && (
+              <AbaAdmCriadores
+                criadores={resumo?.criadoresLocais || []}
+                pedidos={resumo?.pedidosCriadores || []}
+                executarPostAdm={executarPostAdm}
+              />
+            )}
+
+            {abaAtiva === 'tarefas' && (
+              <AbaAdmTarefas
+                tarefas={resumo?.tarefasDivulgacao || []}
+                envios={resumo?.enviosTarefas || []}
+                tokenAdm={tokenAdm}
+                onTokenChange={onTokenChange}
+                onAtualizarResumo={(dados) => setResumo(dados as ResumoAdm)}
+                executarPostAdm={executarPostAdm}
+              />
+            )}
+
+            {abaAtiva === 'bonus_comercio' && (
+              <AbaAdmBonusComercio
+                bonus={resumo?.bonusComercio || []}
+                executarPostAdm={executarPostAdm}
+              />
+            )}
           </>
         )}
       </div>

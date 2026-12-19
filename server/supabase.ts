@@ -1732,3 +1732,209 @@ export async function atualizarComissaoRepresentanteSupabase(
     };
   }
 }
+
+// =========================================================================
+// 10. Criador Local, Tarefas para Ganhar Pontos e Bônus Comércio
+// =========================================================================
+export interface CriadorLocalSupabaseRow {
+  id: string;
+  usuario_id: string;
+  nome: string;
+  whatsapp: string;
+  bairro: string;
+  habilidades: string[];
+  portfolio_url?: string | null;
+  portfolio_foto?: string | null;
+  chave_pix?: string | null;
+  status_aprovacao: 'pendente' | 'aprovado' | 'rejeitado';
+  criado_em: string;
+  aprovado_em?: string | null;
+}
+
+export interface PedidoCriadorSupabaseRow {
+  id: string;
+  comercio_id: string;
+  comercio_usuario_id?: string | null;
+  comercio_nome: string;
+  plano_comercio: 'ouro' | 'rubi';
+  tipo_pedido: 'fotos_produtos' | 'video_curto' | 'banner';
+  descricao: string;
+  criador_id?: string | null;
+  criador_nome?: string | null;
+  valor_tarefa?: number | null;
+  link_entrega?: string | null;
+  status: 'pendente_adm' | 'atribuido' | 'entregue' | 'aprovado' | 'rejeitado';
+  motivo_rejeicao?: string | null;
+  saque_status: 'nao_solicitado' | 'solicitado' | 'pago';
+  saque_chave_pix?: string | null;
+  saque_pago_em?: string | null;
+  criado_em: string;
+  atualizado_em?: string | null;
+}
+
+export interface TarefaDivulgacaoSupabaseRow {
+  id: string;
+  titulo: string;
+  descricao: string;
+  pontos: number;
+  prazo: string;
+  ativa: boolean;
+  criado_em: string;
+}
+
+export interface EnvioTarefaSupabaseRow {
+  id: string;
+  tarefa_id: string;
+  tarefa_titulo: string;
+  pontos: number;
+  usuario_id: string;
+  usuario_nome: string;
+  prova_url?: string | null;
+  prova_texto?: string | null;
+  prova_foto?: string | null;
+  status: 'aceita' | 'enviada' | 'aprovada' | 'recusada';
+  motivo_recusa?: string | null;
+  criado_em: string;
+  enviado_em?: string | null;
+  analisado_em?: string | null;
+}
+
+export interface BonusComercioSupabaseRow {
+  id: string;
+  indicador_id: string;
+  indicador_nome: string;
+  indicador_codigo: string;
+  comercio_id: string;
+  comercio_nome: string;
+  pedido_plano_id?: string | null;
+  plano: 'ouro' | 'rubi';
+  valor_bonus: number;
+  status: 'a_pagar' | 'pago';
+  criado_em: string;
+  pago_em?: string | null;
+}
+
+async function listarTabelaGenericaSupabase<T>(
+  tabela: string,
+  ordem = 'criado_em'
+): Promise<T[] | null> {
+  if (!supabaseAdmin) return null;
+  try {
+    const { data, error } = await supabaseAdmin
+      .from(tabela)
+      .select('*')
+      .order(ordem, { ascending: false });
+    if (error) {
+      registrarAvisoSupabase(`listar:${tabela}`, error.message);
+      return null;
+    }
+    return (data || []) as T[];
+  } catch {
+    return null;
+  }
+}
+
+async function upsertTabelaGenericaSupabase(
+  tabela: string,
+  row: Record<string, unknown>
+): Promise<{ ok: boolean; erro?: string }> {
+  if (!supabaseAdmin) return { ok: false, erro: 'Supabase sem chave de administração.' };
+  try {
+    const { error } = await supabaseAdmin.from(tabela).upsert(row, { onConflict: 'id' });
+    if (error) {
+      registrarAvisoSupabase(`upsert:${tabela}`, error.message);
+      return { ok: false, erro: traduzirErroSupabase(error.message) };
+    }
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      erro: traduzirErroSupabase(err instanceof Error ? err.message : 'Erro desconhecido'),
+    };
+  }
+}
+
+async function atualizarTabelaGenericaSupabase(
+  tabela: string,
+  id: string,
+  campos: Record<string, unknown>
+): Promise<{ ok: boolean; erro?: string }> {
+  if (!supabaseAdmin) return { ok: false, erro: 'Supabase sem chave de administração.' };
+  try {
+    const { error } = await supabaseAdmin.from(tabela).update(campos).eq('id', id);
+    if (error) {
+      registrarAvisoSupabase(`update:${tabela}`, error.message);
+      return { ok: false, erro: traduzirErroSupabase(error.message) };
+    }
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      erro: traduzirErroSupabase(err instanceof Error ? err.message : 'Erro desconhecido'),
+    };
+  }
+}
+
+async function excluirTabelaGenericaSupabase(
+  tabela: string,
+  id: string
+): Promise<{ ok: boolean; erro?: string }> {
+  if (!supabaseAdmin) return { ok: false, erro: 'Supabase sem chave de administração.' };
+  try {
+    const { error } = await supabaseAdmin.from(tabela).delete().eq('id', id);
+    if (error) {
+      registrarAvisoSupabase(`delete:${tabela}`, error.message);
+      return { ok: false, erro: traduzirErroSupabase(error.message) };
+    }
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      erro: traduzirErroSupabase(err instanceof Error ? err.message : 'Erro desconhecido'),
+    };
+  }
+}
+
+export const listarCriadoresSupabase = () =>
+  listarTabelaGenericaSupabase<CriadorLocalSupabaseRow>('criadores_locais');
+export const salvarCriadorSupabase = (row: CriadorLocalSupabaseRow) =>
+  upsertTabelaGenericaSupabase('criadores_locais', row as unknown as Record<string, unknown>);
+export const atualizarCriadorSupabase = (id: string, campos: Partial<CriadorLocalSupabaseRow>) =>
+  atualizarTabelaGenericaSupabase('criadores_locais', id, campos as Record<string, unknown>);
+
+export const listarPedidosCriadoresSupabase = () =>
+  listarTabelaGenericaSupabase<PedidoCriadorSupabaseRow>('pedidos_criadores');
+export const salvarPedidoCriadorSupabase = (row: PedidoCriadorSupabaseRow) =>
+  upsertTabelaGenericaSupabase('pedidos_criadores', row as unknown as Record<string, unknown>);
+export const atualizarPedidoCriadorSupabase = (
+  id: string,
+  campos: Partial<PedidoCriadorSupabaseRow>
+) => atualizarTabelaGenericaSupabase('pedidos_criadores', id, campos as Record<string, unknown>);
+
+export const listarTarefasDivulgacaoSupabase = () =>
+  listarTabelaGenericaSupabase<TarefaDivulgacaoSupabaseRow>('tarefas_divulgacao');
+export const salvarTarefaDivulgacaoSupabase = (row: TarefaDivulgacaoSupabaseRow) =>
+  upsertTabelaGenericaSupabase('tarefas_divulgacao', row as unknown as Record<string, unknown>);
+export const atualizarTarefaDivulgacaoSupabase = (
+  id: string,
+  campos: Partial<TarefaDivulgacaoSupabaseRow>
+) => atualizarTabelaGenericaSupabase('tarefas_divulgacao', id, campos as Record<string, unknown>);
+export const excluirTarefaDivulgacaoSupabase = (id: string) =>
+  excluirTabelaGenericaSupabase('tarefas_divulgacao', id);
+
+export const listarEnviosTarefasSupabase = () =>
+  listarTabelaGenericaSupabase<EnvioTarefaSupabaseRow>('envios_tarefas');
+export const salvarEnvioTarefaSupabase = (row: EnvioTarefaSupabaseRow) =>
+  upsertTabelaGenericaSupabase('envios_tarefas', row as unknown as Record<string, unknown>);
+export const atualizarEnvioTarefaSupabase = (id: string, campos: Partial<EnvioTarefaSupabaseRow>) =>
+  atualizarTabelaGenericaSupabase('envios_tarefas', id, campos as Record<string, unknown>);
+
+export const listarBonusComercioSupabase = () =>
+  listarTabelaGenericaSupabase<BonusComercioSupabaseRow>('bonus_comercio');
+export const salvarBonusComercioSupabase = (row: BonusComercioSupabaseRow) =>
+  upsertTabelaGenericaSupabase('bonus_comercio', row as unknown as Record<string, unknown>);
+export const atualizarBonusComercioSupabase = (
+  id: string,
+  campos: Partial<BonusComercioSupabaseRow>
+) => atualizarTabelaGenericaSupabase('bonus_comercio', id, campos as Record<string, unknown>);
+

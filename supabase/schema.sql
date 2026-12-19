@@ -511,3 +511,181 @@ create policy "ADM gerencia tudo em comissoes_representantes"
 grant select, insert on table public.representantes to authenticated;
 grant select on table public.comissoes_representantes to authenticated;
 
+-- 10. Três novas formas de renda: Criador Local, Tarefas para Ganhar Pontos e Bônus Comércio
+create table if not exists public.criadores_locais (
+  id text primary key,
+  usuario_id text not null references public.usuarios(id) on delete cascade,
+  nome text not null,
+  whatsapp text not null,
+  bairro text not null,
+  habilidades text[] not null default '{}',
+  portfolio_url text,
+  portfolio_foto text,
+  chave_pix text,
+  status_aprovacao text not null default 'pendente' check (status_aprovacao in ('pendente', 'aprovado', 'rejeitado')),
+  criado_em timestamptz not null default now(),
+  aprovado_em timestamptz
+);
+
+create index if not exists idx_criadores_usuario on public.criadores_locais (usuario_id);
+create index if not exists idx_criadores_status on public.criadores_locais (status_aprovacao);
+
+create table if not exists public.pedidos_criadores (
+  id text primary key,
+  comercio_id text not null,
+  comercio_usuario_id text,
+  comercio_nome text not null,
+  plano_comercio text not null check (plano_comercio in ('ouro', 'rubi')),
+  tipo_pedido text not null check (tipo_pedido in ('fotos_produtos', 'video_curto', 'banner')),
+  descricao text not null,
+  criador_id text references public.criadores_locais(id) on delete set null,
+  criador_nome text,
+  valor_tarefa numeric(12, 2),
+  link_entrega text,
+  status text not null default 'pendente_adm' check (status in ('pendente_adm', 'atribuido', 'entregue', 'aprovado', 'rejeitado')),
+  motivo_rejeicao text,
+  saque_status text not null default 'nao_solicitado' check (saque_status in ('nao_solicitado', 'solicitado', 'pago')),
+  saque_chave_pix text,
+  saque_pago_em timestamptz,
+  criado_em timestamptz not null default now(),
+  atualizado_em timestamptz
+);
+
+create index if not exists idx_pedidos_criadores_criador on public.pedidos_criadores (criador_id);
+create index if not exists idx_pedidos_criadores_status on public.pedidos_criadores (status);
+
+create table if not exists public.tarefas_divulgacao (
+  id text primary key,
+  titulo text not null,
+  descricao text not null,
+  pontos integer not null check (pontos > 0),
+  prazo text not null,
+  ativa boolean not null default true,
+  criado_em timestamptz not null default now()
+);
+
+create index if not exists idx_tarefas_divulgacao_ativa on public.tarefas_divulgacao (ativa);
+
+create table if not exists public.envios_tarefas (
+  id text primary key,
+  tarefa_id text not null references public.tarefas_divulgacao(id) on delete cascade,
+  tarefa_titulo text not null,
+  pontos integer not null check (pontos > 0),
+  usuario_id text not null references public.usuarios(id) on delete cascade,
+  usuario_nome text not null,
+  prova_url text,
+  prova_texto text,
+  prova_foto text,
+  status text not null default 'aceita' check (status in ('aceita', 'enviada', 'aprovada', 'recusada')),
+  motivo_recusa text,
+  criado_em timestamptz not null default now(),
+  enviado_em timestamptz,
+  analisado_em timestamptz,
+  unique (tarefa_id, usuario_id)
+);
+
+create index if not exists idx_envios_tarefas_usuario on public.envios_tarefas (usuario_id);
+create index if not exists idx_envios_tarefas_status on public.envios_tarefas (status);
+
+create table if not exists public.bonus_comercio (
+  id text primary key,
+  indicador_id text not null references public.usuarios(id) on delete cascade,
+  indicador_nome text not null,
+  indicador_codigo text not null,
+  comercio_id text not null,
+  comercio_nome text not null,
+  pedido_plano_id text,
+  plano text not null check (plano in ('ouro', 'rubi')),
+  valor_bonus numeric(12, 2) not null,
+  status text not null default 'a_pagar' check (status in ('a_pagar', 'pago')),
+  criado_em timestamptz not null default now(),
+  pago_em timestamptz
+);
+
+create index if not exists idx_bonus_comercio_indicador on public.bonus_comercio (indicador_id);
+create index if not exists idx_bonus_comercio_status on public.bonus_comercio (status);
+
+alter table public.criadores_locais enable row level security;
+alter table public.pedidos_criadores enable row level security;
+alter table public.tarefas_divulgacao enable row level security;
+alter table public.envios_tarefas enable row level security;
+alter table public.bonus_comercio enable row level security;
+
+drop policy if exists "Usuario ve proprio cadastro criador" on public.criadores_locais;
+create policy "Usuario ve proprio cadastro criador"
+  on public.criadores_locais for select to authenticated
+  using (
+    exists (select 1 from public.usuarios u where u.id = criadores_locais.usuario_id and u.auth_user_id = auth.uid())
+    or (auth.jwt() ->> 'role') = 'adm'
+  );
+
+drop policy if exists "Usuario solicita criador pendente" on public.criadores_locais;
+create policy "Usuario solicita criador pendente"
+  on public.criadores_locais for insert to authenticated
+  with check (
+    status_aprovacao = 'pendente'
+    and exists (select 1 from public.usuarios u where u.id = criadores_locais.usuario_id and u.auth_user_id = auth.uid())
+  );
+
+drop policy if exists "ADM gerencia criadores_locais" on public.criadores_locais;
+create policy "ADM gerencia criadores_locais"
+  on public.criadores_locais for all to service_role using (true) with check (true);
+
+drop policy if exists "Usuario ve pedidos relacionados" on public.pedidos_criadores;
+create policy "Usuario ve pedidos relacionados"
+  on public.pedidos_criadores for select to authenticated
+  using (
+    (auth.jwt() ->> 'role') = 'adm'
+    or exists (
+      select 1 from public.criadores_locais c
+      join public.usuarios u on u.id = c.usuario_id
+      where c.id = pedidos_criadores.criador_id and u.auth_user_id = auth.uid()
+    )
+    or exists (
+      select 1 from public.usuarios u
+      where u.id = pedidos_criadores.comercio_usuario_id and u.auth_user_id = auth.uid()
+    )
+  );
+
+drop policy if exists "ADM gerencia pedidos_criadores" on public.pedidos_criadores;
+create policy "ADM gerencia pedidos_criadores"
+  on public.pedidos_criadores for all to service_role using (true) with check (true);
+
+drop policy if exists "Logado ve tarefas ativas" on public.tarefas_divulgacao;
+create policy "Logado ve tarefas ativas"
+  on public.tarefas_divulgacao for select to authenticated
+  using (ativa = true or (auth.jwt() ->> 'role') = 'adm');
+
+drop policy if exists "ADM gerencia tarefas_divulgacao" on public.tarefas_divulgacao;
+create policy "ADM gerencia tarefas_divulgacao"
+  on public.tarefas_divulgacao for all to service_role using (true) with check (true);
+
+drop policy if exists "Usuario ve proprios envios de tarefas" on public.envios_tarefas;
+create policy "Usuario ve proprios envios de tarefas"
+  on public.envios_tarefas for select to authenticated
+  using (
+    exists (select 1 from public.usuarios u where u.id = envios_tarefas.usuario_id and u.auth_user_id = auth.uid())
+    or (auth.jwt() ->> 'role') = 'adm'
+  );
+
+drop policy if exists "ADM gerencia envios_tarefas" on public.envios_tarefas;
+create policy "ADM gerencia envios_tarefas"
+  on public.envios_tarefas for all to service_role using (true) with check (true);
+
+drop policy if exists "Usuario ve proprio bonus comercio" on public.bonus_comercio;
+create policy "Usuario ve proprio bonus comercio"
+  on public.bonus_comercio for select to authenticated
+  using (
+    exists (select 1 from public.usuarios u where u.id = bonus_comercio.indicador_id and u.auth_user_id = auth.uid())
+    or (auth.jwt() ->> 'role') = 'adm'
+  );
+
+drop policy if exists "ADM gerencia bonus_comercio" on public.bonus_comercio;
+create policy "ADM gerencia bonus_comercio"
+  on public.bonus_comercio for all to service_role using (true) with check (true);
+
+grant select, insert on table public.criadores_locais to authenticated;
+grant select on table public.pedidos_criadores to authenticated;
+grant select on table public.tarefas_divulgacao to authenticated;
+grant select on table public.envios_tarefas to authenticated;
+grant select on table public.bonus_comercio to authenticated;

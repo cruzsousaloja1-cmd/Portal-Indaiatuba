@@ -93,6 +93,9 @@ export type SecaoAtiva =
   | 'oferecer_servico'
   | 'seja_representante'
   | 'painel_representante'
+  | 'criador_local'
+  | 'tarefas_pontos'
+  | 'meus_ganhos'
   | 'colunistas'
   | 'voz_do_povo'
   | 'anuncio'
@@ -174,6 +177,125 @@ export interface ResumoPainelRepresentante {
   comissaoAReceber: number;
   comissaoJaPaga: number;
   totalVendasConfirmadas: number;
+}
+
+export const BONUS_COMERCIO_VALORES = {
+  ouro: 30,
+  rubi: 60,
+} as const;
+
+export const HABILIDADES_CRIADOR = [
+  { id: 'foto', rotulo: 'Foto' },
+  { id: 'video', rotulo: 'Vídeo' },
+  { id: 'banner', rotulo: 'Banner' },
+  { id: 'redes_sociais', rotulo: 'Redes Sociais' },
+] as const;
+
+export type HabilidadeCriador = (typeof HABILIDADES_CRIADOR)[number]['id'];
+
+export const TIPOS_PEDIDO_CRIADOR = [
+  { id: 'fotos_produtos', rotulo: 'Fotos de produtos' },
+  { id: 'video_curto', rotulo: 'Vídeo curto' },
+  { id: 'banner', rotulo: 'Banner' },
+] as const;
+
+export type TipoPedidoCriador = (typeof TIPOS_PEDIDO_CRIADOR)[number]['id'];
+
+export type StatusPedidoCriador =
+  | 'pendente_adm'
+  | 'atribuido'
+  | 'entregue'
+  | 'aprovado'
+  | 'rejeitado';
+
+export interface CriadorLocalPerfil {
+  id: string;
+  usuarioId: string;
+  nome: string;
+  whatsapp: string;
+  bairro: string;
+  habilidades: HabilidadeCriador[];
+  portfolioUrl?: string;
+  portfolioFoto?: string;
+  chavePix?: string;
+  statusAprovacao: 'pendente' | 'aprovado' | 'rejeitado';
+  criadoEm: string;
+  aprovadoEm?: string;
+}
+
+export interface PedidoCriadorLocal {
+  id: string;
+  comercioId: string;
+  comercioUsuarioId?: string;
+  comercioNome: string;
+  planoComercio: 'ouro' | 'rubi';
+  tipoPedido: TipoPedidoCriador;
+  descricao: string;
+  criadorId?: string;
+  criadorNome?: string;
+  valorTarefa?: number;
+  linkEntrega?: string;
+  status: StatusPedidoCriador;
+  motivoRejeicao?: string;
+  saqueStatus?: 'nao_solicitado' | 'solicitado' | 'pago';
+  saqueChavePix?: string;
+  saquePagoEm?: string;
+  criadoEm: string;
+  atualizadoEm?: string;
+}
+
+export interface ResumoCriadorLocal {
+  criador: CriadorLocalPerfil | null;
+  pedidosAtribuidos: PedidoCriadorLocal[];
+  meusPedidosComercio: PedidoCriadorLocal[];
+  comercioElegivel?: { id: string; nome: string; plano: 'ouro' | 'rubi' } | null;
+  ganhosEmAberto: number;
+  ganhosLiberados: number;
+  ganhosPagos: number;
+}
+
+export interface TarefaDivulgacao {
+  id: string;
+  titulo: string;
+  descricao: string;
+  pontos: number;
+  prazo: string;
+  ativa: boolean;
+  criadoEm: string;
+}
+
+export type StatusEnvioTarefa = 'aceita' | 'enviada' | 'aprovada' | 'recusada';
+
+export interface EnvioTarefaUsuario {
+  id: string;
+  tarefaId: string;
+  tarefaTitulo: string;
+  pontos: number;
+  usuarioId: string;
+  usuarioNome: string;
+  provaUrl?: string;
+  provaTexto?: string;
+  provaFoto?: string;
+  status: StatusEnvioTarefa;
+  motivoRecusa?: string;
+  criadoEm: string;
+  enviadoEm?: string;
+  analisadoEm?: string;
+}
+
+export interface BonusComercioRegistro {
+  id: string;
+  indicadorId: string;
+  indicadorNome: string;
+  indicadorCodigo: string;
+  comercioId: string;
+  comercioNome: string;
+  pedidoPlanoId?: string;
+  plano: 'ouro' | 'rubi';
+  valorBonus: number;
+  status: 'a_pagar' | 'pago';
+  criadoEm: string;
+  pagoEm?: string;
 }
 
 export type TipoPublicacao =
@@ -327,7 +449,13 @@ export interface PagamentoMonetizador {
   criadoEm: string;
 }
 
-export type OrigemExtrato = 'Indicação' | 'Views' | 'Sorteio' | 'Cupom';
+export type OrigemExtrato =
+  | 'Indicação'
+  | 'Views'
+  | 'Sorteio'
+  | 'Cupom'
+  | 'Tarefa'
+  | 'Bônus Comércio';
 
 export const SAQUE_MINIMO_PIX = 20;
 
