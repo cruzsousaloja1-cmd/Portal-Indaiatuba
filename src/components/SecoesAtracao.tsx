@@ -346,10 +346,6 @@ export const SorteioRelampagoCard: React.FC<SorteioRelampagoCardProps> = ({
                 {sorteio.totalParticipantes === 1 ? 'participou' : 'participaram'}
               </span>
             </span>
-            <span className="inline-flex items-center gap-1.5 tabular-nums">
-              <Eye className="w-4 h-4 text-emerald-800" />
-              <span>{visitas.totalVisitas.toLocaleString('pt-BR')} visitas no Portal</span>
-            </span>
           </div>
         </div>
       </div>
@@ -442,9 +438,6 @@ export const AchadosIndaiatubaCarousel: React.FC<AchadosIndaiatubaCarouselProps>
             Achados de Indaiatuba
           </h2>
         </div>
-        <span className="text-sm font-bold text-slate-700 tabular-nums">
-          {visitas.onlineAgora.toLocaleString('pt-BR')} vendo agora
-        </span>
       </div>
 
       <div

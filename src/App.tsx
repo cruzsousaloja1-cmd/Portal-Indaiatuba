@@ -1,16 +1,18 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bell,
-  Coins,
   Home,
   Megaphone,
   Menu,
+  Search,
   Store,
   Tv,
   User,
   Users,
   Wallet,
+  X,
 } from 'lucide-react';
+import { AvatarUsuario } from './components/AvatarUsuario';
 import { BotaoInstalarApp } from './components/BotaoInstalarApp';
 import { DinhoChat } from './components/DinhoChat';
 import { PublicacaoCard } from './components/PublicacaoCard';
@@ -30,21 +32,22 @@ import {
   TelaCadastro,
 } from './components/SecoesInternas';
 import {
-  AchadosIndaiatubaCarousel,
   CupomDoDiaCard,
-  PlanosResumoHome,
   SorteioRelampagoCard,
-  TopGanhadoresCarousel,
 } from './components/SecoesAtracao';
 import {
-  QuadradoAcontecendoAgora,
-  SecaoAcontecendoAgora,
-} from './components/TempoRealIA';
+  BannerPlanosCarrossel,
+  FaixaCategoriasHome,
+  SecaoNoticiasHome,
+  type AcaoCategoriaHome,
+} from './components/SecoesHomeNova';
+import { SecaoAcontecendoAgora } from './components/TempoRealIA';
 import { DADOS_INICIAIS } from './data/seedData';
 import {
   formatarMoedaBRL,
   type AtualizacaoTempoRealIA,
   type CategoriaComercio,
+  type CategoriaTempoRealIA,
   type Comercio,
   type ContaUsuarioSaldo,
   type EstatisticasVisitas,
@@ -189,6 +192,10 @@ export default function App() {
   const [comercioModal, setComercioModal] = useState<Comercio | null>(null);
   const [reacoes, setReacoes] = useState<ReacoesUsuario>(carregarReacoesLocais);
   const [menuTresPontosAberto, setMenuTresPontosAberto] = useState(false);
+  const [buscaPortal, setBuscaPortal] = useState('');
+  const [categoriaFaixaAtiva, setCategoriaFaixaAtiva] = useState<AcaoCategoriaHome>('inicio');
+  const [filtroCategoriaNoticia, setFiltroCategoriaNoticia] =
+    useState<CategoriaTempoRealIA | null>(null);
   const [atualizandoAutoIA, setAtualizandoAutoIA] = useState(false);
   const [ultimaSincronizacaoIA, setUltimaSincronizacaoIA] = useState('');
   const [visitas, setVisitas] = useState<EstatisticasVisitas>(() => {
@@ -1632,20 +1639,187 @@ export default function App() {
     [usuarioLogado, contaAtiva?.saldoEstimadoMes]
   );
 
+  const publicacoesFiltradasHome = useMemo(() => {
+    const termo = buscaPortal.trim().toLowerCase();
+    const ordenadas = [...dados.publicacoes].sort(
+      (a, b) => (Date.parse(b.criadoEm || '') || 0) - (Date.parse(a.criadoEm || '') || 0)
+    );
+    if (!termo) return ordenadas;
+    return ordenadas.filter((pub) =>
+      `${pub.titulo || ''} ${pub.texto || ''} ${pub.autorNome || ''} ${pub.categoria || ''} ${pub.bairro || ''}`
+        .toLowerCase()
+        .includes(termo)
+    );
+  }, [dados.publicacoes, buscaPortal]);
+
+  const rolarParaElemento = useCallback((id: string) => {
+    window.setTimeout(() => {
+      const el = document.getElementById(id);
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 80);
+  }, []);
+
+  const aoSelecionarCategoriaHome = useCallback(
+    (categoria: AcaoCategoriaHome) => {
+      setCategoriaFaixaAtiva(categoria);
+      setMenuTresPontosAberto(false);
+      switch (categoria) {
+        case 'inicio':
+          setFiltroCategoriaNoticia(null);
+          setBuscaPortal('');
+          setSecaoAtiva('inicio');
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+          break;
+        case 'empresas':
+          setSecaoAtiva('comercios');
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+          break;
+        case 'vagas':
+          setFiltroCategoriaNoticia('Vagas');
+          setSecaoAtiva('inicio');
+          rolarParaElemento('secao-noticias-home');
+          break;
+        case 'eventos':
+          setFiltroCategoriaNoticia('Eventos');
+          setSecaoAtiva('inicio');
+          rolarParaElemento('secao-noticias-home');
+          break;
+        case 'noticias':
+          setFiltroCategoriaNoticia(null);
+          setSecaoAtiva('inicio');
+          rolarParaElemento('secao-noticias-home');
+          break;
+        case 'cupons':
+          irParaCupomDoDia();
+          break;
+        case 'especialistas':
+          setSecaoAtiva('colunistas');
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+          break;
+        case 'classificados':
+          setSecaoAtiva('inicio');
+          rolarParaElemento('feed-portal');
+          break;
+        case 'turismo':
+          setFiltroCategoriaNoticia(null);
+          setBuscaPortal('Parque');
+          setSecaoAtiva('inicio');
+          rolarParaElemento('secao-noticias-home');
+          break;
+        case 'voz_do_povo':
+          setSecaoAtiva('voz_do_povo');
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+          break;
+      }
+    },
+    [irParaCupomDoDia, rolarParaElemento]
+  );
+
+  const aoEnviarBuscaPortal = useCallback(
+    (e: React.FormEvent) => {
+      e.preventDefault();
+      setSecaoAtiva('inicio');
+      setFiltroCategoriaNoticia(null);
+      if (buscaPortal.trim()) {
+        rolarParaElemento('secao-noticias-home');
+      }
+    },
+    [buscaPortal, rolarParaElemento]
+  );
+
   return (
     <div className="min-h-screen bg-slate-100 text-slate-900 flex flex-col">
-      {/* TOPO: título Portal Comercial de Indaiatuba grande e centralizado + menu de 3 risquinhos (hambúrguer) no canto superior esquerdo */}
-      <header className="sticky top-0 z-40 bg-white border-b border-slate-200">
-        <div className="relative py-3.5 px-14 sm:py-4 sm:px-16 flex items-center justify-center">
-          <div className="absolute left-2 sm:left-4 top-1/2 -translate-y-1/2">
+      {/* TOPO BRANCO: Logo à esquerda, "Buscar no portal" no meio, perfil e menu de 3 linhas à direita */}
+      <header className="sticky top-0 z-40 bg-white border-b border-slate-200 shadow-xs">
+        <div className="max-w-6xl mx-auto px-2.5 sm:px-4 h-16 flex items-center justify-between gap-2 sm:gap-4">
+          {/* Esquerda: Logo do Portal */}
+          <button
+            type="button"
+            onClick={() => aoSelecionarCategoriaHome('inicio')}
+            aria-label="Portal Comercial de Indaiatuba - Início"
+            className="flex items-center gap-2 shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#123366] rounded-xl"
+          >
+            <img
+              src="/icon.svg"
+              alt="Portal Comercial de Indaiatuba"
+              className="w-10 h-10 rounded-xl shadow-xs shrink-0"
+            />
+            <span className="hidden sm:inline text-base md:text-lg font-black tracking-tight text-[#0F2D5C] whitespace-nowrap font-display">
+              Portal Indaiatuba
+            </span>
+          </button>
+
+          {/* Meio: Campo "Buscar no portal" */}
+          <form
+            onSubmit={aoEnviarBuscaPortal}
+            role="search"
+            className="flex-1 max-w-xl min-w-0"
+          >
+            <div className="relative flex items-center">
+              <input
+                type="search"
+                value={buscaPortal}
+                onChange={(e) => setBuscaPortal(e.target.value)}
+                placeholder="Buscar no portal"
+                aria-label="Buscar no portal"
+                className="w-full h-11 pl-4 pr-12 rounded-full bg-slate-50 border border-slate-300 text-sm sm:text-base text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-[#16366B] focus:bg-white transition-colors"
+              />
+              {buscaPortal && (
+                <button
+                  type="button"
+                  onClick={() => setBuscaPortal('')}
+                  aria-label="Limpar busca"
+                  className="absolute right-11 w-7 h-7 rounded-full hover:bg-slate-200 text-slate-500 flex items-center justify-center cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+              <button
+                type="submit"
+                aria-label="Pesquisar"
+                className="absolute right-1.5 w-8 h-8 rounded-full bg-[#16366B] hover:bg-[#0F254A] text-white flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+              >
+                <Search className="w-4 h-4" />
+              </button>
+            </div>
+          </form>
+
+          {/* Direita: Perfil e Menu de 3 linhas */}
+          <div className="flex items-center gap-1 sm:gap-2 shrink-0 relative">
+            <button
+              type="button"
+              onClick={() =>
+                abrirSecao(
+                  usuarioLogado
+                    ? monetizador
+                      ? 'monetizar'
+                      : 'cadastro'
+                    : 'cadastro_escolha'
+                )
+              }
+              aria-label={usuarioLogado ? 'Minha conta' : 'Entrar ou cadastrar'}
+              className="w-10 h-10 rounded-full bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-800 flex items-center justify-center cursor-pointer overflow-hidden shrink-0 transition-colors"
+            >
+              {usuarioLogado && contaAtiva ? (
+                <AvatarUsuario
+                  nome={contaAtiva.nome}
+                  foto={contaAtiva.foto}
+                  tamanho="sm"
+                  className="w-full h-full border-0"
+                />
+              ) : (
+                <User className="w-5 h-5" />
+              )}
+            </button>
+
             <button
               type="button"
               onClick={() => setMenuTresPontosAberto((v) => !v)}
-              className="w-12 h-12 rounded-xl bg-slate-100 hover:bg-emerald-100 border border-slate-300 text-slate-950 flex items-center justify-center cursor-pointer shadow-xs"
+              className="w-10 h-10 rounded-xl hover:bg-slate-100 text-slate-900 flex items-center justify-center cursor-pointer shrink-0 transition-colors"
               aria-label="Menu de seções"
               aria-expanded={menuTresPontosAberto}
             >
-              <Menu className="w-7 h-7 stroke-[2.5]" />
+              <Menu className="w-6 h-6 stroke-[2.2]" />
             </button>
 
             {menuTresPontosAberto && (
@@ -1654,10 +1828,13 @@ export default function App() {
                   className="fixed inset-0 z-40"
                   onClick={() => setMenuTresPontosAberto(false)}
                 />
-                <div className="absolute left-0 top-13 z-50 w-56 bg-white border border-slate-200 rounded-2xl shadow-xl py-1.5">
+                <div className="absolute right-0 top-12 z-50 w-56 bg-white border border-slate-200 rounded-2xl shadow-xl py-1.5">
                   <button
                     type="button"
-                    onClick={() => abrirSecao('inicio')}
+                    onClick={() => {
+                      setCategoriaFaixaAtiva('inicio');
+                      abrirSecao('inicio');
+                    }}
                     className="w-full px-4 py-3 text-left text-base font-bold text-slate-950 hover:bg-emerald-50 flex items-center gap-3 cursor-pointer"
                   >
                     <Home className="w-5 h-5 text-emerald-800 shrink-0" />
@@ -1689,7 +1866,10 @@ export default function App() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => abrirSecao('comercios')}
+                    onClick={() => {
+                      setCategoriaFaixaAtiva('empresas');
+                      abrirSecao('comercios');
+                    }}
                     className="w-full px-4 py-3 text-left text-base font-bold text-slate-950 hover:bg-emerald-50 flex items-center gap-3 cursor-pointer"
                   >
                     <Store className="w-5 h-5 text-emerald-800 shrink-0" />
@@ -1697,7 +1877,10 @@ export default function App() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => abrirSecao('colunistas')}
+                    onClick={() => {
+                      setCategoriaFaixaAtiva('especialistas');
+                      abrirSecao('colunistas');
+                    }}
                     className="w-full px-4 py-3 text-left text-base font-bold text-slate-950 hover:bg-emerald-50 flex items-center gap-3 cursor-pointer"
                   >
                     <Users className="w-5 h-5 text-emerald-800 shrink-0" />
@@ -1705,7 +1888,10 @@ export default function App() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => abrirSecao('voz_do_povo')}
+                    onClick={() => {
+                      setCategoriaFaixaAtiva('voz_do_povo');
+                      abrirSecao('voz_do_povo');
+                    }}
                     className="w-full px-4 py-3 text-left text-base font-bold text-slate-950 hover:bg-emerald-50 flex items-center gap-3 cursor-pointer"
                   >
                     <Bell className="w-5 h-5 text-amber-600 shrink-0" />
@@ -1722,231 +1908,145 @@ export default function App() {
               </>
             )}
           </div>
-
-          <h1 className="text-[26px] sm:text-4xl md:text-[42px] font-black tracking-tight text-emerald-700 text-center leading-tight font-display drop-shadow-[0_3px_12px_rgba(16,185,129,0.5)]">
-            Portal Comercial de Indaiatuba
-          </h1>
         </div>
       </header>
 
       {/* CONTEÚDO PRINCIPAL */}
       <main className="flex-1 w-full bg-slate-100 overflow-visible">
         {secaoAtiva === 'inicio' && (
-          <div className="max-w-4xl mx-auto px-3 pt-2.5 pb-24 space-y-4 sm:space-y-5">
-            {/* Botão grande "QUERO MONETIZAR" verde e dourado logo abaixo do título */}
-            <section aria-label="Quero Monetizar" className="w-full">
-              <button
-                type="button"
-                onClick={() => abrirSecao('monetizar')}
-                className="w-full min-h-[58px] px-5 py-3 rounded-2xl bg-gradient-to-r from-emerald-700 via-emerald-600 to-amber-500 hover:from-emerald-800 hover:to-amber-600 border-2 border-amber-400 text-white text-xl sm:text-2xl font-black tracking-wide shadow-lg flex items-center justify-center gap-2.5 cursor-pointer animate-pulsar-suave"
-              >
-                <Coins className="w-7 h-7 text-amber-200 shrink-0" />
-                <span>QUERO MONETIZAR</span>
-              </button>
-            </section>
+          <div className="w-full pb-24">
+            {/* Faixa azul escura com botões redondos coloridos roláveis */}
+            <FaixaCategoriasHome
+              ativa={categoriaFaixaAtiva}
+              onSelecionar={aoSelecionarCategoriaHome}
+            />
 
-            {/* Botão Instalar como App */}
-            <BotaoInstalarApp />
+            <div className="max-w-6xl mx-auto px-3 sm:px-4 pt-4 space-y-6">
+              {/* Banner carrossel grande com setas dos lados para Planos Ouro e Rubi */}
+              <BannerPlanosCarrossel
+                planosConfig={dados.planosConfig}
+                onVerPlanos={() => abrirSecao('planos')}
+                onQueroMonetizar={() => abrirSecao('monetizar')}
+              />
 
-            {/* 4. Carrossel de destaques em movimento lateral contínuo, sem o card "Criar Story" */}
-            <section
-              aria-label="Destaques dos comércios"
-              className="w-full rounded-2xl bg-white border border-slate-200 shadow-sm py-3"
-            >
-              <div
-                ref={storiesContainerRef}
-                onTouchStart={() => {
-                  tocandoRef.current = true;
-                  if (storiesContainerRef.current) {
-                    storiesPosRef.current = storiesContainerRef.current.scrollLeft;
-                  }
+              {/* Seção Notícias com botão "Ver todas" e cards em 2 colunas */}
+              <SecaoNoticiasHome
+                atualizacoes={dados.tempoRealIA || DADOS_INICIAIS.tempoRealIA}
+                filtroTexto={buscaPortal}
+                filtroCategoria={filtroCategoriaNoticia}
+                onLimparFiltroCategoria={() => {
+                  setFiltroCategoriaNoticia(null);
+                  setCategoriaFaixaAtiva('noticias');
                 }}
-                onTouchEnd={() => {
-                  tocandoRef.current = false;
-                  if (storiesContainerRef.current) {
-                    storiesPosRef.current = storiesContainerRef.current.scrollLeft;
-                  }
-                }}
-                onMouseDown={(e) => {
-                  const el = storiesContainerRef.current;
-                  if (!el) return;
-                  arrastandoMouseRef.current = true;
-                  moveuArrasteRef.current = false;
-                  inicioMouseXRef.current = e.pageX;
-                  inicioScrollLeftRef.current = el.scrollLeft;
-                }}
-                onMouseMove={(e) => {
-                  const el = storiesContainerRef.current;
-                  if (!arrastandoMouseRef.current || !el) return;
-                  const delta = e.pageX - inicioMouseXRef.current;
-                  if (Math.abs(delta) > 5) moveuArrasteRef.current = true;
-                  el.scrollLeft = inicioScrollLeftRef.current - delta;
-                  storiesPosRef.current = el.scrollLeft;
-                }}
-                onMouseUp={() => {
-                  arrastandoMouseRef.current = false;
-                  if (storiesContainerRef.current) {
-                    storiesPosRef.current = storiesContainerRef.current.scrollLeft;
-                  }
-                }}
-                onMouseLeave={() => {
-                  arrastandoMouseRef.current = false;
-                }}
-                className="flex items-stretch gap-2.5 px-3 overflow-x-auto no-scrollbar touch-auto select-none cursor-grab active:cursor-grabbing"
+                onVerTodas={() => abrirSecao('acontecendo_agora')}
+              />
+
+              {/* Cupom do Dia (sem contador público de visitas ou cupons) */}
+              <CupomDoDiaCard
+                comercios={dados.comercios}
+                cupomConfig={dados.cupomConfig}
+                visitas={visitas}
+                codigoResgatado={codigoCupomHoje}
+                totalResgatesHoje={totalResgatesCupomHoje}
+                resgatando={resgatandoCupom}
+                onResgatar={resgatarCupomDoDia}
+                onVerComercio={(comercio) => setComercioModal(comercio)}
+              />
+
+              {/* Sorteio Relâmpago (sem contador público de visitas) */}
+              <SorteioRelampagoCard
+                sorteio={sorteioAtual}
+                visitas={visitas}
+                participando={participandoSorteio}
+                enviando={enviandoSorteio}
+                onParticipar={participarSorteioRelampago}
+              />
+
+              {/* Feed de Publicações do Portal */}
+              <section
+                ref={feedPortalRef}
+                id="feed-portal"
+                aria-label="Feed do Portal"
+                className="space-y-3 pt-1 scroll-mt-20"
               >
-                {[
-                  ...storiesComercios,
-                  ...storiesComercios,
-                  ...storiesComercios,
-                ].map((comercio, idx) => (
+                <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-xl sm:text-2xl font-black text-slate-950 tracking-tight">
+                      Publicações do Portal
+                    </h2>
+                    <p className="text-sm font-semibold text-slate-600">
+                      {buscaPortal.trim()
+                        ? `Resultados para "${buscaPortal.trim()}"`
+                        : 'Novidades, ofertas e vídeos postados em Indaiatuba'}
+                    </p>
+                  </div>
                   <button
-                    key={`story-${comercio.id}-${idx}`}
                     type="button"
-                    onClick={() => {
-                      if (!moveuArrasteRef.current) {
-                        setComercioModal(comercio);
-                      }
-                      moveuArrasteRef.current = false;
-                    }}
-                    className="w-[106px] h-[176px] rounded-xl overflow-hidden relative shrink-0 cursor-pointer text-left bg-slate-900 shadow-sm"
+                    onClick={() => abrirSecao('anuncio')}
+                    className="min-h-[46px] px-5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm sm:text-base font-black shadow-sm cursor-pointer whitespace-nowrap"
                   >
-                    <img
-                      src={comercio.foto}
-                      alt={comercio.nome}
-                      draggable={false}
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover"
-                    />
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-black/20" />
-                    <span className="w-9 h-9 rounded-full border-2 border-emerald-400 overflow-hidden absolute top-2 left-2 bg-white">
-                      <img
-                        src={comercio.foto}
-                        alt={comercio.nome}
-                        draggable={false}
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover"
+                    Postar Agora
+                  </button>
+                </div>
+
+                {avisoFeed && (
+                  <div className="p-4 rounded-2xl bg-emerald-50 border-2 border-emerald-500 text-emerald-950 text-base font-black flex items-center justify-between gap-3">
+                    <span>{avisoFeed}</span>
+                    <button
+                      type="button"
+                      onClick={() => setAvisoFeed('')}
+                      className="px-3 py-1 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-900 text-sm font-extrabold cursor-pointer shrink-0"
+                    >
+                      Fechar
+                    </button>
+                  </div>
+                )}
+
+                <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm">
+                  {publicacoesFiltradasHome.length === 0 ? (
+                    <div className="p-6 text-center space-y-2">
+                      <p className="text-base font-bold text-slate-900">
+                        Nenhuma publicação encontrada para "{buscaPortal.trim()}".
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setBuscaPortal('')}
+                        className="min-h-[40px] px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-900 text-sm font-bold cursor-pointer"
+                      >
+                        Limpar busca
+                      </button>
+                    </div>
+                  ) : (
+                    publicacoesFiltradasHome.map((pub) => (
+                      <PublicacaoCard
+                        key={pub.id}
+                        publicacao={pub}
+                        curtidaPorMim={curtidasSet.has(pub.id)}
+                        amadaPorMim={amadasSet.has(pub.id)}
+                        apoiadaPorMim={apoiadasSet.has(pub.id)}
+                        onCurtir={(id) => alternarReacao(id, 'curtir')}
+                        onAmei={(id) => alternarReacao(id, 'amei')}
+                        onApoiar={(id) => alternarReacao(id, 'apoiar')}
+                        onComentar={enviarComentario}
+                        onVisualizar={registrarVisualizacao}
+                        codigoIndicacaoUsuario={
+                          usuarioLogado ? contaAtiva?.codigoIndicacao : undefined
+                        }
+                        usuarioLogadoId={usuarioLogado ? contaAtiva?.id : undefined}
+                        usuarioLogadoNome={usuarioLogado ? contaAtiva?.nome : undefined}
+                        usuarioLogadoFoto={usuarioLogado ? contaAtiva?.foto : undefined}
+                        onSolicitarLogin={() => abrirSecao('cadastro_escolha')}
+                        onEditar={iniciarEdicaoPublicacao}
+                        onExcluir={excluirPublicacao}
                       />
-                    </span>
-                    <span className="absolute bottom-2.5 left-2.5 right-2.5 text-[13px] sm:text-sm font-extrabold text-white leading-tight drop-shadow">
-                      {comercio.nome}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </section>
-
-            {/* 5. Cupom do Dia com botão Resgatar Cupom pulsando */}
-            <CupomDoDiaCard
-              comercios={dados.comercios}
-              cupomConfig={dados.cupomConfig}
-              visitas={visitas}
-              codigoResgatado={codigoCupomHoje}
-              totalResgatesHoje={totalResgatesCupomHoje}
-              resgatando={resgatandoCupom}
-              onResgatar={resgatarCupomDoDia}
-              onVerComercio={(comercio) => setComercioModal(comercio)}
-            />
-
-            {/* 6. Sorteio Relâmpago com botão Quero Participar */}
-            <SorteioRelampagoCard
-              sorteio={sorteioAtual}
-              visitas={visitas}
-              participando={participandoSorteio}
-              enviando={enviandoSorteio}
-              onParticipar={participarSorteioRelampago}
-            />
-
-            {/* 7. Acontecendo Agora em apenas 1 quadrado, ao clicar abre tudo */}
-            <QuadradoAcontecendoAgora
-              atualizacoes={dados.tempoRealIA || DADOS_INICIAIS.tempoRealIA}
-              onAbrir={() => abrirSecao('acontecendo_agora')}
-            />
-
-            {/* 8. Achados de Indaiatuba em carrossel lateral */}
-            <AchadosIndaiatubaCarousel
-              comercios={dados.comercios}
-              visitas={visitas}
-              onVerComercio={(comercio) => setComercioModal(comercio)}
-            />
-
-            {/* 9. Planos Ouro e Rubi resumidos, com botão Ver Planos */}
-            <PlanosResumoHome
-              planosConfig={dados.planosConfig}
-              onVerPlanos={() => abrirSecao('planos')}
-            />
-
-            {/* 10. Top Ganhadores da Semana em carrossel */}
-            <TopGanhadoresCarousel
-              ganhadores={topGanhadores}
-              onIrMonetizar={() => abrirSecao('monetizar')}
-            />
-
-            {/* 11. Feed de Publicações do Portal */}
-            <section
-              ref={feedPortalRef}
-              id="feed-portal"
-              aria-label="Feed do Portal"
-              className="space-y-3 pt-2 scroll-mt-20"
-            >
-              <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h2 className="text-xl sm:text-2xl font-black text-slate-950 tracking-tight">
-                    Publicações do Portal
-                  </h2>
-                  <p className="text-sm font-semibold text-slate-600">
-                    Novidades, ofertas e vídeos postados em Indaiatuba
-                  </p>
+                    ))
+                  )}
                 </div>
-                <button
-                  type="button"
-                  onClick={() => abrirSecao('anuncio')}
-                  className="min-h-[48px] px-5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-base font-black shadow-sm cursor-pointer"
-                >
-                  Postar Agora
-                </button>
-              </div>
+              </section>
 
-              {avisoFeed && (
-                <div className="p-4 rounded-2xl bg-emerald-50 border-2 border-emerald-500 text-emerald-950 text-base font-black flex items-center justify-between gap-3">
-                  <span>{avisoFeed}</span>
-                  <button
-                    type="button"
-                    onClick={() => setAvisoFeed('')}
-                    className="px-3 py-1 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-900 text-sm font-extrabold cursor-pointer shrink-0"
-                  >
-                    Fechar
-                  </button>
-                </div>
-              )}
-
-              <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm">
-                {[...dados.publicacoes]
-                  .sort((a, b) => (Date.parse(b.criadoEm || '') || 0) - (Date.parse(a.criadoEm || '') || 0))
-                  .map((pub) => (
-                  <PublicacaoCard
-                    key={pub.id}
-                    publicacao={pub}
-                    curtidaPorMim={curtidasSet.has(pub.id)}
-                    amadaPorMim={amadasSet.has(pub.id)}
-                    apoiadaPorMim={apoiadasSet.has(pub.id)}
-                    onCurtir={(id) => alternarReacao(id, 'curtir')}
-                    onAmei={(id) => alternarReacao(id, 'amei')}
-                    onApoiar={(id) => alternarReacao(id, 'apoiar')}
-                    onComentar={enviarComentario}
-                    onVisualizar={registrarVisualizacao}
-                    codigoIndicacaoUsuario={
-                      usuarioLogado ? contaAtiva?.codigoIndicacao : undefined
-                    }
-                    usuarioLogadoId={usuarioLogado ? contaAtiva?.id : undefined}
-                    usuarioLogadoNome={usuarioLogado ? contaAtiva?.nome : undefined}
-                    usuarioLogadoFoto={usuarioLogado ? contaAtiva?.foto : undefined}
-                    onSolicitarLogin={() => abrirSecao('cadastro_escolha')}
-                    onEditar={iniciarEdicaoPublicacao}
-                    onExcluir={excluirPublicacao}
-                  />
-                ))}
-              </div>
-            </section>
+              {/* Instalar como App */}
+              <BotaoInstalarApp />
+            </div>
           </div>
         )}
 
@@ -2160,12 +2260,50 @@ export default function App() {
         Portal Comercial de Indaiatuba
       </footer>
 
-      {/* BARRA FIXA DO RODAPÉ: SÓ CONTA QUANDO DESLOGADO; COM CONTA + MEU SALDO QUANDO LOGADO */}
+      {/* RODAPÉ FIXO: Início, Empresas, Conta, Meu Saldo */}
       <nav
-        aria-label="Rodapé Conta e Meu Saldo"
-        className="fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur border-t-2 border-slate-200 shadow-[0_-4px_16px_rgba(15,23,42,0.08)] px-3 py-2"
+        aria-label="Navegação principal do rodapé"
+        className="fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-[0_-4px_16px_rgba(15,23,42,0.08)] pb-safe"
       >
-        <div className="max-w-4xl mx-auto flex items-center justify-center gap-2">
+        <div className="max-w-6xl mx-auto grid grid-cols-4 items-center h-16 px-1">
+          <button
+            type="button"
+            onClick={() => aoSelecionarCategoriaHome('inicio')}
+            className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-colors ${
+              secaoAtiva === 'inicio'
+                ? 'text-rose-600'
+                : 'text-slate-600 hover:text-slate-950'
+            }`}
+          >
+            <Home className="w-5 h-5 shrink-0" />
+            <span
+              className={`text-[11px] leading-tight whitespace-nowrap ${
+                secaoAtiva === 'inicio' ? 'font-black underline underline-offset-4' : 'font-semibold'
+              }`}
+            >
+              Início
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => aoSelecionarCategoriaHome('empresas')}
+            className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-colors ${
+              secaoAtiva === 'comercios'
+                ? 'text-emerald-700'
+                : 'text-slate-600 hover:text-slate-950'
+            }`}
+          >
+            <Store className="w-5 h-5 shrink-0" />
+            <span
+              className={`text-[11px] leading-tight whitespace-nowrap ${
+                secaoAtiva === 'comercios' ? 'font-black underline underline-offset-4' : 'font-semibold'
+              }`}
+            >
+              Empresas
+            </span>
+          </button>
+
           <button
             type="button"
             onClick={() =>
@@ -2177,49 +2315,46 @@ export default function App() {
                   : 'cadastro_escolha'
               )
             }
-            className={`min-h-[46px] px-4 py-2 rounded-xl border text-sm sm:text-base font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors ${
-              usuarioLogado ? 'shrink-0' : 'w-full sm:w-auto sm:min-w-[240px]'
-            } ${
+            className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-colors ${
               secaoAtiva === 'monetizar' ||
               secaoAtiva === 'cadastro' ||
               secaoAtiva === 'cadastro_escolha'
-                ? 'bg-emerald-700 text-white border-emerald-700'
-                : 'bg-slate-100 hover:bg-slate-200 text-slate-950 border-slate-300'
+                ? 'text-[#123366]'
+                : 'text-slate-600 hover:text-slate-950'
             }`}
           >
-            <User className="w-4 h-4 shrink-0" />
-            <span>Conta</span>
-          </button>
-
-          {usuarioLogado && (
-            <button
-              type="button"
-              onClick={() => abrirSecao('meu_saldo')}
-              className={`flex-1 min-h-[46px] px-3.5 py-2 rounded-xl border-2 text-sm sm:text-base font-black inline-flex items-center justify-between gap-2 cursor-pointer transition-colors ${
-                secaoAtiva === 'meu_saldo'
-                  ? 'bg-emerald-800 text-white border-amber-400 shadow-sm'
-                  : 'bg-gradient-to-r from-emerald-50 to-amber-50 hover:from-emerald-100 hover:to-amber-100 text-slate-950 border-emerald-600'
+            <User className="w-5 h-5 shrink-0" />
+            <span
+              className={`text-[11px] leading-tight whitespace-nowrap ${
+                secaoAtiva === 'monetizar' ||
+                secaoAtiva === 'cadastro' ||
+                secaoAtiva === 'cadastro_escolha'
+                  ? 'font-black underline underline-offset-4'
+                  : 'font-semibold'
               }`}
             >
-              <span className="inline-flex items-center gap-1.5">
-                <Wallet
-                  className={`w-4 h-4 shrink-0 ${
-                    secaoAtiva === 'meu_saldo' ? 'text-amber-300' : 'text-emerald-700'
-                  }`}
-                />
-                <span>Meu Saldo</span>
-              </span>
-              <span
-                className={`px-2.5 py-0.5 rounded-lg text-sm sm:text-base font-black tabular-nums ${
-                  secaoAtiva === 'meu_saldo'
-                    ? 'bg-amber-400 text-slate-950'
-                    : 'bg-emerald-700 text-white'
-                }`}
-              >
-                {formatarMoedaBRL(saldoEstimadoUsuario)}
-              </span>
-            </button>
-          )}
+              Conta
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => abrirSecao('meu_saldo')}
+            className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-colors ${
+              secaoAtiva === 'meu_saldo'
+                ? 'text-emerald-700'
+                : 'text-slate-600 hover:text-slate-950'
+            }`}
+          >
+            <Wallet className="w-5 h-5 shrink-0" />
+            <span
+              className={`text-[11px] leading-tight whitespace-nowrap ${
+                secaoAtiva === 'meu_saldo' ? 'font-black underline underline-offset-4' : 'font-semibold'
+              }`}
+            >
+              {usuarioLogado ? formatarMoedaBRL(saldoEstimadoUsuario) : 'Meu Saldo'}
+            </span>
+          </button>
         </div>
       </nav>
 

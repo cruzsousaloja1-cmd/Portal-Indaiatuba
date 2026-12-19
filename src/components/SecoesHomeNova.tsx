@@ -1,0 +1,689 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowRight,
+  Briefcase,
+  CalendarDays,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  Coins,
+  Crown,
+  Gem,
+  Home,
+  MapPin,
+  Megaphone,
+  Newspaper,
+  Store,
+  Tag,
+  Ticket,
+  Users,
+  X,
+} from 'lucide-react';
+import type {
+  AtualizacaoTempoRealIA,
+  CategoriaTempoRealIA,
+  PlanoConfigItem,
+} from '../types';
+import imgParque from '../assets/images/indaiatuba_parque_ecologico_1797461757992.jpg';
+import imgPizzaria from '../assets/images/comercio_pizzaria_artesanal_1797461758150.jpg';
+import imgLanche from '../assets/images/comercio_hamburgueria_lanche_1797461758779.jpg';
+import imgBarbearia from '../assets/images/comercio_barbearia_moderna_1797461758877.jpg';
+import imgSalao from '../assets/images/comercio_salao_beleza_1797461759018.jpg';
+import imgColunista from '../assets/images/colunista_profissional_liberal_1797461759341.jpg';
+
+export type AcaoCategoriaHome =
+  | 'inicio'
+  | 'empresas'
+  | 'vagas'
+  | 'eventos'
+  | 'noticias'
+  | 'cupons'
+  | 'especialistas'
+  | 'classificados'
+  | 'turismo'
+  | 'voz_do_povo';
+
+interface CategoriaItem {
+  id: AcaoCategoriaHome;
+  rotulo: string;
+  icone: React.ComponentType<{ className?: string }>;
+  gradiente: string;
+  anel: string;
+}
+
+const CATEGORIAS_FAIXA: CategoriaItem[] = [
+  {
+    id: 'inicio',
+    rotulo: 'Início',
+    icone: Home,
+    gradiente: 'from-rose-500 via-pink-600 to-rose-700',
+    anel: 'ring-rose-300/70',
+  },
+  {
+    id: 'empresas',
+    rotulo: 'Empresas',
+    icone: Store,
+    gradiente: 'from-emerald-500 via-teal-600 to-emerald-800',
+    anel: 'ring-amber-300/70',
+  },
+  {
+    id: 'vagas',
+    rotulo: 'Vagas',
+    icone: Briefcase,
+    gradiente: 'from-blue-500 via-blue-600 to-indigo-800',
+    anel: 'ring-sky-300/70',
+  },
+  {
+    id: 'eventos',
+    rotulo: 'Eventos',
+    icone: CalendarDays,
+    gradiente: 'from-amber-500 via-orange-600 to-amber-700',
+    anel: 'ring-amber-300/75',
+  },
+  {
+    id: 'noticias',
+    rotulo: 'Notícias',
+    icone: Newspaper,
+    gradiente: 'from-red-500 via-red-600 to-rose-800',
+    anel: 'ring-orange-300/70',
+  },
+  {
+    id: 'cupons',
+    rotulo: 'Cupons',
+    icone: Ticket,
+    gradiente: 'from-orange-500 via-amber-500 to-orange-700',
+    anel: 'ring-yellow-300/75',
+  },
+  {
+    id: 'especialistas',
+    rotulo: 'Especialistas',
+    icone: Users,
+    gradiente: 'from-violet-500 via-purple-600 to-indigo-700',
+    anel: 'ring-violet-300/70',
+  },
+  {
+    id: 'classificados',
+    rotulo: 'Classificados',
+    icone: Tag,
+    gradiente: 'from-cyan-500 via-sky-600 to-cyan-800',
+    anel: 'ring-cyan-300/70',
+  },
+  {
+    id: 'turismo',
+    rotulo: 'Turismo',
+    icone: MapPin,
+    gradiente: 'from-lime-500 via-emerald-600 to-green-800',
+    anel: 'ring-lime-300/70',
+  },
+  {
+    id: 'voz_do_povo',
+    rotulo: 'Voz do Povo',
+    icone: Megaphone,
+    gradiente: 'from-yellow-500 via-amber-500 to-orange-600',
+    anel: 'ring-yellow-200/80',
+  },
+];
+
+interface FaixaCategoriasHomeProps {
+  ativa: AcaoCategoriaHome;
+  onSelecionar: (categoria: AcaoCategoriaHome) => void;
+}
+
+export const FaixaCategoriasHome: React.FC<FaixaCategoriasHomeProps> = ({
+  ativa,
+  onSelecionar,
+}) => {
+  return (
+    <section
+      aria-label="Categorias do Portal"
+      className="w-full bg-gradient-to-r from-[#0B234A] via-[#123366] to-[#0B234A] shadow-md rounded-b-3xl sm:rounded-b-3xl"
+    >
+      <div className="max-w-6xl mx-auto px-2 sm:px-4 py-3.5">
+        <div className="flex items-start gap-3 sm:gap-5 overflow-x-auto no-scrollbar snap-x touch-auto sm:justify-start lg:justify-between pb-1">
+          {CATEGORIAS_FAIXA.map((item) => {
+            const Icone = item.icone;
+            const selecionada = ativa === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => onSelecionar(item.id)}
+                className="flex flex-col items-center gap-1.5 shrink-0 min-w-[66px] sm:min-w-[76px] snap-start cursor-pointer group focus:outline-none focus-visible:ring-2 focus-visible:ring-white/80 rounded-xl py-0.5"
+              >
+                <span
+                  className={`w-[54px] h-[54px] sm:w-[58px] sm:h-[58px] rounded-full bg-gradient-to-br ${item.gradiente} border-[3px] border-white ring-2 ${item.anel} shadow-lg flex items-center justify-center transition-transform duration-200 group-hover:scale-105 group-active:scale-95`}
+                >
+                  <Icone className="w-6 h-6 text-white drop-shadow-xs" />
+                </span>
+                <span
+                  className={`text-[11px] sm:text-xs leading-tight whitespace-nowrap ${
+                    selecionada ? 'font-black text-white' : 'font-semibold text-slate-100/95'
+                  }`}
+                >
+                  {item.rotulo}
+                </span>
+                <span
+                  aria-hidden="true"
+                  className={`h-1 rounded-full transition-all duration-200 ${
+                    selecionada ? 'w-6 bg-white' : 'w-0 bg-transparent'
+                  }`}
+                />
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </section>
+  );
+};
+
+interface BannerPlanosCarrosselProps {
+  planosConfig?: PlanoConfigItem[];
+  onVerPlanos: () => void;
+  onQueroMonetizar: () => void;
+}
+
+export const BannerPlanosCarrossel: React.FC<BannerPlanosCarrosselProps> = ({
+  planosConfig,
+  onVerPlanos,
+  onQueroMonetizar,
+}) => {
+  const ouro = planosConfig?.find((p) => p.id === 'ouro') || {
+    id: 'ouro' as const,
+    nome: 'PLANO OURO',
+    duracao: '6 meses de divulgação',
+    parcelado: '6x R$49,90',
+    valorPix: 'R$299,40',
+    ativo: true,
+  };
+  const rubi = planosConfig?.find((p) => p.id === 'rubi') || {
+    id: 'rubi' as const,
+    nome: 'PLANO RUBI',
+    duracao: '12 meses completos',
+    parcelado: '12x R$49,90',
+    valorPix: 'R$598,80',
+    ativo: true,
+  };
+
+  const slides = useMemo(() => {
+    const lista: Array<{
+      id: string;
+      selo: string;
+      titulo: string;
+      destaque: string;
+      subtitulo: string;
+      precoLinha: string;
+      cta: string;
+      fundo: string;
+      borda: string;
+      icone: 'ouro' | 'rubi' | 'monetizar';
+      aoClicar: () => void;
+    }> = [];
+
+    if (ouro.ativo !== false) {
+      lista.push({
+        id: 'ouro',
+        selo: 'Destaque comercial em Indaiatuba',
+        titulo: 'Anuncie no',
+        destaque: ouro.nome,
+        subtitulo: `${ouro.duracao} no topo do Portal com atendimento direto no WhatsApp.`,
+        precoLinha: `${ouro.parcelado} ou ${ouro.valorPix} no Pix`,
+        cta: 'Ver Plano Ouro',
+        fundo: 'from-[#0B1F3A] via-[#102E52] to-[#064E3B]',
+        borda: 'border-amber-400/70',
+        icone: 'ouro',
+        aoClicar: onVerPlanos,
+      });
+    }
+
+    if (rubi.ativo !== false) {
+      lista.push({
+        id: 'rubi',
+        selo: 'Presença garantida o ano inteiro',
+        titulo: 'Máxima força com o',
+        destaque: rubi.nome,
+        subtitulo: `${rubi.duracao} com destaque especial, divulgação reforçada e mais clientes.`,
+        precoLinha: `${rubi.parcelado} ou ${rubi.valorPix} no Pix`,
+        cta: 'Ver Plano Rubi',
+        fundo: 'from-[#3B0A1E] via-[#6E1234] to-[#0F2342]',
+        borda: 'border-rose-400/70',
+        icone: 'rubi',
+        aoClicar: onVerPlanos,
+      });
+    }
+
+    lista.push({
+      id: 'monetizar',
+      selo: 'Participe do Portal Comercial',
+      titulo: 'Compartilhe e',
+      destaque: 'QUERO MONETIZAR',
+      subtitulo: 'Publique, comente com respeito, convide amigos e acompanhe seus pontos na carteira.',
+      precoLinha: 'Cadastro gratuito em 1 minuto',
+      cta: 'Começar agora',
+      fundo: 'from-[#064E3B] via-[#047857] to-[#0B234A]',
+      borda: 'border-emerald-300/70',
+      icone: 'monetizar',
+      aoClicar: onQueroMonetizar,
+    });
+
+    return lista;
+  }, [ouro, rubi, onVerPlanos, onQueroMonetizar]);
+
+  const [indice, setIndice] = useState(0);
+  const [pausado, setPausado] = useState(false);
+
+  const indiceSeguro = indice % slides.length;
+  const slideAtual = slides[indiceSeguro];
+
+  useEffect(() => {
+    if (slides.length <= 1 || pausado) return;
+    const timer = window.setInterval(() => {
+      setIndice((prev) => (prev + 1) % slides.length);
+    }, 6500);
+    return () => window.clearInterval(timer);
+  }, [slides.length, pausado]);
+
+  const anterior = () => setIndice((prev) => (prev - 1 + slides.length) % slides.length);
+  const proximo = () => setIndice((prev) => (prev + 1) % slides.length);
+
+  return (
+    <section
+      aria-label="Destaques dos planos Ouro e Rubi"
+      className="relative w-full"
+      onMouseEnter={() => setPausado(true)}
+      onMouseLeave={() => setPausado(false)}
+    >
+      <div
+        className={`relative overflow-hidden rounded-2xl bg-gradient-to-r ${slideAtual.fundo} border ${slideAtual.borda} shadow-lg min-h-[176px] sm:min-h-[205px] px-11 sm:px-16 py-5 sm:py-6 flex items-center justify-between gap-4 text-white`}
+      >
+        <div className="min-w-0 flex-1 space-y-1.5 sm:space-y-2">
+          <p className="text-[11px] sm:text-xs font-bold text-amber-200 tracking-wide">
+            {slideAtual.selo}
+          </p>
+          <h2 className="text-xl sm:text-3xl font-black tracking-tight leading-tight">
+            {slideAtual.titulo}{' '}
+            <span className="inline-block bg-amber-400 text-slate-950 px-2 py-0.5 rounded-md mt-0.5 sm:mt-0">
+              {slideAtual.destaque}
+            </span>
+          </h2>
+          <p className="text-xs sm:text-sm text-slate-100/95 max-w-xl leading-snug">
+            {slideAtual.subtitulo}
+          </p>
+          <div className="pt-1 flex flex-wrap items-center gap-2.5 sm:gap-3">
+            <button
+              type="button"
+              onClick={slideAtual.aoClicar}
+              className="min-h-[40px] px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs sm:text-sm font-black shadow-sm cursor-pointer transition-colors whitespace-nowrap"
+            >
+              {slideAtual.cta}
+            </button>
+            <span className="text-xs sm:text-sm font-extrabold text-amber-300 tabular-nums">
+              {slideAtual.precoLinha}
+            </span>
+          </div>
+        </div>
+
+        <div className="hidden sm:flex w-28 h-28 md:w-32 md:h-32 rounded-2xl bg-white/10 border border-white/25 items-center justify-center shrink-0">
+          {slideAtual.icone === 'ouro' && <Crown className="w-14 h-14 text-amber-300" />}
+          {slideAtual.icone === 'rubi' && <Gem className="w-14 h-14 text-rose-300" />}
+          {slideAtual.icone === 'monetizar' && <Coins className="w-14 h-14 text-amber-300" />}
+        </div>
+
+        {/* Seta Esquerda */}
+        <button
+          type="button"
+          onClick={anterior}
+          aria-label="Banner anterior"
+          className="absolute left-2 sm:left-3 top-1/2 -translate-y-1/2 w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white hover:bg-slate-100 text-[#0F2D5C] border border-amber-400/70 shadow-md flex items-center justify-center cursor-pointer transition-transform active:scale-95"
+        >
+          <ChevronLeft className="w-5 h-5" />
+        </button>
+
+        {/* Seta Direita */}
+        <button
+          type="button"
+          onClick={proximo}
+          aria-label="Próximo banner"
+          className="absolute right-2 sm:right-3 top-1/2 -translate-y-1/2 w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white hover:bg-slate-100 text-[#0F2D5C] border border-amber-400/70 shadow-md flex items-center justify-center cursor-pointer transition-transform active:scale-95"
+        >
+          <ChevronRight className="w-5 h-5" />
+        </button>
+      </div>
+
+      {/* Indicadores */}
+      <div className="flex items-center justify-center gap-1.5 mt-2">
+        {slides.map((s, idx) => (
+          <button
+            key={s.id}
+            type="button"
+            aria-label={`Ir para slide ${idx + 1}: ${s.destaque}`}
+            onClick={() => setIndice(idx)}
+            className={`h-1.5 rounded-full transition-all cursor-pointer ${
+              idx === indiceSeguro ? 'w-6 bg-[#123366]' : 'w-2 bg-slate-300 hover:bg-slate-400'
+            }`}
+          />
+        ))}
+      </div>
+    </section>
+  );
+};
+
+interface EstiloNoticia {
+  texto: string;
+  ponto: string;
+  topo: string;
+  foto: string;
+}
+
+const ESTILO_NOTICIA_CATEGORIA: Record<CategoriaTempoRealIA, EstiloNoticia> = {
+  Comércios: {
+    texto: 'text-emerald-700',
+    ponto: 'bg-emerald-600',
+    topo: 'bg-emerald-500',
+    foto: imgPizzaria,
+  },
+  Promoções: {
+    texto: 'text-amber-700',
+    ponto: 'bg-amber-600',
+    topo: 'bg-amber-500',
+    foto: imgLanche,
+  },
+  Trânsito: {
+    texto: 'text-rose-700',
+    ponto: 'bg-rose-600',
+    topo: 'bg-rose-500',
+    foto: imgParque,
+  },
+  Clima: {
+    texto: 'text-violet-700',
+    ponto: 'bg-violet-600',
+    topo: 'bg-violet-500',
+    foto: imgParque,
+  },
+  Eventos: {
+    texto: 'text-orange-700',
+    ponto: 'bg-orange-600',
+    topo: 'bg-orange-500',
+    foto: imgParque,
+  },
+  Vagas: {
+    texto: 'text-blue-700',
+    ponto: 'bg-blue-600',
+    topo: 'bg-blue-500',
+    foto: imgColunista,
+  },
+  Saúde: {
+    texto: 'text-teal-700',
+    ponto: 'bg-teal-600',
+    topo: 'bg-teal-500',
+    foto: imgSalao,
+  },
+  Segurança: {
+    texto: 'text-slate-700',
+    ponto: 'bg-slate-600',
+    topo: 'bg-slate-500',
+    foto: imgParque,
+  },
+  Esportes: {
+    texto: 'text-red-700',
+    ponto: 'bg-red-600',
+    topo: 'bg-red-500',
+    foto: imgBarbearia,
+  },
+  'Voz do Povo': {
+    texto: 'text-amber-700',
+    ponto: 'bg-amber-600',
+    topo: 'bg-amber-500',
+    foto: imgParque,
+  },
+};
+
+function formatarDataNoticia(iso: string, horaFallback: string): string {
+  try {
+    const dt = new Date(iso);
+    if (Number.isNaN(dt.getTime())) return horaFallback;
+    const data = new Intl.DateTimeFormat('pt-BR', {
+      timeZone: 'America/Sao_Paulo',
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+    }).format(dt);
+    const hora = new Intl.DateTimeFormat('pt-BR', {
+      timeZone: 'America/Sao_Paulo',
+      hour: '2-digit',
+      minute: '2-digit',
+    }).format(dt);
+    return `${data} às ${hora}`;
+  } catch {
+    return horaFallback;
+  }
+}
+
+interface SecaoNoticiasHomeProps {
+  atualizacoes: AtualizacaoTempoRealIA[];
+  filtroTexto: string;
+  filtroCategoria: CategoriaTempoRealIA | null;
+  onLimparFiltroCategoria: () => void;
+  onVerTodas: () => void;
+}
+
+export const SecaoNoticiasHome: React.FC<SecaoNoticiasHomeProps> = ({
+  atualizacoes,
+  filtroTexto,
+  filtroCategoria,
+  onLimparFiltroCategoria,
+  onVerTodas,
+}) => {
+  const [noticiaAberta, setNoticiaAberta] = useState<AtualizacaoTempoRealIA | null>(null);
+  const [errosFoto, setErrosFoto] = useState<Record<string, boolean>>({});
+  const secaoRef = useRef<HTMLElement | null>(null);
+
+  const filtradas = useMemo(() => {
+    const termo = filtroTexto.trim().toLowerCase();
+    const ordenadas = [...atualizacoes].sort(
+      (a, b) => new Date(b.criadoEm).getTime() - new Date(a.criadoEm).getTime()
+    );
+    return ordenadas.filter((item) => {
+      if (filtroCategoria && item.categoria !== filtroCategoria) return false;
+      if (!termo) return true;
+      return (
+        item.titulo.toLowerCase().includes(termo) ||
+        item.texto.toLowerCase().includes(termo) ||
+        item.categoria.toLowerCase().includes(termo)
+      );
+    });
+  }, [atualizacoes, filtroTexto, filtroCategoria]);
+
+  const visiveis = filtradas.slice(0, 6);
+
+  return (
+    <section
+      ref={secaoRef}
+      id="secao-noticias-home"
+      aria-label="Notícias de Indaiatuba"
+      className="w-full space-y-3.5 scroll-mt-20"
+    >
+      <div className="flex items-end justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-[11px] font-extrabold tracking-widest text-amber-700 uppercase">
+            Indaiatuba agora
+          </p>
+          <div className="flex items-center gap-2 mt-0.5 flex-wrap">
+            <h2 className="text-2xl sm:text-3xl font-black text-slate-950 tracking-tight leading-none">
+              Notícias
+            </h2>
+            {filtroCategoria && (
+              <button
+                type="button"
+                onClick={onLimparFiltroCategoria}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-900 text-xs font-bold cursor-pointer"
+              >
+                <span>{filtroCategoria}</span>
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={onVerTodas}
+          className="min-h-[42px] px-4 py-2 rounded-xl bg-[#1A386B] hover:bg-[#12284F] text-white text-sm font-extrabold inline-flex items-center gap-1.5 shadow-sm cursor-pointer shrink-0 transition-colors whitespace-nowrap"
+        >
+          <span>Ver todas</span>
+          <ArrowRight className="w-4 h-4 shrink-0" />
+        </button>
+      </div>
+
+      {visiveis.length === 0 ? (
+        <div className="rounded-2xl bg-white border border-slate-200 p-6 text-center space-y-2">
+          <p className="text-base font-bold text-slate-900">
+            Nenhuma notícia encontrada para este filtro.
+          </p>
+          {filtroCategoria && (
+            <button
+              type="button"
+              onClick={onLimparFiltroCategoria}
+              className="min-h-[40px] px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-bold cursor-pointer"
+            >
+              Mostrar todas as notícias
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4 items-stretch">
+          {visiveis.map((item, idx) => {
+            const estilo =
+              ESTILO_NOTICIA_CATEGORIA[item.categoria] || ESTILO_NOTICIA_CATEGORIA.Comércios;
+            const fotosAlternadas = [
+              estilo.foto,
+              imgParque,
+              imgPizzaria,
+              imgColunista,
+              imgLanche,
+              imgBarbearia,
+            ];
+            const fotoSrc = idx === 0 || item.categoria !== 'Comércios'
+              ? estilo.foto
+              : fotosAlternadas[idx % fotosAlternadas.length];
+            const falhou = Boolean(errosFoto[item.id]);
+
+            return (
+              <article
+                key={item.id}
+                className="bg-white rounded-2xl overflow-hidden shadow-sm border border-slate-200/80 flex flex-col h-full hover:shadow-md transition-shadow"
+              >
+                <button
+                  type="button"
+                  onClick={() => setNoticiaAberta(item)}
+                  className="text-left flex flex-col flex-1 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1A386B] focus-visible:ring-inset"
+                >
+                  <div className={`h-1 w-full ${estilo.topo} shrink-0`} />
+                  <div className="aspect-[4/3] w-full bg-slate-100 overflow-hidden shrink-0">
+                    {!falhou ? (
+                      <img
+                        src={fotoSrc}
+                        alt={item.titulo}
+                        referrerPolicy="no-referrer"
+                        onError={() =>
+                          setErrosFoto((prev) => ({ ...prev, [item.id]: true }))
+                        }
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <div className="w-full h-full bg-gradient-to-br from-slate-200 to-slate-100 flex items-center justify-center text-slate-500">
+                        <Newspaper className="w-8 h-8" />
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="p-3 sm:p-3.5 flex flex-col flex-1 justify-between gap-2.5">
+                    <div className="space-y-1.5">
+                      <div className={`flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wide ${estilo.texto}`}>
+                        <span className={`w-2 h-2 rounded-xs shrink-0 ${estilo.ponto}`} aria-hidden="true" />
+                        <span className="truncate">{item.categoria}</span>
+                      </div>
+                      <h3 className="text-sm sm:text-base font-black text-slate-950 leading-snug line-clamp-3">
+                        {item.titulo}
+                      </h3>
+                    </div>
+
+                    <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-1 text-[11px] font-semibold text-slate-500">
+                      <span className="inline-flex items-center gap-1 min-w-0 tabular-nums">
+                        <Clock className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">
+                          {formatarDataNoticia(item.criadoEm, item.hora)}
+                        </span>
+                      </span>
+                      <span className="text-[#1A386B] font-extrabold shrink-0">Ler...</span>
+                    </div>
+                  </div>
+                </button>
+              </article>
+            );
+          })}
+        </div>
+      )}
+
+      {noticiaAberta && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="titulo-noticia-aberta"
+          className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+        >
+          <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto bg-white rounded-t-3xl sm:rounded-3xl border border-slate-200 shadow-2xl p-5 space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="space-y-1">
+                <span className="text-xs font-extrabold uppercase tracking-wide text-emerald-700">
+                  {noticiaAberta.categoria}
+                </span>
+                <h3
+                  id="titulo-noticia-aberta"
+                  className="text-xl font-black text-slate-950 leading-snug"
+                >
+                  {noticiaAberta.titulo}
+                </h3>
+                <p className="text-xs font-semibold text-slate-500 tabular-nums">
+                  {formatarDataNoticia(noticiaAberta.criadoEm, noticiaAberta.hora)}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setNoticiaAberta(null)}
+                aria-label="Fechar notícia"
+                className="w-10 h-10 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center cursor-pointer shrink-0"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <p className="text-base text-slate-800 leading-relaxed whitespace-pre-wrap">
+              {noticiaAberta.texto}
+            </p>
+
+            <div className="flex flex-wrap gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => {
+                  setNoticiaAberta(null);
+                  onVerTodas();
+                }}
+                className="flex-1 min-h-[46px] px-4 rounded-xl bg-[#1A386B] hover:bg-[#12284F] text-white text-sm font-extrabold cursor-pointer"
+              >
+                Ver todas as notícias
+              </button>
+              <button
+                type="button"
+                onClick={() => setNoticiaAberta(null)}
+                className="min-h-[46px] px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-900 text-sm font-bold cursor-pointer"
+              >
+                Fechar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+};
