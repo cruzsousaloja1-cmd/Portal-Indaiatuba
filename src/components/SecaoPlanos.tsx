@@ -151,6 +151,7 @@ interface SecaoPlanosProps {
   abaInicialRubi?: { aba: AbaModalRubi; nonce: number } | null;
   onIrEmpresas?: () => void;
   onIrEntrar?: () => void;
+  onLogin?: (dados: { loginOuEmail: string; senha: string }) => Promise<void>;
   onIrCriarAnuncio: (rascunho?: {
     titulo: string;
     texto: string;
@@ -182,6 +183,7 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
   abaInicialRubi,
   onIrEmpresas,
   onIrEntrar,
+  onLogin,
   onIrCriarAnuncio,
 }) => {
   const planosExibidos = PLANOS.map((base) => {
@@ -444,6 +446,11 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
     plano: PlanoInfo;
     forma: FormaPagamento;
   } | null>(null);
+  const [modalLoginComercioAberto, setModalLoginComercioAberto] = useState(false);
+  const [loginComercioInput, setLoginComercioInput] = useState('');
+  const [senhaComercioInput, setSenhaComercioInput] = useState('');
+  const [loginComercioEntrando, setLoginComercioEntrando] = useState(false);
+  const [loginComercioErro, setLoginComercioErro] = useState('');
   const [pagNomeComercio, setPagNomeComercio] = useState('');
   const [pagWhatsapp, setPagWhatsapp] = useState('');
   const [pagEnviando, setPagEnviando] = useState(false);
@@ -1667,7 +1674,10 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                     <button
                       type="button"
                       onClick={() => {
-                        if (onIrEntrar) onIrEntrar();
+                        setLoginComercioInput('');
+                        setSenhaComercioInput('');
+                        setLoginComercioErro('');
+                        setModalLoginComercioAberto(true);
                       }}
                       className="w-full min-h-[46px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm sm:text-base font-black inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer transition-colors"
                     >
@@ -3044,6 +3054,130 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                   </button>
                 </form>
               )}
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Modal Login de Comércio Direto */}
+      {modalLoginComercioAberto && (
+        <div
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => (!loginComercioEntrando ? setModalLoginComercioAberto(false) : undefined)}
+        >
+          <div
+            className="w-full max-w-md bg-white rounded-3xl p-6 shadow-2xl border border-slate-200 space-y-5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-3 border-b border-slate-200 pb-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-10 h-10 rounded-2xl bg-amber-400 text-slate-950 flex items-center justify-center shrink-0 shadow-xs">
+                  <Store className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-lg font-black text-slate-950">Entrar como Comércio</h3>
+                  <p className="text-xs text-slate-600 font-medium">Acesse sua conta com plano ativo</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={loginComercioEntrando}
+                onClick={() => setModalLoginComercioAberto(false)}
+                aria-label="Fechar"
+                className="w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center cursor-pointer shrink-0"
+              >
+                <X className="w-5 h-5 text-slate-800" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                const cred = loginComercioInput.trim();
+                const senha = senhaComercioInput;
+                if (!cred || !senha) {
+                  setLoginComercioErro('Informe seu login ou e-mail e sua senha.');
+                  return;
+                }
+                setLoginComercioEntrando(true);
+                setLoginComercioErro('');
+                try {
+                  if (onLogin) {
+                    await onLogin({ loginOuEmail: cred, senha });
+                    setModalLoginComercioAberto(false);
+                  } else {
+                    throw new Error('Função de login indisponível.');
+                  }
+                } catch (err) {
+                  setLoginComercioErro(
+                    err instanceof Error ? err.message : 'Login, e-mail ou senha incorretos.'
+                  );
+                } finally {
+                  setLoginComercioEntrando(false);
+                }
+              }}
+              className="space-y-4"
+            >
+              <div>
+                <label className="block text-sm font-bold text-slate-800 mb-1.5">
+                  Login ou E-mail *
+                </label>
+                <input
+                  type="text"
+                  value={loginComercioInput}
+                  onChange={(e) => setLoginComercioInput(e.target.value)}
+                  placeholder="Ex: race ou contato@race.com"
+                  className="w-full min-h-[46px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
+                />
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <label className="block text-sm font-bold text-slate-800">Senha *</label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      alert('Para recuperar sua senha, entre em contato com o suporte do ADM do Portal.');
+                    }}
+                    className="text-xs font-bold text-rose-700 hover:underline cursor-pointer"
+                  >
+                    Esqueci minha senha
+                  </button>
+                </div>
+                <input
+                  type="password"
+                  value={senhaComercioInput}
+                  onChange={(e) => setSenhaComercioInput(e.target.value)}
+                  placeholder="Digite sua senha"
+                  className="w-full min-h-[46px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
+                />
+              </div>
+
+              {loginComercioErro && (
+                <div
+                  role="alert"
+                  className="p-3 rounded-xl bg-red-50 border border-red-300 text-red-900 text-sm font-bold"
+                >
+                  {loginComercioErro}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={loginComercioEntrando}
+                className="w-full min-h-[48px] rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 text-base font-black cursor-pointer shadow-md disabled:opacity-60 transition-colors"
+              >
+                {loginComercioEntrando ? 'Entrando...' : 'Entrar na Minha Conta Comércio'}
+              </button>
+            </form>
+
+            <div className="text-center pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setModalLoginComercioAberto(false)}
+                className="text-xs sm:text-sm font-extrabold text-slate-700 hover:text-slate-950 hover:underline cursor-pointer"
+              >
+                Ainda não tenho conta, ver planos
+              </button>
             </div>
           </div>
         </div>

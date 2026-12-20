@@ -2906,6 +2906,7 @@ export default function App() {
             abaInicialRubi={abaInicialRubiModal}
             onVoltar={() => abrirSecao('inicio')}
             onIrEntrar={() => abrirSecao('cadastro_escolha')}
+            onLogin={entrarUsuario}
             onPedidoCriado={() => {
               void carregarMeuPlano();
             }}
