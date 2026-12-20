@@ -1962,3 +1962,51 @@ export const atualizarBonusComercioSupabase = (
   campos: Partial<BonusComercioSupabaseRow>
 ) => atualizarTabelaGenericaSupabase('bonus_comercio', id, campos as Record<string, unknown>);
 
+export interface PedidoPlanoSupabaseRow {
+  id: string;
+  comercio_id?: string | null;
+  usuario_id?: string | null;
+  nome_comercio: string;
+  whatsapp: string;
+  plano: string;
+  plano_tipo?: 'ouro' | 'rubi' | null;
+  valor: string;
+  forma_pagamento: 'pix' | 'cartao';
+  representante_codigo?: string | null;
+  status: string;
+  catalogo?: unknown[] | null;
+  criado_em: string;
+  ativado_em?: string | null;
+  atualizado_em?: string | null;
+}
+
+export const listarPedidosPlanosSupabase = () =>
+  listarTabelaGenericaSupabase<PedidoPlanoSupabaseRow>('pedidos_planos', 'criado_em');
+
+export const salvarPedidoPlanoSupabase = (row: PedidoPlanoSupabaseRow) =>
+  upsertTabelaGenericaSupabase('pedidos_planos', row as unknown as Record<string, unknown>);
+
+export async function atualizarPedidoPlanoSupabase(
+  id: string,
+  campos: Partial<PedidoPlanoSupabaseRow>
+): Promise<{ ok: boolean; linhas?: number; erro?: string }> {
+  if (!supabaseAdmin) return { ok: false, linhas: 0, erro: 'Supabase sem chave de administração.' };
+  try {
+    const { data, error } = await supabaseAdmin
+      .from('pedidos_planos')
+      .update(campos)
+      .eq('id', id)
+      .select('id');
+    if (error) {
+      registrarAvisoSupabase('update:pedidos_planos', error.message);
+      return { ok: false, linhas: 0, erro: traduzirErroSupabase(error.message) };
+    }
+    return { ok: true, linhas: Array.isArray(data) ? data.length : 0 };
+  } catch (err) {
+    return {
+      ok: false,
+      linhas: 0,
+      erro: traduzirErroSupabase(err instanceof Error ? err.message : 'Erro desconhecido'),
+    };
+  }
+}

@@ -425,17 +425,44 @@ export interface PlanoConfigItem {
   ativo: boolean;
 }
 
+export type StatusPedidoPlano =
+  | 'aguardando_pagamento'
+  | 'ativo'
+  | 'recusado'
+  | 'pendente'
+  | 'pago'
+  | 'cancelado';
+
+export interface CatalogoItem {
+  id: string;
+  nome: string;
+  preco: string;
+  descricao?: string;
+  foto?: string;
+}
+
 export interface PedidoPlano {
   id: string;
   plano: string;
+  planoTipo?: 'ouro' | 'rubi';
   formaPagamento: 'pix' | 'cartao';
   valor: string;
   nomeComercio: string;
   whatsapp: string;
   comercioId?: string;
+  usuarioId?: string;
   representanteCodigo?: string;
-  status?: 'pendente' | 'pago' | 'cancelado';
+  status?: StatusPedidoPlano;
+  catalogo?: CatalogoItem[];
   criadoEm: string;
+  ativadoEm?: string;
+  atualizadoEm?: string;
+}
+
+export interface MeuPlanoStatus {
+  pedidoAtual: PedidoPlano | null;
+  planoAtivo: 'ouro' | 'rubi' | null;
+  catalogo: CatalogoItem[];
 }
 
 export interface PagamentoMonetizador {

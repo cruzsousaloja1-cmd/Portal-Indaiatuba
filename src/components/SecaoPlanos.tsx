@@ -2,15 +2,22 @@ import React, { useState } from 'react';
 import {
   Check,
   CheckCircle2,
+  Clock,
   Copy,
   CreditCard,
   Crown,
   Gem,
+  Megaphone,
   QrCode,
   Sparkles,
   X,
 } from 'lucide-react';
-import { CATEGORIAS_COMERCIO, type PlanoConfigItem } from '../types';
+import {
+  CATEGORIAS_COMERCIO,
+  type ContaUsuarioSaldo,
+  type MeuPlanoStatus,
+  type PlanoConfigItem,
+} from '../types';
 import { BarraVoltar } from './SecoesInternas';
 
 type PlanoId = 'ouro' | 'rubi';
@@ -58,7 +65,12 @@ const PLANOS: PlanoInfo[] = [
 
 interface SecaoPlanosProps {
   planosConfig?: PlanoConfigItem[];
+  tokenUsuario?: string;
+  contaAtiva?: ContaUsuarioSaldo | null;
+  meuPlano?: MeuPlanoStatus | null;
+  representanteCodigo?: string;
   onVoltar: () => void;
+  onPedidoCriado?: () => void;
   onIrCriarAnuncio: (rascunho?: {
     titulo: string;
     texto: string;
@@ -68,7 +80,12 @@ interface SecaoPlanosProps {
 
 export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
   planosConfig,
+  tokenUsuario,
+  contaAtiva,
+  meuPlano,
+  representanteCodigo,
   onVoltar,
+  onPedidoCriado,
   onIrCriarAnuncio,
 }) => {
   const planosExibidos = PLANOS.map((base) => {
@@ -145,6 +162,8 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
 
   const abrirPagamento = (plano: PlanoInfo, forma: FormaPagamento) => {
     setPagamentoAberto({ plano, forma });
+    setPagNomeComercio((atual) => atual || contaAtiva?.nome || '');
+    setPagWhatsapp((atual) => atual || contaAtiva?.whatsapp || '');
     setPagConfirmado(false);
     setPagErro('');
     setPixCopiado(false);
@@ -160,9 +179,17 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
     setPagEnviando(true);
     setPagErro('');
     try {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+      };
+      if (tokenUsuario) {
+        headers.Authorization = `Bearer ${tokenUsuario}`;
+      }
       const resp = await fetch('/api/planos/pedido', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        headers,
         body: JSON.stringify({
           plano: pagamentoAberto.plano.nome,
           formaPagamento: pagamentoAberto.forma,
@@ -172,13 +199,15 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
               : pagamentoAberto.plano.parcelado,
           nomeComercio: pagNomeComercio.trim(),
           whatsapp: pagWhatsapp.trim(),
+          representanteCodigo: representanteCodigo || undefined,
         }),
       });
+      const payload = (await resp.json().catch(() => ({}))) as { erro?: string };
       if (!resp.ok) {
-        const err = (await resp.json().catch(() => ({}))) as { erro?: string };
-        throw new Error(err.erro || 'Não foi possível registrar o pedido.');
+        throw new Error(payload.erro || 'Não foi possível registrar o pedido no Supabase.');
       }
       setPagConfirmado(true);
+      onPedidoCriado?.();
     } catch (err) {
       setPagErro(err instanceof Error ? err.message : 'Erro ao confirmar pagamento.');
     } finally {
@@ -210,6 +239,49 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
       />
 
       <div className="max-w-5xl mx-auto px-3 sm:px-6 space-y-6">
+        {meuPlano?.planoAtivo ? (
+          <div className="rounded-2xl bg-emerald-50 border-2 border-emerald-600 p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3 shadow-xs">
+            <div className="flex items-start gap-3">
+              <CheckCircle2 className="w-6 h-6 text-emerald-700 shrink-0 mt-0.5" />
+              <div>
+                <p className="text-base sm:text-lg font-black text-emerald-950">
+                  {meuPlano.planoAtivo === 'rubi' ? 'Plano Rubi Ativo' : 'Plano Ouro Ativo'}
+                </p>
+                <p className="text-sm text-emerald-900 font-medium">
+                  {meuPlano.planoAtivo === 'rubi'
+                    ? 'Seu comércio já pode usar Criar banner com IA, Criar imagem com IA, Criar vídeo e Catálogo.'
+                    : 'Seu comércio já pode usar Criar banner com IA e Criar imagem com IA direto no formulário de anúncio.'}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => onIrCriarAnuncio()}
+              className="min-h-[46px] px-5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm sm:text-base font-black inline-flex items-center gap-2 cursor-pointer"
+            >
+              <Megaphone className="w-4 h-4 shrink-0" />
+              <span>Criar Anúncio</span>
+            </button>
+          </div>
+        ) : meuPlano?.pedidoAtual &&
+          (meuPlano.pedidoAtual.status === 'aguardando_pagamento' ||
+            meuPlano.pedidoAtual.status === 'pendente') ? (
+          <div className="rounded-2xl bg-amber-50 border-2 border-amber-400 p-4 sm:p-5 flex items-start gap-3 shadow-xs">
+            <Clock className="w-6 h-6 text-amber-700 shrink-0 mt-0.5" />
+            <div>
+              <p className="text-base sm:text-lg font-black text-slate-950">
+                {meuPlano.pedidoAtual.planoTipo === 'rubi' ||
+                meuPlano.pedidoAtual.plano.toLowerCase().includes('rubi')
+                  ? 'Plano Rubi aguardando confirmação do ADM'
+                  : 'Plano Ouro aguardando confirmação do ADM'}
+              </p>
+              <p className="text-sm text-slate-700 font-medium">
+                Seu pedido já foi salvo no Portal. Não precisa pedir novamente — assim que o ADM confirmar o pagamento, seus recursos serão liberados automaticamente.
+              </p>
+            </div>
+          </div>
+        ) : null}
+
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5 items-stretch">
           {(planosExibidos.length > 0 ? planosExibidos : PLANOS).map((plano) => {
             const ehRubi = plano.id === 'rubi';

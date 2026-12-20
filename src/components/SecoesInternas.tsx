@@ -1,9 +1,12 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   Briefcase,
   Camera,
   CheckCircle2,
+  Clock,
+  Crown,
+  Gem,
   Handshake,
   Lock,
   LogOut,
@@ -25,14 +28,17 @@ import {
   CATEGORIAS_COMERCIO,
   formatarMoedaBRL,
   formatarWhatsappLink,
+  type CatalogoItem,
   type CategoriaComercio,
   type Comercio,
   type ContaUsuarioSaldo,
+  type MeuPlanoStatus,
   type Publicacao,
 } from '../types';
 import { lerImagemComprimida, lerVideoComoDataUrl } from '../utils/midiaHelper';
 import { AvatarUsuario } from './AvatarUsuario';
 import { MinhasPublicacoes } from './MinhasPublicacoes';
+import { PlanoCriativoStudio } from './PlanoCriativoStudio';
 import { PublicacaoCard } from './PublicacaoCard';
 import { TextoComLinks } from './TextoComLinks';
 
@@ -849,6 +855,9 @@ export const TelaCadastro: React.FC<{
   onEditarPublicacao?: (pub: Publicacao) => void;
   onExcluirPublicacao?: (id: string) => Promise<void>;
   onIrPostar?: () => void;
+  meuPlano?: MeuPlanoStatus | null;
+  onIrCriarAnuncio?: () => void;
+  onAbrirPlanos?: () => void;
 }> = ({
   onVoltar,
   onSalvarComercio,
@@ -869,6 +878,9 @@ export const TelaCadastro: React.FC<{
   onEditarPublicacao,
   onExcluirPublicacao,
   onIrPostar,
+  meuPlano,
+  onIrCriarAnuncio,
+  onAbrirPlanos,
 }) => {
   const [modo, setModo] = useState<'cadastro' | 'login'>('cadastro');
   const [nome, setNome] = useState('');
@@ -1100,6 +1112,87 @@ export const TelaCadastro: React.FC<{
                 )}
               </div>
             </div>
+
+            {meuPlano?.planoAtivo ? (
+              <div className="p-3.5 rounded-xl bg-white border-2 border-emerald-500 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  {meuPlano.planoAtivo === 'rubi' ? (
+                    <Gem className="w-5 h-5 text-rose-600 shrink-0" />
+                  ) : (
+                    <Crown className="w-5 h-5 text-amber-600 shrink-0" />
+                  )}
+                  <div>
+                    <p className="text-sm sm:text-base font-black text-slate-950">
+                      {meuPlano.planoAtivo === 'rubi' ? 'Plano Rubi Ativo' : 'Plano Ouro Ativo'}
+                    </p>
+                    <p className="text-xs sm:text-sm text-slate-700 font-medium">
+                      {meuPlano.planoAtivo === 'rubi'
+                        ? 'Criar banner com IA, Criar imagem com IA, Criar vídeo e Catálogo liberados.'
+                        : 'Criar banner com IA e Criar imagem com IA liberados.'}
+                    </p>
+                  </div>
+                </div>
+                {onIrCriarAnuncio && (
+                  <button
+                    type="button"
+                    onClick={onIrCriarAnuncio}
+                    className="min-h-[44px] px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 text-sm font-black inline-flex items-center gap-1.5 shadow-xs cursor-pointer"
+                  >
+                    <Megaphone className="w-4 h-4 shrink-0" />
+                    <span>Criar Anúncio</span>
+                  </button>
+                )}
+              </div>
+            ) : meuPlano?.pedidoAtual &&
+              (meuPlano.pedidoAtual.status === 'aguardando_pagamento' ||
+                meuPlano.pedidoAtual.status === 'pendente') ? (
+              <div className="p-3.5 rounded-xl bg-amber-50 border-2 border-amber-400 flex items-start gap-2.5">
+                <Clock className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+                <div>
+                  <p className="text-sm sm:text-base font-black text-slate-950">
+                    {meuPlano.pedidoAtual.planoTipo === 'rubi' ||
+                    meuPlano.pedidoAtual.plano.toLowerCase().includes('rubi')
+                      ? 'Plano Rubi aguardando confirmação do ADM'
+                      : 'Plano Ouro aguardando confirmação do ADM'}
+                  </p>
+                  <p className="text-xs sm:text-sm text-slate-700 font-medium">
+                    Seu pedido já está registrado. Assim que o ADM confirmar o pagamento, os benefícios serão liberados aqui.
+                  </p>
+                </div>
+              </div>
+            ) : meuPlano?.pedidoAtual &&
+              (meuPlano.pedidoAtual.status === 'recusado' ||
+                meuPlano.pedidoAtual.status === 'cancelado') ? (
+              <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs sm:text-sm font-bold text-red-800">
+                  Pedido do plano recusado pelo ADM. Você pode fazer um novo pedido quando quiser.
+                </p>
+                {onAbrirPlanos && (
+                  <button
+                    type="button"
+                    onClick={onAbrirPlanos}
+                    className="min-h-[38px] px-3.5 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 text-xs sm:text-sm font-black cursor-pointer"
+                  >
+                    Ver Planos Ouro e Rubi
+                  </button>
+                )}
+              </div>
+            ) : (
+              onAbrirPlanos && (
+                <div className="p-3 rounded-xl bg-white/80 border border-emerald-200 flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs sm:text-sm font-bold text-slate-800">
+                    Quer destacar seu comércio com Banner e Imagem com IA?
+                  </p>
+                  <button
+                    type="button"
+                    onClick={onAbrirPlanos}
+                    className="min-h-[38px] px-3.5 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 text-xs sm:text-sm font-black cursor-pointer"
+                  >
+                    Planos Ouro e Rubi
+                  </button>
+                </div>
+              )
+            )}
           </div>
         )}
 
@@ -1388,6 +1481,10 @@ export const TelaAnuncio: React.FC<{
     texto: string;
     precoPromocao: string;
   } | null;
+  planoAtivo?: 'ouro' | 'rubi' | null;
+  catalogoInicial?: CatalogoItem[];
+  tokenUsuario?: string;
+  onCatalogoSalvo?: (itens: CatalogoItem[]) => void;
   onVoltar: () => void;
   onPublicarAnuncio: (dados: {
     modoPublicacao: 'publicacao' | 'comercio';
@@ -1415,12 +1512,30 @@ export const TelaAnuncio: React.FC<{
   usuarioLogado,
   publicacaoEditando,
   rascunhoInicial,
+  planoAtivo,
+  catalogoInicial = [],
+  tokenUsuario = '',
+  onCatalogoSalvo,
   onVoltar,
   onPublicarAnuncio,
   onSalvarEdicao,
 }) => {
   const modoEdicao = Boolean(publicacaoEditando);
-  const [aba, setAba] = useState<'publicacao' | 'comercio'>('publicacao');
+  const abrirEmComercio =
+    !modoEdicao &&
+    (Boolean(planoAtivo) ||
+      usuarioLogado.tipo === 'Comercio' ||
+      usuarioLogado.tipo === 'Colunista' ||
+      Boolean(rascunhoInicial));
+  const [aba, setAba] = useState<'publicacao' | 'comercio'>(
+    abrirEmComercio ? 'comercio' : 'publicacao'
+  );
+
+  useEffect(() => {
+    if (!modoEdicao && planoAtivo) {
+      setAba('comercio');
+    }
+  }, [modoEdicao, planoAtivo]);
 
   // Campos da aba Publicação (pré-preenchidos quando editando uma publicação existente)
   const [pubTitulo, setPubTitulo] = useState(publicacaoEditando?.titulo || '');
@@ -1433,9 +1548,15 @@ export const TelaAnuncio: React.FC<{
     publicacaoEditando?.midiaUrl || publicacaoEditando?.videoUrl || ''
   );
 
-  // Campos da aba Anúncio de Comércio (sempre vazios, sem dados de exemplo pré-preenchidos)
-  const [comNome, setComNome] = useState('');
-  const [comWhatsapp, setComWhatsapp] = useState('');
+  // Campos da aba Anúncio de Comércio
+  const ehContaComercial =
+    Boolean(planoAtivo) ||
+    usuarioLogado.tipo === 'Comercio' ||
+    usuarioLogado.tipo === 'Colunista';
+  const [comNome, setComNome] = useState(ehContaComercial ? usuarioLogado.nome || '' : '');
+  const [comWhatsapp, setComWhatsapp] = useState(
+    ehContaComercial ? usuarioLogado.whatsapp || '' : ''
+  );
   const [comCategoria, setComCategoria] = useState('');
   const [comTitulo, setComTitulo] = useState(rascunhoInicial?.titulo || '');
   const [comPreco, setComPreco] = useState(rascunhoInicial?.precoPromocao || '');
@@ -1756,6 +1877,34 @@ export const TelaAnuncio: React.FC<{
             onSubmit={enviarAnuncioComercio}
             className="bg-white border-2 border-amber-400 rounded-3xl p-5 sm:p-6 shadow-sm space-y-4"
           >
+            {(planoAtivo === 'ouro' || planoAtivo === 'rubi') && tokenUsuario && (
+              <PlanoCriativoStudio
+                planoAtivo={planoAtivo}
+                tokenUsuario={tokenUsuario}
+                comercioNome={comNome || usuarioLogado.nome}
+                categoria={comCategoria || 'Comércios'}
+                tituloAtual={comTitulo}
+                precoAtual={comPreco}
+                descricaoAtual={comDescricao}
+                catalogoInicial={catalogoInicial}
+                onAplicarMidia={(tipo, dataUrl) => {
+                  setComMidiaTipo(tipo);
+                  setComMidiaUrl(dataUrl);
+                }}
+                onAplicarTextoSeVazio={(sugestao) => {
+                  setComTitulo((atual) => atual.trim() || sugestao.titulo);
+                  setComPreco((atual) => atual.trim() || sugestao.preco);
+                  setComDescricao((atual) => atual.trim() || sugestao.descricao);
+                }}
+                onInserirTextoCatalogo={(textoCatalogo) => {
+                  setComDescricao((atual) =>
+                    atual.trim() ? `${atual.trim()}\n\n${textoCatalogo}` : textoCatalogo
+                  );
+                }}
+                onCatalogoSalvo={onCatalogoSalvo}
+              />
+            )}
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div>
                 <label className="block text-base font-extrabold text-slate-900 mb-1.5">

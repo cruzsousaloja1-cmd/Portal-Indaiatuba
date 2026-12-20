@@ -65,12 +65,14 @@ import { DADOS_INICIAIS } from './data/seedData';
 import {
   formatarMoedaBRL,
   type AtualizacaoTempoRealIA,
+  type CatalogoItem,
   type CategoriaComercio,
   type CategoriaTempoRealIA,
   type Comercio,
   type ContaUsuarioSaldo,
   type EstatisticasVisitas,
   type EventoTempoReal,
+  type MeuPlanoStatus,
   type MonetizadorPerfil,
   type PortalData,
   type SecaoAtiva,
@@ -333,6 +335,7 @@ export default function App() {
   } | null>(null);
   const [monetizador, setMonetizador] = useState<MonetizadorPerfil | null>(null);
   const [comercioLogado, setComercioLogado] = useState<ContaUsuarioSaldo | null>(null);
+  const [meuPlano, setMeuPlano] = useState<MeuPlanoStatus | null>(null);
   const [topGanhadores, setTopGanhadores] = useState<TopGanhadorItem[]>([]);
   const [tokenUsuario, setTokenUsuario] = useState<string>('');
   const [tokenAdm, setTokenAdm] = useState<string>('');
@@ -508,6 +511,28 @@ export default function App() {
       ativo = false;
     };
   }, [contaAtiva?.id, tokenUsuario]);
+
+  const carregarMeuPlano = useCallback(async () => {
+    if (!tokenUsuario) {
+      setMeuPlano(null);
+      return;
+    }
+    try {
+      const resp = await fetch('/api/planos/meu', {
+        credentials: 'include',
+        headers: { Authorization: `Bearer ${tokenUsuario}` },
+      });
+      if (!resp.ok) return;
+      const payload = (await resp.json()) as MeuPlanoStatus;
+      setMeuPlano(payload);
+    } catch {
+      // ignora falha momentânea
+    }
+  }, [tokenUsuario]);
+
+  useEffect(() => {
+    void carregarMeuPlano();
+  }, [carregarMeuPlano, contaAtiva?.id]);
 
   useEffect(() => {
     let ativo = true;
@@ -1386,6 +1411,9 @@ export default function App() {
     if (secao === 'meu_saldo' || secao === 'monetizar' || secao === 'cadastro') {
       void atualizarMonetizadorEmMemoria();
     }
+    if (secao === 'cadastro' || secao === 'monetizar' || secao === 'planos' || secao === 'anuncio') {
+      void carregarMeuPlano();
+    }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -1486,6 +1514,7 @@ export default function App() {
     setTokenUsuario('');
     setMonetizador(null);
     setComercioLogado(null);
+    setMeuPlano(null);
     setMensagemSucessoConta('');
     try {
       localStorage.removeItem(CHAVE_MONETIZADOR);
@@ -1986,11 +2015,19 @@ export default function App() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => abrirSecao('cadastro_escolha')}
+                    onClick={() =>
+                      abrirSecao(
+                        usuarioLogado
+                          ? monetizador
+                            ? 'monetizar'
+                            : 'cadastro'
+                          : 'cadastro_escolha'
+                      )
+                    }
                     className="w-full px-4 py-3 text-left text-base font-black text-white bg-gradient-to-r from-emerald-700 via-emerald-600 to-emerald-700 hover:from-emerald-800 hover:to-emerald-800 border-b border-emerald-800 flex items-center gap-3 cursor-pointer shadow-xs"
                   >
                     <User className="w-5 h-5 text-white shrink-0" />
-                    <span>Cadastro</span>
+                    <span>{usuarioLogado ? 'Minha Conta' : 'Cadastro'}</span>
                   </button>
                   <button
                     type="button"
@@ -2110,7 +2147,7 @@ export default function App() {
                   setCategoriaFaixaAtiva('noticias');
                 }}
                 onVerTodas={() => abrirSecao('acontecendo_agora')}
-                onPublicar={() => abrirSecao('cadastro_escolha')}
+                onPublicar={() => abrirSecao(usuarioLogado ? 'anuncio' : 'cadastro_escolha')}
               />
 
               {/* Empresas em Destaque (carrossel horizontal contínuo suave) */}
@@ -2227,10 +2264,10 @@ export default function App() {
                         ) : (
                           <button
                             type="button"
-                            onClick={() => abrirSecao('cadastro_escolha')}
+                            onClick={() => abrirSecao(usuarioLogado ? 'anuncio' : 'cadastro_escolha')}
                             className="min-h-[44px] px-5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-black cursor-pointer"
                           >
-                            Cadastre-se e publique
+                            {usuarioLogado ? 'Publicar agora' : 'Cadastre-se e publique'}
                           </button>
                         )}
                       </div>
@@ -2501,7 +2538,14 @@ export default function App() {
         {secaoAtiva === 'planos' && (
           <SecaoPlanos
             planosConfig={dados.planosConfig}
+            tokenUsuario={tokenUsuario}
+            contaAtiva={contaAtiva}
+            meuPlano={meuPlano}
+            representanteCodigo={codigoRepUrl}
             onVoltar={() => abrirSecao('inicio')}
+            onPedidoCriado={() => {
+              void carregarMeuPlano();
+            }}
             onIrCriarAnuncio={(rascunho) => {
               setRascunhoAnuncioIA(rascunho || null);
               abrirSecao('anuncio');
@@ -2538,6 +2582,9 @@ export default function App() {
             onEditarPublicacao={iniciarEdicaoPublicacao}
             onExcluirPublicacao={excluirPublicacao}
             onIrPostar={() => abrirSecao('anuncio')}
+            meuPlano={meuPlano}
+            onIrCriarAnuncio={() => abrirSecao('anuncio')}
+            onAbrirPlanos={() => abrirSecao('planos')}
           />
         )}
 
@@ -2554,7 +2601,10 @@ export default function App() {
             tokenAdm={tokenAdm}
             onTokenChange={setTokenAdm}
             onVoltar={() => abrirSecao('inicio')}
-            onPortalAtualizado={carregarDadosPortal}
+            onPortalAtualizado={() => {
+              void carregarDadosPortal();
+              void carregarMeuPlano();
+            }}
           />
         )}
 
@@ -2566,6 +2616,12 @@ export default function App() {
               comercios={dados.comercios}
               publicacaoEditando={publicacaoEditando}
               rascunhoInicial={rascunhoAnuncioIA}
+              planoAtivo={meuPlano?.planoAtivo || null}
+              catalogoInicial={meuPlano?.catalogo || []}
+              tokenUsuario={tokenUsuario}
+              onCatalogoSalvo={(itens: CatalogoItem[]) => {
+                setMeuPlano((prev) => (prev ? { ...prev, catalogo: itens } : prev));
+              }}
               onVoltar={() => {
                 setPublicacaoEditando(null);
                 setRascunhoAnuncioIA(null);

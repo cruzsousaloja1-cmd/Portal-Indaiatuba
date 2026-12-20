@@ -514,7 +514,20 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
     { id: 'usuarios', rotulo: 'Todos os Usuários' },
     { id: 'pagamentos', rotulo: 'Saldo e Pagamentos' },
     { id: 'indicacoes', rotulo: 'Indicações' },
-    { id: 'planos', rotulo: 'Planos Ouro e Rubi' },
+    {
+      id: 'planos',
+      rotulo: `Planos Ouro e Rubi${
+        (resumo?.pedidosPlanos || []).filter(
+          (p) => p.status === 'aguardando_pagamento' || p.status === 'pendente'
+        ).length > 0
+          ? ` (${
+              (resumo?.pedidosPlanos || []).filter(
+                (p) => p.status === 'aguardando_pagamento' || p.status === 'pendente'
+              ).length
+            })`
+          : ''
+      }`,
+    },
     { id: 'cupom_sorteio', rotulo: 'Cupom do Dia e Sorteios' },
     {
       id: 'comentarios_bloqueados',
@@ -1399,54 +1412,93 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                     </p>
                   ) : (
                     <div className="divide-y divide-slate-200">
-                      {resumo.pedidosPlanos.map((ped) => (
-                        <div
-                          key={ped.id}
-                          className="py-3 flex flex-wrap items-center justify-between gap-3"
-                        >
-                          <div className="space-y-0.5 text-sm">
-                            <p className="font-extrabold text-slate-950">
-                              {ped.nomeComercio} · {ped.plano}
-                            </p>
-                            <p className="text-slate-700">
-                              {ped.formaPagamento === 'pix' ? 'Pix' : 'Cartão'} · {ped.valor} ·
-                              WhatsApp: {ped.whatsapp}
-                            </p>
-                            <p className="font-bold text-slate-800">
-                              Status: {ped.status === 'pago' ? 'Pago' : ped.status === 'cancelado' ? 'Cancelado' : 'Pendente'}
-                            </p>
-                          </div>
+                      {resumo.pedidosPlanos.map((ped) => {
+                        const ehAtivo = ped.status === 'ativo' || ped.status === 'pago';
+                        const ehRecusado = ped.status === 'recusado' || ped.status === 'cancelado';
+                        const dataFormatada = ped.criadoEm
+                          ? new Date(ped.criadoEm).toLocaleString('pt-BR', {
+                              day: '2-digit',
+                              month: '2-digit',
+                              year: 'numeric',
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })
+                          : '-';
+                        return (
+                          <div
+                            key={ped.id}
+                            className="py-3.5 flex flex-wrap items-center justify-between gap-3"
+                          >
+                            <div className="space-y-1 text-sm">
+                              <p className="font-extrabold text-slate-950">
+                                {ped.nomeComercio} · {ped.plano}
+                              </p>
+                              <p className="text-slate-700">
+                                {ped.formaPagamento === 'pix' ? 'Pix' : 'Cartão'} · {ped.valor} ·
+                                WhatsApp: {ped.whatsapp}
+                              </p>
+                              <p className="text-xs text-slate-500 font-medium">
+                                Data do pedido: {dataFormatada}
+                              </p>
+                              <p className="font-bold text-slate-800">
+                                Status:{' '}
+                                <span
+                                  className={
+                                    ehAtivo
+                                      ? 'text-emerald-700'
+                                      : ehRecusado
+                                        ? 'text-red-700'
+                                        : 'text-amber-700'
+                                  }
+                                >
+                                  {ehAtivo
+                                    ? 'Ativo'
+                                    : ehRecusado
+                                      ? 'Recusado'
+                                      : 'Aguardando pagamento'}
+                                </span>
+                              </p>
+                            </div>
 
-                          <div className="flex items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                executarPostAdm(
-                                  `/api/adm/pedidos-planos/${ped.id}/status`,
-                                  { status: 'pago' },
-                                  `Pedido de ${ped.nomeComercio} marcado como pago.`
-                                )
-                              }
-                              className="min-h-[42px] px-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-bold cursor-pointer"
-                            >
-                              Confirmar Pago
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                executarPostAdm(
-                                  `/api/adm/pedidos-planos/${ped.id}/status`,
-                                  { status: 'cancelado' },
-                                  `Pedido de ${ped.nomeComercio} cancelado.`
-                                )
-                              }
-                              className="min-h-[42px] px-3 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-900 text-sm font-bold cursor-pointer"
-                            >
-                              Cancelar
-                            </button>
+                            <div className="flex flex-wrap items-center gap-2">
+                              {!ehAtivo && (
+                                <button
+                                  type="button"
+                                  disabled={carregando || Boolean(processandoStatusKey)}
+                                  onClick={() =>
+                                    executarPostAdm(
+                                      `/api/adm/pedidos-planos/${ped.id}/status`,
+                                      { status: 'ativo' },
+                                      `Pagamento confirmado e plano ativado para ${ped.nomeComercio}!`,
+                                      true
+                                    )
+                                  }
+                                  className="min-h-[42px] px-3.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-bold cursor-pointer disabled:opacity-60"
+                                >
+                                  Confirmar Pagamento e Ativar Plano
+                                </button>
+                              )}
+                              {!ehRecusado && (
+                                <button
+                                  type="button"
+                                  disabled={carregando || Boolean(processandoStatusKey)}
+                                  onClick={() =>
+                                    executarPostAdm(
+                                      `/api/adm/pedidos-planos/${ped.id}/status`,
+                                      { status: 'recusado' },
+                                      `Pedido de ${ped.nomeComercio} recusado.`,
+                                      true
+                                    )
+                                  }
+                                  className="min-h-[42px] px-3.5 rounded-xl bg-red-50 hover:bg-red-100 border border-red-200 text-red-700 text-sm font-bold cursor-pointer disabled:opacity-60"
+                                >
+                                  Recusar
+                                </button>
+                              )}
+                            </div>
                           </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   )}
                 </div>

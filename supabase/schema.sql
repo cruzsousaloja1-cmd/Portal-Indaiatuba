@@ -689,3 +689,47 @@ grant select on table public.pedidos_criadores to authenticated;
 grant select on table public.tarefas_divulgacao to authenticated;
 grant select on table public.envios_tarefas to authenticated;
 grant select on table public.bonus_comercio to authenticated;
+
+-- 11. Pedidos de Planos Ouro e Rubi (persistência, status e catálogo)
+create table if not exists public.pedidos_planos (
+  id text primary key,
+  comercio_id text,
+  usuario_id text,
+  nome_comercio text not null,
+  whatsapp text not null,
+  plano text not null,
+  plano_tipo text check (plano_tipo in ('ouro', 'rubi')),
+  valor text not null,
+  forma_pagamento text not null check (forma_pagamento in ('pix', 'cartao')),
+  representante_codigo text,
+  status text not null default 'aguardando_pagamento' check (status in ('aguardando_pagamento', 'ativo', 'recusado', 'pendente', 'pago', 'cancelado')),
+  catalogo jsonb not null default '[]'::jsonb,
+  criado_em timestamptz not null default now(),
+  ativado_em timestamptz,
+  atualizado_em timestamptz
+);
+
+create index if not exists idx_pedidos_planos_usuario on public.pedidos_planos (usuario_id);
+create index if not exists idx_pedidos_planos_comercio on public.pedidos_planos (comercio_id);
+create index if not exists idx_pedidos_planos_status on public.pedidos_planos (status);
+create index if not exists idx_pedidos_planos_criado on public.pedidos_planos (criado_em desc);
+
+alter table public.pedidos_planos enable row level security;
+
+drop policy if exists "Usuario ve proprios pedidos planos" on public.pedidos_planos;
+create policy "Usuario ve proprios pedidos planos"
+  on public.pedidos_planos for select to authenticated
+  using (
+    (auth.jwt() ->> 'role') = 'adm'
+    or exists (
+      select 1 from public.usuarios u
+      where (u.id = pedidos_planos.usuario_id or u.id = pedidos_planos.comercio_id)
+        and u.auth_user_id = auth.uid()
+    )
+  );
+
+drop policy if exists "ADM gerencia pedidos_planos" on public.pedidos_planos;
+create policy "ADM gerencia pedidos_planos"
+  on public.pedidos_planos for all to service_role using (true) with check (true);
+
+grant select on table public.pedidos_planos to authenticated;
