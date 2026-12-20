@@ -6,6 +6,7 @@ import {
   Camera,
   CheckCircle2,
   Clock,
+  Coins,
   Crown,
   Gem,
   Handshake,
@@ -1047,7 +1048,8 @@ export const TelaCadastro: React.FC<{
   onVideoRubiPublicado,
   onVideoRubiExcluido,
 }) => {
-  const [modo, setModo] = useState<'cadastro' | 'login'>('cadastro');
+  const [tipoContaAba, setTipoContaAba] = useState<'monetizador' | 'comercio'>('comercio');
+  const [modo, setModo] = useState<'cadastro' | 'login'>('login');
   const [nome, setNome] = useState('');
   const [login, setLogin] = useState('');
   const [loginOuEmail, setLoginOuEmail] = useState('');
@@ -1422,38 +1424,75 @@ export const TelaCadastro: React.FC<{
           onSubmit={enviar}
           className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4"
         >
-          {onLogin && (
-            <div className="inline-flex rounded-xl bg-slate-100 p-1 gap-1">
-              <button
-                type="button"
-                onClick={() => {
-                  setModo('cadastro');
-                  setErro('');
-                  setLoginSucessoNome('');
-                }}
-                className={`px-3 py-1.5 rounded-lg text-xs font-extrabold cursor-pointer ${
-                  modo === 'cadastro'
-                    ? 'bg-emerald-800 text-white'
-                    : 'text-slate-700 hover:text-slate-950'
-                }`}
-              >
-                Novo Cadastro
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setModo('login');
-                  setErro('');
-                  setSucesso(false);
-                }}
-                className={`px-3 py-1.5 rounded-lg text-xs font-extrabold cursor-pointer ${
-                  modo === 'login'
-                    ? 'bg-emerald-800 text-white'
-                    : 'text-slate-700 hover:text-slate-950'
-                }`}
-              >
-                Já tenho conta
-              </button>
+          {!comercioLogado && (
+            <div className="space-y-3">
+              <div className="grid grid-cols-2 gap-2 p-1 rounded-2xl bg-slate-100 border border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTipoContaAba('comercio');
+                    setErro('');
+                  }}
+                  className={`min-h-[44px] px-3 rounded-xl text-xs sm:text-sm font-black inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                    tipoContaAba === 'comercio'
+                      ? 'bg-amber-400 text-slate-950 shadow-xs'
+                      : 'text-slate-700 hover:text-slate-950'
+                  }`}
+                >
+                  <Store className="w-4 h-4 shrink-0" />
+                  <span>Conta Comércio</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTipoContaAba('monetizador');
+                    setErro('');
+                  }}
+                  className={`min-h-[44px] px-3 rounded-xl text-xs sm:text-sm font-black inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                    tipoContaAba === 'monetizador'
+                      ? 'bg-emerald-800 text-white shadow-xs'
+                      : 'text-slate-700 hover:text-slate-950'
+                  }`}
+                >
+                  <Coins className="w-4 h-4 shrink-0" />
+                  <span>Monetizador</span>
+                </button>
+              </div>
+
+              {onLogin && (
+                <div className="inline-flex rounded-xl bg-slate-100 p-1 gap-1 w-full">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setModo('login');
+                      setErro('');
+                      setSucesso(false);
+                    }}
+                    className={`flex-1 min-h-[40px] px-3 py-1.5 rounded-lg text-xs sm:text-sm font-extrabold cursor-pointer transition-colors ${
+                      modo === 'login'
+                        ? 'bg-slate-900 text-white'
+                        : 'text-slate-700 hover:text-slate-950'
+                    }`}
+                  >
+                    Já tenho conta
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setModo('cadastro');
+                      setErro('');
+                      setLoginSucessoNome('');
+                    }}
+                    className={`flex-1 min-h-[40px] px-3 py-1.5 rounded-lg text-xs sm:text-sm font-extrabold cursor-pointer transition-colors ${
+                      modo === 'cadastro'
+                        ? 'bg-slate-900 text-white'
+                        : 'text-slate-700 hover:text-slate-950'
+                    }`}
+                  >
+                    Novo Cadastro
+                  </button>
+                </div>
+              )}
             </div>
           )}
 
