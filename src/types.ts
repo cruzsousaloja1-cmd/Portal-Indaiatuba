@@ -478,6 +478,8 @@ export interface VideoRubiGerado {
   duracaoSegundos: number;
   trilhaAudio?: TrilhaVideoRubi;
   comVoz?: boolean;
+  temAudioConfirmado?: boolean;
+  avisoVoz?: string;
   criadoEm: string;
   pedidoPlanoId?: string;
 }

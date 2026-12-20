@@ -106,6 +106,7 @@ const PLANOS: PlanoInfo[] = [
 
 interface SecaoPlanosProps {
   planosConfig?: PlanoConfigItem[];
+  comercios?: Comercio[];
   tokenUsuario?: string;
   contaAtiva?: ContaUsuarioSaldo | null;
   meuPlano?: MeuPlanoStatus | null;
@@ -139,8 +140,13 @@ interface SecaoPlanosProps {
 
 type AbaModalRubi = 'anuncio' | 'video' | 'catalogo';
 
+function normalizarDigitos(valor?: string): string {
+  return (valor || '').replace(/\D/g, '');
+}
+
 export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
   planosConfig,
+  comercios,
   tokenUsuario,
   contaAtiva,
   meuPlano,
@@ -168,10 +174,56 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
     };
   }).filter((p) => ('ativo' in p ? p.ativo !== false : true));
 
+  const comercioDaConta = React.useMemo(() => {
+    if (!Array.isArray(comercios) || comercios.length === 0) return null;
+    if (!contaAtiva && !meuPlano?.pedidoAtual) return null;
+    const uid = contaAtiva?.id || meuPlano?.pedidoAtual?.comercioId || meuPlano?.pedidoAtual?.usuarioId || '';
+    const whatsConta = normalizarDigitos(
+      contaAtiva?.whatsapp || meuPlano?.pedidoAtual?.whatsapp || ''
+    );
+    const nomeConta = (
+      contaAtiva?.nome || meuPlano?.pedidoAtual?.nomeComercio || ''
+    )
+      .trim()
+      .toLowerCase();
+
+    return (
+      comercios.find((c) => {
+        if (uid && c.id === uid) return true;
+        const whatsCom = normalizarDigitos(c.whatsapp);
+        if (whatsConta.length >= 8 && whatsCom === whatsConta) return true;
+        if (nomeConta && c.nome.trim().toLowerCase() === nomeConta) return true;
+        return false;
+      }) || null
+    );
+  }, [comercios, contaAtiva, meuPlano?.pedidoAtual]);
+
+  const catalogoServidor = React.useMemo<CatalogoItem[]>(() => {
+    if (Array.isArray(meuPlano?.catalogo) && meuPlano.catalogo.length > 0) {
+      return meuPlano.catalogo.slice(0, 20);
+    }
+    if (Array.isArray(comercioDaConta?.catalogo) && comercioDaConta.catalogo.length > 0) {
+      return comercioDaConta.catalogo.slice(0, 20);
+    }
+    return [];
+  }, [meuPlano?.catalogo, comercioDaConta?.catalogo]);
+
+  const nomeComercioLogado =
+    contaAtiva?.nome ||
+    comercioDaConta?.nome ||
+    meuPlano?.pedidoAtual?.nomeComercio ||
+    '';
+  const whatsappComercioLogado =
+    contaAtiva?.whatsapp ||
+    comercioDaConta?.whatsapp ||
+    meuPlano?.pedidoAtual?.whatsapp ||
+    '';
+  const fotoComercioLogado = contaAtiva?.foto || comercioDaConta?.foto || '';
+
   const [modalIAPlano, setModalIAPlano] = useState<PlanoInfo | null>(null);
   const [abaModalRubi, setAbaModalRubi] = useState<AbaModalRubi>('anuncio');
-  const [iaComercio, setIaComercio] = useState('');
-  const [iaWhatsapp, setIaWhatsapp] = useState('');
+  const [iaComercio, setIaComercio] = useState(() => nomeComercioLogado);
+  const [iaWhatsapp, setIaWhatsapp] = useState(() => whatsappComercioLogado);
   const [iaCategoria, setIaCategoria] = useState<string>(CATEGORIAS_COMERCIO[0]);
   const [iaPrecoPromocao, setIaPrecoPromocao] = useState('');
   const [iaOferta, setIaOferta] = useState('');
@@ -186,12 +238,12 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
   const [iaPublicadoSucesso, setIaPublicadoSucesso] = useState(false);
 
   // Estados exclusivos Plano Rubi: Criar Vídeo (10s vertical animado com áudio)
-  const [vidComercio, setVidComercio] = useState('');
-  const [vidLogoFoto, setVidLogoFoto] = useState('');
+  const [vidComercio, setVidComercio] = useState(() => nomeComercioLogado);
+  const [vidLogoFoto, setVidLogoFoto] = useState(() => fotoComercioLogado);
   const [vidTitulo, setVidTitulo] = useState('');
   const [vidPreco, setVidPreco] = useState('');
   const [vidTexto, setVidTexto] = useState('');
-  const [vidWhatsapp, setVidWhatsapp] = useState('');
+  const [vidWhatsapp, setVidWhatsapp] = useState(() => whatsappComercioLogado);
   const [vidTrilhaAudio, setVidTrilhaAudio] = useState<TrilhaVideoRubi>('animada');
   const [vidLerVoz, setVidLerVoz] = useState(false);
   const [vidPreviewMudo, setVidPreviewMudo] = useState(false);
@@ -200,16 +252,15 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
   const [vidProgresso, setVidProgresso] = useState(0);
   const [vidErro, setVidErro] = useState('');
   const [vidResultado, setVidResultado] = useState<VideoRubiGerado | null>(
-    () => meuPlano?.videoGerado || null
+    () => meuPlano?.videoGerado || comercioDaConta?.videoRubi || null
   );
   const [vidSalvoMsg, setVidSalvoMsg] = useState('');
 
   // Estados exclusivos Plano Rubi: Criar Catálogo (até 20 produtos)
-  const [catComercio, setCatComercio] = useState('');
-  const [catWhatsapp, setCatWhatsapp] = useState('');
-  const [catItens, setCatItens] = useState<CatalogoItem[]>(
-    () => (Array.isArray(meuPlano?.catalogo) ? meuPlano.catalogo.slice(0, 20) : [])
-  );
+  const [catComercio, setCatComercio] = useState(() => nomeComercioLogado);
+  const [catWhatsapp, setCatWhatsapp] = useState(() => whatsappComercioLogado);
+  const [catItens, setCatItens] = useState<CatalogoItem[]>(() => catalogoServidor);
+  const [catEditadoLocalmente, setCatEditadoLocalmente] = useState(false);
   const [catProdNome, setCatProdNome] = useState('');
   const [catProdPreco, setCatProdPreco] = useState('');
   const [catProdDesc, setCatProdDesc] = useState('');
@@ -220,24 +271,60 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
   const [catComercioIdSalvo, setCatComercioIdSalvo] = useState('');
   const [catBaixandoImg, setCatBaixandoImg] = useState(false);
 
+  const totalCatalogo = catEditadoLocalmente
+    ? catItens.length
+    : catItens.length > 0
+      ? catItens.length
+      : catalogoServidor.length;
+
   useEffect(() => {
-    if (Array.isArray(meuPlano?.catalogo) && meuPlano.catalogo.length > 0 && catItens.length === 0) {
-      setCatItens(meuPlano.catalogo.slice(0, 20));
+    setCatEditadoLocalmente(false);
+  }, [contaAtiva?.id]);
+
+  useEffect(() => {
+    if (!catEditadoLocalmente && catalogoServidor.length > 0) {
+      setCatItens(catalogoServidor);
     }
-    if (meuPlano?.videoGerado && !vidResultado) {
-      setVidResultado(meuPlano.videoGerado);
+    const vidFallback = meuPlano?.videoGerado || comercioDaConta?.videoRubi || null;
+    if (vidFallback && !vidResultado) {
+      setVidResultado(vidFallback);
     }
-    if (meuPlano?.pedidoAtual?.comercioId || meuPlano?.pedidoAtual?.id) {
+    if (meuPlano?.pedidoAtual?.comercioId || meuPlano?.pedidoAtual?.id || comercioDaConta?.id) {
       setCatComercioIdSalvo(
         (atual) =>
           atual ||
-          meuPlano.pedidoAtual?.comercioId ||
-          meuPlano.pedidoAtual?.usuarioId ||
-          meuPlano.pedidoAtual?.id ||
+          meuPlano?.pedidoAtual?.comercioId ||
+          meuPlano?.pedidoAtual?.usuarioId ||
+          comercioDaConta?.id ||
+          meuPlano?.pedidoAtual?.id ||
           ''
       );
     }
-  }, [meuPlano, catItens.length, vidResultado]);
+  }, [
+    catalogoServidor,
+    catEditadoLocalmente,
+    meuPlano?.videoGerado,
+    meuPlano?.pedidoAtual,
+    comercioDaConta?.videoRubi,
+    comercioDaConta?.id,
+    vidResultado,
+  ]);
+
+  useEffect(() => {
+    if (nomeComercioLogado) {
+      setIaComercio((atual) => atual || nomeComercioLogado);
+      setVidComercio((atual) => atual || nomeComercioLogado);
+      setCatComercio((atual) => atual || nomeComercioLogado);
+    }
+    if (whatsappComercioLogado) {
+      setIaWhatsapp((atual) => atual || whatsappComercioLogado);
+      setVidWhatsapp((atual) => atual || whatsappComercioLogado);
+      setCatWhatsapp((atual) => atual || whatsappComercioLogado);
+    }
+    if (fotoComercioLogado) {
+      setVidLogoFoto((atual) => atual || fotoComercioLogado);
+    }
+  }, [nomeComercioLogado, whatsappComercioLogado, fotoComercioLogado]);
 
   const [pagamentoAberto, setPagamentoAberto] = useState<{
     plano: PlanoInfo;
@@ -251,10 +338,8 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
   const [pixCopiado, setPixCopiado] = useState(false);
 
   const abrirModalIAComPlano = (plano: PlanoInfo, abaInicial: AbaModalRubi = 'anuncio') => {
-    const nomeInicial =
-      meuPlano?.pedidoAtual?.nomeComercio || contaAtiva?.nome || '';
-    const whatsInicial =
-      meuPlano?.pedidoAtual?.whatsapp || contaAtiva?.whatsapp || '';
+    const nomeInicial = nomeComercioLogado;
+    const whatsInicial = whatsappComercioLogado;
 
     setModalIAPlano(plano);
     setAbaModalRubi(plano.id === 'rubi' ? abaInicial : 'anuncio');
@@ -271,7 +356,7 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
     if (plano.id === 'rubi') {
       setVidComercio((atual) => atual || nomeInicial);
       setVidWhatsapp((atual) => atual || whatsInicial);
-      setVidLogoFoto((atual) => atual || contaAtiva?.foto || '');
+      setVidLogoFoto((atual) => atual || fotoComercioLogado);
       setVidErro('');
       setVidSalvoMsg('');
 
@@ -279,6 +364,9 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
       setCatWhatsapp((atual) => atual || whatsInicial);
       setCatErro('');
       setCatSucessoMsg('');
+      if (!catEditadoLocalmente && catalogoServidor.length > 0 && catItens.length === 0) {
+        setCatItens(catalogoServidor);
+      }
     }
   };
 
@@ -595,6 +683,7 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
     setVidProgresso(5);
     setVidErro('');
     setVidSalvoMsg('');
+    setVidResultado(null);
     setVidPreviewMudo(false);
 
     try {
@@ -819,6 +908,7 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
       foto: catProdFoto || undefined,
     };
     const proximaLista = [...catItens, novoProduto].slice(0, 20);
+    setCatEditadoLocalmente(true);
     setCatItens(proximaLista);
     setCatProdNome('');
     setCatProdPreco('');
@@ -832,6 +922,7 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
 
   const removerProdutoDoCatalogo = async (id: string) => {
     const proxima = catItens.filter((it) => it.id !== id);
+    setCatEditadoLocalmente(true);
     setCatItens(proxima);
     await persistirCatalogoRubiNoSupabase(
       proxima,
@@ -1013,7 +1104,7 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                   className="min-h-[44px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-black inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <BookOpen className="w-4 h-4 shrink-0" />
-                  <span>Criar Catálogo</span>
+                  <span>Criar Catálogo ({totalCatalogo})</span>
                 </button>
               </div>
             ) : (
@@ -1193,7 +1284,7 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                         className="min-h-[48px] px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-black inline-flex items-center justify-center gap-1.5 shadow-sm cursor-pointer transition-colors"
                       >
                         <BookOpen className="w-4 h-4 shrink-0" />
-                        <span>Criar Catálogo</span>
+                        <span>Criar Catálogo ({totalCatalogo})</span>
                       </button>
                     </div>
                   ) : (
@@ -1312,7 +1403,7 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                   }`}
                 >
                   <BookOpen className="w-4 h-4 shrink-0" />
-                  <span>Criar Catálogo ({catItens.length})</span>
+                  <span>Criar Catálogo ({totalCatalogo})</span>
                 </button>
               </div>
             )}
@@ -1621,7 +1712,7 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                     Gera um vídeo vertical animado de 10 segundos (formato Status do WhatsApp): sua logo aparece, o título entra animado, preço em destaque e final com Chame no WhatsApp.
                   </div>
 
-                  <form onSubmit={gerarESalvarVideoRubi} className="space-y-3">
+                  <form id="form-video-rubi" onSubmit={gerarESalvarVideoRubi} className="space-y-3">
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
                         <label className="block text-sm font-bold text-slate-800 mb-1">
@@ -1812,9 +1903,22 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                   </form>
 
                   {vidErro && (
-                    <div className="rounded-2xl bg-red-50 border-2 border-red-300 p-3.5 flex items-start gap-2 text-red-900">
-                      <AlertCircle className="w-5 h-5 text-red-700 shrink-0 mt-0.5" />
-                      <p className="text-sm font-bold leading-snug">{vidErro}</p>
+                    <div className="rounded-2xl bg-red-50 border-2 border-red-300 p-3.5 space-y-2 text-red-900">
+                      <div className="flex items-start gap-2">
+                        <AlertCircle className="w-5 h-5 text-red-700 shrink-0 mt-0.5" />
+                        <p className="text-sm font-bold leading-snug">{vidErro}</p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={vidGerando}
+                        onClick={() => {
+                          const form = document.getElementById('form-video-rubi') as HTMLFormElement | null;
+                          form?.requestSubmit();
+                        }}
+                        className="min-h-[38px] px-3.5 rounded-xl bg-red-700 hover:bg-red-800 text-white text-xs font-black cursor-pointer"
+                      >
+                        Tentar gerar novamente
+                      </button>
                     </div>
                   )}
 
@@ -1841,6 +1945,13 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                           </span>
                         </div>
                       </div>
+
+                      {vidResultado.avisoVoz && (
+                        <div className="rounded-xl bg-amber-50 border-2 border-amber-400 p-3 flex items-start gap-2 text-amber-950">
+                          <AlertCircle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                          <p className="text-xs font-bold leading-snug">{vidResultado.avisoVoz}</p>
+                        </div>
+                      )}
 
                       {vidSalvoMsg && (
                         <p className="text-xs font-bold text-emerald-900 bg-emerald-100 border border-emerald-300 rounded-lg px-3 py-1.5">

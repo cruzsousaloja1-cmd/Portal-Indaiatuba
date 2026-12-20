@@ -4538,7 +4538,7 @@ async function startServer() {
       }
       let whatsappUsuario = '';
       let nomeUsuario = '';
-      const comLocal = dbCache.comercios.find((c) => c.id === sessao.usuarioId);
+      let comLocal = dbCache.comercios.find((c) => c.id === sessao.usuarioId);
       const monLocal = obterListaMonetizadores().find((m) => m.id === sessao.usuarioId);
       whatsappUsuario = comLocal?.whatsapp || monLocal?.whatsapp || '';
       nomeUsuario = comLocal?.nome || monLocal?.nome || '';
@@ -4547,11 +4547,30 @@ async function startServer() {
         whatsappUsuario = whatsappUsuario || uSupa?.whatsapp || '';
         nomeUsuario = nomeUsuario || uSupa?.nome || '';
       }
+      if (!comLocal) {
+        const dig = normalizarDigitsWhatsapp(whatsappUsuario);
+        const nomeL = nomeUsuario.trim().toLowerCase();
+        comLocal = dbCache.comercios.find(
+          (c) =>
+            (dig.length >= 8 && normalizarDigitsWhatsapp(c.whatsapp) === dig) ||
+            (nomeL && c.nome.trim().toLowerCase() === nomeL)
+        );
+      }
       const status = await obterMeuPlanoUsuario({
         usuarioId: sessao.usuarioId,
         whatsapp: whatsappUsuario,
         nomeComercio: nomeUsuario,
       });
+      if (
+        (!Array.isArray(status.catalogo) || status.catalogo.length === 0) &&
+        Array.isArray(comLocal?.catalogo) &&
+        comLocal.catalogo.length > 0
+      ) {
+        status.catalogo = comLocal.catalogo.slice(0, 20);
+      }
+      if (!status.videoGerado && comLocal?.videoRubi?.videoUrl) {
+        status.videoGerado = comLocal.videoRubi;
+      }
       return res.json(status);
     } catch (err) {
       return res.status(500).json({
@@ -4735,6 +4754,12 @@ async function startServer() {
       if (supabaseAtivo()) {
         const resSupa = await atualizarPedidoPlanoSupabase(pedidoAlvo.id, {
           catalogo: catalogoLimpo,
+          ...(sessao?.usuarioId && !pedidoAlvo.usuarioId
+            ? { usuario_id: sessao.usuarioId }
+            : {}),
+          ...(comercioIdPublico && !pedidoAlvo.comercioId
+            ? { comercio_id: comercioIdPublico }
+            : {}),
           ...(nomeBase ? { nome_comercio: nomeBase } : {}),
           ...(whatsBase ? { whatsapp: whatsBase } : {}),
           atualizado_em: agoraIso,
@@ -4751,6 +4776,8 @@ async function startServer() {
       const localPed = reg.pedidosPlanos.find((p) => p.id === pedidoAlvo.id);
       if (localPed) {
         localPed.catalogo = catalogoLimpo;
+        if (sessao?.usuarioId && !localPed.usuarioId) localPed.usuarioId = sessao.usuarioId;
+        if (comercioIdPublico && !localPed.comercioId) localPed.comercioId = comercioIdPublico;
         if (nomeBase) localPed.nomeComercio = nomeBase;
         if (whatsBase) localPed.whatsapp = whatsBase;
         localPed.atualizadoEm = agoraIso;
@@ -4759,10 +4786,17 @@ async function startServer() {
       const comerciosAtualizados = await listarComerciosAprovadosSupabase();
       if (comerciosAtualizados.length > 0) {
         dbCache.comercios = comerciosAtualizados;
-      } else {
-        const comLocal = dbCache.comercios.find((c) => c.id === comercioIdPublico);
-        if (comLocal) comLocal.catalogo = catalogoLimpo;
       }
+      const digAlvo = normalizarDigitsWhatsapp(whatsBase);
+      const nomeAlvoLower = nomeBase.trim().toLowerCase();
+      const comLocal = dbCache.comercios.find(
+        (c) =>
+          c.id === comercioIdPublico ||
+          (sessao?.usuarioId && c.id === sessao.usuarioId) ||
+          (digAlvo.length >= 8 && normalizarDigitsWhatsapp(c.whatsapp) === digAlvo) ||
+          (nomeAlvoLower && c.nome.trim().toLowerCase() === nomeAlvoLower)
+      );
+      if (comLocal) comLocal.catalogo = catalogoLimpo;
       saveDb(dbCache);
 
       return res.json({

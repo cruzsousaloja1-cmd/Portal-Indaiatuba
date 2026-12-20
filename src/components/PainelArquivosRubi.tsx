@@ -203,6 +203,11 @@ export const PainelArquivosRubi: React.FC<PainelArquivosRubiProps> = ({
                   }`
                 : ''}
             </p>
+            {videoGerado.avisoVoz && (
+              <p className="text-[11px] font-bold text-amber-900 bg-amber-100 border border-amber-300 rounded-lg px-2.5 py-1.5 leading-snug">
+                {videoGerado.avisoVoz}
+              </p>
+            )}
 
             <div className="grid grid-cols-2 gap-2">
               <button

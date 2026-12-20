@@ -2798,6 +2798,7 @@ export default function App() {
         {secaoAtiva === 'planos' && (
           <SecaoPlanos
             planosConfig={dados.planosConfig}
+            comercios={dados.comercios}
             tokenUsuario={tokenUsuario}
             contaAtiva={contaAtiva}
             meuPlano={meuPlano}

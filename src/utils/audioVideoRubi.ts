@@ -525,6 +525,20 @@ function agendarEfeitosSonorosRubi(
   });
 }
 
+export async function retomarAudioContextRubi(ctx: AudioContext | null): Promise<boolean> {
+  if (!ctx) return false;
+  if (ctx.state === 'running') return true;
+  try {
+    await Promise.race([
+      ctx.resume(),
+      new Promise<void>((resolve) => window.setTimeout(resolve, 600)),
+    ]);
+  } catch {
+    // segue
+  }
+  return (ctx.state as AudioContextState) === 'running';
+}
+
 export function montarAudioParaVideoRubi(params: {
   ctx: AudioContext;
   trilha: TrilhaVideoRubi;
@@ -552,6 +566,16 @@ export function montarAudioParaVideoRubi(params: {
   compressor.connect(masterGain);
   masterGain.connect(dest);
 
+  // Portadora contínua imperceptível (-92 dB) garante que o MediaRecorder receba quadros PCM
+  // desde o milissegundo 0 sem descartar a faixa de áudio durante pausas entre notas.
+  const carrierOsc = ctx.createOscillator();
+  const carrierGain = ctx.createGain();
+  carrierOsc.type = 'sine';
+  carrierOsc.frequency.setValueAtTime(40, ctx.currentTime);
+  carrierGain.gain.setValueAtTime(0.00008, ctx.currentTime);
+  carrierOsc.connect(carrierGain);
+  carrierGain.connect(dest);
+
   // Conexão silenciosa ao destination garante clock contínuo no Chrome/Safari sem vazar áudio na gravação
   const monitorSilencioso = ctx.createGain();
   monitorSilencioso.gain.setValueAtTime(0, ctx.currentTime);
@@ -566,10 +590,11 @@ export function montarAudioParaVideoRubi(params: {
   sfxGain.connect(compressor);
 
   const voiceGain = ctx.createGain();
-  voiceGain.gain.setValueAtTime(1.15, ctx.currentTime);
+  voiceGain.gain.setValueAtTime(1.18, ctx.currentTime);
   voiceGain.connect(compressor);
 
   let vozSource: AudioBufferSourceNode | null = null;
+  let carrierIniciado = false;
 
   const iniciar = () => {
     if (ctx.state === 'suspended') {
@@ -577,14 +602,23 @@ export function montarAudioParaVideoRubi(params: {
         // segue
       });
     }
-    const base = ctx.currentTime + 0.04;
+    if (!carrierIniciado) {
+      try {
+        carrierOsc.start(ctx.currentTime);
+        carrierOsc.stop(ctx.currentTime + duracaoSegundos + 0.5);
+        carrierIniciado = true;
+      } catch {
+        // ignora se já iniciado
+      }
+    }
+    const base = ctx.currentTime + 0.02;
     const ruidoBuf = criarBufferRuido(ctx, 0.35);
 
     const nivelBaseMusica = trilha === 'calma' ? 0.42 : 0.36;
-    const nivelMusicaAbaixoVoz = 0.12;
+    const nivelMusicaAbaixoVoz = 0.11;
 
     musicGain.gain.setValueAtTime(0.001, base);
-    musicGain.gain.linearRampToValueAtTime(nivelBaseMusica, base + 0.25);
+    musicGain.gain.linearRampToValueAtTime(nivelBaseMusica, base + 0.22);
 
     if (vozBuffer) {
       const inicioVoz = base + 0.55;
