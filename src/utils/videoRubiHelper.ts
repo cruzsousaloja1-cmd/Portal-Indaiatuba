@@ -1255,6 +1255,7 @@ export async function gerarVideoVerticalRubi(params: {
       headers: headersMux,
       signal: controllerMux.signal,
       body: JSON.stringify({
+        comercioNome,
         ...(framesBase64
           ? { framesBase64, framerate: FRAMERATE_QUADROS }
           : { videoDataUrl: videoBrutoDataUrl }),
@@ -1277,6 +1278,9 @@ export async function gerarVideoVerticalRubi(params: {
       duracaoSegundos?: number;
       imagemConfirmada?: boolean;
       temAudioConfirmado?: boolean;
+      downloadUrl?: string;
+      streamUrl?: string;
+      nomeArquivoDownload?: string;
     };
 
     if (!respMux.ok || !payloadMux.videoUrl || !payloadMux.imagemConfirmada) {
@@ -1323,6 +1327,11 @@ export async function gerarVideoVerticalRubi(params: {
       comVoz: Boolean(vozBuffer),
       imagemConfirmada: true,
       temAudioConfirmado: querAudio,
+      ...(payloadMux.downloadUrl ? { downloadUrl: payloadMux.downloadUrl } : {}),
+      ...(payloadMux.streamUrl ? { streamUrl: payloadMux.streamUrl } : {}),
+      ...(payloadMux.nomeArquivoDownload
+        ? { nomeArquivoDownload: payloadMux.nomeArquivoDownload }
+        : {}),
       ...(avisoVoz ? { avisoVoz } : {}),
       criadoEm: new Date().toISOString(),
     };
@@ -1377,45 +1386,344 @@ export async function gerarVideoVerticalRubi(params: {
   }
 }
 
-export function baixarVideoRubi(video: VideoRubiGerado) {
-  const slug =
-    video.comercioNome
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-|-$/g, '') || 'comercio-rubi';
-  const ext = video.extensao || (video.mimeType?.includes('mp4') ? 'mp4' : 'webm');
-
-  if (video.videoUrl.startsWith('data:') && typeof URL !== 'undefined') {
-    const blob = dataUrlParaBlob(video.videoUrl, video.mimeType || 'video/mp4');
-    const blobUrl = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = blobUrl;
-    link.download = `${slug}-video-rubi-10s.${ext}`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    window.setTimeout(() => URL.revokeObjectURL(blobUrl), 12_000);
-    return;
-  }
-
-  const link = document.createElement('a');
-  link.href = video.videoUrl;
-  link.download = `${slug}-video-rubi-10s.${ext}`;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
+export function montarNomeArquivoVideoRubi(video: {
+  comercioNome?: string;
+  extensao?: 'mp4' | 'webm';
+  mimeType?: string;
+  nomeArquivoDownload?: string;
+}): string {
+  const ext =
+    video.extensao || (video.mimeType?.toLowerCase().includes('webm') ? 'webm' : 'mp4');
+  const slug = (video.comercioNome || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40);
+  return `${slug || 'comercio'}-video-rubi.${ext}`;
 }
 
 export function videoDataUrlParaFile(video: VideoRubiGerado): File | null {
   try {
-    const blob = dataUrlParaBlob(video.videoUrl, video.mimeType || 'video/mp4');
-    const ext = blob.type.includes('mp4') ? 'mp4' : 'webm';
-    return new File([blob], `video-rubi-${Date.now()}.${ext}`, {
-      type: blob.type || 'video/mp4',
+    const ext =
+      video.extensao || (video.mimeType?.toLowerCase().includes('webm') ? 'webm' : 'mp4');
+    const mimeLimpo = ext === 'webm' ? 'video/webm' : 'video/mp4';
+    const blob = dataUrlParaBlob(video.videoUrl, mimeLimpo);
+    const blobLimpo = new Blob([blob], { type: mimeLimpo });
+    const nomeArquivo = montarNomeArquivoVideoRubi(video);
+    return new File([blobLimpo], nomeArquivo, {
+      type: mimeLimpo,
     });
   } catch {
     return null;
   }
+}
+
+export async function prepararLinksDownloadVideoRubi(
+  video: VideoRubiGerado,
+  tokenUsuario?: string
+): Promise<{
+  nomeArquivo: string;
+  downloadUrl?: string;
+  streamUrl?: string;
+}> {
+  const nomeArquivo = montarNomeArquivoVideoRubi(video);
+  if (video.downloadUrl && video.streamUrl) {
+    return {
+      nomeArquivo,
+      downloadUrl: video.downloadUrl,
+      streamUrl: video.streamUrl,
+    };
+  }
+  if (!video.videoUrl?.startsWith('data:video/')) {
+    return {
+      nomeArquivo,
+      downloadUrl: video.videoUrl || undefined,
+      streamUrl: video.videoUrl || undefined,
+    };
+  }
+
+  try {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 15_000);
+    try {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+      };
+      if (tokenUsuario) {
+        headers.Authorization = `Bearer ${tokenUsuario}`;
+      }
+      const resp = await fetch('/api/planos/preparar-download-video-rubi', {
+        method: 'POST',
+        credentials: 'include',
+        signal: controller.signal,
+        headers,
+        body: JSON.stringify({
+          videoUrl: video.videoUrl,
+          comercioNome: video.comercioNome,
+          extensao: video.extensao || 'mp4',
+        }),
+      });
+      const payload = (await resp.json().catch(() => ({}))) as {
+        ok?: boolean;
+        nomeArquivo?: string;
+        downloadUrl?: string;
+        streamUrl?: string;
+      };
+      if (resp.ok && payload.downloadUrl) {
+        return {
+          nomeArquivo: payload.nomeArquivo || nomeArquivo,
+          downloadUrl: payload.downloadUrl,
+          streamUrl: payload.streamUrl || payload.downloadUrl,
+        };
+      }
+    } finally {
+      window.clearTimeout(timer);
+    }
+  } catch {
+    // segue com fallback Blob local
+  }
+  return { nomeArquivo };
+}
+
+export interface ResultadoDownloadVideoRubi {
+  ok: boolean;
+  nomeArquivo: string;
+  metodo: 'http' | 'blob' | 'share' | 'nova_aba';
+  downloadUrl?: string;
+  streamUrl?: string;
+  mensagem: string;
+}
+
+export async function baixarVideoRubi(
+  video: VideoRubiGerado,
+  tokenUsuario?: string
+): Promise<ResultadoDownloadVideoRubi> {
+  if (!video?.videoUrl) {
+    throw new Error('Nenhum vídeo disponível para baixar.');
+  }
+  const nomeArquivo = montarNomeArquivoVideoRubi(video);
+
+  const tentarDispararDownloadLink = (href: string): boolean => {
+    if (!href || typeof document === 'undefined') return false;
+    const link = document.createElement('a');
+    if (!('download' in link) && !href.includes('download=1')) {
+      return false;
+    }
+    link.href = href;
+    link.download = nomeArquivo;
+    link.rel = 'noopener noreferrer';
+    link.style.display = 'none';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    return true;
+  };
+
+  // Se o link HTTP já está pronto, dispara sincronamente no mesmo tick do toque do usuário
+  if (video.downloadUrl && tentarDispararDownloadLink(video.downloadUrl)) {
+    return {
+      ok: true,
+      nomeArquivo,
+      metodo: 'http',
+      downloadUrl: video.downloadUrl,
+      streamUrl: video.streamUrl || video.downloadUrl,
+      mensagem: 'Vídeo baixado, abra na galeria',
+    };
+  }
+
+  const links = await prepararLinksDownloadVideoRubi(video, tokenUsuario);
+  const urlHttpDownload = links.downloadUrl;
+  const urlHttpStream = links.streamUrl;
+
+  let blobUrlTemporaria = '';
+  const obterBlobUrl = (): string => {
+    if (blobUrlTemporaria) return blobUrlTemporaria;
+    if (video.videoUrl.startsWith('data:') && typeof URL !== 'undefined') {
+      const ext =
+        video.extensao || (video.mimeType?.toLowerCase().includes('webm') ? 'webm' : 'mp4');
+      const mimeLimpo = ext === 'webm' ? 'video/webm' : 'video/mp4';
+      const blob = dataUrlParaBlob(video.videoUrl, mimeLimpo);
+      blobUrlTemporaria = URL.createObjectURL(blob);
+      window.setTimeout(() => {
+        if (blobUrlTemporaria) URL.revokeObjectURL(blobUrlTemporaria);
+      }, 25_000);
+      return blobUrlTemporaria;
+    }
+    return video.videoUrl;
+  };
+
+  // 1) Prioriza URL HTTP real (/api/planos/video-rubi/...?download=1) para Android DownloadManager salvar em Downloads
+  if (urlHttpDownload) {
+    try {
+      if (tentarDispararDownloadLink(urlHttpDownload)) {
+        return {
+          ok: true,
+          nomeArquivo,
+          metodo: 'http',
+          downloadUrl: urlHttpDownload,
+          streamUrl: urlHttpStream,
+          mensagem: 'Vídeo baixado, abra na galeria',
+        };
+      }
+    } catch {
+      // tenta fallbacks abaixo
+    }
+  }
+
+  // 2) Fallback Blob local
+  try {
+    const hrefBlob = obterBlobUrl();
+    if (tentarDispararDownloadLink(hrefBlob)) {
+      return {
+        ok: true,
+        nomeArquivo,
+        metodo: 'blob',
+        downloadUrl: urlHttpDownload,
+        streamUrl: urlHttpStream || hrefBlob,
+        mensagem: 'Vídeo baixado, abra na galeria',
+      };
+    }
+  } catch {
+    // tenta share ou nova aba
+  }
+
+  // 3) Fallback Compartilhar arquivo do celular (anexado)
+  const arquivo = videoDataUrlParaFile(video);
+  if (
+    arquivo &&
+    typeof navigator !== 'undefined' &&
+    typeof navigator.share === 'function' &&
+    (!navigator.canShare || navigator.canShare({ files: [arquivo] }))
+  ) {
+    try {
+      await navigator.share({
+        title: video.titulo || 'Vídeo Rubi',
+        files: [arquivo],
+      });
+      return {
+        ok: true,
+        nomeArquivo,
+        metodo: 'share',
+        downloadUrl: urlHttpDownload,
+        streamUrl: urlHttpStream,
+        mensagem: 'Vídeo baixado, abra na galeria',
+      };
+    } catch {
+      // segue para nova aba
+    }
+  }
+
+  // 4) Fallback abrir em nova aba para salvar manualmente no player
+  const urlAbrir = urlHttpStream || obterBlobUrl();
+  if (urlAbrir && typeof document !== 'undefined') {
+    const aba = document.createElement('a');
+    aba.href = urlAbrir;
+    aba.target = '_blank';
+    aba.rel = 'noopener noreferrer';
+    aba.style.display = 'none';
+    document.body.appendChild(aba);
+    aba.click();
+    document.body.removeChild(aba);
+    return {
+      ok: true,
+      nomeArquivo,
+      metodo: 'nova_aba',
+      downloadUrl: urlHttpDownload,
+      streamUrl: urlAbrir,
+      mensagem: 'Vídeo aberto em nova aba para salvar na pasta Downloads.',
+    };
+  }
+
+  throw new Error(
+    'O navegador bloqueou o download direto do vídeo. Use "Abrir vídeo em nova aba" para salvar na galeria.'
+  );
+}
+
+export interface ResultadoShareVideoRubi {
+  enviadoComArquivo: boolean;
+  cancelado?: boolean;
+  nomeArquivo: string;
+  streamUrl?: string;
+  downloadUrl?: string;
+  mensagem: string;
+}
+
+export async function compartilharArquivoVideoRubi(
+  video: VideoRubiGerado,
+  tokenUsuario?: string
+): Promise<ResultadoShareVideoRubi> {
+  const nomeArquivo = montarNomeArquivoVideoRubi(video);
+  const msg = [
+    `🎬 *${video.comercioNome}*`,
+    `🔥 *${video.titulo}*`,
+    video.preco ? `💰 *${video.preco}*` : '',
+    video.texto || '',
+    video.whatsapp ? `📲 Chame no WhatsApp: ${video.whatsapp}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const arquivo = videoDataUrlParaFile(video);
+  if (arquivo && typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+    const podeArquivo =
+      typeof navigator.canShare !== 'function' || navigator.canShare({ files: [arquivo] });
+    if (podeArquivo) {
+      try {
+        await navigator.share({
+          title: video.titulo || video.comercioNome,
+          text: msg,
+          files: [arquivo],
+        });
+        return {
+          enviadoComArquivo: true,
+          nomeArquivo,
+          mensagem: 'Arquivo de vídeo compartilhado com sucesso!',
+        };
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          return {
+            enviadoComArquivo: false,
+            cancelado: true,
+            nomeArquivo,
+            mensagem: 'Compartilhamento cancelado.',
+          };
+        }
+        // Alguns aparelhos Android rejeitam texto + arquivo juntos; tenta enviar somente o arquivo
+        try {
+          await navigator.share({
+            files: [arquivo],
+          });
+          return {
+            enviadoComArquivo: true,
+            nomeArquivo,
+            mensagem: 'Arquivo de vídeo compartilhado com sucesso!',
+          };
+        } catch (err2) {
+          if (err2 instanceof DOMException && err2.name === 'AbortError') {
+            return {
+              enviadoComArquivo: false,
+              cancelado: true,
+              nomeArquivo,
+              mensagem: 'Compartilhamento cancelado.',
+            };
+          }
+        }
+      }
+    }
+  }
+
+  // Sem suporte a navigator.share({ files }) neste navegador/janela: baixa o arquivo para o usuário anexar no WhatsApp
+  const resDownload = await baixarVideoRubi(video, tokenUsuario);
+  return {
+    enviadoComArquivo: false,
+    nomeArquivo: resDownload.nomeArquivo,
+    streamUrl: resDownload.streamUrl,
+    downloadUrl: resDownload.downloadUrl,
+    mensagem: `Este navegador não permite anexar o vídeo direto no WhatsApp por aqui. Baixamos o arquivo (${resDownload.nomeArquivo}) — anexe-o no WhatsApp ou toque em "Abrir em nova aba" para compartilhar.`,
+  };
 }
 
 export async function gerarImagemCatalogoRubi(params: {

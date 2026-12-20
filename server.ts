@@ -4818,6 +4818,177 @@ async function startServer() {
     }
   });
 
+  interface VideoRubiCacheItem {
+    filePath: string;
+    mimeType: string;
+    nomeArquivo: string;
+    createdAt: number;
+  }
+
+  const videosRubiArquivoCache = new Map<string, VideoRubiCacheItem>();
+
+  const montarNomeArquivoVideoRubi = (
+    comercioNome: string,
+    extensao: 'mp4' | 'webm'
+  ): string => {
+    const slug = (comercioNome || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 40);
+    return `${slug || 'comercio'}-video-rubi.${extensao}`;
+  };
+
+  const limparCacheVideosRubiAntigos = () => {
+    const agora = Date.now();
+    for (const [k, item] of videosRubiArquivoCache.entries()) {
+      if (agora - item.createdAt > 2 * 60 * 60 * 1000) {
+        videosRubiArquivoCache.delete(k);
+        try {
+          if (fs.existsSync(item.filePath)) fs.unlinkSync(item.filePath);
+        } catch {
+          // ignora
+        }
+      }
+    }
+    while (videosRubiArquivoCache.size > 25) {
+      const primeiro = videosRubiArquivoCache.keys().next().value;
+      if (!primeiro) break;
+      const antigo = videosRubiArquivoCache.get(primeiro);
+      videosRubiArquivoCache.delete(primeiro);
+      if (antigo) {
+        try {
+          if (fs.existsSync(antigo.filePath)) fs.unlinkSync(antigo.filePath);
+        } catch {
+          // ignora
+        }
+      }
+    }
+  };
+
+  const registrarVideoRubiCache = (
+    buf: Buffer,
+    extensao: 'mp4' | 'webm',
+    comercioNome: string
+  ): {
+    token: string;
+    nomeArquivo: string;
+    downloadUrl: string;
+    streamUrl: string;
+  } => {
+    limparCacheVideosRubiAntigos();
+    const token = crypto.randomBytes(16).toString('hex');
+    const nomeArquivo = montarNomeArquivoVideoRubi(comercioNome, extensao);
+    const filePath = path.join(os.tmpdir(), `rubi-dl-${token}.${extensao}`);
+    fs.writeFileSync(filePath, buf);
+    videosRubiArquivoCache.set(token, {
+      filePath,
+      mimeType: extensao === 'webm' ? 'video/webm' : 'video/mp4',
+      nomeArquivo,
+      createdAt: Date.now(),
+    });
+    const arqEnc = encodeURIComponent(nomeArquivo);
+    return {
+      token,
+      nomeArquivo,
+      downloadUrl: `/api/planos/video-rubi/${token}/${arqEnc}?download=1`,
+      streamUrl: `/api/planos/video-rubi/${token}/${arqEnc}`,
+    };
+  };
+
+  app.post('/api/planos/preparar-download-video-rubi', (req, res) => {
+    try {
+      const body = req.body ?? {};
+      const comercioNome = String(body.comercioNome || 'comercio').trim().slice(0, 100);
+      const extensao: 'mp4' | 'webm' = body.extensao === 'webm' ? 'webm' : 'mp4';
+      const rawUrl = typeof body.videoUrl === 'string' ? body.videoUrl.trim() : '';
+      const idxB64 = rawUrl.indexOf(';base64,');
+      if (!rawUrl.startsWith('data:video/') || idxB64 < 11 || idxB64 > 200) {
+        return res.status(400).json({
+          erro: 'Arquivo de vídeo inválido para preparar o download.',
+        });
+      }
+      const cabecalhoMime = rawUrl.slice(5, idxB64).toLowerCase();
+      const buf = Buffer.from(rawUrl.slice(idxB64 + 8), 'base64');
+      if (buf.length < 128 || buf.length > 30 * 1024 * 1024) {
+        return res.status(400).json({
+          erro: 'Tamanho do arquivo de vídeo inválido para download.',
+        });
+      }
+      const extFinal: 'mp4' | 'webm' =
+        cabecalhoMime.includes('webm') || extensao === 'webm'
+          ? body.extensao === 'mp4'
+            ? 'mp4'
+            : 'webm'
+          : 'mp4';
+      const cacheInfo = registrarVideoRubiCache(buf, extFinal, comercioNome);
+      return res.json({
+        ok: true,
+        ...cacheInfo,
+      });
+    } catch (err) {
+      return res.status(500).json({
+        erro:
+          err instanceof Error
+            ? err.message
+            : 'Erro ao preparar o link de download do vídeo.',
+      });
+    }
+  });
+
+  const servirVideoRubiCache = (req: express.Request, res: express.Response) => {
+    const token = String(req.params.token || '').trim();
+    if (!/^[a-f0-9]{16,64}$/i.test(token)) {
+      return res.status(404).json({ erro: 'Vídeo não encontrado.' });
+    }
+    const item = videosRubiArquivoCache.get(token);
+    if (!item || !fs.existsSync(item.filePath)) {
+      return res.status(404).json({
+        erro: 'Arquivo de vídeo expirado no servidor. Gere ou abra novamente o vídeo.',
+      });
+    }
+
+    const stat = fs.statSync(item.filePath);
+    const total = stat.size;
+    const ehDownload = req.query.download === '1';
+    const nomeBruto = String(req.params.arquivo || req.query.arquivo || item.nomeArquivo || 'video-rubi.mp4');
+    const safeNome = nomeBruto.replace(/[^a-zA-Z0-9._-]/g, '-').slice(0, 80) || item.nomeArquivo;
+
+    res.setHeader('Content-Type', item.mimeType);
+    res.setHeader('Accept-Ranges', 'bytes');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, max-age=3600');
+    res.setHeader(
+      'Content-Disposition',
+      `${ehDownload ? 'attachment' : 'inline'}; filename="${safeNome}"`
+    );
+
+    const rangeHeader = req.headers.range;
+    if (!ehDownload && typeof rangeHeader === 'string' && rangeHeader.startsWith('bytes=')) {
+      const partes = rangeHeader.replace(/bytes=/, '').split('-');
+      const start = Math.max(0, Number.parseInt(partes[0] || '0', 10) || 0);
+      const endReq = partes[1] ? Number.parseInt(partes[1], 10) : total - 1;
+      const end = Math.min(total - 1, Number.isFinite(endReq) ? endReq : total - 1);
+      if (start >= total || end < start) {
+        res.status(416).setHeader('Content-Range', `bytes */${total}`).end();
+        return;
+      }
+      res.status(206);
+      res.setHeader('Content-Range', `bytes ${start}-${end}/${total}`);
+      res.setHeader('Content-Length', String(end - start + 1));
+      fs.createReadStream(item.filePath, { start, end }).pipe(res);
+      return;
+    }
+
+    res.setHeader('Content-Length', String(total));
+    fs.createReadStream(item.filePath).pipe(res);
+  };
+
+  app.get('/api/planos/video-rubi/:token', servirVideoRubiCache);
+  app.get('/api/planos/video-rubi/:token/:arquivo', servirVideoRubiCache);
+
   app.post('/api/planos/salvar-video-rubi', async (req, res) => {
     try {
       const sessao = extrairSessaoUsuario(req);
@@ -5013,10 +5184,41 @@ async function startServer() {
       }
       saveDb(dbCache);
 
+      let linksCache: {
+        nomeArquivo: string;
+        downloadUrl: string;
+        streamUrl: string;
+      } | null = null;
+      const idxVidB64 = videoUrl.indexOf(';base64,');
+      if (videoUrl.startsWith('data:video/') && idxVidB64 >= 11 && idxVidB64 <= 200) {
+        try {
+          const bufVid = Buffer.from(videoUrl.slice(idxVidB64 + 8), 'base64');
+          if (bufVid.length >= 128) {
+            const regCache = registrarVideoRubiCache(bufVid, extensao, comercioNome);
+            linksCache = {
+              nomeArquivo: regCache.nomeArquivo,
+              downloadUrl: regCache.downloadUrl,
+              streamUrl: regCache.streamUrl,
+            };
+          }
+        } catch {
+          // segue sem cache HTTP se buffer inválido
+        }
+      }
+
       return res.json({
         ok: true,
         salvoNoSupabase,
-        videoGerado,
+        videoGerado: {
+          ...videoGerado,
+          ...(linksCache
+            ? {
+                downloadUrl: linksCache.downloadUrl,
+                streamUrl: linksCache.streamUrl,
+                nomeArquivoDownload: linksCache.nomeArquivo,
+              }
+            : {}),
+        },
         pedidoId: pedidoAlvo.id,
         comercioId: comercioIdPublico,
         comercios: dbCache.comercios,
@@ -5036,11 +5238,13 @@ async function startServer() {
     maxBytes: number
   ): { buf: Buffer; mime: string } | null => {
     if (typeof dataUrl !== 'string') return null;
-    const match = /^data:([^;]+);base64,(.+)$/s.exec(dataUrl.trim());
-    if (!match) return null;
-    const mime = match[1].toLowerCase();
+    const limpo = dataUrl.trim();
+    const idxB64 = limpo.indexOf(';base64,');
+    if (!limpo.startsWith('data:') || idxB64 < 10 || idxB64 > 200) return null;
+    const cabecalho = limpo.slice(5, idxB64).toLowerCase();
+    const mime = (cabecalho.split(';')[0] || '').trim();
     if (!mime.startsWith(prefixoEsperado)) return null;
-    const buf = Buffer.from(match[2], 'base64');
+    const buf = Buffer.from(limpo.slice(idxB64 + 8), 'base64');
     if (buf.length < 128 || buf.length > maxBytes) return null;
     return { buf, mime };
   };
@@ -5358,6 +5562,9 @@ async function startServer() {
         }
       }
 
+      const comercioNomeCache = String(body.comercioNome || 'comercio').trim().slice(0, 100);
+      const cacheMux = registrarVideoRubiCache(outBuf, 'mp4', comercioNomeCache);
+
       return res.json({
         ok: true,
         videoUrl: `data:video/mp4;base64,${outBuf.toString('base64')}`,
@@ -5369,6 +5576,9 @@ async function startServer() {
         imagemConfirmada: true,
         temAudioConfirmado: precisaAudio,
         maxVolumeDb,
+        downloadUrl: cacheMux.downloadUrl,
+        streamUrl: cacheMux.streamUrl,
+        nomeArquivoDownload: cacheMux.nomeArquivo,
       });
     } catch (err) {
       const msg =

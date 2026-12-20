@@ -55,11 +55,13 @@ import {
 } from '../utils/bannerAnuncioHelper';
 import {
   baixarVideoRubi,
+  compartilharArquivoVideoRubi,
   dataUrlParaBlob,
   gerarImagemCatalogoRubi,
   gerarVideoVerticalRubi,
   lerImagemComprimidaRubi,
-  videoDataUrlParaFile,
+  montarNomeArquivoVideoRubi,
+  prepararLinksDownloadVideoRubi,
 } from '../utils/videoRubiHelper';
 import { PainelArquivosRubi } from './PainelArquivosRubi';
 import { BarraVoltar } from './SecoesInternas';
@@ -251,7 +253,6 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
   const [vidLerVoz, setVidLerVoz] = useState(false);
   const [vidPreviewMudo, setVidPreviewMudo] = useState(false);
   const [vidPreviewTocando, setVidPreviewTocando] = useState(false);
-  const [vidPreviewBlobUrl, setVidPreviewBlobUrl] = useState('');
   const vidPreviewRef = useRef<HTMLVideoElement | null>(null);
   const [vidGerando, setVidGerando] = useState(false);
   const [vidProgresso, setVidProgresso] = useState(0);
@@ -261,6 +262,19 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
     () => meuPlano?.videoGerado || comercioDaConta?.videoRubi || null
   );
   const [vidSalvoMsg, setVidSalvoMsg] = useState('');
+  const [vidBaixando, setVidBaixando] = useState(false);
+  const [vidLinksHttp, setVidLinksHttp] = useState<{
+    nomeArquivo: string;
+    downloadUrl?: string;
+    streamUrl?: string;
+  } | null>(null);
+  const [vidAcaoInfo, setVidAcaoInfo] = useState<{
+    tipo: 'sucesso' | 'aviso';
+    mensagem: string;
+    streamUrl?: string;
+    downloadUrl?: string;
+    nomeArquivo?: string;
+  } | null>(null);
 
   // Estados exclusivos Plano Rubi: Criar Catálogo (até 20 produtos)
   const [catComercio, setCatComercio] = useState(() => nomeComercioLogado);
@@ -287,29 +301,78 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
     setCatEditadoLocalmente(false);
   }, [contaAtiva?.id]);
 
-  useEffect(() => {
+  const vidPreviewBlobUrl = React.useMemo(() => {
     const raw = vidResultado?.videoUrl || '';
-    if (!raw) {
-      setVidPreviewBlobUrl('');
-      setVidPreviewTocando(false);
-      return;
-    }
+    if (!raw) return '';
     if (!raw.startsWith('data:') || typeof URL === 'undefined') {
-      setVidPreviewBlobUrl(raw);
-      setVidPreviewTocando(false);
-      return;
+      return raw;
     }
     try {
-      const blob = dataUrlParaBlob(raw, vidResultado?.mimeType || 'video/mp4');
-      const objUrl = URL.createObjectURL(blob);
-      setVidPreviewBlobUrl(objUrl);
-      setVidPreviewTocando(false);
-      return () => URL.revokeObjectURL(objUrl);
+      const ext =
+        vidResultado?.extensao ||
+        (vidResultado?.mimeType?.toLowerCase().includes('webm') ? 'webm' : 'mp4');
+      const mimeLimpo = ext === 'webm' ? 'video/webm' : 'video/mp4';
+      const blob = dataUrlParaBlob(raw, mimeLimpo);
+      return URL.createObjectURL(blob);
     } catch {
-      setVidPreviewBlobUrl(raw);
-      setVidPreviewTocando(false);
+      return vidResultado?.streamUrl || '';
     }
-  }, [vidResultado?.videoUrl, vidResultado?.mimeType]);
+  }, [vidResultado?.videoUrl, vidResultado?.mimeType, vidResultado?.extensao, vidResultado?.streamUrl]);
+
+  useEffect(() => {
+    setVidPreviewTocando(false);
+    if (!vidPreviewBlobUrl || !vidPreviewBlobUrl.startsWith('blob:') || typeof URL === 'undefined') {
+      return;
+    }
+    return () => {
+      URL.revokeObjectURL(vidPreviewBlobUrl);
+    };
+  }, [vidPreviewBlobUrl]);
+
+  useEffect(() => {
+    const el = vidPreviewRef.current;
+    if (!el) return;
+    el.muted = vidPreviewMudo;
+    el.defaultMuted = vidPreviewMudo;
+    if (vidPreviewMudo) {
+      el.setAttribute('muted', '');
+    } else {
+      el.removeAttribute('muted');
+      el.volume = 1;
+    }
+  }, [vidPreviewMudo, vidPreviewBlobUrl]);
+
+  useEffect(() => {
+    if (!vidResultado?.videoUrl) {
+      setVidLinksHttp(null);
+      return;
+    }
+    if (vidResultado.downloadUrl && vidResultado.streamUrl) {
+      setVidLinksHttp({
+        nomeArquivo:
+          vidResultado.nomeArquivoDownload || montarNomeArquivoVideoRubi(vidResultado),
+        downloadUrl: vidResultado.downloadUrl,
+        streamUrl: vidResultado.streamUrl,
+      });
+      return;
+    }
+    let cancelado = false;
+    void prepararLinksDownloadVideoRubi(vidResultado, tokenUsuario).then((links) => {
+      if (!cancelado) setVidLinksHttp(links);
+    });
+    return () => {
+      cancelado = true;
+    };
+  }, [
+    vidResultado?.id,
+    vidResultado?.videoUrl,
+    vidResultado?.downloadUrl,
+    vidResultado?.streamUrl,
+    vidResultado?.nomeArquivoDownload,
+    vidResultado?.comercioNome,
+    vidResultado?.extensao,
+    tokenUsuario,
+  ]);
 
   useEffect(() => {
     if (!catEditadoLocalmente && catalogoServidor.length > 0) {
@@ -714,6 +777,7 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
     setVidEtapa('Preparando áudio...');
     setVidErro('');
     setVidSalvoMsg('');
+    setVidAcaoInfo(null);
     setVidResultado(null);
     setVidPreviewMudo(false);
 
@@ -794,41 +858,118 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
     }
   };
 
-  const compartilharVideoRubiWhatsapp = async () => {
-    if (!vidResultado) return;
-    const msg = [
-      `🎬 *${vidResultado.comercioNome}*`,
-      `🔥 *${vidResultado.titulo}*`,
-      `💰 *${vidResultado.preco}*`,
-      vidResultado.texto || '',
-      `📲 Chame no WhatsApp: ${vidResultado.whatsapp}`,
-    ]
-      .filter(Boolean)
-      .join('\n');
+  const obterVideoComLinks = (): VideoRubiGerado | null => {
+    if (!vidResultado) return null;
+    return {
+      ...vidResultado,
+      downloadUrl: vidResultado.downloadUrl || vidLinksHttp?.downloadUrl,
+      streamUrl: vidResultado.streamUrl || vidLinksHttp?.streamUrl,
+      nomeArquivoDownload:
+        vidResultado.nomeArquivoDownload || vidLinksHttp?.nomeArquivo,
+    };
+  };
 
-    const arquivo = videoDataUrlParaFile(vidResultado);
-    if (
-      arquivo &&
-      typeof navigator !== 'undefined' &&
-      typeof navigator.share === 'function' &&
-      (!navigator.canShare || navigator.canShare({ files: [arquivo] }))
-    ) {
-      try {
-        await navigator.share({
-          title: vidResultado.titulo,
-          text: msg,
-          files: [arquivo],
-        });
-        return;
-      } catch {
-        // segue para wa.me
+  const executarDownloadVideoRubi = async () => {
+    const alvo = obterVideoComLinks();
+    if (!alvo) return;
+    setVidBaixando(true);
+    setVidErro('');
+    setVidAcaoInfo(null);
+    try {
+      const res = await baixarVideoRubi(alvo, tokenUsuario);
+      setVidAcaoInfo({
+        tipo: 'sucesso',
+        mensagem: res.mensagem,
+        streamUrl: res.streamUrl || vidLinksHttp?.streamUrl,
+        downloadUrl: res.downloadUrl || vidLinksHttp?.downloadUrl,
+        nomeArquivo: res.nomeArquivo,
+      });
+    } catch (err) {
+      setVidErro(
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível baixar o arquivo de vídeo. Tente abrir em nova aba.'
+      );
+    } finally {
+      setVidBaixando(false);
+    }
+  };
+
+  const compartilharVideoRubiWhatsapp = async () => {
+    const alvo = obterVideoComLinks();
+    if (!alvo) return;
+    setVidErro('');
+    setVidAcaoInfo(null);
+    try {
+      const res = await compartilharArquivoVideoRubi(alvo, tokenUsuario);
+      if (res.cancelado) return;
+      setVidAcaoInfo({
+        tipo: res.enviadoComArquivo ? 'sucesso' : 'aviso',
+        mensagem: res.mensagem,
+        streamUrl: res.streamUrl || vidLinksHttp?.streamUrl,
+        downloadUrl: res.downloadUrl || vidLinksHttp?.downloadUrl,
+        nomeArquivo: res.nomeArquivo,
+      });
+    } catch (err) {
+      setVidErro(
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível compartilhar o arquivo de vídeo pelo navegador.'
+      );
+    }
+  };
+
+  const tocarPreviaVideoComSom = () => {
+    const el = vidPreviewRef.current;
+    if (!el) return;
+    setVidErro('');
+    if (!el.paused && !el.muted && !vidPreviewMudo) {
+      el.pause();
+      return;
+    }
+    setVidPreviewMudo(false);
+    el.muted = false;
+    el.defaultMuted = false;
+    el.removeAttribute('muted');
+    el.volume = 1;
+    if (el.readyState === 0) {
+      el.load();
+    }
+    try {
+      el.currentTime = 0;
+    } catch {
+      // segue se stream ainda inicializando
+    }
+    const prom = el.play();
+    if (prom && typeof prom.catch === 'function') {
+      prom.catch((err) => {
+        setVidErro(
+          err instanceof Error && err.message
+            ? `Não foi possível iniciar a prévia com som (${err.message}). Toque no Play dentro do vídeo.`
+            : 'Não foi possível iniciar a prévia com som. Toque no Play dentro do vídeo.'
+        );
+      });
+    }
+  };
+
+  const alternarMudoPreviaVideo = (ev: React.MouseEvent) => {
+    ev.stopPropagation();
+    const el = vidPreviewRef.current;
+    const proximoMudo = !vidPreviewMudo;
+    setVidPreviewMudo(proximoMudo);
+    if (el) {
+      el.muted = proximoMudo;
+      el.defaultMuted = proximoMudo;
+      if (proximoMudo) {
+        el.setAttribute('muted', '');
+      } else {
+        el.removeAttribute('muted');
+        el.volume = 1;
+        if (el.paused) {
+          void el.play().catch(() => undefined);
+        }
       }
     }
-    window.open(
-      `https://wa.me/?text=${encodeURIComponent(msg)}`,
-      '_blank',
-      'noopener,noreferrer'
-    );
   };
 
   // --- FUNÇÕES EXCLUSIVAS PLANO RUBI: CRIAR CATÁLOGO (ATÉ 20 PRODUTOS) ---
@@ -2004,37 +2145,53 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                         <video
                           ref={vidPreviewRef}
                           key={vidResultado.id}
-                          src={vidPreviewBlobUrl || vidResultado.videoUrl}
+                          src={vidPreviewBlobUrl || vidLinksHttp?.streamUrl || vidResultado.streamUrl}
                           poster={vidResultado.posterUrl}
-                          muted={vidPreviewMudo}
                           preload="auto"
                           controls
                           loop
                           playsInline
+                          onLoadedMetadata={() => {
+                            const el = vidPreviewRef.current;
+                            if (!el) return;
+                            el.muted = vidPreviewMudo;
+                            el.defaultMuted = vidPreviewMudo;
+                            if (!vidPreviewMudo) {
+                              el.removeAttribute('muted');
+                              el.volume = 1;
+                            }
+                          }}
+                          onVolumeChange={() => {
+                            const el = vidPreviewRef.current;
+                            if (!el) return;
+                            const estaMudo = el.muted || el.volume === 0;
+                            setVidPreviewMudo((atual) => (atual === estaMudo ? atual : estaMudo));
+                          }}
                           onPlay={() => {
                             setVidPreviewTocando(true);
-                            if (vidPreviewRef.current) {
-                              vidPreviewRef.current.muted = vidPreviewMudo;
-                              vidPreviewRef.current.volume = 1;
+                            const el = vidPreviewRef.current;
+                            if (el) {
+                              el.muted = vidPreviewMudo;
+                              if (!vidPreviewMudo) {
+                                el.removeAttribute('muted');
+                                el.volume = 1;
+                              }
                             }
                           }}
                           onPause={() => setVidPreviewTocando(false)}
                           onEnded={() => setVidPreviewTocando(false)}
+                          onError={() => {
+                            setVidPreviewTocando(false);
+                            setVidErro(
+                              'Não foi possível carregar este vídeo na prévia. Tente baixar o arquivo ou gerar novamente.'
+                            );
+                          }}
                           className="max-h-[400px] w-auto rounded-xl bg-slate-900"
                         />
                         {(vidResultado.trilhaAudio !== 'sem_audio' || vidResultado.comVoz) && (
                           <button
                             type="button"
-                            onClick={() => {
-                              const proximoMudo = !vidPreviewMudo;
-                              setVidPreviewMudo(proximoMudo);
-                              if (vidPreviewRef.current) {
-                                vidPreviewRef.current.muted = proximoMudo;
-                                if (!proximoMudo) {
-                                  vidPreviewRef.current.volume = 1;
-                                }
-                              }
-                            }}
+                            onClick={alternarMudoPreviaVideo}
                             className="absolute top-3 right-3 min-h-[36px] px-3 rounded-xl bg-black/80 hover:bg-black text-white text-xs font-extrabold inline-flex items-center gap-1.5 border border-white/25 cursor-pointer shadow-md"
                           >
                             {vidPreviewMudo ? (
@@ -2045,7 +2202,7 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                             ) : (
                               <>
                                 <Volume2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                                <span>Mudo</span>
+                                <span>Som ligado</span>
                               </>
                             )}
                           </button>
@@ -2055,24 +2212,10 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <button
                           type="button"
-                          onClick={() => {
-                            const el = vidPreviewRef.current;
-                            if (!el) return;
-                            if (el.paused) {
-                              el.muted = vidPreviewMudo;
-                              el.volume = 1;
-                              void el.play().catch(() => {
-                                setVidErro(
-                                  'Não foi possível iniciar a reprodução automática da prévia. Toque no botão Play dentro do vídeo.'
-                                );
-                              });
-                            } else {
-                              el.pause();
-                            }
-                          }}
+                          onClick={tocarPreviaVideoComSom}
                           className="min-h-[40px] px-3.5 rounded-xl bg-rose-700 hover:bg-rose-800 text-white text-xs font-black inline-flex items-center gap-1.5 cursor-pointer"
                         >
-                          {vidPreviewTocando ? (
+                          {vidPreviewTocando && !vidPreviewMudo ? (
                             <>
                               <Pause className="w-4 h-4 shrink-0" />
                               <span>Pausar prévia</span>
@@ -2080,9 +2223,7 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                           ) : (
                             <>
                               <Play className="w-4 h-4 shrink-0" />
-                              <span>
-                                {vidPreviewMudo ? 'Tocar prévia (mudo)' : 'Tocar prévia com som'}
-                              </span>
+                              <span>Tocar prévia com som</span>
                             </>
                           )}
                         </button>
@@ -2098,25 +2239,81 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                       (vidResultado.duracaoSegundos || 0) >= 8 &&
                       ((vidResultado.trilhaAudio === 'sem_audio' && !vidResultado.comVoz) ||
                         Boolean(vidResultado.temAudioConfirmado)) ? (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                          <button
-                            type="button"
-                            onClick={() => baixarVideoRubi(vidResultado)}
-                            className="min-h-[48px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-black inline-flex items-center justify-center gap-2 cursor-pointer"
-                          >
-                            <Download className="w-4 h-4 shrink-0" />
-                            <span>
-                              Baixar vídeo {(vidResultado.extensao || 'mp4').toUpperCase()}
-                            </span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => void compartilharVideoRubiWhatsapp()}
-                            className="min-h-[48px] px-4 rounded-xl bg-green-600 hover:bg-green-700 text-white text-sm font-black inline-flex items-center justify-center gap-2 cursor-pointer"
-                          >
-                            <Share2 className="w-4 h-4 shrink-0" />
-                            <span>Compartilhar no WhatsApp</span>
-                          </button>
+                        <div className="space-y-2.5">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                            <button
+                              type="button"
+                              disabled={vidBaixando}
+                              onClick={() => void executarDownloadVideoRubi()}
+                              className="min-h-[48px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-black inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-70"
+                            >
+                              {vidBaixando ? (
+                                <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                              ) : (
+                                <Download className="w-4 h-4 shrink-0" />
+                              )}
+                              <span>
+                                {vidBaixando
+                                  ? 'Preparando arquivo...'
+                                  : `Baixar vídeo ${(vidResultado.extensao || 'mp4').toUpperCase()}`}
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void compartilharVideoRubiWhatsapp()}
+                              className="min-h-[48px] px-4 rounded-xl bg-green-600 hover:bg-green-700 text-white text-sm font-black inline-flex items-center justify-center gap-2 cursor-pointer"
+                            >
+                              <Share2 className="w-4 h-4 shrink-0" />
+                              <span>Compartilhar no WhatsApp</span>
+                            </button>
+                          </div>
+
+                          {vidAcaoInfo && (
+                            <div
+                              className={`rounded-xl border-2 p-3 space-y-2 ${
+                                vidAcaoInfo.tipo === 'sucesso'
+                                  ? 'bg-emerald-50 border-emerald-500 text-emerald-950'
+                                  : 'bg-amber-50 border-amber-400 text-amber-950'
+                              }`}
+                            >
+                              <div className="flex items-start gap-2">
+                                <CheckCircle2
+                                  className={`w-4 h-4 shrink-0 mt-0.5 ${
+                                    vidAcaoInfo.tipo === 'sucesso'
+                                      ? 'text-emerald-700'
+                                      : 'text-amber-700'
+                                  }`}
+                                />
+                                <div className="text-xs font-bold leading-snug">
+                                  <p>{vidAcaoInfo.mensagem}</p>
+                                  {vidAcaoInfo.nomeArquivo && (
+                                    <p className="text-[11px] opacity-80 mt-0.5">
+                                      Arquivo: {vidAcaoInfo.nomeArquivo}
+                                    </p>
+                                  )}
+                                </div>
+                              </div>
+                              {(vidAcaoInfo.streamUrl ||
+                                vidLinksHttp?.streamUrl ||
+                                vidPreviewBlobUrl) && (
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <a
+                                    href={
+                                      vidAcaoInfo.streamUrl ||
+                                      vidLinksHttp?.streamUrl ||
+                                      vidPreviewBlobUrl
+                                    }
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="min-h-[34px] px-3 rounded-lg bg-white border border-slate-300 text-slate-900 text-[11px] font-black inline-flex items-center gap-1.5 hover:bg-slate-50"
+                                  >
+                                    <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                                    <span>Abrir vídeo em nova aba para salvar</span>
+                                  </a>
+                                </div>
+                              )}
+                            </div>
+                          )}
                         </div>
                       ) : (
                         <div className="rounded-xl bg-red-50 border-2 border-red-400 p-3 flex items-start gap-2 text-red-900">
