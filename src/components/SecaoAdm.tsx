@@ -48,6 +48,7 @@ import {
   AbaAdmCriadores,
   AbaAdmTarefas,
 } from './SecaoAdmRendaExtra';
+import { SecaoAdmVideosRubi } from './SecaoAdmVideosRubi';
 import { BarraVoltar } from './SecoesInternas';
 
 interface RateioPontoAdmItem {
@@ -111,6 +112,7 @@ type AbaAdm =
   | 'pagamentos'
   | 'indicacoes'
   | 'planos'
+  | 'videos_rubi'
   | 'cupom_sorteio'
   | 'comentarios_bloqueados';
 
@@ -581,6 +583,7 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
           : ''
       }`,
     },
+    { id: 'videos_rubi', rotulo: 'Vídeos Rubi' },
     { id: 'cupom_sorteio', rotulo: 'Cupom do Dia e Sorteios' },
     {
       id: 'comentarios_bloqueados',
@@ -2436,6 +2439,14 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
               <AbaAdmBonusComercio
                 bonus={resumo?.bonusComercio || []}
                 executarPostAdm={executarPostAdm}
+              />
+            )}
+
+            {abaAtiva === 'videos_rubi' && (
+              <SecaoAdmVideosRubi
+                tokenAdm={tokenAdm}
+                onTokenInvalido={() => onTokenChange('')}
+                onPortalAtualizado={onPortalAtualizado}
               />
             )}
           </>

@@ -9225,6 +9225,432 @@ async function startServer() {
     return res.json(await montarResumoAdm());
   });
 
+  const removerVideoRubiAdm = async (alvo: {
+    videoId?: string;
+    publicacaoId?: string;
+    pedidoPlanoId?: string;
+    urlVideo?: string;
+    comercioId?: string;
+    comercioNome?: string;
+    whatsapp?: string;
+  }): Promise<{
+    removidoPublicacao: boolean;
+    pedidosLimpos: number;
+    storageLimpo: boolean;
+  }> => {
+    const videoId = String(alvo.videoId || '').trim();
+    const publicacaoId = String(alvo.publicacaoId || '').trim();
+    const pedidoPlanoId = String(alvo.pedidoPlanoId || '').trim();
+    const urlVideo = String(alvo.urlVideo || '').trim();
+    const comercioId = String(alvo.comercioId || '').trim();
+    const nomeLower = String(alvo.comercioNome || '').trim().toLowerCase();
+    const digAlvo = normalizarDigitsWhatsapp(alvo.whatsapp || '');
+    const agoraIso = new Date().toISOString();
+
+    let storageLimpo = false;
+    const urlsStorage = new Set<string>();
+    if (urlVideo && ehUrlVideoPublicaPermanente(urlVideo)) {
+      urlsStorage.add(urlVideo);
+    }
+
+    const todosPedidos = await listarTodosPedidosPlanosSincronizados();
+    const pedidosAlvo = todosPedidos.filter((p) => {
+      const vg = p.videoGerado;
+      if (!vg) return false;
+      if (pedidoPlanoId && p.id === pedidoPlanoId) {
+        if (!videoId && !publicacaoId) return true;
+        if (videoId && vg.id === videoId) return true;
+        if (publicacaoId && vg.publicacaoId === publicacaoId) return true;
+      }
+      if (videoId && vg.id === videoId) return true;
+      if (publicacaoId && vg.publicacaoId === publicacaoId) return true;
+      return false;
+    });
+
+    const pubsParaExcluir = new Set<string>();
+    if (publicacaoId) pubsParaExcluir.add(publicacaoId);
+
+    let pedidosLimpos = 0;
+    for (const ped of pedidosAlvo) {
+      if (ped.videoGerado?.videoUrl && ehUrlVideoPublicaPermanente(ped.videoGerado.videoUrl)) {
+        urlsStorage.add(ped.videoGerado.videoUrl);
+      }
+      // Nunca altera status, plano, pago ou catálogo do pedido — limpa apenas o vídeo
+      if (supabaseAtivo()) {
+        const patchLimpo: Record<string, unknown> = {
+          video_gerado: null,
+          atualizado_em: agoraIso,
+        };
+        if (ped.anuncioGerado && typeof ped.anuncioGerado === 'object') {
+          const copiaAnuncio = { ...(ped.anuncioGerado as unknown as Record<string, unknown>) };
+          if ('videoRubi' in copiaAnuncio) {
+            delete copiaAnuncio.videoRubi;
+            patchLimpo.anuncio_gerado = copiaAnuncio;
+          }
+        }
+        const resPed = await atualizarPedidoPlanoSupabase(
+          ped.id,
+          patchLimpo as Partial<PedidoPlanoSupabaseRow>
+        );
+        if (!resPed.ok && resPed.erro?.toLowerCase().includes('video_gerado')) {
+          if (ped.anuncioGerado && typeof ped.anuncioGerado === 'object') {
+            const copiaAnuncio = { ...(ped.anuncioGerado as unknown as Record<string, unknown>) };
+            delete copiaAnuncio.videoRubi;
+            await atualizarPedidoPlanoSupabase(ped.id, {
+              anuncio_gerado: copiaAnuncio,
+              atualizado_em: agoraIso,
+            });
+          }
+        }
+      }
+      pedidosLimpos += 1;
+    }
+
+    const reg = dbCache as unknown as { pedidosPlanos?: PedidoPlano[] };
+    if (Array.isArray(reg.pedidosPlanos)) {
+      const idsLimpos = new Set(pedidosAlvo.map((p) => p.id));
+      for (const p of reg.pedidosPlanos) {
+        if (
+          idsLimpos.has(p.id) ||
+          (videoId && p.videoGerado?.id === videoId) ||
+          (publicacaoId && p.videoGerado?.publicacaoId === publicacaoId)
+        ) {
+          p.videoGerado = undefined;
+          p.atualizadoEm = agoraIso;
+          if (p.anuncioGerado && typeof p.anuncioGerado === 'object') {
+            delete (p.anuncioGerado as unknown as Record<string, unknown>).videoRubi;
+          }
+        }
+      }
+    }
+
+    let removidoPublicacao = false;
+    for (const pubId of pubsParaExcluir) {
+      if (supabaseAtivo()) {
+        const pubCompleta = await buscarPublicacaoPorIdSupabase(pubId).catch(() => null);
+        if (pubCompleta?.videoUrl && ehUrlVideoPublicaPermanente(pubCompleta.videoUrl)) {
+          urlsStorage.add(pubCompleta.videoUrl);
+        }
+        if (pubCompleta?.midiaUrl && ehUrlVideoPublicaPermanente(pubCompleta.midiaUrl)) {
+          urlsStorage.add(pubCompleta.midiaUrl);
+        }
+        const resDel = await excluirPublicacaoSupabaseResultado(pubId).catch(() => ({ ok: false }));
+        if (resDel.ok) removidoPublicacao = true;
+      }
+      const antes = dbCache.publicacoes.length;
+      dbCache.publicacoes = dbCache.publicacoes.filter((pub) => pub.id !== pubId);
+      if (dbCache.publicacoes.length < antes) removidoPublicacao = true;
+      videosPersistidosCache.delete(`pub:${pubId}`);
+    }
+
+    for (const u of urlsStorage) {
+      await excluirVideoRubiStorageSupabase(u).catch(() => undefined);
+      storageLimpo = true;
+    }
+
+    for (const c of dbCache.comercios) {
+      const matchVideo =
+        (videoId && c.videoRubi?.id === videoId) ||
+        (publicacaoId && c.videoRubi?.publicacaoId === publicacaoId) ||
+        (comercioId && c.id === comercioId && !videoId && !publicacaoId);
+      const matchComercio =
+        matchVideo ||
+        (comercioId && c.id === comercioId && (c.videoRubi?.id === videoId || c.videoRubi?.publicacaoId === publicacaoId)) ||
+        (digAlvo.length >= 8 && normalizarDigitsWhatsapp(c.whatsapp) === digAlvo && (c.videoRubi?.id === videoId || c.videoRubi?.publicacaoId === publicacaoId)) ||
+        (nomeLower && c.nome.trim().toLowerCase() === nomeLower && (c.videoRubi?.id === videoId || c.videoRubi?.publicacaoId === publicacaoId));
+      if (matchComercio && c.videoRubi) {
+        c.videoRubi = null;
+        for (const k of videosPersistidosCache.keys()) {
+          if (k.startsWith(`com:${c.id}:`)) videosPersistidosCache.delete(k);
+        }
+      }
+    }
+
+    invalidarCacheReconciliacaoPontos();
+    saveDb(dbCache);
+    return { removidoPublicacao, pedidosLimpos, storageLimpo };
+  };
+
+  app.get('/api/adm/videos-rubi', exigirAdmin, async (_req, res) => {
+    try {
+      const [todosPedidos, publicacoes] = await Promise.all([
+        listarTodosPedidosPlanosSincronizados(),
+        supabaseAtivo() ? listarPublicacoesSupabase() : Promise.resolve(dbCache.publicacoes),
+      ]);
+
+      const pubsVideo = (publicacoes || []).filter(
+        (p) => p.tipo === 'video' || p.midiaTipo === 'video'
+      );
+      const pubsPorId = new Map<string, Publicacao>();
+      for (const p of pubsVideo) pubsPorId.set(p.id, p);
+
+      interface ItemVideoAdm {
+        id: string;
+        videoId?: string;
+        publicacaoId?: string;
+        pedidoPlanoId?: string;
+        comercioId: string;
+        comercioNome: string;
+        whatsapp: string;
+        titulo: string;
+        trilhaAudio?: TrilhaVideoRubi;
+        comVoz: boolean;
+        dataIso: string;
+        publicado: boolean;
+        urlVideo: string;
+        temLinkPermanente: boolean;
+        statusLink: 'permanente' | 'legado_base64' | 'invalido';
+        invalido: boolean;
+        motivoInvalido?: string;
+      }
+
+      const itens: ItemVideoAdm[] = [];
+      const pubsIncluidas = new Set<string>();
+
+      const avaliarUrl = (
+        urlRaw?: string | null,
+        flagInvalido?: boolean
+      ): {
+        urlVideo: string;
+        temLinkPermanente: boolean;
+        statusLink: 'permanente' | 'legado_base64' | 'invalido';
+        invalido: boolean;
+        motivoInvalido?: string;
+      } => {
+        const limpo = String(urlRaw || '').trim();
+        if (flagInvalido) {
+          return {
+            urlVideo: '',
+            temLinkPermanente: false,
+            statusLink: 'invalido',
+            invalido: true,
+            motivoInvalido: 'Endereço antigo ou temporário expirado',
+          };
+        }
+        if (!limpo) {
+          return {
+            urlVideo: '',
+            temLinkPermanente: false,
+            statusLink: 'invalido',
+            invalido: true,
+            motivoInvalido: 'Sem arquivo de vídeo vinculado',
+          };
+        }
+        if (ehUrlVideoPublicaPermanente(limpo)) {
+          return {
+            urlVideo: limpo,
+            temLinkPermanente: true,
+            statusLink: 'permanente',
+            invalido: false,
+          };
+        }
+        if (ehUrlVideoTemporaria(limpo)) {
+          return {
+            urlVideo: '',
+            temLinkPermanente: false,
+            statusLink: 'invalido',
+            invalido: true,
+            motivoInvalido: 'Endereço temporário (morre ao fechar o navegador)',
+          };
+        }
+        return {
+          urlVideo: limpo.startsWith('data:video/') ? '' : limpo,
+          temLinkPermanente: false,
+          statusLink: 'legado_base64',
+          invalido: true,
+          motivoInvalido: 'Sem link permanente no Supabase Storage (formato antigo)',
+        };
+      };
+
+      for (const ped of todosPedidos) {
+        const vid = ped.videoGerado;
+        if (!vid) continue;
+        const pubMatch = vid.publicacaoId ? pubsPorId.get(vid.publicacaoId) : undefined;
+        if (pubMatch) pubsIncluidas.add(pubMatch.id);
+
+        const urlCandidata =
+          pubMatch?.videoUrl || vid.videoUrl || vid.streamUrl || '';
+        const aval = avaliarUrl(
+          urlCandidata,
+          Boolean(vid.videoInvalido || pubMatch?.videoInvalido)
+        );
+        const urlPlay =
+          aval.urlVideo ||
+          (pubMatch?.id && aval.statusLink === 'legado_base64'
+            ? `/api/planos/video-publicacao/${encodeURIComponent(pubMatch.id)}`
+            : '');
+
+        itens.push({
+          id: pubMatch?.id || vid.id || `ped-${ped.id}`,
+          videoId: vid.id,
+          publicacaoId: pubMatch?.id || (vid.publicacaoId && pubsPorId.has(vid.publicacaoId) ? vid.publicacaoId : undefined),
+          pedidoPlanoId: ped.id,
+          comercioId: ped.comercioId || ped.usuarioId || ped.id,
+          comercioNome: vid.comercioNome || ped.nomeComercio || 'Comércio',
+          whatsapp: vid.whatsapp || ped.whatsapp || '',
+          titulo: vid.titulo || pubMatch?.titulo || 'Vídeo Rubi',
+          trilhaAudio: vid.trilhaAudio,
+          comVoz: Boolean(vid.comVoz),
+          dataIso: pubMatch?.criadoEm || vid.publicadoEm || vid.criadoEm || ped.atualizadoEm || ped.criadoEm,
+          publicado: Boolean(pubMatch),
+          urlVideo: urlPlay,
+          temLinkPermanente: aval.temLinkPermanente,
+          statusLink: aval.statusLink,
+          invalido: aval.invalido,
+          motivoInvalido: aval.motivoInvalido,
+        });
+      }
+
+      for (const pub of pubsVideo) {
+        if (pubsIncluidas.has(pub.id)) continue;
+        const urlRaw = pub.videoUrl || (pub.midiaTipo === 'video' ? pub.midiaUrl : '');
+        const aval = avaliarUrl(urlRaw, Boolean(pub.videoInvalido));
+        itens.push({
+          id: pub.id,
+          publicacaoId: pub.id,
+          comercioId: pub.comercioId || pub.usuarioId || pub.id,
+          comercioNome: pub.autorNome || 'Comércio',
+          whatsapp: pub.whatsapp || '',
+          titulo: pub.titulo || 'Vídeo Rubi',
+          comVoz: false,
+          dataIso: pub.criadoEm,
+          publicado: true,
+          urlVideo: aval.urlVideo,
+          temLinkPermanente: aval.temLinkPermanente,
+          statusLink: aval.statusLink,
+          invalido: aval.invalido,
+          motivoInvalido: aval.motivoInvalido,
+        });
+      }
+
+      itens.sort((a, b) => (Date.parse(b.dataIso) || 0) - (Date.parse(a.dataIso) || 0));
+
+      const mesAtualKey = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'America/Sao_Paulo',
+        year: 'numeric',
+        month: '2-digit',
+      }).format(new Date());
+
+      const ehDoMesAtual = (iso: string): boolean => {
+        const dt = new Date(iso);
+        if (Number.isNaN(dt.getTime())) return false;
+        const chave = new Intl.DateTimeFormat('en-CA', {
+          timeZone: 'America/Sao_Paulo',
+          year: 'numeric',
+          month: '2-digit',
+        }).format(dt);
+        return chave === mesAtualKey;
+      };
+
+      const usoPorComercio = new Map<
+        string,
+        {
+          comercioId: string;
+          comercioNome: string;
+          whatsapp: string;
+          videosNoMes: number;
+          totalVideos: number;
+        }
+      >();
+      let totalMesAtual = 0;
+
+      for (const it of itens) {
+        const dig = normalizarDigitsWhatsapp(it.whatsapp);
+        const chaveCom =
+          dig.length >= 8
+            ? `w:${dig}`
+            : it.comercioId
+              ? `id:${it.comercioId}`
+              : `n:${it.comercioNome.trim().toLowerCase()}`;
+        const atual = usoPorComercio.get(chaveCom) || {
+          comercioId: it.comercioId,
+          comercioNome: it.comercioNome,
+          whatsapp: it.whatsapp,
+          videosNoMes: 0,
+          totalVideos: 0,
+        };
+        atual.totalVideos += 1;
+        if (ehDoMesAtual(it.dataIso)) {
+          atual.videosNoMes += 1;
+          totalMesAtual += 1;
+        }
+        usoPorComercio.set(chaveCom, atual);
+      }
+
+      const usoPorComercioMes = Array.from(usoPorComercio.values()).sort(
+        (a, b) => b.videosNoMes - a.videosNoMes || b.totalVideos - a.totalVideos
+      );
+
+      return res.json({
+        videos: itens,
+        resumo: {
+          mesReferencia: mesAtualKey,
+          totalVideos: itens.length,
+          totalPublicados: itens.filter((v) => v.publicado).length,
+          totalNaoPublicados: itens.filter((v) => !v.publicado).length,
+          totalInvalidos: itens.filter((v) => v.invalido || !v.temLinkPermanente).length,
+          totalMesAtual,
+          usoPorComercioMes,
+        },
+      });
+    } catch (err) {
+      return res.status(500).json({
+        erro: err instanceof Error ? err.message : 'Erro ao listar Vídeos Rubi.',
+      });
+    }
+  });
+
+  app.delete('/api/adm/videos-rubi', exigirAdmin, async (req, res) => {
+    try {
+      const body = req.body ?? {};
+      if (!body.videoId && !body.publicacaoId && !body.pedidoPlanoId) {
+        return res.status(400).json({ erro: 'Informe qual vídeo deve ser excluído.' });
+      }
+      const resultado = await removerVideoRubiAdm({
+        videoId: body.videoId,
+        publicacaoId: body.publicacaoId,
+        pedidoPlanoId: body.pedidoPlanoId,
+        urlVideo: body.urlVideo,
+        comercioId: body.comercioId,
+        comercioNome: body.comercioNome,
+        whatsapp: body.whatsapp,
+      });
+      return res.json({ ok: true, ...resultado });
+    } catch (err) {
+      return res.status(500).json({
+        erro: err instanceof Error ? err.message : 'Erro ao excluir Vídeo Rubi.',
+      });
+    }
+  });
+
+  app.post('/api/adm/videos-rubi/excluir-lote', exigirAdmin, async (req, res) => {
+    try {
+      const itens = Array.isArray(req.body?.itens) ? req.body.itens : [];
+      if (itens.length === 0) {
+        return res.status(400).json({ erro: 'Nenhum vídeo selecionado para exclusão.' });
+      }
+      let excluidos = 0;
+      for (const it of itens.slice(0, 100)) {
+        if (!it || (!it.videoId && !it.publicacaoId && !it.pedidoPlanoId)) continue;
+        await removerVideoRubiAdm({
+          videoId: it.videoId,
+          publicacaoId: it.publicacaoId,
+          pedidoPlanoId: it.pedidoPlanoId,
+          urlVideo: it.urlVideo,
+          comercioId: it.comercioId,
+          comercioNome: it.comercioNome,
+          whatsapp: it.whatsapp,
+        });
+        excluidos += 1;
+      }
+      return res.json({ ok: true, excluidos });
+    } catch (err) {
+      return res.status(500).json({
+        erro: err instanceof Error ? err.message : 'Erro ao limpar vídeos em lote.',
+      });
+    }
+  });
+
   app.post('/api/adm/cupom-do-dia', exigirAdmin, async (req, res) => {
     const { comercioId, titulo, precoAntigo, precoNovo } = req.body ?? {};
     if (!comercioId || typeof comercioId !== 'string') {
