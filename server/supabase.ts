@@ -1974,6 +1974,7 @@ export interface PedidoPlanoSupabaseRow {
   forma_pagamento: 'pix' | 'cartao';
   representante_codigo?: string | null;
   status: string;
+  pago?: boolean | null;
   catalogo?: unknown[] | null;
   criado_em: string;
   ativado_em?: string | null;

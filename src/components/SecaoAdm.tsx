@@ -145,6 +145,9 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
   const [buscaUsuario, setBuscaUsuario] = useState('');
   const [filtroAprovacao, setFiltroAprovacao] = useState<'pendentes' | 'todos'>('pendentes');
   const [processandoStatusKey, setProcessandoStatusKey] = useState<string | null>(null);
+  const [processandoPedidoId, setProcessandoPedidoId] = useState<string | null>(null);
+  const [mensagemPedidoPlano, setMensagemPedidoPlano] = useState('');
+  const [erroPedidoPlano, setErroPedidoPlano] = useState('');
 
   const [pagamentoAlvoId, setPagamentoAlvoId] = useState<string>('');
   const [pagamentoValor, setPagamentoValor] = useState<string>('');
@@ -326,6 +329,56 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
       setErroAcao('Falha de conexão ao atualizar status no Supabase.');
     } finally {
       setProcessandoStatusKey(null);
+    }
+  };
+
+  const atualizarStatusPedidoPlano = async (
+    pedidoId: string,
+    novoStatus: 'ativo' | 'cancelado'
+  ) => {
+    if (!tokenAdm || processandoPedidoId) return;
+    setProcessandoPedidoId(pedidoId);
+    setMensagemPedidoPlano('');
+    setErroPedidoPlano('');
+    setMensagemAcao('');
+    setErroAcao('');
+    try {
+      const resp = await fetch(`/api/adm/pedidos-planos/${pedidoId}/status`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${tokenAdm}`,
+        },
+        body: JSON.stringify({ status: novoStatus }),
+      });
+      if (resp.status === 401) {
+        setErroLogin('Sessão ADM expirada. Digite o código ADM novamente.');
+        onTokenChange('');
+        return;
+      }
+      const payload = (await resp.json().catch(() => ({}))) as ResumoAdm & { erro?: string };
+      if (!resp.ok) {
+        const msgErro =
+          payload.erro || 'Não foi possível atualizar o pedido de plano no Supabase.';
+        setErroPedidoPlano(msgErro);
+        setErroAcao(msgErro);
+        return;
+      }
+      setResumo(payload);
+      sincronizarCamposConfig(payload);
+      const msgOk =
+        novoStatus === 'ativo'
+          ? 'Pagamento confirmado e plano ativado'
+          : 'Pedido cancelado';
+      setMensagemPedidoPlano(msgOk);
+      setMensagemAcao(msgOk);
+      onPortalAtualizado();
+    } catch {
+      const msgFalha = 'Falha de conexão ao atualizar o pedido no Supabase.';
+      setErroPedidoPlano(msgFalha);
+      setErroAcao(msgFalha);
+    } finally {
+      setProcessandoPedidoId(null);
     }
   };
 
@@ -1406,6 +1459,26 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                   <h3 className="text-lg font-black text-slate-950">
                     Pedidos Recebidos ({resumo.pedidosPlanos.length})
                   </h3>
+
+                  {mensagemPedidoPlano && (
+                    <div
+                      role="status"
+                      className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-950 text-sm sm:text-base font-bold flex items-center gap-2"
+                    >
+                      <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0" />
+                      <span>{mensagemPedidoPlano}</span>
+                    </div>
+                  )}
+
+                  {erroPedidoPlano && (
+                    <div
+                      role="alert"
+                      className="p-3.5 rounded-xl bg-red-50 border border-red-300 text-red-900 text-sm sm:text-base font-bold"
+                    >
+                      {erroPedidoPlano}
+                    </div>
+                  )}
+
                   {resumo.pedidosPlanos.length === 0 ? (
                     <p className="text-sm text-slate-600">
                       Nenhum pedido de Plano Ouro ou Rubi recebido ainda.
@@ -1414,7 +1487,9 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                     <div className="divide-y divide-slate-200">
                       {resumo.pedidosPlanos.map((ped) => {
                         const ehAtivo = ped.status === 'ativo' || ped.status === 'pago';
-                        const ehRecusado = ped.status === 'recusado' || ped.status === 'cancelado';
+                        const ehCancelado =
+                          ped.status === 'recusado' || ped.status === 'cancelado';
+                        const emProcessamento = processandoPedidoId === ped.id;
                         const dataFormatada = ped.criadoEm
                           ? new Date(ped.criadoEm).toLocaleString('pt-BR', {
                               day: '2-digit',
@@ -1446,56 +1521,40 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                                   className={
                                     ehAtivo
                                       ? 'text-emerald-700'
-                                      : ehRecusado
+                                      : ehCancelado
                                         ? 'text-red-700'
                                         : 'text-amber-700'
                                   }
                                 >
                                   {ehAtivo
                                     ? 'Ativo'
-                                    : ehRecusado
-                                      ? 'Recusado'
-                                      : 'Aguardando pagamento'}
+                                    : ehCancelado
+                                      ? 'Cancelado'
+                                      : 'Pendente'}
                                 </span>
                               </p>
                             </div>
 
-                            <div className="flex flex-wrap items-center gap-2">
-                              {!ehAtivo && (
+                            {!ehAtivo && !ehCancelado && (
+                              <div className="flex flex-wrap items-center gap-2">
                                 <button
                                   type="button"
-                                  disabled={carregando || Boolean(processandoStatusKey)}
-                                  onClick={() =>
-                                    executarPostAdm(
-                                      `/api/adm/pedidos-planos/${ped.id}/status`,
-                                      { status: 'ativo' },
-                                      `Pagamento confirmado e plano ativado para ${ped.nomeComercio}!`,
-                                      true
-                                    )
-                                  }
+                                  disabled={Boolean(processandoPedidoId)}
+                                  onClick={() => atualizarStatusPedidoPlano(ped.id, 'ativo')}
                                   className="min-h-[42px] px-3.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-bold cursor-pointer disabled:opacity-60"
                                 >
-                                  Confirmar Pagamento e Ativar Plano
+                                  {emProcessamento ? 'Confirmando...' : 'Confirmar Pago'}
                                 </button>
-                              )}
-                              {!ehRecusado && (
                                 <button
                                   type="button"
-                                  disabled={carregando || Boolean(processandoStatusKey)}
-                                  onClick={() =>
-                                    executarPostAdm(
-                                      `/api/adm/pedidos-planos/${ped.id}/status`,
-                                      { status: 'recusado' },
-                                      `Pedido de ${ped.nomeComercio} recusado.`,
-                                      true
-                                    )
-                                  }
-                                  className="min-h-[42px] px-3.5 rounded-xl bg-red-50 hover:bg-red-100 border border-red-200 text-red-700 text-sm font-bold cursor-pointer disabled:opacity-60"
+                                  disabled={Boolean(processandoPedidoId)}
+                                  onClick={() => atualizarStatusPedidoPlano(ped.id, 'cancelado')}
+                                  className="min-h-[42px] px-3.5 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-900 text-sm font-bold cursor-pointer disabled:opacity-60"
                                 >
-                                  Recusar
+                                  {emProcessamento ? 'Cancelando...' : 'Cancelar'}
                                 </button>
-                              )}
-                            </div>
+                              </div>
+                            )}
                           </div>
                         );
                       })}

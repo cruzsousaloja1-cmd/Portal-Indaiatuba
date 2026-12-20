@@ -4008,7 +4008,7 @@ async function startServer() {
       };
 
       if (supabaseAtivo()) {
-        const resSupa = await salvarPedidoPlanoSupabase({
+        const dadosLinha: PedidoPlanoSupabaseRow = {
           id: pedido.id,
           comercio_id: pedido.comercioId || null,
           usuario_id: pedido.usuarioId || null,
@@ -4020,11 +4020,17 @@ async function startServer() {
           forma_pagamento: pedido.formaPagamento,
           representante_codigo: pedido.representanteCodigo || null,
           status: 'aguardando_pagamento',
+          pago: false,
           catalogo: [],
           criado_em: pedido.criadoEm,
           ativado_em: null,
           atualizado_em: agoraIso,
-        });
+        };
+        let resSupa = await salvarPedidoPlanoSupabase(dadosLinha);
+        if (!resSupa.ok && resSupa.erro?.toLowerCase().includes('pago')) {
+          const { pago: _omit, ...semPago } = dadosLinha;
+          resSupa = await salvarPedidoPlanoSupabase(semPago);
+        }
         if (!resSupa.ok) {
           return res.status(400).json({
             erro:
@@ -5692,19 +5698,28 @@ async function startServer() {
       }
 
       const agoraIso = new Date().toISOString();
+      const statusBanco =
+        status === 'cancelado' ? 'cancelado' : statusNorm;
+      const pagoBanco = statusNorm === 'ativo';
       if (supabaseAtivo()) {
-        const resSupa = await atualizarPedidoPlanoSupabase(id, {
-          status: statusNorm,
+        const camposUpdate: Partial<PedidoPlanoSupabaseRow> = {
+          status: statusBanco,
+          pago: pagoBanco,
           atualizado_em: agoraIso,
           ...(statusNorm === 'ativo' ? { ativado_em: agoraIso } : {}),
-        });
+        };
+        let resSupa = await atualizarPedidoPlanoSupabase(id, camposUpdate);
+        if (!resSupa.ok && resSupa.erro?.toLowerCase().includes('pago')) {
+          const { pago: _omit, ...semPago } = camposUpdate;
+          resSupa = await atualizarPedidoPlanoSupabase(id, semPago);
+        }
         if (!resSupa.ok) {
           return res.status(400).json({
             erro: resSupa.erro || 'Erro ao atualizar pedido de plano no Supabase.',
           });
         }
         if ((resSupa.linhas ?? 0) === 0) {
-          const reSave = await salvarPedidoPlanoSupabase({
+          const linhaCompleta: PedidoPlanoSupabaseRow = {
             id: pedido.id,
             comercio_id: pedido.comercioId || null,
             usuario_id: pedido.usuarioId || null,
@@ -5715,12 +5730,18 @@ async function startServer() {
             valor: pedido.valor,
             forma_pagamento: pedido.formaPagamento,
             representante_codigo: pedido.representanteCodigo || null,
-            status: statusNorm,
+            status: statusBanco,
+            pago: pagoBanco,
             catalogo: pedido.catalogo || [],
             criado_em: pedido.criadoEm,
             ativado_em: statusNorm === 'ativo' ? agoraIso : pedido.ativadoEm || null,
             atualizado_em: agoraIso,
-          });
+          };
+          let reSave = await salvarPedidoPlanoSupabase(linhaCompleta);
+          if (!reSave.ok && reSave.erro?.toLowerCase().includes('pago')) {
+            const { pago: _omit, ...semPago } = linhaCompleta;
+            reSave = await salvarPedidoPlanoSupabase(semPago);
+          }
           if (!reSave.ok) {
             return res.status(400).json({
               erro: reSave.erro || 'Não foi possível salvar atualização do pedido no Supabase.',
