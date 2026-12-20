@@ -165,6 +165,12 @@ export const PainelArquivosRubi: React.FC<PainelArquivosRubiProps> = ({
                 muted={mudoVideo}
                 controls
                 playsInline
+                onPlay={() => {
+                  if (!mudoVideo && videoPainelRef.current) {
+                    videoPainelRef.current.muted = false;
+                    videoPainelRef.current.volume = 1;
+                  }
+                }}
                 className="max-h-56 w-auto object-contain"
               />
               {(videoGerado.trilhaAudio !== 'sem_audio' || videoGerado.comVoz) && (
@@ -175,6 +181,9 @@ export const PainelArquivosRubi: React.FC<PainelArquivosRubiProps> = ({
                     setMudoVideo(proximo);
                     if (videoPainelRef.current) {
                       videoPainelRef.current.muted = proximo;
+                      if (!proximo) {
+                        videoPainelRef.current.volume = 1;
+                      }
                     }
                   }}
                   className="absolute top-2 right-2 min-h-[32px] px-2.5 rounded-lg bg-black/75 hover:bg-black text-white text-[11px] font-extrabold inline-flex items-center gap-1 border border-white/25 cursor-pointer"
@@ -209,24 +218,31 @@ export const PainelArquivosRubi: React.FC<PainelArquivosRubiProps> = ({
               </p>
             )}
 
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => baixarVideoRubi(videoGerado)}
-                className="min-h-[42px] px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                <Download className="w-4 h-4 shrink-0" />
-                <span>Baixar vídeo</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => void compartilharVideo()}
-                className="min-h-[42px] px-3 rounded-xl bg-green-600 hover:bg-green-700 text-white text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                <Share2 className="w-4 h-4 shrink-0" />
-                <span>WhatsApp</span>
-              </button>
-            </div>
+            {(videoGerado.trilhaAudio === 'sem_audio' && !videoGerado.comVoz) ||
+            Boolean(videoGerado.temAudioConfirmado) ? (
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => baixarVideoRubi(videoGerado)}
+                  className="min-h-[42px] px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Download className="w-4 h-4 shrink-0" />
+                  <span>Baixar vídeo</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void compartilharVideo()}
+                  className="min-h-[42px] px-3 rounded-xl bg-green-600 hover:bg-green-700 text-white text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Share2 className="w-4 h-4 shrink-0" />
+                  <span>WhatsApp</span>
+                </button>
+              </div>
+            ) : (
+              <p className="text-xs font-bold text-red-700 bg-red-50 border border-red-300 rounded-lg px-2.5 py-2">
+                Este vídeo antigo está sem áudio confirmado. Toque em "Criar novo" para gerar com som em MP4.
+              </p>
+            )}
           </div>
         )}
 

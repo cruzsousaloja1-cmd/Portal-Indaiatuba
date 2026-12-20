@@ -700,16 +700,24 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
         onProgresso: (pct) => setVidProgresso(pct),
       });
 
+      const exigeAudio = video.trilhaAudio !== 'sem_audio' || Boolean(video.comVoz);
+      if (exigeAudio && !video.temAudioConfirmado) {
+        throw new Error(
+          'O arquivo de vídeo gerado não apresentou trilha de áudio válida. Gere novamente antes de baixar ou salvar.'
+        );
+      }
+
       setVidResultado(video);
+      setVidPreviewMudo(false);
       window.setTimeout(() => {
         const el = vidPreviewRef.current;
         if (el) {
           el.muted = false;
           el.volume = 1;
           void el.play().catch(() => {
-            setVidPreviewMudo(true);
-            el.muted = true;
-            void el.play().catch(() => undefined);
+            // Não silencia automaticamente: mantém muted=false para tocar com som assim que o usuário apertar Play
+            el.muted = false;
+            el.volume = 1;
           });
         }
       }, 60);
@@ -1969,6 +1977,12 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                           autoPlay
                           loop
                           playsInline
+                          onPlay={() => {
+                            if (!vidPreviewMudo && vidPreviewRef.current) {
+                              vidPreviewRef.current.muted = false;
+                              vidPreviewRef.current.volume = 1;
+                            }
+                          }}
                           className="max-h-[380px] w-auto rounded-xl"
                         />
                         {(vidResultado.trilhaAudio !== 'sem_audio' || vidResultado.comVoz) && (
@@ -2002,24 +2016,34 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                         )}
                       </div>
 
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                        <button
-                          type="button"
-                          onClick={() => baixarVideoRubi(vidResultado)}
-                          className="min-h-[48px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-black inline-flex items-center justify-center gap-2 cursor-pointer"
-                        >
-                          <Download className="w-4 h-4 shrink-0" />
-                          <span>Baixar vídeo</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void compartilharVideoRubiWhatsapp()}
-                          className="min-h-[48px] px-4 rounded-xl bg-green-600 hover:bg-green-700 text-white text-sm font-black inline-flex items-center justify-center gap-2 cursor-pointer"
-                        >
-                          <Share2 className="w-4 h-4 shrink-0" />
-                          <span>Compartilhar no WhatsApp</span>
-                        </button>
-                      </div>
+                      {(vidResultado.trilhaAudio === 'sem_audio' && !vidResultado.comVoz) ||
+                      vidResultado.temAudioConfirmado ? (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          <button
+                            type="button"
+                            onClick={() => baixarVideoRubi(vidResultado)}
+                            className="min-h-[48px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-black inline-flex items-center justify-center gap-2 cursor-pointer"
+                          >
+                            <Download className="w-4 h-4 shrink-0" />
+                            <span>Baixar vídeo</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void compartilharVideoRubiWhatsapp()}
+                            className="min-h-[48px] px-4 rounded-xl bg-green-600 hover:bg-green-700 text-white text-sm font-black inline-flex items-center justify-center gap-2 cursor-pointer"
+                          >
+                            <Share2 className="w-4 h-4 shrink-0" />
+                            <span>Compartilhar no WhatsApp</span>
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="rounded-xl bg-red-50 border-2 border-red-400 p-3 flex items-start gap-2 text-red-900">
+                          <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+                          <p className="text-xs font-bold leading-snug">
+                            Download e compartilhamento bloqueados: este vídeo não teve a trilha de áudio confirmada no arquivo final. Gere novamente.
+                          </p>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>

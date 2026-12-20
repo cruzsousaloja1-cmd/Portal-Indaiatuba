@@ -1,10 +1,14 @@
 import 'dotenv/config';
+import { execFile } from 'node:child_process';
 import crypto from 'crypto';
 import express from 'express';
+import ffmpegPath from 'ffmpeg-static';
 import fs from 'fs';
 import http from 'http';
+import os from 'node:os';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { promisify } from 'node:util';
 import { GoogleGenAI } from '@google/genai';
 import { DADOS_INICIAIS } from './src/data/seedData.ts';
 import {
@@ -4832,10 +4836,10 @@ async function startServer() {
       const videoUrl =
         typeof body.videoUrl === 'string' &&
         body.videoUrl.startsWith('data:video/') &&
-        body.videoUrl.length < 4_500_000
+        body.videoUrl.length < 12_000_000
           ? body.videoUrl
           : '';
-      const mimeType = String(body.mimeType || 'video/webm').slice(0, 60);
+      const mimeType = String(body.mimeType || 'video/mp4').slice(0, 60);
       const extensao: 'mp4' | 'webm' = body.extensao === 'mp4' ? 'mp4' : 'webm';
       const duracaoSegundos = Math.max(1, Math.min(30, Number(body.duracaoSegundos || 10)));
       const trilhaAudio =
@@ -4846,10 +4850,21 @@ async function startServer() {
           ? body.trilhaAudio
           : 'animada';
       const comVoz = Boolean(body.comVoz);
+      const temAudioConfirmado = Boolean(body.temAudioConfirmado);
+      const avisoVoz =
+        typeof body.avisoVoz === 'string' && body.avisoVoz.trim()
+          ? body.avisoVoz.trim().slice(0, 300)
+          : undefined;
 
       if (!comercioNome || !videoUrl) {
         return res.status(400).json({
           erro: 'Arquivo de vídeo inválido ou nome do comércio ausente para salvar.',
+        });
+      }
+
+      if ((trilhaAudio !== 'sem_audio' || comVoz) && !temAudioConfirmado) {
+        return res.status(400).json({
+          erro: 'O vídeo não teve a trilha de áudio confirmada no arquivo final e não pode ser salvo.',
         });
       }
 
@@ -4876,6 +4891,8 @@ async function startServer() {
         duracaoSegundos,
         trilhaAudio,
         comVoz,
+        temAudioConfirmado,
+        ...(avisoVoz ? { avisoVoz } : {}),
         criadoEm: agoraIso,
         pedidoPlanoId: pedidoAlvo.id,
       };
@@ -4984,6 +5001,250 @@ async function startServer() {
       return res.status(500).json({
         erro: err instanceof Error ? err.message : 'Erro ao salvar vídeo Rubi no Supabase.',
       });
+    }
+  });
+
+  const execFileAsync = promisify(execFile);
+
+  const extrairBufferDataUrl = (
+    dataUrl: unknown,
+    prefixoEsperado: 'video/' | 'audio/',
+    maxBytes: number
+  ): { buf: Buffer; mime: string } | null => {
+    if (typeof dataUrl !== 'string') return null;
+    const match = /^data:([^;]+);base64,(.+)$/s.exec(dataUrl.trim());
+    if (!match) return null;
+    const mime = match[1].toLowerCase();
+    if (!mime.startsWith(prefixoEsperado)) return null;
+    const buf = Buffer.from(match[2], 'base64');
+    if (buf.length < 128 || buf.length > maxBytes) return null;
+    return { buf, mime };
+  };
+
+  app.post('/api/planos/finalizar-video-rubi', async (req, res) => {
+    const arquivosTemp: string[] = [];
+    try {
+      if (!ffmpegPath) {
+        return res.status(500).json({
+          erro: 'Conversor de vídeo MP4 com áudio indisponível no servidor.',
+        });
+      }
+
+      const body = req.body ?? {};
+      const precisaAudio = body.precisaAudio !== false;
+      const duracaoSegundos = Math.max(2, Math.min(15, Number(body.duracaoSegundos || 10)));
+
+      const videoEntrada = extrairBufferDataUrl(body.videoDataUrl, 'video/', 30 * 1024 * 1024);
+      if (!videoEntrada) {
+        return res.status(400).json({
+          erro: 'Arquivo de vídeo gravado inválido ou ausente para combinação com o áudio.',
+        });
+      }
+
+      const audioEntrada = body.audioWavDataUrl
+        ? extrairBufferDataUrl(body.audioWavDataUrl, 'audio/', 15 * 1024 * 1024)
+        : null;
+
+      if (precisaAudio && body.audioWavDataUrl && !audioEntrada) {
+        return res.status(400).json({
+          erro: 'Arquivo de trilha sonora inválido para combinação com o vídeo.',
+        });
+      }
+
+      const idBase = `rubi-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
+      const tmpDir = os.tmpdir();
+      const extVideo = videoEntrada.mime.includes('mp4') ? 'mp4' : 'webm';
+      const videoPath = path.join(tmpDir, `${idBase}-in.${extVideo}`);
+      arquivosTemp.push(videoPath);
+      fs.writeFileSync(videoPath, videoEntrada.buf);
+
+      let audioPath: string | null = null;
+      if (audioEntrada) {
+        const extAudio = audioEntrada.mime.includes('mp3') || audioEntrada.mime.includes('mpeg')
+          ? 'mp3'
+          : audioEntrada.mime.includes('ogg')
+          ? 'ogg'
+          : 'wav';
+        audioPath = path.join(tmpDir, `${idBase}-audio.${extAudio}`);
+        arquivosTemp.push(audioPath);
+        fs.writeFileSync(audioPath, audioEntrada.buf);
+      }
+
+      const outPath = path.join(tmpDir, `${idBase}-final.mp4`);
+      arquivosTemp.push(outPath);
+
+      const ffmpegArgs = audioPath
+        ? [
+            '-y',
+            '-i',
+            videoPath,
+            '-i',
+            audioPath,
+            '-map',
+            '0:v:0',
+            '-map',
+            '1:a:0',
+            '-c:v',
+            'libx264',
+            '-preset',
+            'veryfast',
+            '-crf',
+            '24',
+            '-pix_fmt',
+            'yuv420p',
+            '-r',
+            '25',
+            '-fps_mode',
+            'cfr',
+            '-c:a',
+            'aac',
+            '-b:a',
+            '128k',
+            '-ar',
+            '44100',
+            '-ac',
+            '2',
+            '-t',
+            String(duracaoSegundos),
+            '-shortest',
+            '-movflags',
+            '+faststart',
+            outPath,
+          ]
+        : precisaAudio
+        ? [
+            '-y',
+            '-i',
+            videoPath,
+            '-map',
+            '0:v:0',
+            '-map',
+            '0:a:0',
+            '-c:v',
+            'libx264',
+            '-preset',
+            'veryfast',
+            '-crf',
+            '24',
+            '-pix_fmt',
+            'yuv420p',
+            '-r',
+            '25',
+            '-fps_mode',
+            'cfr',
+            '-c:a',
+            'aac',
+            '-b:a',
+            '128k',
+            '-ar',
+            '44100',
+            '-ac',
+            '2',
+            '-t',
+            String(duracaoSegundos),
+            '-movflags',
+            '+faststart',
+            outPath,
+          ]
+        : [
+            '-y',
+            '-i',
+            videoPath,
+            '-map',
+            '0:v:0',
+            '-an',
+            '-c:v',
+            'libx264',
+            '-preset',
+            'veryfast',
+            '-crf',
+            '24',
+            '-pix_fmt',
+            'yuv420p',
+            '-r',
+            '25',
+            '-fps_mode',
+            'cfr',
+            '-t',
+            String(duracaoSegundos),
+            '-movflags',
+            '+faststart',
+            outPath,
+          ];
+
+      await execFileAsync(ffmpegPath, ffmpegArgs, {
+        timeout: 24_000,
+        maxBuffer: 8 * 1024 * 1024,
+      });
+
+      if (!fs.existsSync(outPath)) {
+        return res.status(500).json({
+          erro: 'A conversão final para MP4 não gerou arquivo de saída.',
+        });
+      }
+
+      const outBuf = fs.readFileSync(outPath);
+      if (outBuf.length < (duracaoSegundos >= 5 ? 10_000 : 1_500)) {
+        return res.status(422).json({
+          erro: 'O arquivo MP4 gerado ficou pequeno demais ou incompleto.',
+        });
+      }
+
+      const probeRes = await execFileAsync(
+        ffmpegPath,
+        ['-i', outPath, '-af', 'volumedetect', '-f', 'null', '-'],
+        { timeout: 15_000, maxBuffer: 4 * 1024 * 1024 }
+      ).catch((err: { stderr?: string }) => ({ stderr: String(err?.stderr || ''), stdout: '' }));
+
+      const stderrProbe = String(probeRes.stderr || '');
+      const temVideoH264 = /Video:\s*h264/i.test(stderrProbe);
+      if (!temVideoH264) {
+        return res.status(422).json({
+          erro: 'A trilha de vídeo compatível (H.264) não foi confirmada no MP4 final.',
+        });
+      }
+
+      let maxVolumeDb: number | null = null;
+      if (precisaAudio) {
+        const temAudioAac = /Audio:\s*aac/i.test(stderrProbe);
+        const matchVol = /max_volume:\s*([-\d.]+)\s*dB/i.exec(stderrProbe);
+        maxVolumeDb = matchVol ? Number(matchVol[1]) : null;
+        if (
+          !temAudioAac ||
+          maxVolumeDb === null ||
+          !Number.isFinite(maxVolumeDb) ||
+          maxVolumeDb <= -60
+        ) {
+          return res.status(422).json({
+            erro: 'O arquivo MP4 final ficou sem trilha de áudio audível. Tente gerar novamente.',
+          });
+        }
+      }
+
+      return res.json({
+        ok: true,
+        videoUrl: `data:video/mp4;base64,${outBuf.toString('base64')}`,
+        mimeType: 'video/mp4',
+        extensao: 'mp4',
+        temAudioConfirmado: precisaAudio,
+        maxVolumeDb,
+      });
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : 'Erro ao combinar vídeo e trilha sonora em MP4.';
+      return res.status(500).json({
+        erro: msg.includes('Output stream') || msg.includes('matches no streams')
+          ? 'O vídeo gravado não possuía faixa de áudio e não recebeu trilha de áudio substituta.'
+          : `Não foi possível finalizar o vídeo MP4 com áudio: ${msg}`,
+      });
+    } finally {
+      for (const arq of arquivosTemp) {
+        try {
+          if (fs.existsSync(arq)) fs.unlinkSync(arq);
+        } catch {
+          // ignora falha de limpeza
+        }
+      }
     }
   });
 

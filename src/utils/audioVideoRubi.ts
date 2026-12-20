@@ -107,7 +107,7 @@ export async function buscarVozRubiBuffer(params: {
   }
 }
 
-function criarBufferRuido(ctx: AudioContext, duracaoS: number): AudioBuffer {
+function criarBufferRuido(ctx: BaseAudioContext, duracaoS: number): AudioBuffer {
   const sampleRate = ctx.sampleRate;
   const length = Math.max(1, Math.floor(sampleRate * duracaoS));
   const buffer = ctx.createBuffer(1, length, sampleRate);
@@ -119,7 +119,7 @@ function criarBufferRuido(ctx: AudioContext, duracaoS: number): AudioBuffer {
 }
 
 function tocarNota(
-  ctx: AudioContext,
+  ctx: BaseAudioContext,
   destino: AudioNode,
   opcoes: {
     freq: number;
@@ -158,7 +158,7 @@ function tocarNota(
   osc.stop(inicio + duracao + 0.03);
 }
 
-function tocarKick(ctx: AudioContext, destino: AudioNode, inicio: number, ganho = 0.36) {
+function tocarKick(ctx: BaseAudioContext, destino: AudioNode, inicio: number, ganho = 0.36) {
   tocarNota(ctx, destino, {
     freq: 125,
     freqFim: 42,
@@ -171,7 +171,7 @@ function tocarKick(ctx: AudioContext, destino: AudioNode, inicio: number, ganho 
 }
 
 function tocarHiHat(
-  ctx: AudioContext,
+  ctx: BaseAudioContext,
   destino: AudioNode,
   ruidoBuf: AudioBuffer,
   inicio: number,
@@ -197,7 +197,7 @@ function tocarHiHat(
 }
 
 function tocarClapSuave(
-  ctx: AudioContext,
+  ctx: BaseAudioContext,
   destino: AudioNode,
   ruidoBuf: AudioBuffer,
   inicio: number,
@@ -223,7 +223,7 @@ function tocarClapSuave(
 }
 
 function tocarWhoosh(
-  ctx: AudioContext,
+  ctx: BaseAudioContext,
   destino: AudioNode,
   ruidoBuf: AudioBuffer,
   inicio: number,
@@ -251,7 +251,7 @@ function tocarWhoosh(
 }
 
 function agendarTrilhaAnimada(
-  ctx: AudioContext,
+  ctx: BaseAudioContext,
   destino: AudioNode,
   ruidoBuf: AudioBuffer,
   base: number,
@@ -322,7 +322,7 @@ function agendarTrilhaAnimada(
 }
 
 function agendarTrilhaCalma(
-  ctx: AudioContext,
+  ctx: BaseAudioContext,
   destino: AudioNode,
   base: number,
   duracaoS: number
@@ -380,7 +380,7 @@ function agendarTrilhaCalma(
 }
 
 function agendarTrilhaLojaPromocao(
-  ctx: AudioContext,
+  ctx: BaseAudioContext,
   destino: AudioNode,
   ruidoBuf: AudioBuffer,
   base: number,
@@ -446,7 +446,7 @@ function agendarTrilhaLojaPromocao(
 }
 
 function agendarEfeitosSonorosRubi(
-  ctx: AudioContext,
+  ctx: BaseAudioContext,
   sfxDestino: AudioNode,
   ruidoBuf: AudioBuffer,
   base: number
@@ -539,6 +539,172 @@ export async function retomarAudioContextRubi(ctx: AudioContext | null): Promise
   return (ctx.state as AudioContextState) === 'running';
 }
 
+function agendarGrafoAudioRubi(params: {
+  ctx: BaseAudioContext;
+  destinoFinal: AudioNode;
+  trilha: TrilhaVideoRubi;
+  vozBuffer?: AudioBuffer | null;
+  duracaoSegundos: number;
+  base: number;
+}): { vozSource: AudioBufferSourceNode | null } {
+  const { ctx, destinoFinal, trilha, vozBuffer = null, duracaoSegundos, base } = params;
+
+  const compressor = ctx.createDynamicsCompressor();
+  compressor.threshold.setValueAtTime(-16, base);
+  compressor.knee.setValueAtTime(18, base);
+  compressor.ratio.setValueAtTime(4, base);
+  compressor.attack.setValueAtTime(0.005, base);
+  compressor.release.setValueAtTime(0.18, base);
+
+  const masterGain = ctx.createGain();
+  masterGain.gain.setValueAtTime(0.95, base);
+
+  compressor.connect(masterGain);
+  masterGain.connect(destinoFinal);
+
+  const musicGain = ctx.createGain();
+  musicGain.connect(compressor);
+
+  const sfxGain = ctx.createGain();
+  sfxGain.gain.setValueAtTime(0.85, base);
+  sfxGain.connect(compressor);
+
+  const voiceGain = ctx.createGain();
+  voiceGain.gain.setValueAtTime(1.18, base);
+  voiceGain.connect(compressor);
+
+  const ruidoBuf = criarBufferRuido(ctx, 0.35);
+  const nivelBaseMusica = trilha === 'calma' ? 0.42 : 0.36;
+  const nivelMusicaAbaixoVoz = 0.11;
+
+  musicGain.gain.setValueAtTime(0.001, base);
+  musicGain.gain.linearRampToValueAtTime(nivelBaseMusica, base + 0.18);
+
+  let vozSource: AudioBufferSourceNode | null = null;
+  if (vozBuffer) {
+    const inicioVoz = base + 0.45;
+    const maxJanelaVoz = duracaoSegundos - 0.85;
+    const durOriginal = Math.max(0.5, vozBuffer.duration);
+    const rate = durOriginal > maxJanelaVoz ? Math.min(1.22, durOriginal / maxJanelaVoz) : 1;
+    const durEfetiva = durOriginal / rate;
+    const fimVoz = Math.min(base + duracaoSegundos - 0.25, inicioVoz + durEfetiva);
+
+    musicGain.gain.setValueAtTime(nivelBaseMusica, Math.max(base, inicioVoz - 0.12));
+    musicGain.gain.linearRampToValueAtTime(nivelMusicaAbaixoVoz, inicioVoz + 0.08);
+    if (fimVoz < base + duracaoSegundos - 1.6) {
+      musicGain.gain.setValueAtTime(nivelMusicaAbaixoVoz, fimVoz);
+      musicGain.gain.linearRampToValueAtTime(nivelBaseMusica * 0.85, fimVoz + 0.35);
+    }
+
+    vozSource = ctx.createBufferSource();
+    vozSource.buffer = vozBuffer;
+    vozSource.playbackRate.setValueAtTime(rate, inicioVoz);
+    vozSource.connect(voiceGain);
+    vozSource.start(inicioVoz);
+    vozSource.stop(base + duracaoSegundos - 0.04);
+  }
+
+  // Fade-out suave no final dos 10 segundos (8.4s -> 9.95s)
+  const fadeStart = base + Math.max(0, duracaoSegundos - 1.6);
+  const fadeEnd = base + duracaoSegundos - 0.03;
+  musicGain.gain.setValueAtTime(vozBuffer ? nivelMusicaAbaixoVoz : nivelBaseMusica, fadeStart);
+  musicGain.gain.exponentialRampToValueAtTime(0.0001, fadeEnd);
+
+  masterGain.gain.setValueAtTime(0.95, base + duracaoSegundos - 0.45);
+  masterGain.gain.linearRampToValueAtTime(0.0001, fadeEnd);
+
+  if (trilha === 'animada') {
+    agendarTrilhaAnimada(ctx, musicGain, ruidoBuf, base, duracaoSegundos);
+  } else if (trilha === 'calma') {
+    agendarTrilhaCalma(ctx, musicGain, base, duracaoSegundos);
+  } else if (trilha === 'loja_promocao') {
+    agendarTrilhaLojaPromocao(ctx, musicGain, ruidoBuf, base, duracaoSegundos);
+  }
+
+  if (trilha !== 'sem_audio' || Boolean(vozBuffer)) {
+    agendarEfeitosSonorosRubi(ctx, sfxGain, ruidoBuf, base);
+  }
+
+  return { vozSource };
+}
+
+function codificarAudioBufferParaWavBlob(buffer: AudioBuffer): Blob {
+  const sampleRate = buffer.sampleRate;
+  const canal = buffer.getChannelData(0);
+  const numSamples = canal.length;
+  const dataSize = numSamples * 2;
+  const wavBuf = new ArrayBuffer(44 + dataSize);
+  const view = new DataView(wavBuf);
+
+  const escreverStr = (offset: number, texto: string) => {
+    for (let i = 0; i < texto.length; i += 1) {
+      view.setUint8(offset + i, texto.charCodeAt(i));
+    }
+  };
+
+  escreverStr(0, 'RIFF');
+  view.setUint32(4, 36 + dataSize, true);
+  escreverStr(8, 'WAVE');
+  escreverStr(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true); // PCM
+  view.setUint16(22, 1, true); // Mono
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  escreverStr(36, 'data');
+  view.setUint32(40, dataSize, true);
+
+  let offset = 44;
+  for (let i = 0; i < numSamples; i += 1) {
+    const amostra = Math.max(-1, Math.min(1, canal[i]));
+    view.setInt16(offset, amostra < 0 ? amostra * 0x8000 : amostra * 0x7fff, true);
+    offset += 2;
+  }
+
+  return new Blob([wavBuf], { type: 'audio/wav' });
+}
+
+export async function gerarTrilhaWavRubi(params: {
+  trilha: TrilhaVideoRubi;
+  vozBuffer?: AudioBuffer | null;
+  duracaoSegundos?: number;
+}): Promise<Blob | null> {
+  if (typeof window === 'undefined') return null;
+  const OfflineCtx =
+    window.OfflineAudioContext ||
+    (window as unknown as { webkitOfflineAudioContext?: typeof OfflineAudioContext })
+      .webkitOfflineAudioContext;
+  if (!OfflineCtx) return null;
+
+  const { trilha, vozBuffer = null, duracaoSegundos = 10 } = params;
+  if (trilha === 'sem_audio' && !vozBuffer) return null;
+
+  const sampleRate = 44100;
+  const offlineCtx = new OfflineCtx(1, Math.round(sampleRate * duracaoSegundos), sampleRate);
+  agendarGrafoAudioRubi({
+    ctx: offlineCtx,
+    destinoFinal: offlineCtx.destination,
+    trilha,
+    vozBuffer,
+    duracaoSegundos,
+    base: 0,
+  });
+
+  const rendered = await offlineCtx.startRendering();
+  const data = rendered.getChannelData(0);
+  let pico = 0;
+  for (let i = 0; i < data.length; i += 16) {
+    const abs = Math.abs(data[i]);
+    if (abs > pico) pico = abs;
+  }
+  if (pico < 0.005) {
+    return null;
+  }
+  return codificarAudioBufferParaWavBlob(rendered);
+}
+
 export function montarAudioParaVideoRubi(params: {
   ctx: AudioContext;
   trilha: TrilhaVideoRubi;
@@ -547,27 +713,23 @@ export function montarAudioParaVideoRubi(params: {
 }): {
   audioStream: MediaStream;
   iniciar: () => void;
+  obterPicoAudio: () => number;
   encerrar: () => void;
 } {
   const { ctx, trilha, vozBuffer = null, duracaoSegundos = 10 } = params;
   const dest = ctx.createMediaStreamDestination();
 
-  // Compressor suave para equilibrar música + efeitos + voz sem distorção
-  const compressor = ctx.createDynamicsCompressor();
-  compressor.threshold.setValueAtTime(-16, ctx.currentTime);
-  compressor.knee.setValueAtTime(18, ctx.currentTime);
-  compressor.ratio.setValueAtTime(4, ctx.currentTime);
-  compressor.attack.setValueAtTime(0.005, ctx.currentTime);
-  compressor.release.setValueAtTime(0.18, ctx.currentTime);
+  const mixNode = ctx.createGain();
+  mixNode.gain.setValueAtTime(1, ctx.currentTime);
+  mixNode.connect(dest);
 
-  const masterGain = ctx.createGain();
-  masterGain.gain.setValueAtTime(0.95, ctx.currentTime);
+  const analyser = ctx.createAnalyser();
+  analyser.fftSize = 256;
+  mixNode.connect(analyser);
+  const amostras = new Float32Array(analyser.fftSize);
+  let picoMaximo = 0;
 
-  compressor.connect(masterGain);
-  masterGain.connect(dest);
-
-  // Portadora contínua imperceptível (-92 dB) garante que o MediaRecorder receba quadros PCM
-  // desde o milissegundo 0 sem descartar a faixa de áudio durante pausas entre notas.
+  // Portadora contínua imperceptível (-92 dB) garante quadros PCM desde t=0
   const carrierOsc = ctx.createOscillator();
   const carrierGain = ctx.createGain();
   carrierOsc.type = 'sine';
@@ -576,101 +738,51 @@ export function montarAudioParaVideoRubi(params: {
   carrierOsc.connect(carrierGain);
   carrierGain.connect(dest);
 
-  // Conexão silenciosa ao destination garante clock contínuo no Chrome/Safari sem vazar áudio na gravação
+  // Conexão silenciosa ao destination garante clock contínuo no navegador sem vazar som na caixa durante gravação
   const monitorSilencioso = ctx.createGain();
   monitorSilencioso.gain.setValueAtTime(0, ctx.currentTime);
-  masterGain.connect(monitorSilencioso);
+  mixNode.connect(monitorSilencioso);
   monitorSilencioso.connect(ctx.destination);
 
-  const musicGain = ctx.createGain();
-  musicGain.connect(compressor);
-
-  const sfxGain = ctx.createGain();
-  sfxGain.gain.setValueAtTime(0.85, ctx.currentTime);
-  sfxGain.connect(compressor);
-
-  const voiceGain = ctx.createGain();
-  voiceGain.gain.setValueAtTime(1.18, ctx.currentTime);
-  voiceGain.connect(compressor);
-
   let vozSource: AudioBufferSourceNode | null = null;
-  let carrierIniciado = false;
+  let iniciado = false;
 
   const iniciar = () => {
+    if (iniciado) return;
+    iniciado = true;
     if (ctx.state === 'suspended') {
       void ctx.resume().catch(() => {
         // segue
       });
     }
-    if (!carrierIniciado) {
-      try {
-        carrierOsc.start(ctx.currentTime);
-        carrierOsc.stop(ctx.currentTime + duracaoSegundos + 0.5);
-        carrierIniciado = true;
-      } catch {
-        // ignora se já iniciado
+    try {
+      carrierOsc.start(ctx.currentTime);
+      carrierOsc.stop(ctx.currentTime + duracaoSegundos + 0.5);
+    } catch {
+      // ignora
+    }
+    const res = agendarGrafoAudioRubi({
+      ctx,
+      destinoFinal: mixNode,
+      trilha,
+      vozBuffer,
+      duracaoSegundos,
+      base: ctx.currentTime,
+    });
+    vozSource = res.vozSource;
+  };
+
+  const obterPicoAudio = (): number => {
+    try {
+      analyser.getFloatTimeDomainData(amostras);
+      for (let i = 0; i < amostras.length; i += 1) {
+        const abs = Math.abs(amostras[i]);
+        if (abs > picoMaximo) picoMaximo = abs;
       }
+    } catch {
+      // ignora
     }
-    const base = ctx.currentTime + 0.02;
-    const ruidoBuf = criarBufferRuido(ctx, 0.35);
-
-    const nivelBaseMusica = trilha === 'calma' ? 0.42 : 0.36;
-    const nivelMusicaAbaixoVoz = 0.11;
-
-    musicGain.gain.setValueAtTime(0.001, base);
-    musicGain.gain.linearRampToValueAtTime(nivelBaseMusica, base + 0.22);
-
-    if (vozBuffer) {
-      const inicioVoz = base + 0.55;
-      const maxJanelaVoz = duracaoSegundos - 0.9; // ~9.1s disponíveis
-      const durOriginal = Math.max(0.5, vozBuffer.duration);
-      const rate =
-        durOriginal > maxJanelaVoz
-          ? Math.min(1.22, durOriginal / maxJanelaVoz)
-          : 1;
-      const durEfetiva = durOriginal / rate;
-      const fimVoz = Math.min(base + duracaoSegundos - 0.25, inicioVoz + durEfetiva);
-
-      // Abaixa música suavemente enquanto a voz em português narra
-      musicGain.gain.setValueAtTime(nivelBaseMusica, Math.max(base, inicioVoz - 0.15));
-      musicGain.gain.linearRampToValueAtTime(nivelMusicaAbaixoVoz, inicioVoz + 0.08);
-      if (fimVoz < base + duracaoSegundos - 1.6) {
-        musicGain.gain.setValueAtTime(nivelMusicaAbaixoVoz, fimVoz);
-        musicGain.gain.linearRampToValueAtTime(nivelBaseMusica * 0.85, fimVoz + 0.35);
-      }
-
-      vozSource = ctx.createBufferSource();
-      vozSource.buffer = vozBuffer;
-      vozSource.playbackRate.setValueAtTime(rate, inicioVoz);
-      vozSource.connect(voiceGain);
-      vozSource.start(inicioVoz);
-      vozSource.stop(base + duracaoSegundos - 0.05);
-    }
-
-    // Fade-out suave no final dos 10 segundos (8.4s -> 9.95s)
-    const fadeStart = base + Math.max(0, duracaoSegundos - 1.6);
-    const fadeEnd = base + duracaoSegundos - 0.03;
-    musicGain.gain.setValueAtTime(
-      vozBuffer ? nivelMusicaAbaixoVoz : nivelBaseMusica,
-      fadeStart
-    );
-    musicGain.gain.exponentialRampToValueAtTime(0.0001, fadeEnd);
-
-    masterGain.gain.setValueAtTime(0.95, base + duracaoSegundos - 0.45);
-    masterGain.gain.linearRampToValueAtTime(0.0001, fadeEnd);
-
-    if (trilha === 'animada') {
-      agendarTrilhaAnimada(ctx, musicGain, ruidoBuf, base, duracaoSegundos);
-    } else if (trilha === 'calma') {
-      agendarTrilhaCalma(ctx, musicGain, base, duracaoSegundos);
-    } else if (trilha === 'loja_promocao') {
-      agendarTrilhaLojaPromocao(ctx, musicGain, ruidoBuf, base, duracaoSegundos);
-    }
-
-    // Efeitos sonoros na entrada da logo, preço em destaque e final com WhatsApp
-    if (trilha !== 'sem_audio' || Boolean(vozBuffer)) {
-      agendarEfeitosSonorosRubi(ctx, sfxGain, ruidoBuf, base);
-    }
+    return picoMaximo;
   };
 
   const encerrar = () => {
@@ -698,6 +810,7 @@ export function montarAudioParaVideoRubi(params: {
   return {
     audioStream: dest.stream,
     iniciar,
+    obterPicoAudio,
     encerrar,
   };
 }
