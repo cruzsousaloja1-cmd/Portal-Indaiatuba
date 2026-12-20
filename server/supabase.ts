@@ -487,24 +487,41 @@ export async function salvarUsuarioSupabase(
   }
 }
 
+export async function atualizarUsuarioSupabaseResultado(
+  id: string,
+  patch: Partial<UsuarioSupabaseRow>
+): Promise<{ ok: boolean; linhas: number; erro?: string }> {
+  if (!supabaseAdmin) {
+    return {
+      ok: false,
+      linhas: 0,
+      erro: 'Conexão administrativa com o Supabase não configurada (SUPABASE_SERVICE_ROLE_KEY).',
+    };
+  }
+  try {
+    const { data, error } = await supabaseAdmin
+      .from('usuarios')
+      .update(patch)
+      .eq('id', id)
+      .select('id, status_aprovacao');
+    if (error) {
+      registrarAvisoSupabase('atualizarUsuario', error.message);
+      return { ok: false, linhas: 0, erro: traduzirErroSupabase(error.message) };
+    }
+    return { ok: true, linhas: Array.isArray(data) ? data.length : 0 };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Erro desconhecido';
+    registrarAvisoSupabase('atualizarUsuario', msg);
+    return { ok: false, linhas: 0, erro: traduzirErroSupabase(msg) };
+  }
+}
+
 export async function atualizarUsuarioSupabase(
   id: string,
   patch: Partial<UsuarioSupabaseRow>
 ): Promise<boolean> {
-  if (!supabaseAdmin) return false;
-  try {
-    const { error } = await supabaseAdmin
-      .from('usuarios')
-      .update(patch)
-      .eq('id', id);
-    if (error) {
-      registrarAvisoSupabase('atualizarUsuario', error.message);
-      return false;
-    }
-    return true;
-  } catch {
-    return false;
-  }
+  const res = await atualizarUsuarioSupabaseResultado(id, patch);
+  return res.ok;
 }
 
 export async function atualizarUsuarioPorEmailSupabase(
@@ -1407,23 +1424,25 @@ export async function salvarServicoSupabase(
 export async function atualizarServicoSupabase(
   id: string,
   campos: Partial<ServicoSupabaseRow>
-): Promise<{ ok: boolean; erro?: string }> {
+): Promise<{ ok: boolean; linhas?: number; erro?: string }> {
   if (!supabaseAdmin) {
-    return { ok: false, erro: 'Supabase sem chave de administração.' };
+    return { ok: false, linhas: 0, erro: 'Supabase sem chave de administração.' };
   }
   try {
-    const { error } = await supabaseAdmin
+    const { data, error } = await supabaseAdmin
       .from('servicos')
       .update(campos)
-      .eq('id', id);
+      .eq('id', id)
+      .select('id');
     if (error) {
       registrarAvisoSupabase('atualizarServico', error.message);
-      return { ok: false, erro: traduzirErroSupabase(error.message) };
+      return { ok: false, linhas: 0, erro: traduzirErroSupabase(error.message) };
     }
-    return { ok: true };
+    return { ok: true, linhas: Array.isArray(data) ? data.length : 0 };
   } catch (err) {
     return {
       ok: false,
+      linhas: 0,
       erro: traduzirErroSupabase(err instanceof Error ? err.message : 'Erro desconhecido'),
     };
   }
@@ -1606,20 +1625,25 @@ export async function salvarRepresentanteSupabase(
 export async function atualizarRepresentanteSupabase(
   id: string,
   campos: Partial<RepresentanteSupabaseRow>
-): Promise<{ ok: boolean; erro?: string }> {
+): Promise<{ ok: boolean; linhas?: number; erro?: string }> {
   if (!supabaseAdmin) {
-    return { ok: false, erro: 'Supabase sem chave de administração.' };
+    return { ok: false, linhas: 0, erro: 'Supabase sem chave de administração.' };
   }
   try {
-    const { error } = await supabaseAdmin.from('representantes').update(campos).eq('id', id);
+    const { data, error } = await supabaseAdmin
+      .from('representantes')
+      .update(campos)
+      .eq('id', id)
+      .select('id');
     if (error) {
       registrarAvisoSupabase('atualizarRepresentante', error.message);
-      return { ok: false, erro: traduzirErroSupabase(error.message) };
+      return { ok: false, linhas: 0, erro: traduzirErroSupabase(error.message) };
     }
-    return { ok: true };
+    return { ok: true, linhas: Array.isArray(data) ? data.length : 0 };
   } catch (err) {
     return {
       ok: false,
+      linhas: 0,
       erro: traduzirErroSupabase(err instanceof Error ? err.message : 'Erro desconhecido'),
     };
   }

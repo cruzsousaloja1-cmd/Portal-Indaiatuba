@@ -143,7 +143,8 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
   const [mensagemAcao, setMensagemAcao] = useState('');
   const [erroAcao, setErroAcao] = useState('');
   const [buscaUsuario, setBuscaUsuario] = useState('');
-  const [filtroAprovacao, setFiltroAprovacao] = useState<'pendentes' | 'todos'>('todos');
+  const [filtroAprovacao, setFiltroAprovacao] = useState<'pendentes' | 'todos'>('pendentes');
+  const [processandoStatusKey, setProcessandoStatusKey] = useState<string | null>(null);
 
   const [pagamentoAlvoId, setPagamentoAlvoId] = useState<string>('');
   const [pagamentoValor, setPagamentoValor] = useState<string>('');
@@ -287,6 +288,47 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
     }
   };
 
+  const executarAtualizacaoStatus = async (params: {
+    chave: string;
+    url: string;
+    corpo: Record<string, unknown>;
+    statusNovo: 'aprovado' | 'rejeitado';
+  }) => {
+    if (!tokenAdm || processandoStatusKey) return;
+    setProcessandoStatusKey(params.chave);
+    setMensagemAcao('');
+    setErroAcao('');
+    try {
+      const resp = await fetch(params.url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${tokenAdm}`,
+        },
+        body: JSON.stringify(params.corpo),
+      });
+      if (resp.status === 401) {
+        onTokenChange('');
+        return;
+      }
+      const payload = (await resp.json().catch(() => ({}))) as ResumoAdm & { erro?: string };
+      if (!resp.ok) {
+        setErroAcao(payload.erro || 'Não foi possível atualizar o status no Supabase.');
+        return;
+      }
+      setResumo(payload);
+      sincronizarCamposConfig(payload);
+      setMensagemAcao(
+        params.statusNovo === 'aprovado' ? 'Cadastro aprovado' : 'Cadastro recusado'
+      );
+      onPortalAtualizado();
+    } catch {
+      setErroAcao('Falha de conexão ao atualizar status no Supabase.');
+    } finally {
+      setProcessandoStatusKey(null);
+    }
+  };
+
   const saldoTotalMonetizadores = useMemo(
     () => (resumo?.monetizadores || []).reduce((acc, m) => acc + (m.saldo || 0), 0),
     [resumo?.monetizadores]
@@ -343,9 +385,11 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
 
   const pendentesCount = useMemo(() => {
     if (!resumo) return 0;
-    const pCom = resumo.comercios.filter((c) => c.statusAprovacao === 'pendente').length;
-    const pMon = resumo.monetizadores.filter((m) => m.statusAprovacao === 'pendente').length;
-    return pCom + pMon;
+    const pCom = (resumo.comercios || []).filter((c) => c.statusAprovacao === 'pendente').length;
+    const pMon = (resumo.monetizadores || []).filter((m) => m.statusAprovacao === 'pendente').length;
+    const pSrv = (resumo.servicos || []).filter((s) => s.statusAprovacao === 'pendente').length;
+    const pRep = (resumo.representantes || []).filter((r) => r.statusAprovacao === 'pendente').length;
+    return pCom + pMon + pSrv + pRep;
   }, [resumo]);
 
   if (!tokenAdm) {
@@ -513,14 +557,20 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
 
       <div className="max-w-6xl mx-auto px-3 sm:px-6 space-y-5">
         {mensagemAcao && (
-          <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-950 text-sm sm:text-base font-bold flex items-center gap-2">
+          <div
+            role="status"
+            className="sticky top-2 z-20 p-3.5 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-950 text-sm sm:text-base font-bold flex items-center gap-2 shadow-sm"
+          >
             <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0" />
             <span>{mensagemAcao}</span>
           </div>
         )}
 
         {erroAcao && (
-          <div className="p-3.5 rounded-xl bg-red-50 border border-red-300 text-red-900 text-sm sm:text-base font-bold">
+          <div
+            role="alert"
+            className="sticky top-2 z-20 p-3.5 rounded-xl bg-red-50 border border-red-300 text-red-900 text-sm sm:text-base font-bold shadow-sm"
+          >
             {erroAcao}
           </div>
         )}
@@ -622,7 +672,45 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
             )}
 
             {/* 2. APROVAR CADASTROS */}
-            {abaAtiva === 'aprovar' && (
+            {abaAtiva === 'aprovar' && (() => {
+              const itensAprovacao = [
+                ...(resumo.monetizadores || []).map((m) => ({
+                  tipo: 'monetizador' as const,
+                  rotuloTipo: 'Monetizador',
+                  id: m.id,
+                  nome: m.nome,
+                  detalhe: `${m.whatsapp} · ${m.email} · ${m.cidade}`,
+                  status: m.statusAprovacao || 'aprovado',
+                })),
+                ...(resumo.comercios || []).map((c) => ({
+                  tipo: 'comercio' as const,
+                  rotuloTipo: 'Comércio',
+                  id: c.id,
+                  nome: c.nome,
+                  detalhe: `${c.categoria} · ${c.whatsapp} · ${c.bairro}`,
+                  status: c.statusAprovacao || 'aprovado',
+                })),
+                ...(resumo.servicos || []).map((s) => ({
+                  tipo: 'servico' as const,
+                  rotuloTipo: 'Serviço',
+                  id: s.id,
+                  nome: s.nome,
+                  detalhe: `${s.profissao} · ${s.whatsapp} · ${s.bairros}`,
+                  status: s.statusAprovacao || 'pendente',
+                })),
+                ...(resumo.representantes || []).map((r) => ({
+                  tipo: 'representante' as const,
+                  rotuloTipo: 'Representante',
+                  id: r.id,
+                  nome: r.nome,
+                  detalhe: `Código ${r.codigo} · ${r.whatsapp} · ${r.regiao}`,
+                  status: r.statusAprovacao || 'pendente',
+                })),
+              ].filter((item) =>
+                filtroAprovacao === 'pendentes' ? item.status === 'pendente' : true
+              );
+
+              return (
               <div className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <h2 className="text-xl font-black text-slate-950">Aprovação de Cadastros</h2>
@@ -649,30 +737,19 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                 </div>
 
                 <div className="bg-white border border-slate-200 rounded-2xl divide-y divide-slate-200">
-                  {[
-                    ...resumo.monetizadores.map((m) => ({
-                      tipo: 'monetizador' as const,
-                      rotuloTipo: 'Monetizador',
-                      id: m.id,
-                      nome: m.nome,
-                      detalhe: `${m.whatsapp} · ${m.email} · ${m.cidade}`,
-                      status: m.statusAprovacao || 'aprovado',
-                    })),
-                    ...resumo.comercios.map((c) => ({
-                      tipo: 'comercio' as const,
-                      rotuloTipo: 'Comércio',
-                      id: c.id,
-                      nome: c.nome,
-                      detalhe: `${c.categoria} · ${c.whatsapp} · ${c.bairro}`,
-                      status: c.statusAprovacao || 'aprovado',
-                    })),
-                  ]
-                    .filter((item) =>
-                      filtroAprovacao === 'pendentes' ? item.status === 'pendente' : true
-                    )
-                    .map((item) => (
+                  {itensAprovacao.length === 0 ? (
+                    <p className="p-6 text-center text-sm font-semibold text-slate-600">
+                      {filtroAprovacao === 'pendentes'
+                        ? 'Nenhum cadastro pendente no momento.'
+                        : 'Nenhum cadastro encontrado.'}
+                    </p>
+                  ) : (
+                    itensAprovacao.map((item) => {
+                      const chaveItem = `${item.tipo}-${item.id}`;
+                      const salvando = processandoStatusKey === chaveItem;
+                      return (
                       <div
-                        key={`${item.tipo}-${item.id}`}
+                        key={chaveItem}
                         className="p-4 flex flex-wrap items-center justify-between gap-3"
                       >
                         <div className="min-w-0 space-y-0.5">
@@ -698,38 +775,45 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                         <div className="flex items-center gap-2 shrink-0">
                           <button
                             type="button"
+                            disabled={Boolean(processandoStatusKey)}
                             onClick={() =>
-                              executarPostAdm(
-                                `/api/adm/cadastros/${item.tipo}/${item.id}/status`,
-                                { status: 'aprovado' },
-                                `${item.nome} aprovado com sucesso.`
-                              )
+                              void executarAtualizacaoStatus({
+                                chave: chaveItem,
+                                url: `/api/adm/cadastros/${item.tipo}/${encodeURIComponent(item.id)}/status`,
+                                corpo: { status: 'aprovado' },
+                                statusNovo: 'aprovado',
+                              })
                             }
-                            className="min-h-[44px] px-3.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                            className="min-h-[44px] px-3.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer"
                           >
                             <Check className="w-4 h-4" />
-                            <span>Aprovar</span>
+                            <span>{salvando ? 'Salvando...' : 'Aprovar'}</span>
                           </button>
                           <button
                             type="button"
+                            disabled={Boolean(processandoStatusKey)}
                             onClick={() =>
-                              executarPostAdm(
-                                `/api/adm/cadastros/${item.tipo}/${item.id}/status`,
-                                { status: 'rejeitado' },
-                                `${item.nome} marcado como recusado.`
-                              )
+                              void executarAtualizacaoStatus({
+                                chave: chaveItem,
+                                url: `/api/adm/cadastros/${item.tipo}/${encodeURIComponent(item.id)}/status`,
+                                corpo: { status: 'rejeitado' },
+                                statusNovo: 'rejeitado',
+                              })
                             }
-                            className="min-h-[44px] px-3.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                            className="min-h-[44px] px-3.5 rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-60 text-white text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer"
                           >
                             <XCircle className="w-4 h-4" />
-                            <span>Recusar</span>
+                            <span>{salvando ? 'Salvando...' : 'Recusar'}</span>
                           </button>
                         </div>
                       </div>
-                    ))}
+                      );
+                    })
+                  )}
                 </div>
               </div>
-            )}
+              );
+            })()}
 
             {/* 3. TODOS OS USUÁRIOS */}
             {abaAtiva === 'usuarios' && (
@@ -1797,34 +1881,40 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
 
                           <button
                             type="button"
+                            disabled={Boolean(processandoStatusKey)}
                             onClick={() =>
-                              void executarPostAdm(
-                                `/api/adm/servicos/${encodeURIComponent(srv.id)}/status`,
-                                { statusAprovacao: 'aprovado', planoDestaque: srv.planoDestaque },
-                                `Serviço de ${srv.nome} aprovado!`,
-                                true
-                              )
+                              void executarAtualizacaoStatus({
+                                chave: `servico-${srv.id}`,
+                                url: `/api/adm/servicos/${encodeURIComponent(srv.id)}/status`,
+                                corpo: { statusAprovacao: 'aprovado', planoDestaque: srv.planoDestaque },
+                                statusNovo: 'aprovado',
+                              })
                             }
-                            className="min-h-[40px] px-3.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-black inline-flex items-center gap-1 cursor-pointer"
+                            className="min-h-[40px] px-3.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white text-xs sm:text-sm font-black inline-flex items-center gap-1 cursor-pointer"
                           >
                             <Check className="w-4 h-4" />
-                            <span>Aprovar</span>
+                            <span>
+                              {processandoStatusKey === `servico-${srv.id}` ? 'Salvando...' : 'Aprovar'}
+                            </span>
                           </button>
 
                           <button
                             type="button"
+                            disabled={Boolean(processandoStatusKey)}
                             onClick={() =>
-                              void executarPostAdm(
-                                `/api/adm/servicos/${encodeURIComponent(srv.id)}/status`,
-                                { statusAprovacao: 'rejeitado', planoDestaque: srv.planoDestaque },
-                                `Serviço de ${srv.nome} recusado.`,
-                                true
-                              )
+                              void executarAtualizacaoStatus({
+                                chave: `servico-${srv.id}`,
+                                url: `/api/adm/servicos/${encodeURIComponent(srv.id)}/status`,
+                                corpo: { statusAprovacao: 'rejeitado', planoDestaque: srv.planoDestaque },
+                                statusNovo: 'rejeitado',
+                              })
                             }
-                            className="min-h-[40px] px-3.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs sm:text-sm font-black inline-flex items-center gap-1 cursor-pointer"
+                            className="min-h-[40px] px-3.5 rounded-xl bg-amber-500 hover:bg-amber-600 disabled:opacity-60 text-slate-950 text-xs sm:text-sm font-black inline-flex items-center gap-1 cursor-pointer"
                           >
                             <XCircle className="w-4 h-4" />
-                            <span>Recusar</span>
+                            <span>
+                              {processandoStatusKey === `servico-${srv.id}` ? 'Salvando...' : 'Recusar'}
+                            </span>
                           </button>
 
                           <button
@@ -1997,31 +2087,43 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                             <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-200">
                               <button
                                 type="button"
+                                disabled={Boolean(processandoStatusKey)}
                                 onClick={() =>
-                                  void executarPostAdm(
-                                    `/api/adm/representantes/${encodeURIComponent(rep.id)}/status`,
-                                    { statusAprovacao: 'aprovado' },
-                                    `Representante ${rep.nome} aprovado! Código ${rep.codigo} liberado.`
-                                  )
+                                  void executarAtualizacaoStatus({
+                                    chave: `representante-${rep.id}`,
+                                    url: `/api/adm/representantes/${encodeURIComponent(rep.id)}/status`,
+                                    corpo: { statusAprovacao: 'aprovado' },
+                                    statusNovo: 'aprovado',
+                                  })
                                 }
-                                className="min-h-[40px] px-3.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-black inline-flex items-center gap-1 cursor-pointer"
+                                className="min-h-[40px] px-3.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white text-xs sm:text-sm font-black inline-flex items-center gap-1 cursor-pointer"
                               >
                                 <Check className="w-4 h-4" />
-                                <span>Aprovar</span>
+                                <span>
+                                  {processandoStatusKey === `representante-${rep.id}`
+                                    ? 'Salvando...'
+                                    : 'Aprovar'}
+                                </span>
                               </button>
                               <button
                                 type="button"
+                                disabled={Boolean(processandoStatusKey)}
                                 onClick={() =>
-                                  void executarPostAdm(
-                                    `/api/adm/representantes/${encodeURIComponent(rep.id)}/status`,
-                                    { statusAprovacao: 'rejeitado' },
-                                    `Solicitação de ${rep.nome} recusada.`
-                                  )
+                                  void executarAtualizacaoStatus({
+                                    chave: `representante-${rep.id}`,
+                                    url: `/api/adm/representantes/${encodeURIComponent(rep.id)}/status`,
+                                    corpo: { statusAprovacao: 'rejeitado' },
+                                    statusNovo: 'rejeitado',
+                                  })
                                 }
-                                className="min-h-[40px] px-3.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs sm:text-sm font-black inline-flex items-center gap-1 cursor-pointer"
+                                className="min-h-[40px] px-3.5 rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-60 text-white text-xs sm:text-sm font-black inline-flex items-center gap-1 cursor-pointer"
                               >
                                 <XCircle className="w-4 h-4" />
-                                <span>Recusar</span>
+                                <span>
+                                  {processandoStatusKey === `representante-${rep.id}`
+                                    ? 'Salvando...'
+                                    : 'Recusar'}
+                                </span>
                               </button>
                             </div>
                           </div>

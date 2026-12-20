@@ -10,6 +10,7 @@ import { DADOS_INICIAIS } from './src/data/seedData.ts';
 import {
   atualizarUsuarioPorEmailSupabase,
   atualizarUsuarioSupabase,
+  atualizarUsuarioSupabaseResultado,
   buscarDuplicidadeUsuarioSupabase,
   buscarUsuarioPorCodigoIndicacaoSupabase,
   buscarUsuarioPorIdSupabase,
@@ -5006,47 +5007,199 @@ async function startServer() {
     return res.json(await montarResumoAdm());
   });
 
+  const atualizarStatusServicoAdm = async (
+    id: string,
+    params: { statusValido?: 'aprovado' | 'rejeitado' | 'pendente'; planoValido?: 'basico' | 'ouro' | 'rubi' }
+  ): Promise<{ ok: true } | { ok: false; statusCode: number; erro: string }> => {
+    const { statusValido, planoValido } = params;
+    const lista = obterListaServicosLocal();
+    const local = lista.find((s) => s.id === id);
+
+    if (supabaseAtivo()) {
+      const update: Partial<ServicoSupabaseRow> = {};
+      if (statusValido) update.status_aprovacao = statusValido;
+      if (planoValido) update.plano_destaque = planoValido;
+      const resSupa = await atualizarServicoSupabase(id, update);
+      if (!resSupa.ok) {
+        return {
+          ok: false,
+          statusCode: 400,
+          erro: resSupa.erro || 'Erro ao atualizar serviço no Supabase.',
+        };
+      }
+      if ((resSupa.linhas ?? 0) === 0) {
+        const existeSupa = await buscarServicoPorIdSupabase(id);
+        if (existeSupa) {
+          return {
+            ok: false,
+            statusCode: 400,
+            erro: 'Não foi possível atualizar o serviço no Supabase. Verifique as permissões da tabela servicos.',
+          };
+        }
+        if (!local) {
+          return { ok: false, statusCode: 404, erro: 'Serviço não encontrado no Supabase.' };
+        }
+      }
+    } else if (!local) {
+      return { ok: false, statusCode: 404, erro: 'Serviço não encontrado.' };
+    }
+
+    if (local) {
+      if (statusValido) local.statusAprovacao = statusValido;
+      if (planoValido) local.planoDestaque = planoValido;
+      saveDb(dbCache);
+    }
+    return { ok: true };
+  };
+
+  const atualizarStatusRepresentanteAdm = async (
+    id: string,
+    statusAprovacao: 'aprovado' | 'rejeitado' | 'pendente'
+  ): Promise<{ ok: true } | { ok: false; statusCode: number; erro: string }> => {
+    const aprovadoEm = statusAprovacao === 'aprovado' ? new Date().toISOString() : undefined;
+    const local = obterRepresentantesLocal().find((r) => r.id === id);
+
+    if (supabaseAtivo()) {
+      const resSupa = await atualizarRepresentanteSupabase(id, {
+        status_aprovacao: statusAprovacao,
+        ...(aprovadoEm ? { aprovado_em: aprovadoEm } : {}),
+      });
+      if (!resSupa.ok) {
+        return {
+          ok: false,
+          statusCode: 400,
+          erro: resSupa.erro || 'Erro ao atualizar representante no Supabase.',
+        };
+      }
+      if ((resSupa.linhas ?? 0) === 0) {
+        const existeSupa = await buscarRepresentantePorIdSupabase(id);
+        if (existeSupa) {
+          return {
+            ok: false,
+            statusCode: 400,
+            erro: 'Não foi possível atualizar o representante no Supabase. Verifique as permissões da tabela representantes.',
+          };
+        }
+        if (!local) {
+          return { ok: false, statusCode: 404, erro: 'Representante não encontrado no Supabase.' };
+        }
+      }
+    } else if (!local) {
+      return { ok: false, statusCode: 404, erro: 'Representante não encontrado.' };
+    }
+
+    if (local) {
+      local.statusAprovacao = statusAprovacao;
+      if (aprovadoEm) local.aprovadoEm = aprovadoEm;
+      saveDb(dbCache);
+    }
+    return { ok: true };
+  };
+
   app.post('/api/adm/cadastros/:tipo/:id/status', exigirAdmin, async (req, res) => {
-    const { tipo, id } = req.params;
-    const { status } = req.body ?? {};
-    if (status !== 'aprovado' && status !== 'pendente' && status !== 'rejeitado') {
-      return res.status(400).json({ erro: 'Status inválido.' });
-    }
+    try {
+      const tipo = String(req.params.tipo || '').trim();
+      const id = String(req.params.id || '').trim();
+      const { status } = req.body ?? {};
+      if (status !== 'aprovado' && status !== 'pendente' && status !== 'rejeitado') {
+        return res.status(400).json({ erro: 'Status inválido.' });
+      }
 
-    if (tipo === 'comercio') {
-      const comercio = dbCache.comercios.find((c) => c.id === id);
-      if (comercio) {
-        comercio.statusAprovacao = status;
-        if (status === 'aprovado') {
-          addTempoReal(`Cadastro aprovado no Portal: ${comercio.nome}`);
+      if (tipo === 'comercio') {
+        const comercio = dbCache.comercios.find((c) => c.id === id);
+        if (supabaseAtivo()) {
+          const resSupa = await atualizarUsuarioSupabaseResultado(id, {
+            status_aprovacao: status,
+          });
+          if (!resSupa.ok) {
+            return res
+              .status(400)
+              .json({ erro: resSupa.erro || 'Erro ao atualizar comércio no Supabase.' });
+          }
+          if (resSupa.linhas === 0) {
+            const existeSupa = await buscarUsuarioPorIdSupabase(id);
+            if (existeSupa) {
+              return res.status(400).json({
+                erro: 'Não foi possível atualizar o comércio no Supabase. Verifique as permissões da tabela usuarios.',
+              });
+            }
+            if (!comercio) {
+              return res.status(404).json({ erro: 'Comércio não encontrado no Supabase.' });
+            }
+          }
+        } else if (!comercio) {
+          return res.status(404).json({ erro: 'Comércio não encontrado.' });
         }
-        saveDb(dbCache);
-      }
-      const okSupa = await atualizarUsuarioSupabase(id, { status_aprovacao: status });
-      if (!comercio && !okSupa) {
-        return res.status(404).json({ erro: 'Comércio não encontrado.' });
-      }
-      return res.json(await montarResumoAdm());
-    }
 
-    if (tipo === 'monetizador') {
-      const lista = obterListaMonetizadores();
-      const mon = lista.find((m) => m.id === id);
-      if (mon) {
-        mon.statusAprovacao = status;
-        if (status === 'aprovado') {
-          addTempoReal(`Monetizador aprovado: ${mon.nome}`);
+        if (comercio) {
+          comercio.statusAprovacao = status;
+          if (status === 'aprovado') {
+            addTempoReal(`Cadastro aprovado no Portal: ${comercio.nome}`);
+          }
+          saveDb(dbCache);
         }
-        saveDb(dbCache);
+        return res.json(await montarResumoAdm());
       }
-      const okSupa = await atualizarUsuarioSupabase(id, { status_aprovacao: status });
-      if (!mon && !okSupa) {
-        return res.status(404).json({ erro: 'Monetizador não encontrado.' });
-      }
-      return res.json(await montarResumoAdm());
-    }
 
-    return res.status(400).json({ erro: 'Tipo de cadastro inválido.' });
+      if (tipo === 'monetizador') {
+        const lista = obterListaMonetizadores();
+        const mon = lista.find((m) => m.id === id);
+        if (supabaseAtivo()) {
+          const resSupa = await atualizarUsuarioSupabaseResultado(id, {
+            status_aprovacao: status,
+          });
+          if (!resSupa.ok) {
+            return res
+              .status(400)
+              .json({ erro: resSupa.erro || 'Erro ao atualizar monetizador no Supabase.' });
+          }
+          if (resSupa.linhas === 0) {
+            const existeSupa = await buscarUsuarioPorIdSupabase(id);
+            if (existeSupa) {
+              return res.status(400).json({
+                erro: 'Não foi possível atualizar o monetizador no Supabase. Verifique as permissões da tabela usuarios.',
+              });
+            }
+            if (!mon) {
+              return res.status(404).json({ erro: 'Monetizador não encontrado no Supabase.' });
+            }
+          }
+        } else if (!mon) {
+          return res.status(404).json({ erro: 'Monetizador não encontrado.' });
+        }
+
+        if (mon) {
+          mon.statusAprovacao = status;
+          if (status === 'aprovado') {
+            addTempoReal(`Monetizador aprovado: ${mon.nome}`);
+          }
+          saveDb(dbCache);
+        }
+        return res.json(await montarResumoAdm());
+      }
+
+      if (tipo === 'servico') {
+        const resultado = await atualizarStatusServicoAdm(id, { statusValido: status });
+        if (!resultado.ok) {
+          return res.status(resultado.statusCode).json({ erro: resultado.erro });
+        }
+        return res.json(await montarResumoAdm());
+      }
+
+      if (tipo === 'representante') {
+        const resultado = await atualizarStatusRepresentanteAdm(id, status);
+        if (!resultado.ok) {
+          return res.status(resultado.statusCode).json({ erro: resultado.erro });
+        }
+        return res.json(await montarResumoAdm());
+      }
+
+      return res.status(400).json({ erro: 'Tipo de cadastro inválido.' });
+    } catch (err) {
+      return res.status(500).json({
+        erro: err instanceof Error ? err.message : 'Erro ao atualizar status no servidor.',
+      });
+    }
   });
 
   app.post('/api/adm/monetizadores/:id/pagamento', exigirAdmin, async (req, res) => {
@@ -5310,41 +5463,36 @@ async function startServer() {
   });
 
   app.post('/api/adm/servicos/:id/status', exigirAdmin, async (req, res) => {
-    const id = String(req.params.id || '').trim();
-    const { statusAprovacao, planoDestaque } = req.body ?? {};
-    const statusValido =
-      statusAprovacao === 'aprovado' ||
-      statusAprovacao === 'rejeitado' ||
-      statusAprovacao === 'pendente'
-        ? statusAprovacao
-        : undefined;
-    const planoValido =
-      planoDestaque === 'basico' ||
-      planoDestaque === 'ouro' ||
-      planoDestaque === 'rubi'
-        ? planoDestaque
-        : undefined;
+    try {
+      const id = String(req.params.id || '').trim();
+      const { statusAprovacao, planoDestaque } = req.body ?? {};
+      const statusValido =
+        statusAprovacao === 'aprovado' ||
+        statusAprovacao === 'rejeitado' ||
+        statusAprovacao === 'pendente'
+          ? statusAprovacao
+          : undefined;
+      const planoValido =
+        planoDestaque === 'basico' ||
+        planoDestaque === 'ouro' ||
+        planoDestaque === 'rubi'
+          ? planoDestaque
+          : undefined;
 
-    if (!statusValido && !planoValido) {
-      return res.status(400).json({ erro: 'Informe um status ou plano válido.' });
+      if (!statusValido && !planoValido) {
+        return res.status(400).json({ erro: 'Informe um status ou plano válido.' });
+      }
+
+      const resultado = await atualizarStatusServicoAdm(id, { statusValido, planoValido });
+      if (!resultado.ok) {
+        return res.status(resultado.statusCode).json({ erro: resultado.erro });
+      }
+      return res.json(await montarResumoAdm());
+    } catch (err) {
+      return res.status(500).json({
+        erro: err instanceof Error ? err.message : 'Erro ao atualizar serviço.',
+      });
     }
-
-    const lista = obterListaServicosLocal();
-    const local = lista.find((s) => s.id === id);
-    if (local) {
-      if (statusValido) local.statusAprovacao = statusValido;
-      if (planoValido) local.planoDestaque = planoValido;
-      saveDb(dbCache);
-    }
-
-    if (supabaseAtivo()) {
-      const update: Partial<ServicoSupabaseRow> = {};
-      if (statusValido) update.status_aprovacao = statusValido;
-      if (planoValido) update.plano_destaque = planoValido;
-      await atualizarServicoSupabase(id, update);
-    }
-
-    return res.json(await montarResumoAdm());
   });
 
   app.delete('/api/adm/servicos/:id', exigirAdmin, async (req, res) => {
@@ -5732,35 +5880,27 @@ async function startServer() {
   });
 
   app.post('/api/adm/representantes/:id/status', exigirAdmin, async (req, res) => {
-    const id = String(req.params.id || '').trim();
-    const { statusAprovacao } = req.body ?? {};
-    if (
-      statusAprovacao !== 'aprovado' &&
-      statusAprovacao !== 'rejeitado' &&
-      statusAprovacao !== 'pendente'
-    ) {
-      return res.status(400).json({ erro: 'Status inválido.' });
-    }
-
-    const aprovadoEm = statusAprovacao === 'aprovado' ? new Date().toISOString() : undefined;
-    const local = obterRepresentantesLocal().find((r) => r.id === id);
-    if (local) {
-      local.statusAprovacao = statusAprovacao;
-      if (aprovadoEm) local.aprovadoEm = aprovadoEm;
-      saveDb(dbCache);
-    }
-
-    if (supabaseAtivo()) {
-      const existeSupa = await buscarRepresentantePorIdSupabase(id);
-      if (existeSupa) {
-        await atualizarRepresentanteSupabase(id, {
-          status_aprovacao: statusAprovacao,
-          ...(aprovadoEm ? { aprovado_em: aprovadoEm } : {}),
-        });
+    try {
+      const id = String(req.params.id || '').trim();
+      const { statusAprovacao } = req.body ?? {};
+      if (
+        statusAprovacao !== 'aprovado' &&
+        statusAprovacao !== 'rejeitado' &&
+        statusAprovacao !== 'pendente'
+      ) {
+        return res.status(400).json({ erro: 'Status inválido.' });
       }
-    }
 
-    return res.json(await montarResumoAdm());
+      const resultado = await atualizarStatusRepresentanteAdm(id, statusAprovacao);
+      if (!resultado.ok) {
+        return res.status(resultado.statusCode).json({ erro: resultado.erro });
+      }
+      return res.json(await montarResumoAdm());
+    } catch (err) {
+      return res.status(500).json({
+        erro: err instanceof Error ? err.message : 'Erro ao atualizar representante.',
+      });
+    }
   });
 
   app.post('/api/adm/representantes/registrar-pagamento-plano', exigirAdmin, async (req, res) => {
