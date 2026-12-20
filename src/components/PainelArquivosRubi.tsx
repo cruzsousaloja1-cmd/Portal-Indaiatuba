@@ -7,15 +7,21 @@ import {
   Film,
   Gem,
   Loader2,
+  Megaphone,
   Pause,
   Play,
   Share2,
+  Trash2,
   Volume2,
   VolumeX,
 } from 'lucide-react';
 import {
   montarLinkCatalogoPublico,
+  type AtualizacaoTempoRealIA,
   type CatalogoItem,
+  type Comercio,
+  type EventoTempoReal,
+  type Publicacao,
   type VideoRubiGerado,
 } from '../types';
 import { rotuloTrilhaVideoRubi } from '../utils/audioVideoRubi';
@@ -24,35 +30,56 @@ import {
   baixarVideoRubi,
   compartilharArquivoVideoRubi,
   dataUrlParaBlob,
+  excluirVideoRubiServidorApi,
   gerarImagemCatalogoRubi,
   montarNomeArquivoVideoRubi,
   prepararLinksDownloadVideoRubi,
+  publicarVideoRubiServidorApi,
 } from '../utils/videoRubiHelper';
 
 interface PainelArquivosRubiProps {
   comercioNome: string;
   comercioId?: string;
   whatsapp?: string;
+  tokenUsuario?: string;
   videoGerado?: VideoRubiGerado | null;
   catalogo?: CatalogoItem[];
   onAbrirCatalogo?: () => void;
   onIrCriarRubi?: (aba: 'video' | 'catalogo') => void;
+  onVideoRubiPublicado?: (payload: {
+    publicacao: Publicacao;
+    videoGerado: VideoRubiGerado;
+    comercios?: Comercio[];
+    tempoReal?: EventoTempoReal[];
+    tempoRealIA?: AtualizacaoTempoRealIA[];
+  }) => void;
+  onVideoRubiExcluido?: (payload: {
+    videoId?: string;
+    publicacoesRemovidas?: string[];
+    comercios?: Comercio[];
+  }) => void;
 }
 
 export const PainelArquivosRubi: React.FC<PainelArquivosRubiProps> = ({
   comercioNome,
   comercioId,
   whatsapp = '',
+  tokenUsuario,
   videoGerado,
   catalogo = [],
   onAbrirCatalogo,
   onIrCriarRubi,
+  onVideoRubiPublicado,
+  onVideoRubiExcluido,
 }) => {
   const [baixandoCat, setBaixandoCat] = useState(false);
   const [erroCat, setErroCat] = useState('');
   const [mudoVideo, setMudoVideo] = useState(false);
   const [tocandoVideo, setTocandoVideo] = useState(false);
   const [baixandoVideo, setBaixandoVideo] = useState(false);
+  const [publicandoVideo, setPublicandoVideo] = useState(false);
+  const [excluindoVideo, setExcluindoVideo] = useState(false);
+  const [confirmandoExclusao, setConfirmandoExclusao] = useState(false);
   const [erroVideo, setErroVideo] = useState('');
   const [linksVideoHttp, setLinksVideoHttp] = useState<{
     nomeArquivo: string;
@@ -87,6 +114,7 @@ export const PainelArquivosRubi: React.FC<PainelArquivosRubiProps> = ({
 
   useEffect(() => {
     setTocandoVideo(false);
+    setConfirmandoExclusao(false);
     if (!blobVideoUrl || !blobVideoUrl.startsWith('blob:') || typeof URL === 'undefined') {
       return;
     }
@@ -106,7 +134,7 @@ export const PainelArquivosRubi: React.FC<PainelArquivosRubiProps> = ({
       el.removeAttribute('muted');
       el.volume = 1;
     }
-  }, [mudoVideo, blobVideoUrl]);
+  }, [mudoVideo, blobVideoUrl, linksVideoHttp?.streamUrl]);
 
   useEffect(() => {
     if (!videoGerado?.videoUrl) {
@@ -123,7 +151,7 @@ export const PainelArquivosRubi: React.FC<PainelArquivosRubiProps> = ({
       return;
     }
     let cancelado = false;
-    void prepararLinksDownloadVideoRubi(videoGerado).then((links) => {
+    void prepararLinksDownloadVideoRubi(videoGerado, tokenUsuario).then((links) => {
       if (!cancelado) setLinksVideoHttp(links);
     });
     return () => {
@@ -137,6 +165,7 @@ export const PainelArquivosRubi: React.FC<PainelArquivosRubiProps> = ({
     videoGerado?.nomeArquivoDownload,
     videoGerado?.comercioNome,
     videoGerado?.extensao,
+    tokenUsuario,
   ]);
 
   const temVideo = Boolean(videoGerado?.videoUrl);
@@ -150,6 +179,10 @@ export const PainelArquivosRubi: React.FC<PainelArquivosRubiProps> = ({
   const linkCatalogo = montarLinkCatalogoPublico(
     comercioId || videoGerado?.pedidoPlanoId || nomeExibicao
   );
+  const srcVideoAtivo =
+    linksVideoHttp?.streamUrl || videoGerado?.streamUrl || blobVideoUrl;
+  const videoValidoParaAcoes = Boolean(videoGerado?.videoUrl);
+  const jaPublicado = Boolean(videoGerado?.publicacaoId);
 
   const obterVideoComLinks = (): VideoRubiGerado | null => {
     if (!videoGerado) return null;
@@ -169,7 +202,7 @@ export const PainelArquivosRubi: React.FC<PainelArquivosRubiProps> = ({
     setErroVideo('');
     setAcaoVideoInfo(null);
     try {
-      const res = await baixarVideoRubi(alvo);
+      const res = await baixarVideoRubi(alvo, tokenUsuario);
       setAcaoVideoInfo({
         tipo: 'sucesso',
         mensagem: res.mensagem,
@@ -193,7 +226,7 @@ export const PainelArquivosRubi: React.FC<PainelArquivosRubiProps> = ({
     setErroVideo('');
     setAcaoVideoInfo(null);
     try {
-      const res = await compartilharArquivoVideoRubi(alvo);
+      const res = await compartilharArquivoVideoRubi(alvo, tokenUsuario);
       if (res.cancelado) return;
       setAcaoVideoInfo({
         tipo: res.enviadoComArquivo ? 'sucesso' : 'aviso',
@@ -205,6 +238,68 @@ export const PainelArquivosRubi: React.FC<PainelArquivosRubiProps> = ({
       setErroVideo(
         err instanceof Error ? err.message : 'Erro ao compartilhar arquivo de vídeo.'
       );
+    }
+  };
+
+  const publicarVideoNoPortal = async () => {
+    const alvo = obterVideoComLinks();
+    if (!alvo) return;
+    setPublicandoVideo(true);
+    setErroVideo('');
+    setAcaoVideoInfo(null);
+    try {
+      const res = await publicarVideoRubiServidorApi({
+        videoGerado: alvo,
+        comercioId: comercioId || alvo.pedidoPlanoId,
+        pedidoPlanoId: alvo.pedidoPlanoId,
+        tokenUsuario,
+      });
+      setAcaoVideoInfo({
+        tipo: 'sucesso',
+        mensagem: 'Vídeo publicado no feed, em Empresas e no card do seu comércio!',
+        streamUrl: res.videoGerado.streamUrl || linksVideoHttp?.streamUrl,
+        nomeArquivo:
+          res.videoGerado.nomeArquivoDownload || linksVideoHttp?.nomeArquivo,
+      });
+      onVideoRubiPublicado?.(res);
+    } catch (err) {
+      setErroVideo(
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível publicar o vídeo no Portal.'
+      );
+    } finally {
+      setPublicandoVideo(false);
+    }
+  };
+
+  const confirmarExcluirVideo = async () => {
+    if (!videoGerado) return;
+    setExcluindoVideo(true);
+    setErroVideo('');
+    setAcaoVideoInfo(null);
+    try {
+      const res = await excluirVideoRubiServidorApi({
+        videoId: videoGerado.id,
+        publicacaoId: videoGerado.publicacaoId,
+        pedidoPlanoId: videoGerado.pedidoPlanoId,
+        comercioId,
+        comercioNome: nomeExibicao,
+        whatsapp: whatsapp || videoGerado.whatsapp,
+        tokenUsuario,
+      });
+      setConfirmandoExclusao(false);
+      onVideoRubiExcluido?.({
+        videoId: videoGerado.id,
+        publicacoesRemovidas: res.publicacoesRemovidas,
+        comercios: res.comercios,
+      });
+    } catch (err) {
+      setErroVideo(
+        err instanceof Error ? err.message : 'Erro ao excluir o vídeo.'
+      );
+    } finally {
+      setExcluindoVideo(false);
     }
   };
 
@@ -281,7 +376,7 @@ export const PainelArquivosRubi: React.FC<PainelArquivosRubiProps> = ({
               Materiais Salvos do Plano Rubi
             </p>
             <p className="text-xs text-slate-700 font-medium">
-              Baixe seu vídeo vertical e catálogo novamente sempre que precisar.
+              Baixe de novo, publique no Portal ou exclua seu vídeo e catálogo sempre que precisar.
             </p>
           </div>
         </div>
@@ -309,8 +404,8 @@ export const PainelArquivosRubi: React.FC<PainelArquivosRubiProps> = ({
             <div className="relative rounded-xl overflow-hidden bg-slate-950 flex justify-center">
               <video
                 ref={videoPainelRef}
-                key={videoGerado.id}
-                src={blobVideoUrl || linksVideoHttp?.streamUrl || videoGerado.streamUrl}
+                key={`${videoGerado.id}-${srcVideoAtivo ? 'ok' : 'empty'}`}
+                src={srcVideoAtivo}
                 poster={videoGerado.posterUrl}
                 preload="auto"
                 controls
@@ -346,6 +441,12 @@ export const PainelArquivosRubi: React.FC<PainelArquivosRubiProps> = ({
                 onEnded={() => setTocandoVideo(false)}
                 onError={() => {
                   setTocandoVideo(false);
+                  const el = videoPainelRef.current;
+                  if (el && srcVideoAtivo !== blobVideoUrl && blobVideoUrl) {
+                    el.src = blobVideoUrl;
+                    el.load();
+                    return;
+                  }
                   setErroVideo('Não foi possível abrir o vídeo na prévia.');
                 }}
                 className="max-h-56 w-auto object-contain bg-slate-900"
@@ -422,22 +523,13 @@ export const PainelArquivosRubi: React.FC<PainelArquivosRubiProps> = ({
                 {videoGerado.avisoVoz}
               </p>
             )}
-            {videoGerado.avisoFormato && (
-              <p className="text-[11px] font-bold text-amber-900 bg-amber-100 border border-amber-300 rounded-lg px-2.5 py-1.5 leading-snug">
-                {videoGerado.avisoFormato}
-              </p>
-            )}
             {erroVideo && (
               <p className="text-xs font-bold text-red-700 bg-red-50 border border-red-300 rounded-lg px-2.5 py-1.5">
                 {erroVideo}
               </p>
             )}
 
-            {Boolean(videoGerado.imagemConfirmada) &&
-            (videoGerado.extensao === 'mp4' || videoGerado.extensao === 'webm') &&
-            (videoGerado.duracaoSegundos || 0) >= 8 &&
-            ((videoGerado.trilhaAudio === 'sem_audio' && !videoGerado.comVoz) ||
-              Boolean(videoGerado.temAudioConfirmado)) ? (
+            {videoValidoParaAcoes && (
               <div className="space-y-2">
                 <div className="grid grid-cols-2 gap-2">
                   <button
@@ -452,9 +544,7 @@ export const PainelArquivosRubi: React.FC<PainelArquivosRubiProps> = ({
                       <Download className="w-4 h-4 shrink-0" />
                     )}
                     <span>
-                      {baixandoVideo
-                        ? 'Preparando...'
-                        : `Baixar ${(videoGerado.extensao || 'mp4').toUpperCase()}`}
+                      {baixandoVideo ? 'Preparando...' : 'Baixar de novo'}
                     </span>
                   </button>
                   <button
@@ -465,6 +555,64 @@ export const PainelArquivosRubi: React.FC<PainelArquivosRubiProps> = ({
                     <Share2 className="w-4 h-4 shrink-0" />
                     <span>WhatsApp</span>
                   </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    disabled={publicandoVideo}
+                    onClick={() => void publicarVideoNoPortal()}
+                    className="min-h-[42px] px-3 rounded-xl bg-rose-700 hover:bg-rose-800 text-white text-xs sm:text-sm font-black inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-70"
+                  >
+                    {publicandoVideo ? (
+                      <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                    ) : (
+                      <Megaphone className="w-4 h-4 shrink-0" />
+                    )}
+                    <span>
+                      {publicandoVideo
+                        ? 'Publicando...'
+                        : jaPublicado
+                          ? 'Publicado no Portal'
+                          : 'Publicar no Portal'}
+                    </span>
+                  </button>
+
+                  {!confirmandoExclusao ? (
+                    <button
+                      type="button"
+                      disabled={excluindoVideo}
+                      onClick={() => setConfirmandoExclusao(true)}
+                      className="min-h-[42px] px-3 rounded-xl bg-red-50 hover:bg-red-100 border border-red-300 text-red-800 text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                    >
+                      <Trash2 className="w-4 h-4 shrink-0" />
+                      <span>Excluir</span>
+                    </button>
+                  ) : (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={excluindoVideo}
+                        onClick={() => void confirmarExcluirVideo()}
+                        className="flex-1 min-h-[42px] px-2.5 rounded-xl bg-red-700 hover:bg-red-800 text-white text-xs font-black inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-60"
+                      >
+                        {excluindoVideo ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                        ) : (
+                          <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                        )}
+                        <span>{excluindoVideo ? 'Excluindo...' : 'Confirmar'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={excluindoVideo}
+                        onClick={() => setConfirmandoExclusao(false)}
+                        className="min-h-[42px] px-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold cursor-pointer"
+                      >
+                        Cancelar
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 {acaoVideoInfo && (
@@ -500,11 +648,14 @@ export const PainelArquivosRubi: React.FC<PainelArquivosRubiProps> = ({
                   </div>
                 )}
               </div>
-            ) : (
-              <p className="text-xs font-bold text-red-700 bg-red-50 border border-red-300 rounded-lg px-2.5 py-2">
-                Este vídeo antigo não está com imagem e áudio confirmados. Toque em &quot;Criar novo&quot; para gerar um novo vídeo compatível.
-              </p>
             )}
+
+            {(!videoGerado.imagemConfirmada || !videoGerado.temAudioConfirmado) &&
+              (videoGerado.trilhaAudio !== 'sem_audio' || videoGerado.comVoz) && (
+                <p className="text-[11px] font-bold text-amber-900 bg-amber-50 border border-amber-300 rounded-lg px-2.5 py-1.5">
+                  Este vídeo é antigo ou pode estar sem som. Toque em &quot;Excluir&quot; para remover e depois em &quot;Criar novo&quot; para gerar no novo servidor com áudio.
+                </p>
+              )}
           </div>
         )}
 

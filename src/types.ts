@@ -488,6 +488,8 @@ export interface VideoRubiGerado {
   downloadUrl?: string;
   streamUrl?: string;
   nomeArquivoDownload?: string;
+  publicacaoId?: string;
+  publicadoEm?: string;
   criadoEm: string;
   pedidoPlanoId?: string;
 }

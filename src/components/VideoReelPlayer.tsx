@@ -19,8 +19,8 @@ export const VideoReelPlayer: React.FC<VideoReelPlayerProps> = ({
   const ehVideoReal =
     Boolean(midiaUrl) &&
     (midiaUrl!.startsWith('data:video/') ||
-      midiaUrl!.endsWith('.mp4') ||
-      midiaUrl!.endsWith('.webm'));
+      midiaUrl!.includes('/api/planos/video-rubi/') ||
+      /\.(mp4|webm)(\?.*)?$/i.test(midiaUrl!));
 
   const [reproduzindo, setReproduzindo] = useState(false);
   const [indiceLegenda, setIndiceLegenda] = useState(0);
@@ -52,12 +52,13 @@ export const VideoReelPlayer: React.FC<VideoReelPlayerProps> = ({
 
   if (ehVideoReal && midiaUrl) {
     return (
-      <div className="relative w-full bg-slate-950 overflow-hidden">
+      <div className="relative w-full bg-slate-950 overflow-hidden flex items-center justify-center">
         <video
           src={midiaUrl}
           controls
           playsInline
-          className={`w-full ${compacto ? 'max-h-[460px]' : 'max-h-[540px]'} object-cover`}
+          preload="metadata"
+          className={`w-full ${compacto ? 'max-h-[460px]' : 'max-h-[540px]'} object-contain bg-slate-950`}
         />
       </div>
     );

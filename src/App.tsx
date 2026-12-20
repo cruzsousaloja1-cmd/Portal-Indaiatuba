@@ -2777,6 +2777,47 @@ export default function App() {
               setAbaInicialRubiModal({ aba, nonce: Date.now() });
               abrirSecao('planos');
             }}
+            onVideoRubiPublicado={(payload) => {
+              setMeuPlano((prev) =>
+                prev
+                  ? { ...prev, videoGerado: payload.videoGerado }
+                  : {
+                      planoAtivo: 'rubi',
+                      pedidoAtual: null,
+                      catalogo: [],
+                      videoGerado: payload.videoGerado,
+                    }
+              );
+              const atualizado: PortalData = {
+                ...dados,
+                comercios: Array.isArray(payload.comercios)
+                  ? payload.comercios
+                  : dados.comercios,
+                publicacoes: [
+                  payload.publicacao,
+                  ...dados.publicacoes.filter((p) => p.id !== payload.publicacao.id),
+                ],
+                tempoReal: payload.tempoReal || dados.tempoReal,
+                tempoRealIA: payload.tempoRealIA || dados.tempoRealIA,
+              };
+              persistirDadosLocal(atualizado);
+              setChavePublicacoes((n) => n + 1);
+            }}
+            onVideoRubiExcluido={(payload) => {
+              setMeuPlano((prev) => (prev ? { ...prev, videoGerado: null } : prev));
+              const removidas = new Set(payload.publicacoesRemovidas || []);
+              persistirDadosLocal({
+                ...dados,
+                comercios: Array.isArray(payload.comercios)
+                  ? payload.comercios
+                  : dados.comercios,
+                publicacoes:
+                  removidas.size > 0
+                    ? dados.publicacoes.filter((p) => !removidas.has(p.id))
+                    : dados.publicacoes,
+              });
+              setChavePublicacoes((n) => n + 1);
+            }}
           />
         )}
 
@@ -2841,6 +2882,50 @@ export default function App() {
               if (Array.isArray(payload.comercios)) {
                 persistirDadosLocal({ ...dados, comercios: payload.comercios });
               }
+            }}
+            onVideoRubiPublicado={(payload) => {
+              setMeuPlano((prev) =>
+                prev
+                  ? { ...prev, videoGerado: payload.videoGerado }
+                  : {
+                      planoAtivo: 'rubi',
+                      pedidoAtual: null,
+                      catalogo: [],
+                      videoGerado: payload.videoGerado,
+                    }
+              );
+              const atualizado: PortalData = {
+                ...dados,
+                comercios: Array.isArray(payload.comercios)
+                  ? payload.comercios
+                  : dados.comercios,
+                publicacoes: [
+                  payload.publicacao,
+                  ...dados.publicacoes.filter((p) => p.id !== payload.publicacao.id),
+                ],
+                tempoReal: payload.tempoReal || dados.tempoReal,
+                tempoRealIA: payload.tempoRealIA || dados.tempoRealIA,
+              };
+              persistirDadosLocal(atualizado);
+              setChavePublicacoes((n) => n + 1);
+              setAvisoEmpresas(
+                `Vídeo Rubi de ${payload.publicacao.autorNome} publicado no Portal com sucesso!`
+              );
+            }}
+            onVideoRubiExcluido={(payload) => {
+              setMeuPlano((prev) => (prev ? { ...prev, videoGerado: null } : prev));
+              const removidas = new Set(payload.publicacoesRemovidas || []);
+              persistirDadosLocal({
+                ...dados,
+                comercios: Array.isArray(payload.comercios)
+                  ? payload.comercios
+                  : dados.comercios,
+                publicacoes:
+                  removidas.size > 0
+                    ? dados.publicacoes.filter((p) => !removidas.has(p.id))
+                    : dados.publicacoes,
+              });
+              setChavePublicacoes((n) => n + 1);
             }}
             onCatalogoPublicado={(payload) => {
               setMeuPlano((prev) =>
@@ -2909,6 +2994,47 @@ export default function App() {
             onAbrirRubiAba={(aba) => {
               setAbaInicialRubiModal({ aba, nonce: Date.now() });
               abrirSecao('planos');
+            }}
+            onVideoRubiPublicado={(payload) => {
+              setMeuPlano((prev) =>
+                prev
+                  ? { ...prev, videoGerado: payload.videoGerado }
+                  : {
+                      planoAtivo: 'rubi',
+                      pedidoAtual: null,
+                      catalogo: [],
+                      videoGerado: payload.videoGerado,
+                    }
+              );
+              const atualizado: PortalData = {
+                ...dados,
+                comercios: Array.isArray(payload.comercios)
+                  ? payload.comercios
+                  : dados.comercios,
+                publicacoes: [
+                  payload.publicacao,
+                  ...dados.publicacoes.filter((p) => p.id !== payload.publicacao.id),
+                ],
+                tempoReal: payload.tempoReal || dados.tempoReal,
+                tempoRealIA: payload.tempoRealIA || dados.tempoRealIA,
+              };
+              persistirDadosLocal(atualizado);
+              setChavePublicacoes((n) => n + 1);
+            }}
+            onVideoRubiExcluido={(payload) => {
+              setMeuPlano((prev) => (prev ? { ...prev, videoGerado: null } : prev));
+              const removidas = new Set(payload.publicacoesRemovidas || []);
+              persistirDadosLocal({
+                ...dados,
+                comercios: Array.isArray(payload.comercios)
+                  ? payload.comercios
+                  : dados.comercios,
+                publicacoes:
+                  removidas.size > 0
+                    ? dados.publicacoes.filter((p) => !removidas.has(p.id))
+                    : dados.publicacoes,
+              });
+              setChavePublicacoes((n) => n + 1);
             }}
           />
         )}

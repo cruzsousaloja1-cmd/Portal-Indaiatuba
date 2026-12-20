@@ -29,12 +29,15 @@ import {
   CATEGORIAS_COMERCIO,
   formatarMoedaBRL,
   formatarWhatsappLink,
+  type AtualizacaoTempoRealIA,
   type CatalogoItem,
   type CategoriaComercio,
   type Comercio,
   type ContaUsuarioSaldo,
+  type EventoTempoReal,
   type MeuPlanoStatus,
   type Publicacao,
+  type VideoRubiGerado,
 } from '../types';
 import { lerImagemComprimida, lerVideoComoDataUrl } from '../utils/midiaHelper';
 import { AvatarUsuario } from './AvatarUsuario';
@@ -340,11 +343,22 @@ export const SecaoComercios: React.FC<{
                       </span>
                     </span>
                   )}
-                  {Array.isArray(comercio.catalogo) && comercio.catalogo.length > 0 && (
-                    <span className="absolute top-3 right-3 px-2.5 py-1 rounded-lg bg-slate-950/80 text-white text-xs font-extrabold inline-flex items-center gap-1 shadow-md">
-                      <BookOpen className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                      <span>Catálogo ({comercio.catalogo.length})</span>
-                    </span>
+                  {(Boolean(comercio.videoRubi?.videoUrl) ||
+                    (Array.isArray(comercio.catalogo) && comercio.catalogo.length > 0)) && (
+                    <div className="absolute top-3 right-3 flex flex-col items-end gap-1.5">
+                      {Array.isArray(comercio.catalogo) && comercio.catalogo.length > 0 && (
+                        <span className="px-2.5 py-1 rounded-lg bg-slate-950/80 text-white text-xs font-extrabold inline-flex items-center gap-1 shadow-md">
+                          <BookOpen className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                          <span>Catálogo ({comercio.catalogo.length})</span>
+                        </span>
+                      )}
+                      {comercio.videoRubi?.videoUrl && (
+                        <span className="px-2.5 py-1 rounded-lg bg-rose-700/95 text-white text-xs font-extrabold inline-flex items-center gap-1 shadow-md">
+                          <Video className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                          <span>Vídeo Rubi</span>
+                        </span>
+                      )}
+                    </div>
                   )}
                 </div>
 
@@ -927,6 +941,18 @@ export const TelaCadastro: React.FC<{
   onAbrirPlanos?: () => void;
   onAbrirCatalogo?: (comercioIdOuNome: string, catalogo?: CatalogoItem[]) => void;
   onAbrirRubiAba?: (aba: 'video' | 'catalogo') => void;
+  onVideoRubiPublicado?: (payload: {
+    publicacao: Publicacao;
+    videoGerado: VideoRubiGerado;
+    comercios?: Comercio[];
+    tempoReal?: EventoTempoReal[];
+    tempoRealIA?: AtualizacaoTempoRealIA[];
+  }) => void;
+  onVideoRubiExcluido?: (payload: {
+    videoId?: string;
+    publicacoesRemovidas?: string[];
+    comercios?: Comercio[];
+  }) => void;
 }> = ({
   onVoltar,
   onSalvarComercio,
@@ -952,6 +978,8 @@ export const TelaCadastro: React.FC<{
   onAbrirPlanos,
   onAbrirCatalogo,
   onAbrirRubiAba,
+  onVideoRubiPublicado,
+  onVideoRubiExcluido,
 }) => {
   const [modo, setModo] = useState<'cadastro' | 'login'>('cadastro');
   const [nome, setNome] = useState('');
@@ -1281,6 +1309,7 @@ export const TelaCadastro: React.FC<{
               whatsapp={
                 meuPlano?.pedidoAtual?.whatsapp || comercioLogado.whatsapp
               }
+              tokenUsuario={tokenUsuario}
               videoGerado={meuPlano?.videoGerado}
               catalogo={meuPlano?.catalogo || []}
               onAbrirCatalogo={
@@ -1295,6 +1324,8 @@ export const TelaCadastro: React.FC<{
                   : undefined
               }
               onIrCriarRubi={onAbrirRubiAba}
+              onVideoRubiPublicado={onVideoRubiPublicado}
+              onVideoRubiExcluido={onVideoRubiExcluido}
             />
           )}
 
@@ -2248,6 +2279,39 @@ export const ModalAnuncio: React.FC<{
             <MapPin className="w-4 h-4 text-emerald-800 shrink-0" />
             <span>{comercio.endereco}</span>
           </p>
+
+          {comercio.videoRubi?.videoUrl && (
+            <div className="rounded-2xl bg-slate-950 border border-rose-500/60 overflow-hidden space-y-2 p-2.5">
+              <div className="flex items-center justify-between gap-2 px-1">
+                <span className="text-xs font-black uppercase tracking-wide text-amber-300 inline-flex items-center gap-1.5">
+                  <Video className="w-4 h-4 shrink-0" />
+                  <span>Vídeo Plano Rubi</span>
+                </span>
+                <span className="text-[11px] font-bold text-slate-300">
+                  {comercio.videoRubi.duracaoSegundos || 10}s · com som
+                </span>
+              </div>
+              <div className="flex items-center justify-center bg-black rounded-xl overflow-hidden">
+                <video
+                  key={comercio.videoRubi.id}
+                  src={comercio.videoRubi.streamUrl || comercio.videoRubi.videoUrl}
+                  poster={comercio.videoRubi.posterUrl}
+                  controls
+                  playsInline
+                  preload="metadata"
+                  onError={(ev) => {
+                    const el = ev.currentTarget;
+                    const fallback = comercio.videoRubi?.videoUrl || '';
+                    if (fallback && el.src !== fallback) {
+                      el.src = fallback;
+                      el.load();
+                    }
+                  }}
+                  className="max-h-[380px] w-auto object-contain bg-black"
+                />
+              </div>
+            </div>
+          )}
 
           {temCatalogo && onVerCatalogo && (
             <button

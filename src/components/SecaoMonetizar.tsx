@@ -28,9 +28,13 @@ import {
   formatarWhatsappLink,
   montarLinkIndicacaoPublico,
   montarMensagemIndicacao,
+  type AtualizacaoTempoRealIA,
   type CatalogoItem,
+  type Comercio,
+  type EventoTempoReal,
   type MeuPlanoStatus,
   type MonetizadorPerfil,
+  type VideoRubiGerado,
 } from '../types';
 import { lerImagemComprimida } from '../utils/midiaHelper';
 import { AvatarUsuario } from './AvatarUsuario';
@@ -81,6 +85,18 @@ interface SecaoMonetizarProps {
   meuPlano?: MeuPlanoStatus | null;
   onAbrirCatalogo?: (comercioIdOuNome: string, catalogo?: CatalogoItem[]) => void;
   onAbrirRubiAba?: (aba: 'video' | 'catalogo') => void;
+  onVideoRubiPublicado?: (payload: {
+    publicacao: Publicacao;
+    videoGerado: VideoRubiGerado;
+    comercios?: Comercio[];
+    tempoReal?: EventoTempoReal[];
+    tempoRealIA?: AtualizacaoTempoRealIA[];
+  }) => void;
+  onVideoRubiExcluido?: (payload: {
+    videoId?: string;
+    publicacoesRemovidas?: string[];
+    comercios?: Comercio[];
+  }) => void;
 }
 
 const BENEFICIOS_MONETIZAR = [
@@ -146,6 +162,8 @@ export const SecaoMonetizar: React.FC<SecaoMonetizarProps> = ({
   meuPlano,
   onAbrirCatalogo,
   onAbrirRubiAba,
+  onVideoRubiPublicado,
+  onVideoRubiExcluido,
 }) => {
   const [modo, setModo] = useState<'cadastro' | 'login'>('cadastro');
   const [nome, setNome] = useState('');
@@ -1085,6 +1103,7 @@ export const SecaoMonetizar: React.FC<SecaoMonetizarProps> = ({
                 whatsapp={
                   meuPlano?.pedidoAtual?.whatsapp || monetizador.whatsapp
                 }
+                tokenUsuario={tokenUsuario}
                 videoGerado={meuPlano?.videoGerado}
                 catalogo={meuPlano?.catalogo || []}
                 onAbrirCatalogo={
@@ -1099,6 +1118,8 @@ export const SecaoMonetizar: React.FC<SecaoMonetizarProps> = ({
                     : undefined
                 }
                 onIrCriarRubi={onAbrirRubiAba}
+                onVideoRubiPublicado={onVideoRubiPublicado}
+                onVideoRubiExcluido={onVideoRubiExcluido}
               />
             )}
 
