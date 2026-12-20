@@ -2905,6 +2905,7 @@ export default function App() {
             representanteCodigo={codigoRepUrl}
             abaInicialRubi={abaInicialRubiModal}
             onVoltar={() => abrirSecao('inicio')}
+            onIrEntrar={() => abrirSecao('cadastro_escolha')}
             onPedidoCriado={() => {
               void carregarMeuPlano();
             }}

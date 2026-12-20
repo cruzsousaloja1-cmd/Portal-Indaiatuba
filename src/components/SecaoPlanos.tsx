@@ -150,6 +150,7 @@ interface SecaoPlanosProps {
   onAbrirCatalogo?: (comercioIdOuNome: string, catalogo?: CatalogoItem[]) => void;
   abaInicialRubi?: { aba: AbaModalRubi; nonce: number } | null;
   onIrEmpresas?: () => void;
+  onIrEntrar?: () => void;
   onIrCriarAnuncio: (rascunho?: {
     titulo: string;
     texto: string;
@@ -180,6 +181,7 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
   onAbrirCatalogo,
   abaInicialRubi,
   onIrEmpresas,
+  onIrEntrar,
   onIrCriarAnuncio,
 }) => {
   const planosExibidos = PLANOS.map((base) => {
@@ -1661,6 +1663,19 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                     </button>
                   )}
 
+                  <div className="pt-2 border-t border-slate-100">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (onIrEntrar) onIrEntrar();
+                      }}
+                      className="w-full min-h-[46px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm sm:text-base font-black inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer transition-colors"
+                    >
+                      <Store className="w-4 h-4 shrink-0 text-amber-300" />
+                      <span>Já sou Comércio, Entrar</span>
+                    </button>
+                  </div>
+
                   <div className="grid grid-cols-2 gap-2.5">
                     <button
                       type="button"
@@ -2909,25 +2924,37 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
             className="w-full max-w-lg bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="px-5 py-4 bg-slate-900 text-white flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
-                {pagamentoAberto.forma === 'pix' ? (
-                  <QrCode className="w-5 h-5 text-emerald-400" />
-                ) : (
-                  <CreditCard className="w-5 h-5 text-amber-400" />
-                )}
-                <h3 className="text-lg font-black">
-                  {pagamentoAberto.plano.nome} ·{' '}
-                  {pagamentoAberto.forma === 'pix' ? 'Pagamento com Pix' : 'Pagamento com Cartão'}
-                </h3>
+            <div className="px-5 py-4 bg-slate-900 text-white flex flex-col gap-2">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  {pagamentoAberto.forma === 'pix' ? (
+                    <QrCode className="w-5 h-5 text-emerald-400" />
+                  ) : (
+                    <CreditCard className="w-5 h-5 text-amber-400" />
+                  )}
+                  <h3 className="text-lg font-black">
+                    {pagamentoAberto.plano.nome} ·{' '}
+                    {pagamentoAberto.forma === 'pix' ? 'Pagamento com Pix' : 'Pagamento com Cartão'}
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPagamentoAberto(null)}
+                  aria-label="Fechar pagamento"
+                  className="w-9 h-9 rounded-full hover:bg-white/15 flex items-center justify-center cursor-pointer shrink-0"
+                >
+                  <X className="w-5 h-5" />
+                </button>
               </div>
               <button
                 type="button"
-                onClick={() => setPagamentoAberto(null)}
-                aria-label="Fechar pagamento"
-                className="w-9 h-9 rounded-full hover:bg-white/15 flex items-center justify-center cursor-pointer"
+                onClick={() => {
+                  setPagamentoAberto(null);
+                  if (onIrEntrar) onIrEntrar();
+                }}
+                className="text-xs font-bold text-amber-300 hover:text-amber-200 hover:underline text-left inline-flex items-center gap-1 cursor-pointer"
               >
-                <X className="w-5 h-5" />
+                <span>Já tenho plano ativo, entrar como Comércio</span>
               </button>
             </div>
 
