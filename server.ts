@@ -103,9 +103,11 @@ import {
   SAQUE_MINIMO_PIX,
   VALORES_COMISSAO_REPRESENTANTE,
   montarLinkRepresentantePublico,
+  type AnuncioPlanoGerado,
   type AtualizacaoTempoRealIA,
   type BonusComercioRegistro,
   type CatalogoItem,
+  type CategoriaComercio,
   type CategoriaTempoRealIA,
   type Comercio,
   type ComissaoRepresentante,
@@ -1864,15 +1866,201 @@ async function startServer() {
 
   const listarComerciosAprovadosSupabase = async (): Promise<Comercio[]> => {
     if (!supabaseAtivo()) return [];
-    const usuariosSupa = await listarUsuariosSupabase();
+    const [usuariosSupa, pedidosRows, publicacoesRows] = await Promise.all([
+      listarUsuariosSupabase(),
+      listarPedidosPlanosSupabase(),
+      listarPublicacoesSupabase(),
+    ]);
     if (!Array.isArray(usuariosSupa)) return [];
-    return usuariosSupa
-      .filter(
-        (u) =>
-          (u.tipo === 'Comercio' || u.tipo === 'Colunista') &&
-          u.status_aprovacao === 'aprovado'
-      )
-      .map((u) => converterRowParaComercio(u));
+
+    const usuariosPorId = new Map<string, UsuarioSupabaseRow>();
+    const usuariosPorWhats = new Map<string, UsuarioSupabaseRow>();
+    for (const u of usuariosSupa) {
+      usuariosPorId.set(u.id, u);
+      const dig = normalizarDigitsWhatsapp(u.whatsapp);
+      if (dig.length >= 8 && !usuariosPorWhats.has(dig)) {
+        usuariosPorWhats.set(dig, u);
+      }
+    }
+
+    const pubsComerciais = (publicacoesRows || []).filter(
+      (p) => p.tipo === 'anuncio' || p.tipo === 'comercio'
+    );
+    const pubPorChave = new Map<string, Publicacao>();
+    for (const p of pubsComerciais) {
+      if (p.comercioId && !pubPorChave.has(`id:${p.comercioId}`)) {
+        pubPorChave.set(`id:${p.comercioId}`, p);
+      }
+      if (p.usuarioId && !pubPorChave.has(`id:${p.usuarioId}`)) {
+        pubPorChave.set(`id:${p.usuarioId}`, p);
+      }
+      const dig = normalizarDigitsWhatsapp(p.whatsapp);
+      if (dig.length >= 8 && !pubPorChave.has(`w:${dig}`)) {
+        pubPorChave.set(`w:${dig}`, p);
+      }
+    }
+
+    const planosAtivosPorChave = new Map<string, 'ouro' | 'rubi'>();
+    const pedidosAtivos = (pedidosRows || []).filter(
+      (p) => normalizarStatusPedidoPlano(p.status) === 'ativo'
+    );
+    for (const ped of pedidosAtivos) {
+      const tipo =
+        ped.plano_tipo === 'rubi' || ped.plano_tipo === 'ouro'
+          ? ped.plano_tipo
+          : identificarPlanoTipo(ped.plano);
+      const chaves = [
+        ped.comercio_id ? `id:${ped.comercio_id}` : '',
+        ped.usuario_id ? `id:${ped.usuario_id}` : '',
+      ].filter(Boolean);
+      const dig = normalizarDigitsWhatsapp(ped.whatsapp);
+      if (dig.length >= 8) chaves.push(`w:${dig}`);
+      for (const ch of chaves) {
+        const atual = planosAtivosPorChave.get(ch);
+        if (atual !== 'rubi') {
+          planosAtivosPorChave.set(ch, tipo);
+        }
+      }
+    }
+
+    const mapaComercios = new Map<string, Comercio>();
+
+    for (const u of usuariosSupa) {
+      if (
+        (u.tipo === 'Comercio' || u.tipo === 'Colunista') &&
+        u.status_aprovacao === 'aprovado'
+      ) {
+        const dig = normalizarDigitsWhatsapp(u.whatsapp);
+        const planoAtivo =
+          planosAtivosPorChave.get(`id:${u.id}`) ||
+          (dig.length >= 8 ? planosAtivosPorChave.get(`w:${dig}`) : undefined);
+        const pub =
+          pubPorChave.get(`id:${u.id}`) ||
+          (dig.length >= 8 ? pubPorChave.get(`w:${dig}`) : undefined);
+        const com = converterRowParaComercio(u);
+        mapaComercios.set(com.id, {
+          ...com,
+          foto: com.foto || pub?.midiaUrl || '',
+          anuncioTitulo: com.anuncioTitulo || pub?.titulo || undefined,
+          anuncioTexto: com.anuncioTexto || pub?.texto || undefined,
+          anuncioPreco: com.anuncioPreco || pub?.precoPromocao || undefined,
+          ...(planoAtivo ? { planoDestaque: planoAtivo } : {}),
+        });
+      }
+    }
+
+    for (const ped of pedidosAtivos) {
+      const dig = normalizarDigitsWhatsapp(ped.whatsapp);
+      const usuarioMatch =
+        (ped.comercio_id ? usuariosPorId.get(ped.comercio_id) : undefined) ||
+        (ped.usuario_id ? usuariosPorId.get(ped.usuario_id) : undefined) ||
+        (dig.length >= 8 ? usuariosPorWhats.get(dig) : undefined);
+
+      const idAlvo = ped.comercio_id || usuarioMatch?.id || ped.usuario_id || ped.id;
+      const planoTipo =
+        ped.plano_tipo === 'rubi' || ped.plano_tipo === 'ouro'
+          ? ped.plano_tipo
+          : identificarPlanoTipo(ped.plano);
+      const anuncioSalvo =
+        ped.anuncio_gerado && typeof ped.anuncio_gerado === 'object'
+          ? (ped.anuncio_gerado as Partial<AnuncioPlanoGerado>)
+          : undefined;
+      const pubMatch =
+        pubPorChave.get(`id:${idAlvo}`) ||
+        (ped.usuario_id ? pubPorChave.get(`id:${ped.usuario_id}`) : undefined) ||
+        (dig.length >= 8 ? pubPorChave.get(`w:${dig}`) : undefined);
+
+      const existente = mapaComercios.get(idAlvo);
+      if (existente) {
+        mapaComercios.set(idAlvo, {
+          ...existente,
+          planoDestaque:
+            existente.planoDestaque === 'rubi' ? 'rubi' : planoTipo,
+          foto:
+            existente.foto ||
+            anuncioSalvo?.bannerEmpresas ||
+            pubMatch?.midiaUrl ||
+            '',
+          anuncioTitulo:
+            existente.anuncioTitulo ||
+            anuncioSalvo?.titulo ||
+            pubMatch?.titulo ||
+            undefined,
+          anuncioTexto:
+            existente.anuncioTexto ||
+            anuncioSalvo?.texto ||
+            pubMatch?.texto ||
+            undefined,
+          anuncioPreco:
+            existente.anuncioPreco ||
+            anuncioSalvo?.precoPromocao ||
+            pubMatch?.precoPromocao ||
+            undefined,
+        });
+      } else {
+        const nomeFinal =
+          ped.nome_comercio ||
+          anuncioSalvo?.comercioNome ||
+          usuarioMatch?.nome ||
+          'Comércio Destaque';
+        const categoriaFinal = (anuncioSalvo?.categoria ||
+          pubMatch?.categoria ||
+          usuarioMatch?.categoria ||
+          'Comércios') as CategoriaComercio;
+        const tituloFinal =
+          anuncioSalvo?.titulo ||
+          pubMatch?.titulo ||
+          usuarioMatch?.anuncio_titulo ||
+          undefined;
+        const textoFinal =
+          anuncioSalvo?.texto ||
+          pubMatch?.texto ||
+          usuarioMatch?.anuncio_texto ||
+          undefined;
+        const precoFinal =
+          anuncioSalvo?.precoPromocao ||
+          pubMatch?.precoPromocao ||
+          usuarioMatch?.anuncio_preco ||
+          undefined;
+        const fotoFinal =
+          anuncioSalvo?.bannerEmpresas ||
+          pubMatch?.midiaUrl ||
+          usuarioMatch?.foto ||
+          '';
+
+        mapaComercios.set(idAlvo, {
+          id: idAlvo,
+          nome: nomeFinal,
+          whatsapp: ped.whatsapp || usuarioMatch?.whatsapp || '',
+          categoria: categoriaFinal,
+          endereco: usuarioMatch?.endereco || pubMatch?.endereco || 'Indaiatuba - SP',
+          bairro: usuarioMatch?.bairro || pubMatch?.bairro || 'Centro',
+          descricao:
+            textoFinal ||
+            usuarioMatch?.descricao ||
+            `${nomeFinal} — Anunciante ${planoTipo === 'rubi' ? 'Plano Rubi' : 'Plano Ouro'} no Portal Comercial de Indaiatuba.`,
+          foto: fotoFinal,
+          lat: typeof usuarioMatch?.lat === 'number' ? usuarioMatch.lat : -23.0905,
+          lng: typeof usuarioMatch?.lng === 'number' ? usuarioMatch.lng : -47.213,
+          anuncioTitulo: tituloFinal,
+          anuncioTexto: textoFinal,
+          anuncioPreco: precoFinal,
+          planoDestaque: planoTipo,
+          representanteCodigo:
+            ped.representante_codigo || usuarioMatch?.representante_codigo || undefined,
+          statusAprovacao: 'aprovado',
+          criadoEm: ped.ativado_em || ped.criado_em || new Date().toISOString(),
+        });
+      }
+    }
+
+    const pesoPlano = (p?: 'ouro' | 'rubi') => (p === 'rubi' ? 0 : p === 'ouro' ? 1 : 2);
+    return Array.from(mapaComercios.values()).sort((a, b) => {
+      const da = pesoPlano(a.planoDestaque);
+      const db = pesoPlano(b.planoDestaque);
+      if (da !== db) return da - db;
+      return (Date.parse(b.criadoEm) || 0) - (Date.parse(a.criadoEm) || 0);
+    });
   };
 
   const obterListaServicosLocal = (): ServicoAutonomo[] => {
@@ -2689,15 +2877,37 @@ async function startServer() {
       obterMapaAutoresVisitantesPorPub()[nova.id] = visitanteAutor;
     }
 
-    if (modoPublicacao !== 'publicacao' && tipo === 'anuncio' && body.comercioId) {
-      const idx = dbCache.comercios.findIndex((c) => c.id === body.comercioId);
+    let comerciosAtualizados: Comercio[] | undefined;
+    if (modoPublicacao !== 'publicacao') {
+      const targetId =
+        typeof body.comercioId === 'string' && body.comercioId.trim()
+          ? body.comercioId.trim()
+          : sessaoPub.usuarioId;
+      const idx = dbCache.comercios.findIndex((c) => c.id === targetId);
       if (idx >= 0) {
         dbCache.comercios[idx] = {
           ...dbCache.comercios[idx],
           anuncioTitulo: nova.titulo || dbCache.comercios[idx].anuncioTitulo,
           anuncioTexto: nova.texto || dbCache.comercios[idx].anuncioTexto,
           anuncioPreco: nova.precoPromocao || dbCache.comercios[idx].anuncioPreco,
+          foto:
+            nova.midiaTipo === 'foto' && nova.midiaUrl
+              ? dbCache.comercios[idx].foto || nova.midiaUrl
+              : dbCache.comercios[idx].foto,
         };
+      }
+      if (supabaseAtivo()) {
+        const patchUsuario: Partial<UsuarioSupabaseRow> = {
+          anuncio_titulo: nova.titulo || null,
+          anuncio_texto: nova.texto || null,
+          anuncio_preco: nova.precoPromocao || null,
+          ...(nova.categoria ? { categoria: nova.categoria } : {}),
+        };
+        if (nova.midiaTipo === 'foto' && nova.midiaUrl && !fotoAutorResolvida) {
+          patchUsuario.foto = nova.midiaUrl;
+        }
+        await atualizarUsuarioSupabaseResultado(sessaoPub.usuarioId, patchUsuario);
+        comerciosAtualizados = await listarComerciosAprovadosSupabase();
       }
     }
 
@@ -2761,6 +2971,7 @@ async function startServer() {
     saveDb(dbCache);
     return res.status(201).json({
       publicacao: novaParaResposta,
+      ...(Array.isArray(comerciosAtualizados) ? { comercios: comerciosAtualizados } : {}),
       tempoReal: dbCache.tempoReal,
       tempoRealIA: dbCache.tempoRealIA,
     });
@@ -3558,27 +3769,53 @@ async function startServer() {
   });
 
   app.post('/api/planos/criar-com-ia', async (req, res) => {
-    const { comercioNome, oferta, categoria, plano } = req.body ?? {};
+    const {
+      comercioNome,
+      oferta,
+      categoria,
+      precoPromocao,
+      whatsapp,
+      plano,
+      forcarModeloPortal,
+    } = req.body ?? {};
     const nome = String(comercioNome || 'Seu Comércio').trim().slice(0, 80);
     const ofertaTxt = String(oferta || 'Oferta especial em Indaiatuba').trim().slice(0, 300);
     const catTxt = String(categoria || 'Comércios').trim().slice(0, 60);
+    const precoInformado = String(precoPromocao || '').trim().slice(0, 45);
+    const whatsTxt = String(whatsapp || '').trim().slice(0, 30);
+    const planoTipo = identificarPlanoTipo(String(plano || 'ouro'));
 
-    const fallback = () => ({
-      titulo: `${nome}: Promoção Especial em ${catTxt}!`,
-      precoPromocao: 'Oferta Exclusiva',
-      texto: `Aproveite hoje em Indaiatuba na ${nome}: ${ofertaTxt}. Chame agora pelo WhatsApp e garanta o seu atendimento rápido!`,
+    const matchPreco = ofertaTxt.match(/(R\$\s*\d+(?:[.,]\d{1,2})?|\d+\s*%(\s*off|\s*de\s*desconto)?)/i);
+    const precoExtraido = precoInformado || (matchPreco ? matchPreco[0].toUpperCase() : 'Condição Especial');
+
+    const modeloPortal = () => ({
+      titulo: `${nome}: ${ofertaTxt.length <= 42 ? ofertaTxt : `Oferta Especial em ${catTxt}`}`.slice(
+        0,
+        85
+      ),
+      precoPromocao: precoExtraido,
+      texto: `Aproveite hoje em Indaiatuba na ${nome} (${catTxt}): ${ofertaTxt}. Garanta atendimento rápido direto pelo nosso WhatsApp!`,
+      chamadaWhatsapp: `Chame ${nome} no WhatsApp${whatsTxt ? ` (${whatsTxt})` : ''} agora mesmo e aproveite!`,
+      planoTipo,
     });
 
-    if (!aiClient) {
-      return res.json(fallback());
+    if (Boolean(forcarModeloPortal) || !aiClient) {
+      return res.json({
+        ...modeloPortal(),
+        usouModeloPortal: true,
+        motivoModeloPortal: !aiClient ? 'IA externa não configurada no servidor.' : undefined,
+      });
     }
 
+    let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
     try {
-      const interaction = await aiClient.interactions.create({
+      const chamadaIa = aiClient.interactions.create({
         model: 'gemini-4-hydrogen',
-        input: `Crie um anúncio vendedor 100% em português do Brasil para o comércio "${nome}" (categoria: ${catTxt}, plano: ${plano || 'PLANO OURO'}) em Indaiatuba. Oferta informada: "${ofertaTxt}".`,
+        input: `Crie um anúncio vendedor 100% em português do Brasil para o comércio "${nome}" (categoria: ${catTxt}, plano: ${
+          planoTipo === 'rubi' ? 'PLANO RUBI' : 'PLANO OURO'
+        }, WhatsApp: ${whatsTxt || 'em aberto'}) em Indaiatuba. Oferta informada: "${ofertaTxt}". Preço/promoção: "${precoExtraido}".`,
         system_instruction:
-          'Você é redator comercial em Indaiatuba. Responda apenas em português do Brasil, sem nenhuma palavra em inglês, com texto claro, direto e atraente.',
+          'Você é redator comercial em Indaiatuba. Responda apenas em JSON válido 100% em português do Brasil, sem palavras em inglês, com título curto de alto impacto, preçoPromocao claro, texto vendedor de 2 frases e chamadaWhatsapp direta.',
         store: false,
         generation_config: { thinking_level: 'low' },
         response_format: {
@@ -3590,24 +3827,418 @@ async function startServer() {
               titulo: { type: 'string' },
               precoPromocao: { type: 'string' },
               texto: { type: 'string' },
+              chamadaWhatsapp: { type: 'string' },
             },
-            required: ['titulo', 'precoPromocao', 'texto'],
+            required: ['titulo', 'precoPromocao', 'texto', 'chamadaWhatsapp'],
           },
         },
       });
+
+      const limitePromesa = new Promise<never>((_resolve, reject) => {
+        timeoutHandle = setTimeout(() => {
+          reject(new Error('TIMEOUT_IA'));
+        }, 22000);
+      });
+
+      const interaction = await Promise.race([chamadaIa, limitePromesa]);
+      if (timeoutHandle) clearTimeout(timeoutHandle);
+
       const bruto = interaction.output_text?.trim() || '{}';
       const parsed = JSON.parse(bruto) as {
         titulo?: string;
         precoPromocao?: string;
         texto?: string;
+        chamadaWhatsapp?: string;
       };
+      const base = modeloPortal();
       return res.json({
-        titulo: parsed.titulo?.trim() || fallback().titulo,
-        precoPromocao: parsed.precoPromocao?.trim() || fallback().precoPromocao,
-        texto: parsed.texto?.trim() || fallback().texto,
+        titulo: parsed.titulo?.trim() || base.titulo,
+        precoPromocao: parsed.precoPromocao?.trim() || base.precoPromocao,
+        texto: parsed.texto?.trim() || base.texto,
+        chamadaWhatsapp: parsed.chamadaWhatsapp?.trim() || base.chamadaWhatsapp,
+        planoTipo,
+        usouModeloPortal: false,
       });
-    } catch {
-      return res.json(fallback());
+    } catch (err) {
+      if (timeoutHandle) clearTimeout(timeoutHandle);
+      const msg = err instanceof Error ? err.message : 'Erro desconhecido na IA.';
+      const lower = msg.toLowerCase();
+
+      if (msg === 'TIMEOUT_IA') {
+        return res.status(504).json({
+          erro: 'A IA demorou mais que o limite permitido (30s) para responder. Use o Modelo Pronto do Portal para gerar seu anúncio agora.',
+          timeout: true,
+        });
+      }
+
+      const iaNaoConfigurada =
+        lower.includes('api key') ||
+        lower.includes('api_key') ||
+        lower.includes('unauthorized') ||
+        lower.includes('permission') ||
+        lower.includes('unauthenticated') ||
+        lower.includes('403') ||
+        lower.includes('401');
+
+      if (iaNaoConfigurada) {
+        return res.json({
+          ...modeloPortal(),
+          usouModeloPortal: true,
+          motivoModeloPortal: 'IA externa sem chave ativa; gerado com o modelo pronto do Portal.',
+        });
+      }
+
+      return res.status(502).json({
+        erro: `Não foi possível gerar com a IA externa: ${msg.slice(0, 180)}`,
+        falhaIa: true,
+      });
+    }
+  });
+
+  app.post('/api/planos/salvar-anuncio-gerado', async (req, res) => {
+    try {
+      const sessao = extrairSessaoUsuario(req);
+      const body = req.body ?? {};
+      const comercioNome = String(body.comercioNome || '').trim().slice(0, 100);
+      const categoria = String(body.categoria || 'Comércios').trim().slice(0, 60);
+      const whatsapp = String(body.whatsapp || '').trim().slice(0, 30);
+      const titulo = String(body.titulo || '').trim().slice(0, 140);
+      const texto = String(body.texto || '').trim().slice(0, 1200);
+      const precoPromocao = String(body.precoPromocao || '').trim().slice(0, 60);
+      const chamadaWhatsapp = String(body.chamadaWhatsapp || '').trim().slice(0, 180);
+      const plano: 'ouro' | 'rubi' = body.plano === 'rubi' ? 'rubi' : 'ouro';
+      const bannerEmpresas =
+        typeof body.bannerEmpresas === 'string' &&
+        body.bannerEmpresas.startsWith('data:image/') &&
+        body.bannerEmpresas.length < 2_500_000
+          ? body.bannerEmpresas
+          : '';
+      const bannerStatus =
+        typeof body.bannerStatus === 'string' &&
+        body.bannerStatus.startsWith('data:image/') &&
+        body.bannerStatus.length < 2_500_000
+          ? body.bannerStatus
+          : '';
+
+      if (!comercioNome || !titulo || !texto) {
+        return res.status(400).json({ erro: 'Dados incompletos para salvar o anúncio gerado.' });
+      }
+
+      const agoraIso = new Date().toISOString();
+      const todosPedidos = await listarTodosPedidosPlanosSincronizados();
+      const digitos = normalizarDigitsWhatsapp(whatsapp);
+      const pedidoAlvo =
+        todosPedidos.find(
+          (p) =>
+            normalizarStatusPedidoPlano(p.status) === 'ativo' &&
+            ((sessao?.usuarioId &&
+              (p.usuarioId === sessao.usuarioId || p.comercioId === sessao.usuarioId)) ||
+              (digitos.length >= 8 && normalizarDigitsWhatsapp(p.whatsapp) === digitos))
+        ) ||
+        todosPedidos.find(
+          (p) =>
+            (sessao?.usuarioId &&
+              (p.usuarioId === sessao.usuarioId || p.comercioId === sessao.usuarioId)) ||
+            (digitos.length >= 8 && normalizarDigitsWhatsapp(p.whatsapp) === digitos)
+        ) ||
+        null;
+
+      const anuncioGerado: AnuncioPlanoGerado = {
+        id: `anun-${Date.now()}`,
+        titulo,
+        texto,
+        precoPromocao,
+        chamadaWhatsapp,
+        comercioNome,
+        categoria,
+        whatsapp,
+        plano:
+          pedidoAlvo && normalizarStatusPedidoPlano(pedidoAlvo.status) === 'ativo'
+            ? identificarPlanoTipo(pedidoAlvo.plano)
+            : plano,
+        bannerEmpresas,
+        bannerStatus,
+        usouModeloPortal: Boolean(body.usouModeloPortal),
+        geradoEm: agoraIso,
+        pedidoPlanoId: pedidoAlvo?.id,
+      };
+
+      let salvoNoSupabase = false;
+      let erroSupaMsg = '';
+
+      if (supabaseAtivo()) {
+        if (pedidoAlvo) {
+          const resPed = await atualizarPedidoPlanoSupabase(pedidoAlvo.id, {
+            anuncio_gerado: anuncioGerado as unknown as Record<string, unknown>,
+            atualizado_em: agoraIso,
+          });
+          if (resPed.ok) {
+            salvoNoSupabase = true;
+          } else if (
+            resPed.erro &&
+            resPed.erro.toLowerCase().includes('anuncio_gerado')
+          ) {
+            erroSupaMsg = '';
+          } else if (resPed.erro) {
+            erroSupaMsg = resPed.erro;
+          }
+        }
+
+        const alvoUsuarioId =
+          sessao?.usuarioId || pedidoAlvo?.comercioId || pedidoAlvo?.usuarioId;
+        if (alvoUsuarioId) {
+          const resUsr = await atualizarUsuarioSupabaseResultado(alvoUsuarioId, {
+            anuncio_titulo: titulo,
+            anuncio_texto: texto,
+            anuncio_preco: precoPromocao,
+            categoria,
+            ...(bannerEmpresas ? { foto: bannerEmpresas } : {}),
+          });
+          if (resUsr.ok && (resUsr.linhas ?? 0) > 0) {
+            salvoNoSupabase = true;
+          } else if (!salvoNoSupabase && resUsr.erro) {
+            erroSupaMsg = resUsr.erro;
+          }
+        }
+
+        if (!pedidoAlvo && !sessao?.usuarioId && !salvoNoSupabase) {
+          const registroRascunho: PedidoPlanoSupabaseRow = {
+            id: `ped-ia-${Date.now()}`,
+            comercio_id: null,
+            usuario_id: null,
+            nome_comercio: comercioNome,
+            whatsapp: whatsapp || 'Não informado',
+            plano: plano === 'rubi' ? 'PLANO RUBI' : 'PLANO OURO',
+            plano_tipo: plano,
+            valor: plano === 'rubi' ? 'R$598,80' : 'R$299,40',
+            forma_pagamento: 'pix',
+            status: 'aguardando_pagamento',
+            pago: false,
+            catalogo: [],
+            anuncio_gerado: anuncioGerado as unknown as Record<string, unknown>,
+            criado_em: agoraIso,
+            atualizado_em: agoraIso,
+          };
+          const resNovo = await salvarPedidoPlanoSupabase(registroRascunho);
+          if (resNovo.ok) {
+            salvoNoSupabase = true;
+          } else if (resNovo.erro?.toLowerCase().includes('anuncio_gerado')) {
+            const { anuncio_gerado: _omit, ...semAnun } = registroRascunho;
+            const retry = await salvarPedidoPlanoSupabase(semAnun);
+            if (retry.ok) salvoNoSupabase = true;
+          }
+        }
+      }
+
+      if (pedidoAlvo) {
+        const reg = dbCache as unknown as { pedidosPlanos?: PedidoPlano[] };
+        if (Array.isArray(reg.pedidosPlanos)) {
+          const idx = reg.pedidosPlanos.findIndex((p) => p.id === pedidoAlvo.id);
+          if (idx >= 0) {
+            reg.pedidosPlanos[idx] = {
+              ...reg.pedidosPlanos[idx],
+              anuncioGerado,
+              atualizadoEm: agoraIso,
+            };
+          }
+        }
+      }
+      saveDb(dbCache);
+
+      return res.json({
+        ok: true,
+        salvoNoSupabase,
+        pedidoId: pedidoAlvo?.id,
+        anuncioGerado,
+        ...(erroSupaMsg ? { aviso: erroSupaMsg } : {}),
+      });
+    } catch (err) {
+      return res.status(500).json({
+        erro:
+          err instanceof Error
+            ? err.message
+            : 'Erro ao salvar anúncio gerado no Supabase.',
+      });
+    }
+  });
+
+  app.post('/api/planos/publicar-anuncio', async (req, res) => {
+    try {
+      const sessao = extrairSessaoUsuario(req);
+      if (!sessao?.usuarioId) {
+        return res.status(401).json({
+          erro: 'Entre na sua conta para publicar o anúncio no Portal e destacá-lo em Empresas.',
+          precisaLogin: true,
+        });
+      }
+
+      const body = req.body ?? {};
+      const comercioNome = String(body.comercioNome || '').trim().slice(0, 100);
+      const categoria = String(body.categoria || 'Comércios').trim().slice(0, 60);
+      const whatsapp = String(body.whatsapp || '').trim().slice(0, 30);
+      const titulo = String(body.titulo || '').trim().slice(0, 140);
+      const texto = String(body.texto || '').trim().slice(0, 1000);
+      const precoPromocao = String(body.precoPromocao || '').trim().slice(0, 60);
+      const chamadaWhatsapp = String(body.chamadaWhatsapp || '').trim().slice(0, 180);
+      const bannerEmpresas =
+        typeof body.bannerEmpresas === 'string' &&
+        body.bannerEmpresas.startsWith('data:image/') &&
+        body.bannerEmpresas.length < 2_500_000
+          ? body.bannerEmpresas
+          : '';
+      const bannerStatus =
+        typeof body.bannerStatus === 'string' &&
+        body.bannerStatus.startsWith('data:image/') &&
+        body.bannerStatus.length < 2_500_000
+          ? body.bannerStatus
+          : '';
+
+      if (!comercioNome || !titulo || !texto) {
+        return res
+          .status(400)
+          .json({ erro: 'Informe o nome do comércio, título e texto para publicar.' });
+      }
+
+      let whatsappUsuario = whatsapp;
+      let userSupa: UsuarioSupabaseRow | null = null;
+      if (supabaseAtivo()) {
+        userSupa = await buscarUsuarioPorIdSupabase(sessao.usuarioId);
+        if (!whatsappUsuario && userSupa?.whatsapp) {
+          whatsappUsuario = userSupa.whatsapp;
+        }
+      }
+
+      const meuPlano = await obterMeuPlanoUsuario({
+        usuarioId: sessao.usuarioId,
+        whatsapp: whatsappUsuario,
+      });
+
+      const planoSelecionado: 'ouro' | 'rubi' =
+        meuPlano.planoAtivo || (body.plano === 'rubi' ? 'rubi' : 'ouro');
+
+      const textoPublicado = chamadaWhatsapp
+        ? `${texto}\n\n${chamadaWhatsapp}`
+        : texto;
+
+      const novaPub: Publicacao = {
+        id: `pub-${Date.now()}`,
+        tipo: 'anuncio',
+        usuarioId: sessao.usuarioId,
+        comercioId: sessao.usuarioId,
+        autorNome: comercioNome,
+        autorFoto: userSupa?.foto || bannerEmpresas || undefined,
+        categoria,
+        bairro: userSupa?.bairro || 'Centro',
+        whatsapp: whatsappUsuario || undefined,
+        endereco: userSupa?.endereco || 'Indaiatuba - SP',
+        titulo,
+        texto: textoPublicado,
+        precoPromocao: precoPromocao || undefined,
+        midiaTipo: bannerEmpresas ? 'foto' : 'nenhum',
+        midiaUrl: bannerEmpresas || undefined,
+        curtidas: 0,
+        amei: 0,
+        apoiar: 0,
+        visualizacoes: 0,
+        blocos100ViewsCreditados: 0,
+        comentarios: [],
+        criadoEm: new Date().toISOString(),
+      };
+
+      if (supabaseAtivo()) {
+        const resPub = await salvarPublicacaoSupabaseResultado(novaPub, sessao.usuarioId);
+        if (!resPub.ok) {
+          return res.status(502).json({
+            erro: resPub.erro || 'Não foi possível publicar o anúncio no Supabase.',
+          });
+        }
+
+        const patchUsuario: Partial<UsuarioSupabaseRow> = {
+          anuncio_titulo: titulo,
+          anuncio_texto: texto,
+          anuncio_preco: precoPromocao || null,
+          categoria,
+          ...(bannerEmpresas ? { foto: bannerEmpresas } : {}),
+        };
+        await atualizarUsuarioSupabaseResultado(sessao.usuarioId, patchUsuario);
+
+        if (meuPlano.pedidoAtual) {
+          const anuncioGerado: AnuncioPlanoGerado = {
+            id: `anun-${Date.now()}`,
+            titulo,
+            texto,
+            precoPromocao,
+            chamadaWhatsapp,
+            comercioNome,
+            categoria,
+            whatsapp: whatsappUsuario,
+            plano: planoSelecionado,
+            bannerEmpresas,
+            bannerStatus,
+            usouModeloPortal: Boolean(body.usouModeloPortal),
+            geradoEm: new Date().toISOString(),
+            pedidoPlanoId: meuPlano.pedidoAtual.id,
+          };
+          await atualizarPedidoPlanoSupabase(meuPlano.pedidoAtual.id, {
+            anuncio_gerado: anuncioGerado as unknown as Record<string, unknown>,
+            atualizado_em: new Date().toISOString(),
+          });
+        }
+      }
+
+      dbCache.publicacoes = [novaPub, ...dbCache.publicacoes];
+      invalidarCacheReconciliacaoPontos();
+
+      addTempoReal(`${comercioNome} publicou um anúncio ${planoSelecionado === 'rubi' ? 'Plano Rubi' : 'Plano Ouro'}`);
+      addTempoRealIA(
+        'Promoções',
+        titulo,
+        `${precoPromocao ? `${precoPromocao} · ` : ''}${texto.slice(0, 140)}`
+      );
+
+      let comerciosAtualizados = await listarComerciosAprovadosSupabase();
+      const jaTemNaLista = comerciosAtualizados.some(
+        (c) => c.id === sessao.usuarioId || normalizarDigitsWhatsapp(c.whatsapp) === normalizarDigitsWhatsapp(whatsappUsuario)
+      );
+      if (!jaTemNaLista) {
+        const comercioPublicado: Comercio = {
+          id: sessao.usuarioId,
+          nome: comercioNome,
+          whatsapp: whatsappUsuario,
+          categoria: categoria as CategoriaComercio,
+          endereco: userSupa?.endereco || 'Indaiatuba - SP',
+          bairro: userSupa?.bairro || 'Centro',
+          descricao: texto,
+          foto: bannerEmpresas || userSupa?.foto || '',
+          lat: typeof userSupa?.lat === 'number' ? userSupa.lat : -23.0905,
+          lng: typeof userSupa?.lng === 'number' ? userSupa.lng : -47.213,
+          anuncioTitulo: titulo,
+          anuncioTexto: texto,
+          anuncioPreco: precoPromocao || undefined,
+          planoDestaque: planoSelecionado,
+          statusAprovacao: 'aprovado',
+          criadoEm: novaPub.criadoEm,
+        };
+        comerciosAtualizados = [comercioPublicado, ...comerciosAtualizados];
+      }
+
+      dbCache.comercios = comerciosAtualizados;
+      saveDb(dbCache);
+
+      return res.status(201).json({
+        publicacao: novaPub,
+        comercios: comerciosAtualizados,
+        planoDestaque: planoSelecionado,
+        tempoReal: dbCache.tempoReal,
+        tempoRealIA: dbCache.tempoRealIA,
+      });
+    } catch (err) {
+      return res.status(500).json({
+        erro:
+          err instanceof Error
+            ? err.message
+            : 'Erro ao publicar anúncio no Portal.',
+      });
     }
   });
 
@@ -3642,6 +4273,9 @@ async function startServer() {
     representanteCodigo: row.representante_codigo || undefined,
     status: normalizarStatusPedidoPlano(row.status),
     catalogo: Array.isArray(row.catalogo) ? (row.catalogo as CatalogoItem[]) : [],
+    anuncioGerado: row.anuncio_gerado
+      ? (row.anuncio_gerado as unknown as AnuncioPlanoGerado)
+      : undefined,
     criadoEm: row.criado_em,
     ativadoEm: row.ativado_em || undefined,
     atualizadoEm: row.atualizado_em || undefined,

@@ -195,7 +195,11 @@ export const SecaoComercios: React.FC<{
         c.nome.toLowerCase().includes(termo) ||
         c.categoria.toLowerCase().includes(termo) ||
         c.endereco.toLowerCase().includes(termo) ||
-        c.bairro.toLowerCase().includes(termo);
+        c.bairro.toLowerCase().includes(termo) ||
+        (c.anuncioTitulo || '').toLowerCase().includes(termo) ||
+        (c.anuncioTexto || '').toLowerCase().includes(termo) ||
+        (c.descricao || '').toLowerCase().includes(termo) ||
+        (c.planoDestaque ? `plano ${c.planoDestaque}` : '').includes(termo);
       return bateCat && bateBusca;
     });
   }, [comercios, busca, categoria]);
@@ -277,7 +281,7 @@ export const SecaoComercios: React.FC<{
                 key={comercio.id}
                 className="bg-white border border-slate-200 rounded-2xl shadow-md hover:shadow-xl transition-shadow overflow-hidden flex flex-col"
               >
-                <div className="h-56 sm:h-64 w-full bg-slate-100 overflow-hidden">
+                <div className="relative h-56 sm:h-64 w-full bg-slate-100 overflow-hidden">
                   {comercio.foto ? (
                     <img
                       src={comercio.foto}
@@ -291,14 +295,44 @@ export const SecaoComercios: React.FC<{
                       <span className="text-base font-bold text-center">{comercio.nome}</span>
                     </div>
                   )}
+                  {(comercio.planoDestaque === 'ouro' || comercio.planoDestaque === 'rubi') && (
+                    <span
+                      className={`absolute top-3 left-3 px-3 py-1 rounded-lg text-xs font-black inline-flex items-center gap-1.5 shadow-md ${
+                        comercio.planoDestaque === 'rubi'
+                          ? 'bg-rose-700 text-white'
+                          : 'bg-amber-400 text-slate-950'
+                      }`}
+                    >
+                      {comercio.planoDestaque === 'rubi' ? (
+                        <Gem className="w-3.5 h-3.5 shrink-0" />
+                      ) : (
+                        <Crown className="w-3.5 h-3.5 shrink-0" />
+                      )}
+                      <span>
+                        {comercio.planoDestaque === 'rubi' ? 'Plano Rubi' : 'Plano Ouro'}
+                      </span>
+                    </span>
+                  )}
                 </div>
 
                 <div className="p-4 flex-1 flex flex-col justify-between gap-3">
                   <div className="space-y-1.5">
-                    <p className="text-sm font-bold text-emerald-800">
-                      {comercio.categoria} · {comercio.bairro}
-                    </p>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-sm font-bold text-emerald-800">
+                        {comercio.categoria} · {comercio.bairro}
+                      </p>
+                      {comercio.anuncioPreco && (
+                        <span className="text-xs font-black px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-300 text-emerald-900">
+                          {comercio.anuncioPreco}
+                        </span>
+                      )}
+                    </div>
                     <h3 className="text-lg font-extrabold text-slate-950">{comercio.nome}</h3>
+                    {comercio.anuncioTitulo && (
+                      <p className="text-sm font-bold text-slate-800 line-clamp-2">
+                        {comercio.anuncioTitulo}
+                      </p>
+                    )}
                     <p className="text-sm text-slate-700 flex items-start gap-1.5">
                       <MapPin className="w-4 h-4 text-slate-500 shrink-0 mt-0.5" />
                       <span>{comercio.endereco}</span>
@@ -2090,6 +2124,22 @@ export const ModalAnuncio: React.FC<{
           >
             <X className="w-5 h-5" />
           </button>
+          {(comercio.planoDestaque === 'ouro' || comercio.planoDestaque === 'rubi') && (
+            <span
+              className={`absolute top-3 left-3 px-3 py-1 rounded-lg text-xs font-black inline-flex items-center gap-1.5 shadow-md ${
+                comercio.planoDestaque === 'rubi'
+                  ? 'bg-rose-700 text-white'
+                  : 'bg-amber-400 text-slate-950'
+              }`}
+            >
+              {comercio.planoDestaque === 'rubi' ? (
+                <Gem className="w-3.5 h-3.5 shrink-0" />
+              ) : (
+                <Crown className="w-3.5 h-3.5 shrink-0" />
+              )}
+              <span>{comercio.planoDestaque === 'rubi' ? 'Plano Rubi' : 'Plano Ouro'}</span>
+            </span>
+          )}
         </div>
 
         <div className="p-5 sm:p-6 space-y-3">

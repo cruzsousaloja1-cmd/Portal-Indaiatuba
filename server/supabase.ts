@@ -1976,6 +1976,7 @@ export interface PedidoPlanoSupabaseRow {
   status: string;
   pago?: boolean | null;
   catalogo?: unknown[] | null;
+  anuncio_gerado?: Record<string, unknown> | null;
   criado_em: string;
   ativado_em?: string | null;
   atualizado_em?: string | null;

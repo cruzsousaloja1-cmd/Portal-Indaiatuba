@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bell,
+  Crown,
+  Gem,
   Handshake,
   Home,
   Megaphone,
@@ -1107,12 +1109,14 @@ export default function App() {
       }
       const payload = (await resp.json()) as {
         publicacao: PortalData['publicacoes'][number];
+        comercios?: Comercio[];
         tempoReal: PortalData['tempoReal'];
         tempoRealIA?: AtualizacaoTempoRealIA[];
       };
 
       const novoPortal: PortalData = {
         ...dados,
+        comercios: Array.isArray(payload.comercios) ? payload.comercios : dados.comercios,
         publicacoes: [payload.publicacao, ...dados.publicacoes],
         tempoReal: payload.tempoReal || dados.tempoReal,
         tempoRealIA: payload.tempoRealIA || dados.tempoRealIA,
@@ -1806,6 +1810,16 @@ export default function App() {
     );
   }, [servicosAprovados, buscaPortal]);
 
+  const comerciosFiltradosBusca = useMemo(() => {
+    const termo = buscaPortal.trim().toLowerCase();
+    if (!termo) return [];
+    return (dados.comercios || []).filter((item) =>
+      `${item.nome || ''} ${item.categoria || ''} ${item.bairro || ''} ${item.endereco || ''} ${item.anuncioTitulo || ''} ${item.anuncioTexto || ''} ${item.descricao || ''} ${item.planoDestaque ? `plano ${item.planoDestaque}` : ''}`
+        .toLowerCase()
+        .includes(termo)
+    );
+  }, [dados.comercios, buscaPortal]);
+
   const categoriaFaixaExibida = useMemo<AcaoCategoriaHome | null>(() => {
     if (secaoAtiva === 'comercios') return 'empresas';
     if (secaoAtiva === 'servicos' || secaoAtiva === 'oferecer_servico') return 'servicos';
@@ -2108,6 +2122,95 @@ export default function App() {
                 onVerPlanos={() => abrirSecao('planos')}
                 onQueroMonetizar={() => abrirSecao('monetizar')}
               />
+
+              {/* Resultados de Empresas na busca do topo */}
+              {buscaPortal.trim().length > 0 && comerciosFiltradosBusca.length > 0 && (
+                <section aria-label="Empresas encontradas" className="space-y-3">
+                  <div className="flex items-center justify-between gap-2 px-1">
+                    <div>
+                      <p className="text-[11px] font-black uppercase tracking-wider text-emerald-700">
+                        Busca no portal
+                      </p>
+                      <h2 className="text-xl sm:text-2xl font-black text-slate-950 tracking-tight">
+                        Empresas encontradas
+                      </h2>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => aoSelecionarCategoriaHome('empresas')}
+                      className="min-h-[38px] px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-black cursor-pointer whitespace-nowrap"
+                    >
+                      Ver todas
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                    {comerciosFiltradosBusca.slice(0, 6).map((comercio) => (
+                      <article
+                        key={comercio.id}
+                        className="rounded-2xl bg-white border border-slate-200 shadow-sm overflow-hidden flex flex-col justify-between"
+                      >
+                        <div className="relative aspect-[16/10] w-full bg-slate-100 overflow-hidden">
+                          {comercio.foto ? (
+                            <img
+                              src={comercio.foto}
+                              alt={comercio.nome}
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <div className="w-full h-full bg-gradient-to-br from-emerald-800 to-teal-700 flex items-center justify-center text-amber-200">
+                              <Store className="w-9 h-9" />
+                            </div>
+                          )}
+                          {(comercio.planoDestaque === 'ouro' ||
+                            comercio.planoDestaque === 'rubi') && (
+                            <span
+                              className={`absolute top-2 left-2 px-2.5 py-1 rounded-lg text-[11px] font-black inline-flex items-center gap-1 shadow-sm ${
+                                comercio.planoDestaque === 'rubi'
+                                  ? 'bg-rose-700 text-white'
+                                  : 'bg-amber-400 text-slate-950'
+                              }`}
+                            >
+                              {comercio.planoDestaque === 'rubi' ? (
+                                <Gem className="w-3.5 h-3.5 shrink-0" />
+                              ) : (
+                                <Crown className="w-3.5 h-3.5 shrink-0" />
+                              )}
+                              <span>
+                                {comercio.planoDestaque === 'rubi'
+                                  ? 'Plano Rubi'
+                                  : 'Plano Ouro'}
+                              </span>
+                            </span>
+                          )}
+                        </div>
+                        <div className="p-3.5 space-y-2">
+                          <div>
+                            <p className="text-[11px] font-extrabold uppercase tracking-wide text-emerald-700 truncate">
+                              {comercio.categoria} · {comercio.bairro}
+                            </p>
+                            <h3 className="text-base font-black text-slate-950 truncate">
+                              {comercio.nome}
+                            </h3>
+                            {comercio.anuncioTitulo && (
+                              <p className="text-xs font-semibold text-slate-600 line-clamp-1">
+                                {comercio.anuncioTitulo}
+                              </p>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setComercioModal(comercio)}
+                            className="w-full min-h-[40px] px-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-black cursor-pointer"
+                          >
+                            Ver Anúncio
+                          </button>
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+                </section>
+              )}
 
               {/* Resultados de Serviços na busca do topo */}
               {buscaPortal.trim().length > 0 && servicosFiltradosBusca.length > 0 && (
@@ -2545,6 +2648,26 @@ export default function App() {
             onVoltar={() => abrirSecao('inicio')}
             onPedidoCriado={() => {
               void carregarMeuPlano();
+            }}
+            onAnuncioPublicado={(payload) => {
+              const atualizado: PortalData = {
+                ...dados,
+                comercios: Array.isArray(payload.comercios)
+                  ? payload.comercios
+                  : dados.comercios,
+                publicacoes: [
+                  payload.publicacao,
+                  ...dados.publicacoes.filter((p) => p.id !== payload.publicacao.id),
+                ],
+                tempoReal: payload.tempoReal || dados.tempoReal,
+                tempoRealIA: payload.tempoRealIA || dados.tempoRealIA,
+              };
+              persistirDadosLocal(atualizado);
+              setChavePublicacoes((n) => n + 1);
+            }}
+            onIrEmpresas={() => {
+              setCategoriaFaixaAtiva('empresas');
+              abrirSecao('comercios');
             }}
             onIrCriarAnuncio={(rascunho) => {
               setRascunhoAnuncioIA(rascunho || null);

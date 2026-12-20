@@ -1,23 +1,39 @@
 import React, { useState } from 'react';
 import {
+  AlertCircle,
   Check,
   CheckCircle2,
   Clock,
   Copy,
   CreditCard,
   Crown,
+  Download,
+  ExternalLink,
   Gem,
+  Loader2,
   Megaphone,
   QrCode,
+  Share2,
   Sparkles,
+  Store,
   X,
 } from 'lucide-react';
 import {
   CATEGORIAS_COMERCIO,
+  type AnuncioPlanoGerado,
+  type AtualizacaoTempoRealIA,
+  type Comercio,
   type ContaUsuarioSaldo,
+  type EventoTempoReal,
   type MeuPlanoStatus,
   type PlanoConfigItem,
+  type Publicacao,
 } from '../types';
+import {
+  baixarDataUrlImagem,
+  dataUrlParaFile,
+  gerarBannersAnuncioPortal,
+} from '../utils/bannerAnuncioHelper';
 import { BarraVoltar } from './SecoesInternas';
 
 type PlanoId = 'ouro' | 'rubi';
@@ -71,6 +87,13 @@ interface SecaoPlanosProps {
   representanteCodigo?: string;
   onVoltar: () => void;
   onPedidoCriado?: () => void;
+  onAnuncioPublicado?: (payload: {
+    publicacao: Publicacao;
+    comercios?: Comercio[];
+    tempoReal?: EventoTempoReal[];
+    tempoRealIA?: AtualizacaoTempoRealIA[];
+  }) => void;
+  onIrEmpresas?: () => void;
   onIrCriarAnuncio: (rascunho?: {
     titulo: string;
     texto: string;
@@ -86,6 +109,8 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
   representanteCodigo,
   onVoltar,
   onPedidoCriado,
+  onAnuncioPublicado,
+  onIrEmpresas,
   onIrCriarAnuncio,
 }) => {
   const planosExibidos = PLANOS.map((base) => {
@@ -100,16 +125,22 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
       ativo: custom.ativo !== false,
     };
   }).filter((p) => ('ativo' in p ? p.ativo !== false : true));
+
   const [modalIAPlano, setModalIAPlano] = useState<PlanoInfo | null>(null);
   const [iaComercio, setIaComercio] = useState('');
+  const [iaWhatsapp, setIaWhatsapp] = useState('');
   const [iaCategoria, setIaCategoria] = useState<string>(CATEGORIAS_COMERCIO[0]);
+  const [iaPrecoPromocao, setIaPrecoPromocao] = useState('');
   const [iaOferta, setIaOferta] = useState('');
   const [iaGerando, setIaGerando] = useState(false);
-  const [iaResultado, setIaResultado] = useState<{
-    titulo: string;
-    texto: string;
-    precoPromocao: string;
-  } | null>(null);
+  const [iaErro, setIaErro] = useState('');
+  const [iaResultado, setIaResultado] = useState<AnuncioPlanoGerado | null>(null);
+  const [iaFormatoPreview, setIaFormatoPreview] = useState<'empresas' | 'status'>('empresas');
+  const [iaSalvoNoSupabase, setIaSalvoNoSupabase] = useState(false);
+  const [iaAvisoSalvamento, setIaAvisoSalvamento] = useState('');
+  const [iaPublicando, setIaPublicando] = useState(false);
+  const [iaErroPublicar, setIaErroPublicar] = useState('');
+  const [iaPublicadoSucesso, setIaPublicadoSucesso] = useState(false);
 
   const [pagamentoAberto, setPagamentoAberto] = useState<{
     plano: PlanoInfo;
@@ -122,41 +153,293 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
   const [pagErro, setPagErro] = useState('');
   const [pixCopiado, setPixCopiado] = useState(false);
 
-  const gerarAnuncioComIA = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!iaComercio.trim() || !iaOferta.trim()) return;
+  const abrirModalIAComPlano = (plano: PlanoInfo) => {
+    setModalIAPlano(plano);
+    setIaComercio(
+      (atual) =>
+        atual ||
+        meuPlano?.pedidoAtual?.nomeComercio ||
+        contaAtiva?.nome ||
+        ''
+    );
+    setIaWhatsapp(
+      (atual) =>
+        atual ||
+        meuPlano?.pedidoAtual?.whatsapp ||
+        contaAtiva?.whatsapp ||
+        ''
+    );
+    setIaErro('');
+    setIaErroPublicar('');
+    setIaPublicadoSucesso(false);
+    setIaAvisoSalvamento('');
+    setIaSalvoNoSupabase(false);
+    setIaResultado(null);
+    setIaFormatoPreview('empresas');
+  };
+
+  const executarGeracaoAnuncio = async (forcarModeloPortal = false) => {
+    const comercioLimpo = iaComercio.trim();
+    const ofertaLimpa = iaOferta.trim();
+    const whatsappLimpo = iaWhatsapp.trim() || contaAtiva?.whatsapp || '';
+
+    if (!comercioLimpo || !ofertaLimpa) {
+      setIaErro('Informe o nome do comércio e o que você deseja anunciar.');
+      return;
+    }
+
     setIaGerando(true);
+    setIaErro('');
+    setIaErroPublicar('');
+    setIaPublicadoSucesso(false);
+    setIaAvisoSalvamento('');
+    setIaSalvoNoSupabase(false);
+
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => {
+      controller.abort();
+    }, 30000);
+
     try {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+      };
+      if (tokenUsuario) {
+        headers.Authorization = `Bearer ${tokenUsuario}`;
+      }
+
+      const planoAlvo: 'ouro' | 'rubi' =
+        meuPlano?.planoAtivo === 'rubi' || modalIAPlano?.id === 'rubi' ? 'rubi' : 'ouro';
+
       const resp = await fetch('/api/planos/criar-com-ia', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        signal: controller.signal,
+        headers,
         body: JSON.stringify({
-          comercioNome: iaComercio.trim(),
+          comercioNome: comercioLimpo,
           categoria: iaCategoria,
-          oferta: iaOferta.trim(),
-          plano: modalIAPlano?.nome || 'PLANO OURO',
+          oferta: ofertaLimpa,
+          precoPromocao: iaPrecoPromocao.trim(),
+          whatsapp: whatsappLimpo,
+          plano: planoAlvo === 'rubi' ? 'PLANO RUBI' : 'PLANO OURO',
+          forcarModeloPortal,
         }),
       });
-      const payload = (await resp.json()) as {
+
+      const payload = (await resp.json().catch(() => ({}))) as {
+        erro?: string;
         titulo?: string;
         texto?: string;
         precoPromocao?: string;
+        chamadaWhatsapp?: string;
+        usouModeloPortal?: boolean;
       };
-      setIaResultado({
-        titulo: payload.titulo || `Oferta Especial na ${iaComercio.trim()}!`,
-        texto:
-          payload.texto ||
-          `Aproveite hoje em Indaiatuba: ${iaOferta.trim()}. Atendimento rápido direto pelo nosso WhatsApp!`,
-        precoPromocao: payload.precoPromocao || 'Oferta Especial',
+
+      if (!resp.ok) {
+        throw new Error(
+          payload.erro || 'Não foi possível gerar o anúncio com a IA neste momento.'
+        );
+      }
+
+      const tituloFinal =
+        payload.titulo?.trim() || `${comercioLimpo}: Promoção Especial em ${iaCategoria}!`;
+      const precoFinal =
+        payload.precoPromocao?.trim() || iaPrecoPromocao.trim() || 'Oferta Especial';
+      const textoFinal =
+        payload.texto?.trim() ||
+        `Aproveite hoje em Indaiatuba na ${comercioLimpo}: ${ofertaLimpa}. Atendimento rápido pelo WhatsApp!`;
+      const chamadaFinal =
+        payload.chamadaWhatsapp?.trim() ||
+        `Chame ${comercioLimpo} no WhatsApp${whatsappLimpo ? ` (${whatsappLimpo})` : ''} e garanta o seu!`;
+
+      const banners = gerarBannersAnuncioPortal({
+        comercioNome: comercioLimpo,
+        categoria: iaCategoria,
+        titulo: tituloFinal,
+        texto: textoFinal,
+        precoPromocao: precoFinal,
+        chamadaWhatsapp: chamadaFinal,
+        whatsapp: whatsappLimpo,
+        plano: planoAlvo,
       });
-    } catch {
-      setIaResultado({
-        titulo: `Oferta Imperdível na ${iaComercio.trim()}`,
-        texto: `Venha conferir em Indaiatuba: ${iaOferta.trim()}. Chame agora no WhatsApp e garanta o seu!`,
-        precoPromocao: 'Promoção Hoje',
-      });
+
+      const anuncioCompleto: AnuncioPlanoGerado = {
+        titulo: tituloFinal,
+        texto: textoFinal,
+        precoPromocao: precoFinal,
+        chamadaWhatsapp: chamadaFinal,
+        comercioNome: comercioLimpo,
+        categoria: iaCategoria,
+        whatsapp: whatsappLimpo,
+        plano: planoAlvo,
+        bannerEmpresas: banners.bannerEmpresas,
+        bannerStatus: banners.bannerStatus,
+        usouModeloPortal: Boolean(payload.usouModeloPortal || forcarModeloPortal),
+        geradoEm: new Date().toISOString(),
+        pedidoPlanoId: meuPlano?.pedidoAtual?.id,
+      };
+
+      setIaResultado(anuncioCompleto);
+
+      // Persistir anúncio gerado no Supabase vinculado ao comércio e ao plano ativo
+      try {
+        const respSave = await fetch('/api/planos/salvar-anuncio-gerado', {
+          method: 'POST',
+          credentials: 'include',
+          headers,
+          body: JSON.stringify(anuncioCompleto),
+        });
+        const savePayload = (await respSave.json().catch(() => ({}))) as {
+          ok?: boolean;
+          salvoNoSupabase?: boolean;
+          aviso?: string;
+          erro?: string;
+        };
+        if (respSave.ok && savePayload.salvoNoSupabase) {
+          setIaSalvoNoSupabase(true);
+        } else if (savePayload.aviso || savePayload.erro) {
+          setIaAvisoSalvamento(
+            savePayload.aviso ||
+              savePayload.erro ||
+              'Prévia pronta; clique em Publicar no Portal para gravar na vitrine.'
+          );
+        }
+      } catch {
+        setIaAvisoSalvamento('Prévia gerada; ao publicar, ela será gravada na vitrine do Supabase.');
+      }
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        setIaErro(
+          'Tempo limite de 30 segundos atingido. O carregamento foi interrompido para não travar — toque em "Gerar com Modelo Pronto do Portal" abaixo.'
+        );
+      } else {
+        setIaErro(
+          err instanceof Error
+            ? err.message
+            : 'Erro ao gerar anúncio com IA. Tente novamente ou use o Modelo Pronto do Portal.'
+        );
+      }
     } finally {
+      window.clearTimeout(timeoutId);
       setIaGerando(false);
+    }
+  };
+
+  const gerarAnuncioComIA = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await executarGeracaoAnuncio(false);
+  };
+
+  const baixarBannerAtual = () => {
+    if (!iaResultado) return;
+    const slug = iaResultado.comercioNome
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '') || 'anuncio';
+    if (iaFormatoPreview === 'status') {
+      baixarDataUrlImagem(iaResultado.bannerStatus, `${slug}-status-whatsapp.jpg`);
+    } else {
+      baixarDataUrlImagem(iaResultado.bannerEmpresas, `${slug}-carrossel-empresas.jpg`);
+    }
+  };
+
+  const compartilharNoWhatsapp = async () => {
+    if (!iaResultado) return;
+    const urlPortal = typeof window !== 'undefined' ? window.location.origin : '';
+    const msgCompleta = [
+      `*${iaResultado.comercioNome}* (${iaResultado.categoria})`,
+      `🔥 *${iaResultado.titulo}*`,
+      `💰 *${iaResultado.precoPromocao}*`,
+      '',
+      iaResultado.texto,
+      '',
+      `📲 ${iaResultado.chamadaWhatsapp}`,
+      iaResultado.whatsapp ? `WhatsApp: ${iaResultado.whatsapp}` : '',
+      urlPortal ? `Veja no Portal Comercial de Indaiatuba: ${urlPortal}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const imgAtual =
+      iaFormatoPreview === 'status' ? iaResultado.bannerStatus : iaResultado.bannerEmpresas;
+    const arquivo = dataUrlParaFile(
+      imgAtual,
+      iaFormatoPreview === 'status' ? 'banner-status.jpg' : 'banner-empresas.jpg'
+    );
+
+    if (
+      arquivo &&
+      typeof navigator !== 'undefined' &&
+      typeof navigator.share === 'function' &&
+      (!navigator.canShare || navigator.canShare({ files: [arquivo] }))
+    ) {
+      try {
+        await navigator.share({
+          title: iaResultado.titulo,
+          text: msgCompleta,
+          files: [arquivo],
+        });
+        return;
+      } catch {
+        // segue para wa.me
+      }
+    }
+
+    const urlWa = `https://wa.me/?text=${encodeURIComponent(msgCompleta)}`;
+    window.open(urlWa, '_blank', 'noopener,noreferrer');
+  };
+
+  const publicarAnuncioGeradoNoPortal = async () => {
+    if (!iaResultado) return;
+    if (!tokenUsuario || !contaAtiva?.id) {
+      setIaErroPublicar(
+        'Entre na sua conta antes de publicar na vitrine ou use o formulário completo.'
+      );
+      return;
+    }
+
+    setIaPublicando(true);
+    setIaErroPublicar('');
+    try {
+      const resp = await fetch('/api/planos/publicar-anuncio', {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${tokenUsuario}`,
+          'X-Requested-With': 'XMLHttpRequest',
+        },
+        body: JSON.stringify(iaResultado),
+      });
+      const payload = (await resp.json().catch(() => ({}))) as {
+        erro?: string;
+        publicacao?: Publicacao;
+        comercios?: Comercio[];
+        tempoReal?: EventoTempoReal[];
+        tempoRealIA?: AtualizacaoTempoRealIA[];
+      };
+
+      if (!resp.ok || !payload.publicacao) {
+        throw new Error(payload.erro || 'Não foi possível publicar o anúncio no Portal.');
+      }
+
+      setIaPublicadoSucesso(true);
+      setIaSalvoNoSupabase(true);
+      onAnuncioPublicado?.({
+        publicacao: payload.publicacao,
+        comercios: payload.comercios,
+        tempoReal: payload.tempoReal,
+        tempoRealIA: payload.tempoRealIA,
+      });
+      onPedidoCriado?.();
+    } catch (err) {
+      setIaErroPublicar(
+        err instanceof Error ? err.message : 'Erro ao publicar anúncio no Portal.'
+      );
+    } finally {
+      setIaPublicando(false);
     }
   };
 
@@ -367,10 +650,7 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                 <div className="p-5 sm:p-6 pt-0 space-y-3">
                   <button
                     type="button"
-                    onClick={() => {
-                      setModalIAPlano(plano);
-                      setIaResultado(null);
-                    }}
+                    onClick={() => abrirModalIAComPlano(plano)}
                     className="w-full min-h-[50px] px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 text-base sm:text-lg font-black inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer transition-colors"
                   >
                     <Sparkles className="w-5 h-5 shrink-0" />
@@ -406,58 +686,92 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
       {/* Modal Criar Anúncio com IA */}
       {modalIAPlano && (
         <div
-          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
-          onClick={() => setModalIAPlano(null)}
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4"
+          onClick={() => {
+            if (!iaGerando && !iaPublicando) setModalIAPlano(null);
+          }}
         >
           <div
-            className="w-full max-w-lg bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden"
+            className="w-full max-w-2xl max-h-[90vh] flex flex-col bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="px-5 py-4 bg-emerald-900 text-white flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
-                <Sparkles className="w-5 h-5 text-amber-300" />
-                <h3 className="text-lg font-black">Criar Anúncio com IA · {modalIAPlano.nome}</h3>
+            <div className="px-5 py-4 bg-emerald-900 text-white flex items-center justify-between gap-3 shrink-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <Sparkles className="w-5 h-5 text-amber-300 shrink-0" />
+                <h3 className="text-base sm:text-lg font-black truncate">
+                  Criar Anúncio com IA · {modalIAPlano.nome}
+                </h3>
               </div>
               <button
                 type="button"
                 onClick={() => setModalIAPlano(null)}
                 aria-label="Fechar gerador com IA"
-                className="w-9 h-9 rounded-full hover:bg-white/15 flex items-center justify-center cursor-pointer"
+                className="w-9 h-9 rounded-full hover:bg-white/15 flex items-center justify-center cursor-pointer shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="p-5 space-y-4">
+            <div className="p-4 sm:p-5 space-y-4 overflow-y-auto">
               <form onSubmit={gerarAnuncioComIA} className="space-y-3">
-                <div>
-                  <label className="block text-sm font-bold text-slate-800 mb-1">
-                    Nome do seu comércio *
-                  </label>
-                  <input
-                    type="text"
-                    value={iaComercio}
-                    onChange={(e) => setIaComercio(e.target.value)}
-                    placeholder="Ex: Pizzaria Bella Indaiá"
-                    className="w-full min-h-[46px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
-                  />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-sm font-bold text-slate-800 mb-1">
+                      Nome do seu comércio *
+                    </label>
+                    <input
+                      type="text"
+                      value={iaComercio}
+                      onChange={(e) => setIaComercio(e.target.value)}
+                      placeholder="Ex: Pizzaria Bella Indaiá"
+                      className="w-full min-h-[46px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-bold text-slate-800 mb-1">
+                      WhatsApp com DDD *
+                    </label>
+                    <input
+                      type="tel"
+                      value={iaWhatsapp}
+                      onChange={(e) => setIaWhatsapp(e.target.value)}
+                      placeholder="Ex: (19) 99999-9999"
+                      className="w-full min-h-[46px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
+                    />
+                  </div>
                 </div>
 
-                <div>
-                  <label className="block text-sm font-bold text-slate-800 mb-1">
-                    Categoria
-                  </label>
-                  <select
-                    value={iaCategoria}
-                    onChange={(e) => setIaCategoria(e.target.value)}
-                    className="w-full min-h-[46px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950 bg-white"
-                  >
-                    {CATEGORIAS_COMERCIO.map((cat) => (
-                      <option key={cat} value={cat}>
-                        {cat}
-                      </option>
-                    ))}
-                  </select>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-sm font-bold text-slate-800 mb-1">
+                      Categoria
+                    </label>
+                    <select
+                      value={iaCategoria}
+                      onChange={(e) => setIaCategoria(e.target.value)}
+                      className="w-full min-h-[46px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950 bg-white"
+                    >
+                      {CATEGORIAS_COMERCIO.map((cat) => (
+                        <option key={cat} value={cat}>
+                          {cat}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-bold text-slate-800 mb-1">
+                      Preço ou promoção (opcional)
+                    </label>
+                    <input
+                      type="text"
+                      value={iaPrecoPromocao}
+                      onChange={(e) => setIaPrecoPromocao(e.target.value)}
+                      placeholder="Ex: R$ 59,90 ou 20% OFF"
+                      className="w-full min-h-[46px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
+                    />
+                  </div>
                 </div>
 
                 <div>
@@ -473,38 +787,235 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                   />
                 </div>
 
-                <button
-                  type="submit"
-                  disabled={iaGerando || !iaComercio.trim() || !iaOferta.trim()}
-                  className="w-full min-h-[48px] rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 text-base font-black inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
-                >
-                  <Sparkles className="w-5 h-5" />
-                  <span>{iaGerando ? 'Criando anúncio com IA...' : 'Gerar Anúncio Agora'}</span>
-                </button>
-              </form>
-
-              {iaResultado && (
-                <div className="rounded-2xl bg-emerald-50 border-2 border-emerald-500 p-4 space-y-2.5">
-                  <p className="text-sm font-extrabold text-emerald-900">
-                    Anúncio pronto gerado pela IA:
-                  </p>
-                  <p className="text-lg font-black text-slate-950">{iaResultado.titulo}</p>
-                  <p className="text-sm font-extrabold text-emerald-800">
-                    Preço destaque: {iaResultado.precoPromocao}
-                  </p>
-                  <p className="text-base text-slate-800 leading-relaxed">{iaResultado.texto}</p>
+                <div className="flex flex-col sm:flex-row gap-2.5">
+                  <button
+                    type="submit"
+                    disabled={iaGerando || !iaComercio.trim() || !iaOferta.trim()}
+                    className="flex-1 min-h-[48px] px-4 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 text-base font-black inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                  >
+                    {iaGerando ? (
+                      <Loader2 className="w-5 h-5 animate-spin" />
+                    ) : (
+                      <Sparkles className="w-5 h-5" />
+                    )}
+                    <span>
+                      {iaGerando
+                        ? 'Criando anúncio com IA (limite 30s)...'
+                        : 'Gerar Anúncio Agora'}
+                    </span>
+                  </button>
 
                   <button
                     type="button"
-                    onClick={() => {
-                      const rascunho = iaResultado;
-                      setModalIAPlano(null);
-                      onIrCriarAnuncio(rascunho);
-                    }}
-                    className="w-full min-h-[48px] rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-base font-extrabold cursor-pointer"
+                    disabled={iaGerando || !iaComercio.trim() || !iaOferta.trim()}
+                    onClick={() => void executarGeracaoAnuncio(true)}
+                    className="min-h-[48px] px-4 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-900 text-sm font-extrabold cursor-pointer disabled:opacity-60 whitespace-nowrap"
                   >
-                    Usar e Publicar no Portal
+                    Modelo Pronto do Portal
                   </button>
+                </div>
+              </form>
+
+              {iaErro && (
+                <div className="rounded-2xl bg-red-50 border-2 border-red-300 p-4 space-y-2.5">
+                  <div className="flex items-start gap-2 text-red-900">
+                    <AlertCircle className="w-5 h-5 shrink-0 mt-0.5 text-red-700" />
+                    <p className="text-sm font-bold leading-snug">{iaErro}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void executarGeracaoAnuncio(true)}
+                    className="min-h-[42px] px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-black cursor-pointer"
+                  >
+                    Gerar com Modelo Pronto do Portal
+                  </button>
+                </div>
+              )}
+
+              {iaResultado && (
+                <div className="rounded-2xl bg-emerald-50 border-2 border-emerald-600 p-4 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-sm font-black text-emerald-950 inline-flex items-center gap-1.5">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-700" />
+                      <span>
+                        {iaResultado.usouModeloPortal
+                          ? 'Anúncio gerado com Modelo Pronto do Portal'
+                          : 'Anúncio e banners gerados com IA'}
+                      </span>
+                    </span>
+                    <span
+                      className={`px-2.5 py-1 rounded-lg text-xs font-black ${
+                        iaResultado.plano === 'rubi'
+                          ? 'bg-rose-700 text-white'
+                          : 'bg-amber-400 text-slate-950'
+                      }`}
+                    >
+                      {iaResultado.plano === 'rubi' ? 'Plano Rubi' : 'Plano Ouro'}
+                    </span>
+                  </div>
+
+                  {/* Status de salvamento no Supabase */}
+                  {iaSalvoNoSupabase && (
+                    <p className="text-xs font-bold text-emerald-800 bg-white/80 border border-emerald-300 rounded-lg px-3 py-1.5">
+                      Anúncio salvo no Supabase vinculado ao seu comércio e plano.
+                    </p>
+                  )}
+                  {iaAvisoSalvamento && !iaSalvoNoSupabase && (
+                    <p className="text-xs font-semibold text-amber-900 bg-amber-100 border border-amber-300 rounded-lg px-3 py-1.5">
+                      {iaAvisoSalvamento}
+                    </p>
+                  )}
+
+                  {/* Seletor de formato do banner visual */}
+                  <div className="space-y-2">
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setIaFormatoPreview('empresas')}
+                        className={`min-h-[42px] px-3 rounded-xl text-xs sm:text-sm font-extrabold cursor-pointer transition-colors ${
+                          iaFormatoPreview === 'empresas'
+                            ? 'bg-slate-900 text-white'
+                            : 'bg-white text-slate-800 border border-slate-300 hover:bg-slate-50'
+                        }`}
+                      >
+                        Carrossel Empresas (16:10)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setIaFormatoPreview('status')}
+                        className={`min-h-[42px] px-3 rounded-xl text-xs sm:text-sm font-extrabold cursor-pointer transition-colors ${
+                          iaFormatoPreview === 'status'
+                            ? 'bg-emerald-700 text-white'
+                            : 'bg-white text-slate-800 border border-slate-300 hover:bg-slate-50'
+                        }`}
+                      >
+                        Status do WhatsApp (9:16)
+                      </button>
+                    </div>
+
+                    <div className="rounded-2xl overflow-hidden border border-slate-300 bg-slate-950/5 flex items-center justify-center p-2">
+                      <img
+                        src={
+                          iaFormatoPreview === 'status'
+                            ? iaResultado.bannerStatus
+                            : iaResultado.bannerEmpresas
+                        }
+                        alt={
+                          iaFormatoPreview === 'status'
+                            ? 'Banner para Status do WhatsApp'
+                            : 'Banner para Carrossel Empresas'
+                        }
+                        className={
+                          iaFormatoPreview === 'status'
+                            ? 'max-h-[340px] w-auto rounded-xl shadow-md object-contain'
+                            : 'w-full h-auto rounded-xl shadow-md object-contain'
+                        }
+                      />
+                    </div>
+                  </div>
+
+                  {/* Textos gerados */}
+                  <div className="rounded-xl bg-white border border-emerald-200 p-3.5 space-y-1.5">
+                    <p className="text-base sm:text-lg font-black text-slate-950">
+                      {iaResultado.titulo}
+                    </p>
+                    <p className="text-sm font-extrabold text-emerald-800">
+                      Promoção destaque: {iaResultado.precoPromocao}
+                    </p>
+                    <p className="text-sm sm:text-base text-slate-800 leading-relaxed">
+                      {iaResultado.texto}
+                    </p>
+                    <p className="text-sm font-bold text-emerald-900 pt-1">
+                      📲 {iaResultado.chamadaWhatsapp}
+                    </p>
+                  </div>
+
+                  {iaErroPublicar && (
+                    <div className="rounded-xl bg-red-50 border border-red-300 p-3 space-y-2">
+                      <p className="text-sm font-bold text-red-800">{iaErroPublicar}</p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const rascunho = {
+                            titulo: iaResultado.titulo,
+                            texto: `${iaResultado.texto}\n\n${iaResultado.chamadaWhatsapp}`,
+                            precoPromocao: iaResultado.precoPromocao,
+                          };
+                          setModalIAPlano(null);
+                          onIrCriarAnuncio(rascunho);
+                        }}
+                        className="text-xs font-extrabold text-emerald-900 underline cursor-pointer"
+                      >
+                        Abrir formulário de anúncio / login
+                      </button>
+                    </div>
+                  )}
+
+                  {iaPublicadoSucesso && (
+                    <div className="rounded-xl bg-emerald-700 text-white p-3.5 flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <CheckCircle2 className="w-5 h-5 shrink-0" />
+                        <span className="text-sm font-extrabold">
+                          Anúncio publicado! Já aparece em Empresas, Empresas em Destaque e na busca com selo{' '}
+                          {iaResultado.plano === 'rubi' ? 'Plano Rubi' : 'Plano Ouro'}.
+                        </span>
+                      </div>
+                      {onIrEmpresas && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setModalIAPlano(null);
+                            onIrEmpresas();
+                          }}
+                          className="min-h-[38px] px-3.5 rounded-lg bg-amber-400 hover:bg-amber-500 text-slate-950 text-xs font-black inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Store className="w-4 h-4" />
+                          <span>Ver em Empresas</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Botões de ação exigidos: Baixar banner, Compartilhar no WhatsApp e Publicar no Portal */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={baixarBannerAtual}
+                      className="min-h-[48px] px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Download className="w-4 h-4 shrink-0" />
+                      <span>Baixar banner</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => void compartilharNoWhatsapp()}
+                      className="min-h-[48px] px-3 rounded-xl bg-green-600 hover:bg-green-700 text-white text-sm font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Share2 className="w-4 h-4 shrink-0" />
+                      <span>Compartilhar no WhatsApp</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={iaPublicando || iaPublicadoSucesso}
+                      onClick={() => void publicarAnuncioGeradoNoPortal()}
+                      className="min-h-[48px] px-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-black inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-65"
+                    >
+                      {iaPublicando ? (
+                        <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                      ) : (
+                        <ExternalLink className="w-4 h-4 shrink-0" />
+                      )}
+                      <span>
+                        {iaPublicando
+                          ? 'Publicando...'
+                          : iaPublicadoSucesso
+                          ? 'Publicado no Portal'
+                          : 'Publicar no Portal'}
+                      </span>
+                    </button>
+                  </div>
                 </div>
               )}
             </div>

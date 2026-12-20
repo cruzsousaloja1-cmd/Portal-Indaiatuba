@@ -319,6 +319,7 @@ export interface Comercio {
   anuncioTitulo?: string;
   anuncioTexto?: string;
   anuncioPreco?: string;
+  planoDestaque?: 'ouro' | 'rubi';
   representanteCodigo?: string;
   statusAprovacao?: 'pendente' | 'aprovado' | 'rejeitado';
   criadoEm: string;
@@ -441,6 +442,23 @@ export interface CatalogoItem {
   foto?: string;
 }
 
+export interface AnuncioPlanoGerado {
+  id?: string;
+  titulo: string;
+  texto: string;
+  precoPromocao: string;
+  chamadaWhatsapp: string;
+  comercioNome: string;
+  categoria: string;
+  whatsapp: string;
+  plano: 'ouro' | 'rubi';
+  bannerEmpresas: string;
+  bannerStatus: string;
+  usouModeloPortal?: boolean;
+  geradoEm: string;
+  pedidoPlanoId?: string;
+}
+
 export interface PedidoPlano {
   id: string;
   plano: string;
@@ -454,6 +472,7 @@ export interface PedidoPlano {
   representanteCodigo?: string;
   status?: StatusPedidoPlano;
   catalogo?: CatalogoItem[];
+  anuncioGerado?: AnuncioPlanoGerado | null;
   criadoEm: string;
   ativadoEm?: string;
   atualizadoEm?: string;
