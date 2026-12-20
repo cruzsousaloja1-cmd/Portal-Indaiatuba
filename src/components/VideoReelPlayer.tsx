@@ -1,27 +1,43 @@
 import React, { useEffect, useState } from 'react';
-import { Pause, Play, Volume2, VolumeX } from 'lucide-react';
+import { AlertTriangle, Pause, Play, Volume2, VolumeX } from 'lucide-react';
 
 interface VideoReelPlayerProps {
   titulo?: string;
   autorNome: string;
   midiaUrl?: string;
+  videoInvalido?: boolean;
   roteiro?: string[];
   compacto?: boolean;
 }
+
+const ehUrlVideoTemporaria = (url?: string): boolean => {
+  if (!url) return false;
+  const limpo = url.trim().toLowerCase();
+  return limpo.startsWith('blob:') || limpo.includes('/api/planos/video-rubi/');
+};
 
 export const VideoReelPlayer: React.FC<VideoReelPlayerProps> = ({
   titulo,
   autorNome,
   midiaUrl,
+  videoInvalido = false,
   roteiro,
   compacto = false,
 }) => {
+  const [erroVideo, setErroVideo] = useState(false);
+
+  useEffect(() => {
+    setErroVideo(false);
+  }, [midiaUrl, videoInvalido]);
+
+  const urlTemporaria = ehUrlVideoTemporaria(midiaUrl);
   const ehVideoReal =
     Boolean(midiaUrl) &&
+    !urlTemporaria &&
     (midiaUrl!.startsWith('data:video/') ||
-      midiaUrl!.includes('/api/planos/video-rubi/') ||
       midiaUrl!.includes('/api/planos/video-publicacao/') ||
       midiaUrl!.includes('/video-rubi') ||
+      midiaUrl!.includes('/storage/v1/object/public/') ||
       /\.(mp4|webm)(\?.*)?$/i.test(midiaUrl!));
 
   const [reproduzindo, setReproduzindo] = useState(false);
@@ -39,7 +55,7 @@ export const VideoReelPlayer: React.FC<VideoReelPlayerProps> = ({
         ];
 
   useEffect(() => {
-    if (ehVideoReal || !reproduzindo) return;
+    if (ehVideoReal || videoInvalido || urlTemporaria || erroVideo || !reproduzindo) return;
     const intervalo = window.setInterval(() => {
       setProgresso((p) => {
         if (p >= 100) {
@@ -50,16 +66,32 @@ export const VideoReelPlayer: React.FC<VideoReelPlayerProps> = ({
       });
     }, 120);
     return () => window.clearInterval(intervalo);
-  }, [ehVideoReal, reproduzindo, legendas.length]);
+  }, [ehVideoReal, videoInvalido, urlTemporaria, erroVideo, reproduzindo, legendas.length]);
+
+  if (videoInvalido || urlTemporaria || erroVideo) {
+    return (
+      <div className="w-full px-4 py-8 bg-amber-50 border-y border-amber-300 flex flex-col items-center justify-center text-center gap-2">
+        <AlertTriangle className="w-8 h-8 text-amber-600 shrink-0" />
+        <p className="text-sm sm:text-base font-extrabold text-slate-900">
+          Vídeo antigo indisponível
+        </p>
+        <p className="text-xs sm:text-sm text-slate-700 max-w-sm">
+          Este vídeo foi salvo em um endereço antigo ou temporário e não abre mais. Gere e publique o vídeo novamente no painel Plano Rubi.
+        </p>
+      </div>
+    );
+  }
 
   if (ehVideoReal && midiaUrl) {
     return (
       <div className="relative w-full bg-slate-950 overflow-hidden flex items-center justify-center">
         <video
+          key={midiaUrl}
           src={midiaUrl}
           controls
           playsInline
           preload="metadata"
+          onError={() => setErroVideo(true)}
           className={`w-full ${compacto ? 'max-h-[460px]' : 'max-h-[540px]'} object-contain bg-slate-950`}
         />
       </div>

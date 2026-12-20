@@ -487,10 +487,11 @@ export const PublicacaoCard: React.FC<PublicacaoCardProps> = ({
           <p className="font-bold text-sm">{publicacao.autorNome}</p>
         </div>
       )}
-      {(Boolean(publicacao.videoUrl) || publicacao.midiaTipo === 'video') && (
+      {(Boolean(publicacao.videoUrl) || publicacao.midiaTipo === 'video' || Boolean(publicacao.videoInvalido)) && (
         <VideoReelPlayer
           titulo={publicacao.titulo}
           autorNome={publicacao.autorNome}
+          videoInvalido={publicacao.videoInvalido}
           midiaUrl={
             publicacao.videoUrl ||
             (publicacao.midiaTipo === 'video' ? publicacao.midiaUrl : undefined)

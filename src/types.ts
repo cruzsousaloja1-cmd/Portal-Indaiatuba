@@ -370,6 +370,7 @@ export interface Publicacao {
   midiaTipo: 'foto' | 'video' | 'nenhum';
   midiaUrl?: string;
   videoUrl?: string;
+  videoInvalido?: boolean;
   videoRoteiro?: string[];
   curtidas: number;
   amei: number;
@@ -490,6 +491,8 @@ export interface VideoRubiGerado {
   nomeArquivoDownload?: string;
   publicacaoId?: string;
   publicadoEm?: string;
+  videoInvalido?: boolean;
+  avisoVideoInvalido?: string;
   criadoEm: string;
   pedidoPlanoId?: string;
 }

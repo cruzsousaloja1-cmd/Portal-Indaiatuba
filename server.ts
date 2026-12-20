@@ -87,8 +87,13 @@ import {
   atualizarPedidoPlanoSupabase,
   listarPedidosPlanosSupabase,
   salvarPedidoPlanoSupabase,
+  ehUrlVideoPublicaPermanente,
+  ehUrlVideoTemporaria,
+  excluirVideoRubiStorageSupabase,
+  garantirBucketVideosRubiSupabase,
   salvarTarefaDivulgacaoSupabase,
   supabaseAtivo,
+  uploadVideoRubiStorageSupabase,
   type BonusComercioSupabaseRow,
   type ComissaoRepresentanteSupabaseRow,
   type CriadorLocalSupabaseRow,
@@ -1912,6 +1917,29 @@ async function startServer() {
     comercioId: string,
     video: VideoRubiGerado
   ): VideoRubiGerado => {
+    const urlPrincipal = video.videoUrl || video.streamUrl || '';
+    if (video.videoInvalido || ehUrlVideoTemporaria(urlPrincipal)) {
+      return {
+        ...video,
+        videoUrl: '',
+        streamUrl: '',
+        downloadUrl: '',
+        videoInvalido: true,
+        avisoVideoInvalido:
+          video.avisoVideoInvalido ||
+          'Este vídeo antigo está com endereço temporário e não abre mais. Gere e publique o vídeo novamente.',
+      };
+    }
+    if (ehUrlVideoPublicaPermanente(urlPrincipal)) {
+      const limpa = urlPrincipal.trim();
+      return {
+        ...video,
+        videoUrl: limpa,
+        streamUrl: limpa,
+        downloadUrl: limpa,
+        videoInvalido: false,
+      };
+    }
     const streamUrl = `/api/comercios/${encodeURIComponent(comercioId)}/video-rubi?v=${encodeURIComponent(video.id || 'atual')}`;
     const downloadUrl = `${streamUrl}&download=1`;
     return {
@@ -1925,8 +1953,11 @@ async function startServer() {
     comercioId: string,
     video?: VideoRubiGerado | null
   ): VideoRubiGerado | undefined => {
-    if (!video || (!video.videoUrl && !video.streamUrl)) return undefined;
+    if (!video) return undefined;
+    if (!video.videoUrl && !video.streamUrl && !video.videoInvalido) return undefined;
     const normalizado = normalizarStreamVideoComercio(comercioId, video);
+    if (normalizado.videoInvalido) return normalizado;
+    if (ehUrlVideoPublicaPermanente(normalizado.videoUrl)) return normalizado;
     const urlBase = normalizado.streamUrl || normalizado.videoUrl;
     return {
       ...normalizado,
@@ -1940,6 +1971,29 @@ async function startServer() {
       (typeof pub.videoUrl === 'string' && pub.videoUrl.startsWith('data:video/')) ||
       (typeof pub.midiaUrl === 'string' && pub.midiaUrl.startsWith('data:video/'));
     if (!ehVideoDataUrl && !ehVideo) return pub;
+    if (
+      pub.videoInvalido ||
+      ehUrlVideoTemporaria(pub.videoUrl) ||
+      ehUrlVideoTemporaria(pub.midiaUrl)
+    ) {
+      return {
+        ...pub,
+        midiaTipo: 'video',
+        videoUrl: '',
+        midiaUrl: '',
+        videoInvalido: true,
+      };
+    }
+    if (ehUrlVideoPublicaPermanente(pub.videoUrl)) {
+      const limpa = pub.videoUrl!.trim();
+      return {
+        ...pub,
+        midiaTipo: 'video',
+        videoUrl: limpa,
+        midiaUrl: ehImagemValidaCard(pub.midiaUrl) && !pub.midiaUrl!.includes('/api/planos/video-') ? pub.midiaUrl! : limpa,
+        videoInvalido: false,
+      };
+    }
     const urlStream = `/api/planos/video-publicacao/${encodeURIComponent(pub.id)}`;
     return {
       ...pub,
@@ -2102,13 +2156,14 @@ async function startServer() {
     // Também recupera vídeos publicados diretamente na tabela publicacoes (garante persistência mesmo se pedidos_planos não tiver a coluna video_gerado)
     for (const pub of publicacoesRows || []) {
       const ehVideo = pub.tipo === 'video' || pub.midiaTipo === 'video';
+      if (!ehVideo) continue;
       const urlVideoPub =
         typeof pub.videoUrl === 'string' && pub.videoUrl.trim()
           ? pub.videoUrl.trim()
           : typeof pub.midiaUrl === 'string' && pub.midiaUrl.startsWith('data:video/')
             ? pub.midiaUrl.trim()
             : '';
-      if (!ehVideo || !urlVideoPub) continue;
+      const invalido = Boolean(pub.videoInvalido) || !urlVideoPub || ehUrlVideoTemporaria(urlVideoPub);
 
       const chaves = [
         pub.comercioId ? `id:${pub.comercioId}` : '',
@@ -2126,19 +2181,31 @@ async function startServer() {
         titulo: pub.titulo || `${pub.autorNome} — Vídeo`,
         preco: pub.precoPromocao || '',
         texto: pub.texto || '',
-        videoUrl: urlVideoPub,
+        videoUrl: invalido ? '' : urlVideoPub,
         mimeType: 'video/mp4',
         extensao: 'mp4',
         duracaoSegundos: 10,
         largura: 540,
         altura: 960,
-        imagemConfirmada: true,
-        temAudioConfirmado: true,
+        imagemConfirmada: !invalido,
+        temAudioConfirmado: !invalido,
         publicacaoId: pub.id,
         publicadoEm: pub.criadoEm,
+        videoInvalido: invalido || undefined,
+        avisoVideoInvalido: invalido
+          ? 'Vídeo antigo com endereço temporário. Gere e publique novamente.'
+          : undefined,
         criadoEm: pub.criadoEm,
       };
-      registrarVideoMaisNovo(chaves, vidPub);
+      if (!invalido) {
+        registrarVideoMaisNovo(chaves, vidPub);
+      } else {
+        for (const ch of chaves) {
+          if (ch && !videoPorChave.has(ch)) {
+            videoPorChave.set(ch, vidPub);
+          }
+        }
+      }
     }
 
     const buscarMelhorPlanoChaves = (chaves: string[]): 'ouro' | 'rubi' | undefined => {
@@ -2287,9 +2354,11 @@ async function startServer() {
         nomePedidoLower
       );
       const melhorPlanoChaves = buscarMelhorPlanoChaves(chaves);
-      const fotoUsuarioValida = ehImagemValidaCard(usuarioMatch?.foto)
-        ? usuarioMatch!.foto!
-        : '';
+      // Nunca usa foto de perfil pessoal de Monetizador como imagem de card de empresa
+      const fotoUsuarioValida =
+        usuarioMatch?.tipo === 'Comercio' && ehImagemValidaCard(usuarioMatch?.foto)
+          ? usuarioMatch!.foto!
+          : '';
 
       if (existente) {
         const planoFinal = escolherMaiorPlano(
@@ -2298,9 +2367,10 @@ async function startServer() {
         );
         const fotoFinalExistente =
           fotoUsuarioValida ||
-          (ehImagemValidaCard(existente.foto) ? existente.foto : '') ||
-          (ehImagemValidaCard(anuncioSalvo?.bannerEmpresas) ? anuncioSalvo!.bannerEmpresas! : '') ||
+          (ehImagemValidaCard(vidFinal?.logoFoto) ? vidFinal!.logoFoto! : '') ||
           (ehImagemValidaCard(pubMatch?.midiaUrl) ? pubMatch!.midiaUrl! : '') ||
+          (ehImagemValidaCard(anuncioSalvo?.bannerEmpresas) ? anuncioSalvo!.bannerEmpresas! : '') ||
+          (ehImagemValidaCard(existente.foto) ? existente.foto : '') ||
           '';
         const vidMesclado =
           vidFinal && existente.videoRubi
@@ -2358,11 +2428,12 @@ async function startServer() {
           pubMatch?.precoPromocao ||
           usuarioMatch?.anuncio_preco ||
           undefined;
-        // Prioriza SEMPRE a logo/foto cadastrada do comércio (nunca troca por banner ou poster aleatório)
+        // Prioriza a logo cadastrada do comércio (Comercio.foto), logo enviada no vídeo ou foto do anúncio; nunca foto pessoal de Monetizador
         const fotoFinal =
           fotoUsuarioValida ||
-          (ehImagemValidaCard(anuncioSalvo?.bannerEmpresas) ? anuncioSalvo!.bannerEmpresas! : '') ||
+          (ehImagemValidaCard(vidFinal?.logoFoto) ? vidFinal!.logoFoto! : '') ||
           (ehImagemValidaCard(pubMatch?.midiaUrl) ? pubMatch!.midiaUrl! : '') ||
+          (ehImagemValidaCard(anuncioSalvo?.bannerEmpresas) ? anuncioSalvo!.bannerEmpresas! : '') ||
           '';
         const planoFinal = escolherMaiorPlano(planoTipo, melhorPlanoChaves) || planoTipo;
 
@@ -5422,10 +5493,24 @@ async function startServer() {
       }
 
       let rawVideoUrl = escolhido.videoUrl;
+      if (ehUrlVideoPublicaPermanente(rawVideoUrl)) {
+        res.redirect(302, rawVideoUrl.trim());
+        return;
+      }
+      if (ehUrlVideoTemporaria(rawVideoUrl)) {
+        return res.status(404).json({
+          erro: 'Vídeo antigo com endereço temporário indisponível. Gere e publique novamente.',
+          videoInvalido: true,
+        });
+      }
       if (!rawVideoUrl.startsWith('data:video/') && supabaseAtivo()) {
         const pubIdBusca = escolhido.publicacaoId || escolhido.id;
         if (pubIdBusca) {
           const pubCompleta = await buscarPublicacaoPorIdSupabase(pubIdBusca);
+          if (ehUrlVideoPublicaPermanente(pubCompleta?.videoUrl)) {
+            res.redirect(302, pubCompleta!.videoUrl!.trim());
+            return;
+          }
           if (pubCompleta?.videoUrl?.startsWith('data:video/')) {
             rawVideoUrl = pubCompleta.videoUrl;
           } else if (pubCompleta?.midiaUrl?.startsWith('data:video/')) {
@@ -5434,12 +5519,15 @@ async function startServer() {
         }
       }
       if (!rawVideoUrl.startsWith('data:video/')) {
-        return res.status(404).json({ erro: 'Vídeo Rubi não encontrado para este comércio.' });
+        return res.status(404).json({
+          erro: 'Vídeo Rubi indisponível. Gere e publique novamente.',
+          videoInvalido: true,
+        });
       }
 
       const decoded = decodificarDataUrlVideo(rawVideoUrl);
       if (!decoded) {
-        return res.status(404).json({ erro: 'Arquivo de vídeo inválido.' });
+        return res.status(404).json({ erro: 'Arquivo de vídeo inválido.', videoInvalido: true });
       }
       const entry = {
         ...decoded,
@@ -5459,7 +5547,7 @@ async function startServer() {
     try {
       const pubId = String(req.params.id || '').trim();
       if (!pubId) {
-        return res.status(404).json({ erro: 'Vídeo da publicação não encontrado.' });
+        return res.status(404).json({ erro: 'Vídeo da publicação não encontrado.', videoInvalido: true });
       }
       limparVideosPersistidosCache();
       const cacheKey = `pub:${pubId}`;
@@ -5476,17 +5564,34 @@ async function startServer() {
       if (!pub) {
         pub = dbCache.publicacoes.find((p) => p.id === pubId) || null;
       }
-      const rawUrl = pub?.videoUrl?.startsWith('data:video/')
+      if (!pub) {
+        return res.status(404).json({
+          erro: 'Vídeo da publicação não encontrado. Gere e publique novamente.',
+          videoInvalido: true,
+        });
+      }
+      if (ehUrlVideoPublicaPermanente(pub.videoUrl)) {
+        res.redirect(302, pub.videoUrl!.trim());
+        return;
+      }
+      if (ehUrlVideoPublicaPermanente(pub.midiaUrl)) {
+        res.redirect(302, pub.midiaUrl!.trim());
+        return;
+      }
+      const rawUrl = pub.videoUrl?.startsWith('data:video/')
         ? pub.videoUrl
-        : pub?.midiaUrl?.startsWith('data:video/')
+        : pub.midiaUrl?.startsWith('data:video/')
           ? pub.midiaUrl
           : '';
-      if (!pub || !rawUrl) {
-        return res.status(404).json({ erro: 'Arquivo de vídeo da publicação não encontrado.' });
+      if (!rawUrl) {
+        return res.status(404).json({
+          erro: 'Vídeo antigo com endereço temporário indisponível. Gere e publique novamente.',
+          videoInvalido: true,
+        });
       }
       const decoded = decodificarDataUrlVideo(rawUrl);
       if (!decoded) {
-        return res.status(404).json({ erro: 'Arquivo de vídeo inválido.' });
+        return res.status(404).json({ erro: 'Arquivo de vídeo inválido.', videoInvalido: true });
       }
       const entry = {
         ...decoded,
@@ -5838,6 +5943,9 @@ async function startServer() {
       const agoraIso = new Date().toISOString();
       const publicacoesParaExcluir = new Set<string>();
       for (const ped of pedidosParaLimpar) {
+        if (ped.videoGerado?.videoUrl && ehUrlVideoPublicaPermanente(ped.videoGerado.videoUrl)) {
+          void excluirVideoRubiStorageSupabase(ped.videoGerado.videoUrl);
+        }
         if (ped.videoGerado?.publicacaoId) {
           publicacoesParaExcluir.add(ped.videoGerado.publicacaoId);
         }
@@ -5946,6 +6054,12 @@ async function startServer() {
         });
       }
 
+      if (videoUrl.trim().toLowerCase().startsWith('blob:')) {
+        return res.status(400).json({
+          erro: 'Arquivo de vídeo MP4 indisponível ou em endereço temporário expirado. Gere o vídeo novamente antes de publicar.',
+        });
+      }
+
       const { pedidoAlvo, userMatch, comercioIdPublico } = await localizarOuCriarPedidoRubiComercio({
         sessaoUsuarioId: sessao?.usuarioId,
         comercioIdBody: String(body.comercioId || '').trim(),
@@ -5954,22 +6068,76 @@ async function startServer() {
         whatsapp,
       });
 
-      // Se o cliente enviou URL HTTP persistente, recupera o data URL completo salvo no Supabase
-      if (!videoUrl.startsWith('data:video/')) {
-        const salvoRaw = pedidoAlvo.videoGerado?.videoUrl || '';
-        if (salvoRaw.startsWith('data:video/')) {
-          videoUrl = salvoRaw;
+      // Resolve o arquivo real MP4 (data URL, cache do servidor, ou link público permanente já no Storage)
+      let urlPublicaPermanente = ehUrlVideoPublicaPermanente(videoUrl) ? videoUrl.trim() : '';
+      let bufferMp4: Buffer | null = null;
+      let mimeMp4 = videoIn.mimeType?.includes('webm') ? 'video/webm' : 'video/mp4';
+
+      if (!urlPublicaPermanente) {
+        if (videoUrl.startsWith('data:video/')) {
+          const dec = decodificarDataUrlVideo(videoUrl);
+          if (dec) {
+            bufferMp4 = dec.buffer;
+            mimeMp4 = dec.mimeType;
+          }
+        } else if (videoUrl.includes('/api/planos/video-rubi/')) {
+          const matchToken = videoUrl.match(/\/api\/planos\/video-rubi\/([a-f0-9]{16,64})/i);
+          const itemCache = matchToken ? videosRubiArquivoCache.get(matchToken[1]) : undefined;
+          if (itemCache && fs.existsSync(itemCache.filePath)) {
+            bufferMp4 = fs.readFileSync(itemCache.filePath);
+            mimeMp4 = itemCache.mimeType;
+          }
+        }
+        if (!bufferMp4 && pedidoAlvo.videoGerado?.videoUrl) {
+          const salvoRaw = pedidoAlvo.videoGerado.videoUrl;
+          if (ehUrlVideoPublicaPermanente(salvoRaw)) {
+            urlPublicaPermanente = salvoRaw.trim();
+          } else if (salvoRaw.startsWith('data:video/')) {
+            const decSalvo = decodificarDataUrlVideo(salvoRaw);
+            if (decSalvo) {
+              bufferMp4 = decSalvo.buffer;
+              mimeMp4 = decSalvo.mimeType;
+            }
+          }
         }
       }
 
-      if (!videoUrl.startsWith('data:video/')) {
+      if (!urlPublicaPermanente && !bufferMp4) {
         return res.status(400).json({
-          erro: 'Gere um vídeo MP4 válido antes de publicar no Portal.',
+          erro: 'Arquivo de vídeo MP4 indisponível ou em endereço temporário expirado. Gere o vídeo novamente antes de publicar.',
         });
       }
 
       const agoraIso = new Date().toISOString();
       const videoIdEfetivo = videoIn.id || `vid-rubi-${Date.now()}`;
+
+      // Envia o arquivo MP4 REAL para o Supabase Storage (link público permanente!)
+      if (!urlPublicaPermanente && bufferMp4) {
+        if (!supabaseAtivo()) {
+          return res.status(502).json({
+            erro: 'Supabase Storage não está conectado neste servidor. Não foi possível publicar o vídeo permanentemente.',
+          });
+        }
+        const resUpload = await uploadVideoRubiStorageSupabase({
+          comercioId: comercioIdPublico,
+          videoId: videoIdEfetivo,
+          buffer: bufferMp4,
+          mimeType: mimeMp4,
+        });
+        if (!resUpload.ok) {
+          return res.status(502).json({
+            erro: resUpload.erro || 'Falha ao enviar o vídeo MP4 para o armazenamento do Supabase. A publicação não foi realizada.',
+          });
+        }
+        urlPublicaPermanente = resUpload.publicUrl;
+      }
+
+      if (!ehUrlVideoPublicaPermanente(urlPublicaPermanente)) {
+        return res.status(502).json({
+          erro: 'Não foi possível obter um link público permanente para o vídeo. Tente publicar novamente.',
+        });
+      }
+
       const mesmoVideoJaPublicado =
         Boolean(videoIn.publicacaoId) &&
         Boolean(pedidoAlvo.videoGerado?.id) &&
@@ -5984,16 +6152,18 @@ async function startServer() {
         .filter(Boolean)
         .join('\n\n');
 
+      const fotoAutorComercial =
+        (userMatch?.tipo === 'Comercio' && ehImagemValidaCard(userMatch?.foto) ? userMatch!.foto! : undefined) ||
+        (ehImagemValidaCard(logoFoto) ? logoFoto : undefined) ||
+        undefined;
+
       const pubVideo: Publicacao = {
         id: pubId,
         tipo: 'video',
         usuarioId: userMatch?.id || sessao?.usuarioId,
         comercioId: comercioIdPublico,
         autorNome: comercioNome,
-        autorFoto:
-          (ehImagemValidaCard(userMatch?.foto) ? userMatch!.foto! : undefined) ||
-          (ehImagemValidaCard(logoFoto) ? logoFoto : undefined) ||
-          undefined,
+        autorFoto: fotoAutorComercial,
         categoria: (userMatch?.categoria || 'Comércios') as CategoriaComercio,
         bairro: userMatch?.bairro || 'Centro',
         whatsapp: whatsapp || userMatch?.whatsapp || undefined,
@@ -6002,8 +6172,9 @@ async function startServer() {
         texto: textoCompleto,
         precoPromocao: preco || undefined,
         midiaTipo: 'video',
-        midiaUrl: ehImagemValidaCard(posterUrl) ? posterUrl : undefined,
-        videoUrl,
+        midiaUrl: urlPublicaPermanente,
+        videoUrl: urlPublicaPermanente,
+        videoInvalido: false,
         curtidas: 0,
         amei: 0,
         apoiar: 0,
@@ -6020,7 +6191,7 @@ async function startServer() {
         );
         if (!resPub.ok) {
           return res.status(502).json({
-            erro: resPub.erro || 'Não foi possível publicar o vídeo no Supabase.',
+            erro: resPub.erro || 'Não foi possível salvar a publicação do vídeo no Supabase.',
           });
         }
         if (userMatch?.id) {
@@ -6035,7 +6206,6 @@ async function startServer() {
         }
       }
 
-      const streamPersistente = `/api/comercios/${encodeURIComponent(comercioIdPublico)}/video-rubi?v=${encodeURIComponent(videoIdEfetivo)}`;
       const videoAtualizado: VideoRubiGerado = {
         ...(videoIn as VideoRubiGerado),
         id: videoIdEfetivo,
@@ -6046,11 +6216,11 @@ async function startServer() {
         texto,
         logoFoto,
         posterUrl,
-        videoUrl,
-        streamUrl: streamPersistente,
-        downloadUrl: `${streamPersistente}&download=1`,
-        mimeType: videoIn.mimeType || 'video/mp4',
-        extensao: videoIn.extensao === 'webm' ? 'webm' : 'mp4',
+        videoUrl: urlPublicaPermanente,
+        streamUrl: urlPublicaPermanente,
+        downloadUrl: urlPublicaPermanente,
+        mimeType: mimeMp4,
+        extensao: mimeMp4.includes('webm') ? 'webm' : 'mp4',
         duracaoSegundos: Number(videoIn.duracaoSegundos || 10),
         largura: Number(videoIn.largura || 540),
         altura: Number(videoIn.altura || 960),
@@ -6058,24 +6228,10 @@ async function startServer() {
         temAudioConfirmado: videoIn.temAudioConfirmado !== false,
         publicacaoId: pubId,
         publicadoEm: agoraIso,
+        videoInvalido: false,
         pedidoPlanoId: pedidoAlvo.id,
         criadoEm: videoIn.criadoEm || agoraIso,
       };
-
-      // Atualiza cache persistente para reprodução imediata com HTTP Range 206
-      const decodedPub = decodificarDataUrlVideo(videoUrl);
-      if (decodedPub) {
-        for (const k of videosPersistidosCache.keys()) {
-          if (k.startsWith(`com:${comercioIdPublico}:`)) videosPersistidosCache.delete(k);
-        }
-        const entryCom = {
-          ...decodedPub,
-          nomeArquivo: montarNomeArquivoVideoRubi(comercioNome, decodedPub.mimeType === 'video/webm' ? 'webm' : 'mp4'),
-          expiraEm: Date.now() + 15 * 60 * 1000,
-        };
-        videosPersistidosCache.set(`com:${comercioIdPublico}:${videoIdEfetivo}`, entryCom);
-        videosPersistidosCache.set(`pub:${pubId}`, entryCom);
-      }
 
       if (supabaseAtivo()) {
         const resPed = await atualizarPedidoPlanoSupabase(pedidoAlvo.id, {
@@ -6108,7 +6264,6 @@ async function startServer() {
             atualizado_em: agoraIso,
           });
           if (!resFallback.ok && !resPed.ok) {
-            // A publicação já foi salva em publicacoes (garante persistência em Empresas e no feed)
             console.warn('[publicar-video-rubi] Aviso ao atualizar pedidos_planos:', resFallback.erro || resPed.erro);
           }
         }
@@ -6134,7 +6289,10 @@ async function startServer() {
       let comerciosAtualizados = await listarComerciosAprovadosSupabase();
       const digAlvo = normalizarDigitsWhatsapp(whatsapp);
       const nomeLower = comercioNome.toLowerCase();
-      const fotoCadastrada = ehImagemValidaCard(userMatch?.foto) ? userMatch!.foto! : '';
+      const fotoCadastrada =
+        userMatch?.tipo === 'Comercio' && ehImagemValidaCard(userMatch?.foto)
+          ? userMatch!.foto!
+          : '';
       const idxExist = comerciosAtualizados.findIndex(
         (c) =>
           c.id === comercioIdPublico ||
@@ -6147,8 +6305,7 @@ async function startServer() {
           ...atual,
           planoDestaque: escolherMaiorPlano(atual.planoDestaque, 'rubi') || 'rubi',
           videoRubi: sanitizarVideoParaPortal(atual.id, videoAtualizado) || null,
-          // Nunca substitui a logo/foto cadastrada do comércio por poster do vídeo
-          foto: fotoCadastrada || (ehImagemValidaCard(atual.foto) ? atual.foto : '') || (ehImagemValidaCard(logoFoto) ? logoFoto! : ''),
+          foto: fotoCadastrada || (ehImagemValidaCard(logoFoto) ? logoFoto! : '') || (ehImagemValidaCard(atual.foto) ? atual.foto : ''),
         };
       } else {
         comerciosAtualizados = [
@@ -10705,6 +10862,11 @@ async function startServer() {
   const port = Number(process.env.PORT) || 3000;
   httpServer.listen(port, '0.0.0.0', () => {
     console.log(`Portal Comercial de Indaiatuba ativo na porta ${port}`);
+    if (supabaseAtivo()) {
+      void garantirBucketVideosRubiSupabase().then((res) => {
+        console.log('[storage] videos-rubi:', res.ok ? 'OK' : res.erro);
+      });
+    }
   });
 }
 

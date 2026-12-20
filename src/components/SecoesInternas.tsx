@@ -349,23 +349,35 @@ export const SecaoComercios: React.FC<{
                       </span>
                     </span>
                   )}
-                  {(Boolean(comercio.videoRubi?.videoUrl) ||
-                    (Array.isArray(comercio.catalogo) && comercio.catalogo.length > 0)) && (
-                    <div className="absolute top-3 right-3 flex flex-col items-end gap-1.5">
-                      {Array.isArray(comercio.catalogo) && comercio.catalogo.length > 0 && (
-                        <span className="px-2.5 py-1 rounded-lg bg-slate-950/80 text-white text-xs font-extrabold inline-flex items-center gap-1 shadow-md">
-                          <BookOpen className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                          <span>Catálogo ({comercio.catalogo.length})</span>
-                        </span>
-                      )}
-                      {comercio.videoRubi?.videoUrl && (
-                        <span className="px-2.5 py-1 rounded-lg bg-rose-700/95 text-white text-xs font-extrabold inline-flex items-center gap-1 shadow-md">
-                          <Video className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                          <span>Vídeo Rubi</span>
-                        </span>
-                      )}
-                    </div>
-                  )}
+                  {(() => {
+                    const urlBadge =
+                      comercio.videoRubi?.streamUrl || comercio.videoRubi?.videoUrl || '';
+                    const badgeVideoOk =
+                      Boolean(comercio.videoRubi) &&
+                      !comercio.videoRubi?.videoInvalido &&
+                      Boolean(urlBadge) &&
+                      !urlBadge.toLowerCase().startsWith('blob:') &&
+                      !urlBadge.toLowerCase().includes('/api/planos/video-rubi/');
+                    const badgeCatOk =
+                      Array.isArray(comercio.catalogo) && comercio.catalogo.length > 0;
+                    if (!badgeVideoOk && !badgeCatOk) return null;
+                    return (
+                      <div className="absolute top-3 right-3 flex flex-col items-end gap-1.5">
+                        {badgeCatOk && (
+                          <span className="px-2.5 py-1 rounded-lg bg-slate-950/80 text-white text-xs font-extrabold inline-flex items-center gap-1 shadow-md">
+                            <BookOpen className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                            <span>Catálogo ({comercio.catalogo!.length})</span>
+                          </span>
+                        )}
+                        {badgeVideoOk && (
+                          <span className="px-2.5 py-1 rounded-lg bg-rose-700/95 text-white text-xs font-extrabold inline-flex items-center gap-1 shadow-md">
+                            <Video className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                            <span>Vídeo Rubi</span>
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
 
                 <div className="p-4 flex-1 flex flex-col justify-between gap-3">
@@ -393,10 +405,21 @@ export const SecaoComercios: React.FC<{
                   </div>
 
                   <div className="space-y-2 pt-1">
-                    {(Boolean(comercio.videoRubi?.streamUrl || comercio.videoRubi?.videoUrl) ||
-                      (Array.isArray(comercio.catalogo) && comercio.catalogo.length > 0)) && (
+                  {(() => {
+                    const urlVidCard =
+                      comercio.videoRubi?.streamUrl || comercio.videoRubi?.videoUrl || '';
+                    const temVideoValidoCard =
+                      Boolean(comercio.videoRubi) &&
+                      !comercio.videoRubi?.videoInvalido &&
+                      Boolean(urlVidCard) &&
+                      !urlVidCard.toLowerCase().startsWith('blob:') &&
+                      !urlVidCard.toLowerCase().includes('/api/planos/video-rubi/');
+                    const temCatalogoCard =
+                      Array.isArray(comercio.catalogo) && comercio.catalogo.length > 0;
+                    if (!temVideoValidoCard && !temCatalogoCard) return null;
+                    return (
                       <div className="flex flex-wrap items-center gap-2">
-                        {(comercio.videoRubi?.streamUrl || comercio.videoRubi?.videoUrl) && (
+                        {temVideoValidoCard && (
                           <button
                             type="button"
                             onClick={() =>
@@ -410,7 +433,7 @@ export const SecaoComercios: React.FC<{
                             <span>Vídeo Rubi</span>
                           </button>
                         )}
-                        {Array.isArray(comercio.catalogo) && comercio.catalogo.length > 0 && (
+                        {temCatalogoCard && (
                           <button
                             type="button"
                             onClick={() =>
@@ -421,11 +444,12 @@ export const SecaoComercios: React.FC<{
                             className="flex-1 min-h-[42px] px-3 rounded-xl bg-amber-100 hover:bg-amber-200 border border-amber-400 text-slate-950 text-sm font-black inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
                           >
                             <BookOpen className="w-4 h-4 text-rose-700 shrink-0" />
-                            <span>Catálogo ({comercio.catalogo.length})</span>
+                            <span>Catálogo ({comercio.catalogo!.length})</span>
                           </button>
                         )}
                       </div>
-                    )}
+                    );
+                  })()}
                     <div className="flex items-center gap-2">
                       <a
                         href={formatarWhatsappLink(
@@ -2237,12 +2261,26 @@ export const ModalAnuncio: React.FC<{
   const videoRef = React.useRef<HTMLVideoElement | null>(null);
   const videoBoxRef = React.useRef<HTMLDivElement | null>(null);
   const [mudoVideo, setMudoVideo] = useState(false);
+  const [erroVideo, setErroVideo] = useState(false);
 
   const srcVideoPrincipal =
     comercio?.videoRubi?.streamUrl || comercio?.videoRubi?.videoUrl || '';
+  const urlVideoTemporaria =
+    Boolean(srcVideoPrincipal) &&
+    (srcVideoPrincipal.toLowerCase().startsWith('blob:') ||
+      srcVideoPrincipal.toLowerCase().includes('/api/planos/video-rubi/'));
+  const videoInvalidoModal =
+    Boolean(comercio?.videoRubi?.videoInvalido) ||
+    urlVideoTemporaria ||
+    erroVideo ||
+    !srcVideoPrincipal;
 
   useEffect(() => {
-    if (!comercio || !srcVideoPrincipal || !autoPlayVideo) return;
+    setErroVideo(false);
+  }, [comercio?.id, srcVideoPrincipal]);
+
+  useEffect(() => {
+    if (!comercio || videoInvalidoModal || !autoPlayVideo) return;
     setMudoVideo(false);
     const timer = window.setTimeout(() => {
       videoBoxRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -2260,7 +2298,7 @@ export const ModalAnuncio: React.FC<{
       }
     }, 80);
     return () => window.clearTimeout(timer);
-  }, [comercio?.id, srcVideoPrincipal, autoPlayVideo]);
+  }, [comercio?.id, srcVideoPrincipal, videoInvalidoModal, autoPlayVideo]);
 
   if (!comercio) return null;
   const temCatalogo = Array.isArray(comercio.catalogo) && comercio.catalogo.length > 0;
@@ -2350,7 +2388,7 @@ export const ModalAnuncio: React.FC<{
             <span>{comercio.endereco}</span>
           </p>
 
-          {srcVideoPrincipal && (
+          {comercio.videoRubi && (
             <div
               ref={videoBoxRef}
               className="rounded-2xl bg-slate-950 border border-rose-500/60 overflow-hidden space-y-2 p-2.5"
@@ -2360,63 +2398,72 @@ export const ModalAnuncio: React.FC<{
                   <Video className="w-4 h-4 shrink-0" />
                   <span>Vídeo Plano Rubi</span>
                 </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const proximo = !mudoVideo;
-                    setMudoVideo(proximo);
-                    const el = videoRef.current;
-                    if (el) {
-                      el.muted = proximo;
-                      el.defaultMuted = proximo;
-                      if (proximo) {
-                        el.setAttribute('muted', '');
-                      } else {
-                        el.removeAttribute('muted');
-                        el.volume = 1;
+                {!videoInvalidoModal && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const proximo = !mudoVideo;
+                      setMudoVideo(proximo);
+                      const el = videoRef.current;
+                      if (el) {
+                        el.muted = proximo;
+                        el.defaultMuted = proximo;
+                        if (proximo) {
+                          el.setAttribute('muted', '');
+                        } else {
+                          el.removeAttribute('muted');
+                          el.volume = 1;
+                        }
                       }
-                    }
-                  }}
-                  className="min-h-[28px] px-2.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
-                >
-                  {mudoVideo ? (
-                    <>
-                      <VolumeX className="w-3.5 h-3.5 text-rose-400 shrink-0" />
-                      <span>Mudo</span>
-                    </>
-                  ) : (
-                    <>
-                      <Volume2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                      <span>Som ligado</span>
-                    </>
-                  )}
-                </button>
+                    }}
+                    className="min-h-[28px] px-2.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    {mudoVideo ? (
+                      <>
+                        <VolumeX className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                        <span>Mudo</span>
+                      </>
+                    ) : (
+                      <>
+                        <Volume2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                        <span>Som ligado</span>
+                      </>
+                    )}
+                  </button>
+                )}
               </div>
-              <div className="flex items-center justify-center bg-black rounded-xl overflow-hidden">
-                <video
-                  ref={videoRef}
-                  key={comercio.videoRubi?.id || srcVideoPrincipal}
-                  src={srcVideoPrincipal}
-                  poster={comercio.videoRubi?.posterUrl}
-                  controls
-                  autoPlay={autoPlayVideo}
-                  playsInline
-                  preload="auto"
-                  onVolumeChange={(ev) => {
-                    const el = ev.currentTarget;
-                    setMudoVideo(el.muted || el.volume === 0);
-                  }}
-                  onError={(ev) => {
-                    const el = ev.currentTarget;
-                    const fallback = comercio.videoRubi?.videoUrl || '';
-                    if (fallback && el.src !== fallback) {
-                      el.src = fallback;
-                      el.load();
-                    }
-                  }}
-                  className="max-h-[380px] w-auto object-contain bg-black"
-                />
-              </div>
+              {videoInvalidoModal ? (
+                <div className="rounded-xl bg-amber-50 border border-amber-300 p-4 text-center space-y-1.5">
+                  <p className="text-sm font-extrabold text-slate-900">
+                    Vídeo antigo indisponível
+                  </p>
+                  <p className="text-xs text-slate-700">
+                    {comercio.videoRubi.avisoVideoInvalido ||
+                      'Este vídeo foi salvo em um endereço antigo ou temporário e não abre mais. Gere e publique o vídeo novamente no painel Plano Rubi.'}
+                  </p>
+                </div>
+              ) : (
+                <div className="flex items-center justify-center bg-black rounded-xl overflow-hidden">
+                  <video
+                    ref={videoRef}
+                    key={comercio.videoRubi?.id || srcVideoPrincipal}
+                    src={srcVideoPrincipal}
+                    poster={comercio.videoRubi?.posterUrl}
+                    controls
+                    autoPlay={autoPlayVideo}
+                    playsInline
+                    preload="auto"
+                    onVolumeChange={(ev) => {
+                      const el = ev.currentTarget;
+                      setMudoVideo(el.muted || el.volume === 0);
+                    }}
+                    onError={() => {
+                      setErroVideo(true);
+                    }}
+                    className="max-h-[380px] w-auto object-contain bg-black"
+                  />
+                </div>
+              )}
             </div>
           )}
 

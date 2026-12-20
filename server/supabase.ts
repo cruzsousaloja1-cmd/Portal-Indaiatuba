@@ -841,10 +841,183 @@ const COLUNAS_PUBLICACAO_BASE =
   'id, usuario_id, tipo, comercio_id, autor_nome, categoria, profissao, bairro, subtipo_voz, whatsapp, endereco, titulo, texto, preco_promocao, midia_tipo, video_roteiro, curtidas, amei, apoiar, visualizacoes, comentarios, criado_em';
 
 const COLUNAS_PUBLICACAO_COM_MIDIA = `${COLUNAS_PUBLICACAO_BASE}, midia_url`;
+const COLUNAS_PUBLICACAO_VIDEO_URL = `${COLUNAS_PUBLICACAO_BASE}, video_url`;
+
+export const BUCKET_VIDEOS_RUBI = 'videos-rubi';
+
+export function ehUrlVideoTemporaria(url?: string | null): boolean {
+  if (typeof url !== 'string') return false;
+  const limpo = url.trim().toLowerCase();
+  if (!limpo) return false;
+  return (
+    limpo.startsWith('blob:') ||
+    limpo.includes('/api/planos/video-rubi/')
+  );
+}
+
+export function ehUrlVideoPublicaPermanente(url?: string | null): boolean {
+  if (typeof url !== 'string') return false;
+  const limpo = url.trim();
+  if (!limpo) return false;
+  if (ehUrlVideoTemporaria(limpo)) return false;
+  if (limpo.startsWith('data:')) return false;
+  return /^https?:\/\/[^/\s]+\/.+/i.test(limpo);
+}
+
+let bucketVideosRubiPronto = false;
+
+export async function garantirBucketVideosRubiSupabase(): Promise<{
+  ok: boolean;
+  erro?: string;
+}> {
+  if (!supabaseAdmin) {
+    return {
+      ok: false,
+      erro: 'Servidor sem chave de administração do Supabase (SUPABASE_SERVICE_ROLE_KEY).',
+    };
+  }
+  if (bucketVideosRubiPronto) return { ok: true };
+  try {
+    const { data: buckets, error: listErr } = await supabaseAdmin.storage.listBuckets();
+    if (listErr) {
+      registrarAvisoSupabase('storage:listBuckets', listErr.message);
+    }
+    const existe = Array.isArray(buckets) && buckets.some((b) => b.name === BUCKET_VIDEOS_RUBI || b.id === BUCKET_VIDEOS_RUBI);
+    if (!existe) {
+      const { error: createErr } = await supabaseAdmin.storage.createBucket(BUCKET_VIDEOS_RUBI, {
+        public: true,
+        fileSizeLimit: 30 * 1024 * 1024,
+        allowedMimeTypes: ['video/mp4', 'video/webm'],
+      });
+      if (createErr && !/already\s*exists|duplicate/i.test(createErr.message)) {
+        registrarAvisoSupabase('storage:createBucket', createErr.message);
+        return {
+          ok: false,
+          erro: `Não foi possível preparar o armazenamento de vídeos no Supabase: ${createErr.message}`,
+        };
+      }
+    }
+    bucketVideosRubiPronto = true;
+    return { ok: true };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Erro desconhecido';
+    return {
+      ok: false,
+      erro: `Falha ao verificar armazenamento de vídeos no Supabase: ${msg}`,
+    };
+  }
+}
+
+export async function uploadVideoRubiStorageSupabase(params: {
+  comercioId: string;
+  videoId: string;
+  buffer: Buffer;
+  mimeType: string;
+}): Promise<{ ok: true; publicUrl: string; path: string } | { ok: false; erro: string }> {
+  if (!supabaseAdmin) {
+    return {
+      ok: false,
+      erro: 'Servidor sem chave de administração do Supabase (SUPABASE_SERVICE_ROLE_KEY).',
+    };
+  }
+  if (!params.buffer || params.buffer.length < 128) {
+    return {
+      ok: false,
+      erro: 'Arquivo de vídeo vazio ou inválido para envio ao Supabase.',
+    };
+  }
+  const bucketRes = await garantirBucketVideosRubiSupabase();
+  if (!bucketRes.ok) {
+    return { ok: false, erro: bucketRes.erro || 'Armazenamento de vídeos indisponível.' };
+  }
+  const safeComercio =
+    params.comercioId.replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 60) || 'comercio';
+  const safeVideo =
+    params.videoId.replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 60) || `vid-${Date.now()}`;
+  const ehWebm = params.mimeType.toLowerCase().includes('webm');
+  const ext = ehWebm ? 'webm' : 'mp4';
+  const contentType = ehWebm ? 'video/webm' : 'video/mp4';
+  const objectPath = `${safeComercio}/${safeVideo}.${ext}`;
+
+  try {
+    const { error: uploadErr } = await supabaseAdmin.storage
+      .from(BUCKET_VIDEOS_RUBI)
+      .upload(objectPath, params.buffer, {
+        contentType,
+        upsert: true,
+        cacheControl: '31536000',
+      });
+    if (uploadErr) {
+      registrarAvisoSupabase('storage:uploadVideo', uploadErr.message);
+      return {
+        ok: false,
+        erro: `Falha ao enviar o vídeo MP4 para o armazenamento do Supabase: ${uploadErr.message}`,
+      };
+    }
+    const { data: pubData } = supabaseAdmin.storage
+      .from(BUCKET_VIDEOS_RUBI)
+      .getPublicUrl(objectPath);
+    const publicUrl = pubData?.publicUrl || '';
+    if (!ehUrlVideoPublicaPermanente(publicUrl)) {
+      return {
+        ok: false,
+        erro: 'O Supabase não retornou um link público permanente para o vídeo.',
+      };
+    }
+    return { ok: true, publicUrl, path: objectPath };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Erro desconhecido';
+    return {
+      ok: false,
+      erro: `Erro ao enviar o vídeo MP4 para o Supabase Storage: ${msg}`,
+    };
+  }
+}
+
+export async function excluirVideoRubiStorageSupabase(urlOuPath?: string | null): Promise<void> {
+  if (!supabaseAdmin || !urlOuPath) return;
+  try {
+    const marcador = `/storage/v1/object/public/${BUCKET_VIDEOS_RUBI}/`;
+    const idx = urlOuPath.indexOf(marcador);
+    const objectPath =
+      idx >= 0
+        ? decodeURIComponent(urlOuPath.slice(idx + marcador.length).split('?')[0])
+        : urlOuPath.startsWith('http') || urlOuPath.startsWith('data:') || urlOuPath.startsWith('/')
+          ? ''
+          : urlOuPath;
+    if (!objectPath) return;
+    await supabaseAdmin.storage.from(BUCKET_VIDEOS_RUBI).remove([objectPath]);
+  } catch {
+    // limpeza best-effort
+  }
+}
 
 function converterRowLeveParaPublicacao(row: PublicacaoSupabaseRow): Publicacao {
   const pub = converterRowParaPublicacao(row);
   if (pub.tipo === 'video' || pub.midiaTipo === 'video') {
+    const urlPermanente = ehUrlVideoPublicaPermanente(row.video_url)
+      ? row.video_url!.trim()
+      : ehUrlVideoPublicaPermanente(row.midia_url)
+        ? row.midia_url!.trim()
+        : '';
+    if (urlPermanente) {
+      return {
+        ...pub,
+        midiaTipo: 'video',
+        videoUrl: urlPermanente,
+        midiaUrl: urlPermanente,
+        videoInvalido: false,
+      };
+    }
+    if (ehUrlVideoTemporaria(row.video_url) || ehUrlVideoTemporaria(row.midia_url)) {
+      return {
+        ...pub,
+        midiaTipo: 'video',
+        videoUrl: '',
+        midiaUrl: '',
+        videoInvalido: true,
+      };
+    }
     const urlStream = `/api/planos/video-publicacao/${encodeURIComponent(pub.id)}`;
     return {
       ...pub,
@@ -859,7 +1032,7 @@ function converterRowLeveParaPublicacao(row: PublicacaoSupabaseRow): Publicacao 
 export async function listarPublicacoesSupabase(): Promise<Publicacao[] | null> {
   if (!supabaseAdmin) return null;
   try {
-    const [resNaoVideo, resVideos] = await Promise.all([
+    const [resNaoVideo, resVideosBase, resVideosPermanentes] = await Promise.all([
       supabaseAdmin
         .from('publicacoes')
         .select(COLUNAS_PUBLICACAO_COM_MIDIA)
@@ -871,14 +1044,18 @@ export async function listarPublicacoesSupabase(): Promise<Publicacao[] | null> 
         .select(COLUNAS_PUBLICACAO_BASE)
         .or('midia_tipo.eq.video,tipo.eq.video')
         .order('criado_em', { ascending: false }),
+      supabaseAdmin
+        .from('publicacoes')
+        .select(COLUNAS_PUBLICACAO_VIDEO_URL)
+        .or('midia_tipo.eq.video,tipo.eq.video')
+        .like('video_url', 'http%')
+        .order('criado_em', { ascending: false }),
     ]);
 
-    let linhasNaoVideo: PublicacaoSupabaseRow[] = [];
     if (resNaoVideo.error || !Array.isArray(resNaoVideo.data)) {
       if (resNaoVideo.error) {
         registrarAvisoSupabase('listarPublicacoes:naoVideo', resNaoVideo.error.message);
       }
-      // Fallback sem midia_url caso alguma foto antiga em base64 cause timeout
       const fallback = await supabaseAdmin
         .from('publicacoes')
         .select(COLUNAS_PUBLICACAO_BASE)
@@ -889,18 +1066,23 @@ export async function listarPublicacoesSupabase(): Promise<Publicacao[] | null> 
       }
       return (fallback.data as unknown as PublicacaoSupabaseRow[]).map(converterRowLeveParaPublicacao);
     }
-    linhasNaoVideo = resNaoVideo.data as unknown as PublicacaoSupabaseRow[];
 
-    const linhasVideos: PublicacaoSupabaseRow[] =
-      !resVideos.error && Array.isArray(resVideos.data)
-        ? (resVideos.data as unknown as PublicacaoSupabaseRow[])
+    const linhasNaoVideo = resNaoVideo.data as unknown as PublicacaoSupabaseRow[];
+    const linhasVideosBase: PublicacaoSupabaseRow[] =
+      !resVideosBase.error && Array.isArray(resVideosBase.data)
+        ? (resVideosBase.data as unknown as PublicacaoSupabaseRow[])
         : [];
-    if (resVideos.error) {
-      registrarAvisoSupabase('listarPublicacoes:videos', resVideos.error.message);
+    const linhasVideosPerm: PublicacaoSupabaseRow[] =
+      !resVideosPermanentes.error && Array.isArray(resVideosPermanentes.data)
+        ? (resVideosPermanentes.data as unknown as PublicacaoSupabaseRow[])
+        : [];
+    if (resVideosBase.error) {
+      registrarAvisoSupabase('listarPublicacoes:videos', resVideosBase.error.message);
     }
 
     const porId = new Map<string, Publicacao>();
-    for (const row of [...linhasVideos, ...linhasNaoVideo]) {
+    // Permanentes primeiro para que seus links https:// nunca sejam sobrescritos pela consulta leve
+    for (const row of [...linhasVideosPerm, ...linhasVideosBase, ...linhasNaoVideo]) {
       if (!row?.id || porId.has(row.id)) continue;
       porId.set(row.id, converterRowLeveParaPublicacao(row));
     }
@@ -917,7 +1099,7 @@ export async function listarPublicacoesPorUsuarioSupabase(
 ): Promise<Publicacao[] | null> {
   if (!supabaseAdmin || !usuarioId) return null;
   try {
-    const [resNaoVideo, resVideos] = await Promise.all([
+    const [resNaoVideo, resVideosBase, resVideosPerm] = await Promise.all([
       supabaseAdmin
         .from('publicacoes')
         .select(COLUNAS_PUBLICACAO_COM_MIDIA)
@@ -931,16 +1113,24 @@ export async function listarPublicacoesPorUsuarioSupabase(
         .eq('usuario_id', usuarioId)
         .or('midia_tipo.eq.video,tipo.eq.video')
         .order('criado_em', { ascending: false }),
+      supabaseAdmin
+        .from('publicacoes')
+        .select(COLUNAS_PUBLICACAO_VIDEO_URL)
+        .eq('usuario_id', usuarioId)
+        .or('midia_tipo.eq.video,tipo.eq.video')
+        .like('video_url', 'http%')
+        .order('criado_em', { ascending: false }),
     ]);
 
-    if (resNaoVideo.error && resVideos.error) {
+    if (resNaoVideo.error && resVideosBase.error && resVideosPerm.error) {
       registrarAvisoSupabase('listarPublicacoesPorUsuario', resNaoVideo.error.message);
       return null;
     }
 
     const porId = new Map<string, Publicacao>();
     const linhas = [
-      ...(Array.isArray(resVideos.data) ? (resVideos.data as unknown as PublicacaoSupabaseRow[]) : []),
+      ...(Array.isArray(resVideosPerm.data) ? (resVideosPerm.data as unknown as PublicacaoSupabaseRow[]) : []),
+      ...(Array.isArray(resVideosBase.data) ? (resVideosBase.data as unknown as PublicacaoSupabaseRow[]) : []),
       ...(Array.isArray(resNaoVideo.data) ? (resNaoVideo.data as unknown as PublicacaoSupabaseRow[]) : []),
     ];
     for (const row of linhas) {
@@ -963,7 +1153,11 @@ export async function buscarPublicacaoPorIdSupabase(id: string): Promise<Publica
       .select('*')
       .eq('id', id)
       .maybeSingle();
-    if (error || !data) return null;
+    if (error) {
+      registrarAvisoSupabase('buscarPublicacaoPorId', error.message);
+      return null;
+    }
+    if (!data) return null;
     return converterRowParaPublicacao(data as PublicacaoSupabaseRow);
   } catch {
     return null;
@@ -2094,3 +2288,6 @@ export async function atualizarPedidoPlanoSupabase(
     };
   }
 }
+
+export const excluirPedidoPlanoSupabase = (id: string) =>
+  excluirTabelaGenericaSupabase('pedidos_planos', id);

@@ -401,6 +401,17 @@ export const PainelArquivosRubi: React.FC<PainelArquivosRubiProps> = ({
               )}
             </div>
 
+            {videoGerado.videoInvalido || !srcVideoAtivo ? (
+              <div className="rounded-xl bg-amber-50 border border-amber-300 p-4 text-center space-y-1.5">
+                <p className="text-sm font-extrabold text-slate-900">
+                  Vídeo antigo indisponível
+                </p>
+                <p className="text-xs text-slate-700">
+                  {videoGerado.avisoVideoInvalido ||
+                    'Este vídeo foi salvo em um endereço temporário e não abre mais. Clique em "Criar novo" para gerar e publicar novamente.'}
+                </p>
+              </div>
+            ) : (
             <div className="relative rounded-xl overflow-hidden bg-slate-950 flex justify-center">
               <video
                 ref={videoPainelRef}
@@ -447,7 +458,7 @@ export const PainelArquivosRubi: React.FC<PainelArquivosRubiProps> = ({
                     el.load();
                     return;
                   }
-                  setErroVideo('Não foi possível abrir o vídeo na prévia.');
+                  setErroVideo('Não foi possível abrir o vídeo na prévia. Gere e publique novamente.');
                 }}
                 className="max-h-56 w-auto object-contain bg-slate-900"
               />
@@ -489,6 +500,7 @@ export const PainelArquivosRubi: React.FC<PainelArquivosRubiProps> = ({
                 </button>
               )}
             </div>
+            )}
 
             <div className="flex flex-wrap items-center justify-between gap-2">
               <button
