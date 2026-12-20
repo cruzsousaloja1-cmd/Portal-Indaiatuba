@@ -837,18 +837,76 @@ export function converterRowParaPublicacao(row: PublicacaoSupabaseRow): Publicac
   };
 }
 
+const COLUNAS_PUBLICACAO_BASE =
+  'id, usuario_id, tipo, comercio_id, autor_nome, categoria, profissao, bairro, subtipo_voz, whatsapp, endereco, titulo, texto, preco_promocao, midia_tipo, video_roteiro, curtidas, amei, apoiar, visualizacoes, comentarios, criado_em';
+
+const COLUNAS_PUBLICACAO_COM_MIDIA = `${COLUNAS_PUBLICACAO_BASE}, midia_url`;
+
+function converterRowLeveParaPublicacao(row: PublicacaoSupabaseRow): Publicacao {
+  const pub = converterRowParaPublicacao(row);
+  if (pub.tipo === 'video' || pub.midiaTipo === 'video') {
+    const urlStream = `/api/planos/video-publicacao/${encodeURIComponent(pub.id)}`;
+    return {
+      ...pub,
+      midiaTipo: 'video',
+      videoUrl: urlStream,
+      midiaUrl: pub.midiaUrl && !pub.midiaUrl.startsWith('data:video/') ? pub.midiaUrl : urlStream,
+    };
+  }
+  return pub;
+}
+
 export async function listarPublicacoesSupabase(): Promise<Publicacao[] | null> {
   if (!supabaseAdmin) return null;
   try {
-    const { data, error } = await supabaseAdmin
-      .from('publicacoes')
-      .select('*')
-      .order('criado_em', { ascending: false });
-    if (error || !Array.isArray(data)) {
-      if (error) registrarAvisoSupabase('listarPublicacoes', error.message);
-      return null;
+    const [resNaoVideo, resVideos] = await Promise.all([
+      supabaseAdmin
+        .from('publicacoes')
+        .select(COLUNAS_PUBLICACAO_COM_MIDIA)
+        .or('midia_tipo.is.null,midia_tipo.neq.video')
+        .neq('tipo', 'video')
+        .order('criado_em', { ascending: false }),
+      supabaseAdmin
+        .from('publicacoes')
+        .select(COLUNAS_PUBLICACAO_BASE)
+        .or('midia_tipo.eq.video,tipo.eq.video')
+        .order('criado_em', { ascending: false }),
+    ]);
+
+    let linhasNaoVideo: PublicacaoSupabaseRow[] = [];
+    if (resNaoVideo.error || !Array.isArray(resNaoVideo.data)) {
+      if (resNaoVideo.error) {
+        registrarAvisoSupabase('listarPublicacoes:naoVideo', resNaoVideo.error.message);
+      }
+      // Fallback sem midia_url caso alguma foto antiga em base64 cause timeout
+      const fallback = await supabaseAdmin
+        .from('publicacoes')
+        .select(COLUNAS_PUBLICACAO_BASE)
+        .order('criado_em', { ascending: false });
+      if (fallback.error || !Array.isArray(fallback.data)) {
+        if (fallback.error) registrarAvisoSupabase('listarPublicacoes', fallback.error.message);
+        return null;
+      }
+      return (fallback.data as unknown as PublicacaoSupabaseRow[]).map(converterRowLeveParaPublicacao);
     }
-    return (data as PublicacaoSupabaseRow[]).map(converterRowParaPublicacao);
+    linhasNaoVideo = resNaoVideo.data as unknown as PublicacaoSupabaseRow[];
+
+    const linhasVideos: PublicacaoSupabaseRow[] =
+      !resVideos.error && Array.isArray(resVideos.data)
+        ? (resVideos.data as unknown as PublicacaoSupabaseRow[])
+        : [];
+    if (resVideos.error) {
+      registrarAvisoSupabase('listarPublicacoes:videos', resVideos.error.message);
+    }
+
+    const porId = new Map<string, Publicacao>();
+    for (const row of [...linhasVideos, ...linhasNaoVideo]) {
+      if (!row?.id || porId.has(row.id)) continue;
+      porId.set(row.id, converterRowLeveParaPublicacao(row));
+    }
+    return Array.from(porId.values()).sort(
+      (a, b) => (Date.parse(b.criadoEm) || 0) - (Date.parse(a.criadoEm) || 0)
+    );
   } catch {
     return null;
   }
@@ -859,16 +917,39 @@ export async function listarPublicacoesPorUsuarioSupabase(
 ): Promise<Publicacao[] | null> {
   if (!supabaseAdmin || !usuarioId) return null;
   try {
-    const { data, error } = await supabaseAdmin
-      .from('publicacoes')
-      .select('*')
-      .eq('usuario_id', usuarioId)
-      .order('criado_em', { ascending: false });
-    if (error || !Array.isArray(data)) {
-      if (error) registrarAvisoSupabase('listarPublicacoesPorUsuario', error.message);
+    const [resNaoVideo, resVideos] = await Promise.all([
+      supabaseAdmin
+        .from('publicacoes')
+        .select(COLUNAS_PUBLICACAO_COM_MIDIA)
+        .eq('usuario_id', usuarioId)
+        .or('midia_tipo.is.null,midia_tipo.neq.video')
+        .neq('tipo', 'video')
+        .order('criado_em', { ascending: false }),
+      supabaseAdmin
+        .from('publicacoes')
+        .select(COLUNAS_PUBLICACAO_BASE)
+        .eq('usuario_id', usuarioId)
+        .or('midia_tipo.eq.video,tipo.eq.video')
+        .order('criado_em', { ascending: false }),
+    ]);
+
+    if (resNaoVideo.error && resVideos.error) {
+      registrarAvisoSupabase('listarPublicacoesPorUsuario', resNaoVideo.error.message);
       return null;
     }
-    return (data as PublicacaoSupabaseRow[]).map(converterRowParaPublicacao);
+
+    const porId = new Map<string, Publicacao>();
+    const linhas = [
+      ...(Array.isArray(resVideos.data) ? (resVideos.data as unknown as PublicacaoSupabaseRow[]) : []),
+      ...(Array.isArray(resNaoVideo.data) ? (resNaoVideo.data as unknown as PublicacaoSupabaseRow[]) : []),
+    ];
+    for (const row of linhas) {
+      if (!row?.id || porId.has(row.id)) continue;
+      porId.set(row.id, converterRowLeveParaPublicacao(row));
+    }
+    return Array.from(porId.values()).sort(
+      (a, b) => (Date.parse(b.criadoEm) || 0) - (Date.parse(a.criadoEm) || 0)
+    );
   } catch {
     return null;
   }

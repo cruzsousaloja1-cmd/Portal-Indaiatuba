@@ -301,6 +301,7 @@ export default function App() {
       : 'inicio'
   );
   const [comercioModal, setComercioModal] = useState<Comercio | null>(null);
+  const [autoPlayVideoModal, setAutoPlayVideoModal] = useState(false);
   const [catalogoAlvo, setCatalogoAlvo] = useState<{
     comercio: Comercio | null;
     catalogo: CatalogoItem[];
@@ -425,7 +426,11 @@ export default function App() {
           servicos: Array.isArray(remoto.servicos) ? remoto.servicos : [],
         };
         setDados(normalizado);
-        localStorage.setItem(CHAVE_CACHE_PORTAL, JSON.stringify(normalizado));
+        try {
+          localStorage.setItem(CHAVE_CACHE_PORTAL, JSON.stringify(normalizado));
+        } catch {
+          // ignora limite de armazenamento local quando houver muitos dados
+        }
         if (remoto.visitas) {
           const v: EstatisticasVisitas = {
             onlineAgora: Math.max(1, remoto.visitas.onlineAgora || 1),
@@ -2587,7 +2592,17 @@ export default function App() {
             avisoSucesso={avisoEmpresas}
             onFecharAvisoSucesso={() => setAvisoEmpresas('')}
             onVoltar={() => abrirSecao('inicio')}
-            onVerAnuncio={(comercio) => setComercioModal(comercio)}
+            onVerAnuncio={(comercio) => {
+              setAutoPlayVideoModal(false);
+              setComercioModal(comercio);
+            }}
+            onVerVideoRubi={(comercio) => {
+              setAutoPlayVideoModal(true);
+              setComercioModal(comercio);
+            }}
+            onVerCatalogo={(comercio) => {
+              void abrirPaginaCatalogo(comercio, comercio.catalogo);
+            }}
             onIrCadastro={() => abrirSecao('cadastro')}
             onIrPlanos={() => abrirSecao('planos')}
           />
@@ -3203,7 +3218,11 @@ export default function App() {
       {/* Modal Ver Anúncio */}
       <ModalAnuncio
         comercio={comercioModal}
-        onFechar={() => setComercioModal(null)}
+        autoPlayVideo={autoPlayVideoModal}
+        onFechar={() => {
+          setAutoPlayVideoModal(false);
+          setComercioModal(null);
+        }}
         onVerCatalogo={(comercio) => {
           void abrirPaginaCatalogo(comercio, comercio.catalogo);
         }}

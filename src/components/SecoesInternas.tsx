@@ -22,6 +22,8 @@ import {
   Trash2,
   User,
   Video,
+  Volume2,
+  VolumeX,
   Wallet,
   X,
 } from 'lucide-react';
@@ -180,6 +182,8 @@ export const SecaoComercios: React.FC<{
   onFecharAvisoSucesso?: () => void;
   onVoltar: () => void;
   onVerAnuncio: (comercio: Comercio) => void;
+  onVerVideoRubi?: (comercio: Comercio) => void;
+  onVerCatalogo?: (comercio: Comercio) => void;
   onIrCadastro: () => void;
   onIrPlanos?: () => void;
 }> = ({
@@ -189,6 +193,8 @@ export const SecaoComercios: React.FC<{
   onFecharAvisoSucesso,
   onVoltar,
   onVerAnuncio,
+  onVerVideoRubi,
+  onVerCatalogo,
   onIrCadastro,
   onIrPlanos,
 }) => {
@@ -386,27 +392,62 @@ export const SecaoComercios: React.FC<{
                     </p>
                   </div>
 
-                  <div className="flex items-center gap-2 pt-1">
-                    <a
-                      href={formatarWhatsappLink(
-                        comercio.whatsapp,
-                        `Olá! Vi ${comercio.nome} no Portal Comercial de Indaiatuba.`
-                      )}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="flex-1 min-h-[46px] px-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm sm:text-base font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
-                    >
-                      <Phone className="w-4 h-4" />
-                      <span>Chamar no WhatsApp</span>
-                    </a>
-                    <button
-                      type="button"
-                      onClick={() => onVerAnuncio(comercio)}
-                      className="flex-1 min-h-[46px] px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm sm:text-base font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
-                    >
-                      <Megaphone className="w-4 h-4" />
-                      <span>Ver Anúncio</span>
-                    </button>
+                  <div className="space-y-2 pt-1">
+                    {(Boolean(comercio.videoRubi?.streamUrl || comercio.videoRubi?.videoUrl) ||
+                      (Array.isArray(comercio.catalogo) && comercio.catalogo.length > 0)) && (
+                      <div className="flex flex-wrap items-center gap-2">
+                        {(comercio.videoRubi?.streamUrl || comercio.videoRubi?.videoUrl) && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onVerVideoRubi
+                                ? onVerVideoRubi(comercio)
+                                : onVerAnuncio(comercio)
+                            }
+                            className="flex-1 min-h-[42px] px-3 rounded-xl bg-rose-700 hover:bg-rose-800 text-white text-sm font-black inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap shadow-sm"
+                          >
+                            <Video className="w-4 h-4 text-amber-300 shrink-0" />
+                            <span>Vídeo Rubi</span>
+                          </button>
+                        )}
+                        {Array.isArray(comercio.catalogo) && comercio.catalogo.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onVerCatalogo
+                                ? onVerCatalogo(comercio)
+                                : onVerAnuncio(comercio)
+                            }
+                            className="flex-1 min-h-[42px] px-3 rounded-xl bg-amber-100 hover:bg-amber-200 border border-amber-400 text-slate-950 text-sm font-black inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+                          >
+                            <BookOpen className="w-4 h-4 text-rose-700 shrink-0" />
+                            <span>Catálogo ({comercio.catalogo.length})</span>
+                          </button>
+                        )}
+                      </div>
+                    )}
+                    <div className="flex items-center gap-2">
+                      <a
+                        href={formatarWhatsappLink(
+                          comercio.whatsapp,
+                          `Olá! Vi ${comercio.nome} no Portal Comercial de Indaiatuba.`
+                        )}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex-1 min-h-[46px] px-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm sm:text-base font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
+                      >
+                        <Phone className="w-4 h-4" />
+                        <span>Chamar no WhatsApp</span>
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => onVerAnuncio(comercio)}
+                        className="flex-1 min-h-[46px] px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm sm:text-base font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+                      >
+                        <Megaphone className="w-4 h-4" />
+                        <span>Ver Anúncio</span>
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -2189,9 +2230,38 @@ export const TelaAnuncio: React.FC<{
 
 export const ModalAnuncio: React.FC<{
   comercio: Comercio | null;
+  autoPlayVideo?: boolean;
   onFechar: () => void;
   onVerCatalogo?: (comercio: Comercio) => void;
-}> = ({ comercio, onFechar, onVerCatalogo }) => {
+}> = ({ comercio, autoPlayVideo = false, onFechar, onVerCatalogo }) => {
+  const videoRef = React.useRef<HTMLVideoElement | null>(null);
+  const videoBoxRef = React.useRef<HTMLDivElement | null>(null);
+  const [mudoVideo, setMudoVideo] = useState(false);
+
+  const srcVideoPrincipal =
+    comercio?.videoRubi?.streamUrl || comercio?.videoRubi?.videoUrl || '';
+
+  useEffect(() => {
+    if (!comercio || !srcVideoPrincipal || !autoPlayVideo) return;
+    setMudoVideo(false);
+    const timer = window.setTimeout(() => {
+      videoBoxRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      const el = videoRef.current;
+      if (!el) return;
+      el.muted = false;
+      el.defaultMuted = false;
+      el.removeAttribute('muted');
+      el.volume = 1;
+      const prom = el.play();
+      if (prom && typeof prom.catch === 'function') {
+        prom.catch(() => {
+          // Alguns navegadores exigem novo toque no Play
+        });
+      }
+    }, 80);
+    return () => window.clearTimeout(timer);
+  }, [comercio?.id, srcVideoPrincipal, autoPlayVideo]);
+
   if (!comercio) return null;
   const temCatalogo = Array.isArray(comercio.catalogo) && comercio.catalogo.length > 0;
   return (
@@ -2280,25 +2350,62 @@ export const ModalAnuncio: React.FC<{
             <span>{comercio.endereco}</span>
           </p>
 
-          {comercio.videoRubi?.videoUrl && (
-            <div className="rounded-2xl bg-slate-950 border border-rose-500/60 overflow-hidden space-y-2 p-2.5">
+          {srcVideoPrincipal && (
+            <div
+              ref={videoBoxRef}
+              className="rounded-2xl bg-slate-950 border border-rose-500/60 overflow-hidden space-y-2 p-2.5"
+            >
               <div className="flex items-center justify-between gap-2 px-1">
                 <span className="text-xs font-black uppercase tracking-wide text-amber-300 inline-flex items-center gap-1.5">
                   <Video className="w-4 h-4 shrink-0" />
                   <span>Vídeo Plano Rubi</span>
                 </span>
-                <span className="text-[11px] font-bold text-slate-300">
-                  {comercio.videoRubi.duracaoSegundos || 10}s · com som
-                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const proximo = !mudoVideo;
+                    setMudoVideo(proximo);
+                    const el = videoRef.current;
+                    if (el) {
+                      el.muted = proximo;
+                      el.defaultMuted = proximo;
+                      if (proximo) {
+                        el.setAttribute('muted', '');
+                      } else {
+                        el.removeAttribute('muted');
+                        el.volume = 1;
+                      }
+                    }
+                  }}
+                  className="min-h-[28px] px-2.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                >
+                  {mudoVideo ? (
+                    <>
+                      <VolumeX className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                      <span>Mudo</span>
+                    </>
+                  ) : (
+                    <>
+                      <Volume2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                      <span>Som ligado</span>
+                    </>
+                  )}
+                </button>
               </div>
               <div className="flex items-center justify-center bg-black rounded-xl overflow-hidden">
                 <video
-                  key={comercio.videoRubi.id}
-                  src={comercio.videoRubi.streamUrl || comercio.videoRubi.videoUrl}
-                  poster={comercio.videoRubi.posterUrl}
+                  ref={videoRef}
+                  key={comercio.videoRubi?.id || srcVideoPrincipal}
+                  src={srcVideoPrincipal}
+                  poster={comercio.videoRubi?.posterUrl}
                   controls
+                  autoPlay={autoPlayVideo}
                   playsInline
-                  preload="metadata"
+                  preload="auto"
+                  onVolumeChange={(ev) => {
+                    const el = ev.currentTarget;
+                    setMudoVideo(el.muted || el.volume === 0);
+                  }}
                   onError={(ev) => {
                     const el = ev.currentTarget;
                     const fallback = comercio.videoRubi?.videoUrl || '';

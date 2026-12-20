@@ -20,6 +20,8 @@ export const VideoReelPlayer: React.FC<VideoReelPlayerProps> = ({
     Boolean(midiaUrl) &&
     (midiaUrl!.startsWith('data:video/') ||
       midiaUrl!.includes('/api/planos/video-rubi/') ||
+      midiaUrl!.includes('/api/planos/video-publicacao/') ||
+      midiaUrl!.includes('/video-rubi') ||
       /\.(mp4|webm)(\?.*)?$/i.test(midiaUrl!));
 
   const [reproduzindo, setReproduzindo] = useState(false);
