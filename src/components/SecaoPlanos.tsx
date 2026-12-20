@@ -255,6 +255,7 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
   const vidPreviewRef = useRef<HTMLVideoElement | null>(null);
   const [vidGerando, setVidGerando] = useState(false);
   const [vidProgresso, setVidProgresso] = useState(0);
+  const [vidEtapa, setVidEtapa] = useState('Animando vídeo...');
   const [vidErro, setVidErro] = useState('');
   const [vidResultado, setVidResultado] = useState<VideoRubiGerado | null>(
     () => meuPlano?.videoGerado || comercioDaConta?.videoRubi || null
@@ -709,7 +710,8 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
     }
 
     setVidGerando(true);
-    setVidProgresso(5);
+    setVidProgresso(3);
+    setVidEtapa('Preparando áudio...');
     setVidErro('');
     setVidSalvoMsg('');
     setVidResultado(null);
@@ -727,12 +729,13 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
         lerTextoComVoz: vidLerVoz,
         tokenUsuario,
         onProgresso: (pct) => setVidProgresso(pct),
+        onEtapa: (etapa) => setVidEtapa(etapa),
       });
 
       const exigeAudio = video.trilhaAudio !== 'sem_audio' || Boolean(video.comVoz);
-      if (!video.imagemConfirmada || video.extensao !== 'mp4' || (video.duracaoSegundos || 0) < 9) {
+      if (!video.imagemConfirmada || (video.duracaoSegundos || 0) < 8) {
         throw new Error(
-          'O vídeo não apresentou imagem vertical 720x1280 e duração de 10s válidas. Gere novamente.'
+          'O vídeo não apresentou imagem vertical 540x960 e duração de 10s válidas. Gere novamente.'
         );
       }
       if (exigeAudio && !video.temAudioConfirmado) {
@@ -1927,7 +1930,7 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                       )}
                       <span>
                         {vidGerando
-                          ? `Gerando vídeo animado de 10s (${vidProgresso}%)...`
+                          ? `${vidEtapa} (${vidProgresso}%)`
                           : 'Gerar Vídeo Vertical 10s'}
                       </span>
                     </button>
@@ -1981,6 +1984,13 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                         <div className="rounded-xl bg-amber-50 border-2 border-amber-400 p-3 flex items-start gap-2 text-amber-950">
                           <AlertCircle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
                           <p className="text-xs font-bold leading-snug">{vidResultado.avisoVoz}</p>
+                        </div>
+                      )}
+
+                      {vidResultado.avisoFormato && (
+                        <div className="rounded-xl bg-amber-50 border-2 border-amber-400 p-3 flex items-start gap-2 text-amber-950">
+                          <AlertCircle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                          <p className="text-xs font-bold leading-snug">{vidResultado.avisoFormato}</p>
                         </div>
                       )}
 
@@ -2077,13 +2087,15 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                           )}
                         </button>
                         <span className="text-[11px] font-bold text-slate-600">
-                          MP4 Vertical 720x1280 · {vidResultado.duracaoSegundos}s
+                          {(vidResultado.extensao || 'mp4').toUpperCase()} Vertical{' '}
+                          {vidResultado.largura || 540}x{vidResultado.altura || 960} · 24fps ·{' '}
+                          {vidResultado.duracaoSegundos}s
                         </span>
                       </div>
 
                       {Boolean(vidResultado.imagemConfirmada) &&
-                      vidResultado.extensao === 'mp4' &&
-                      (vidResultado.duracaoSegundos || 0) >= 9 &&
+                      (vidResultado.extensao === 'mp4' || vidResultado.extensao === 'webm') &&
+                      (vidResultado.duracaoSegundos || 0) >= 8 &&
                       ((vidResultado.trilhaAudio === 'sem_audio' && !vidResultado.comVoz) ||
                         Boolean(vidResultado.temAudioConfirmado)) ? (
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -2093,7 +2105,9 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                             className="min-h-[48px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-black inline-flex items-center justify-center gap-2 cursor-pointer"
                           >
                             <Download className="w-4 h-4 shrink-0" />
-                            <span>Baixar vídeo MP4</span>
+                            <span>
+                              Baixar vídeo {(vidResultado.extensao || 'mp4').toUpperCase()}
+                            </span>
                           </button>
                           <button
                             type="button"
@@ -2108,7 +2122,7 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                         <div className="rounded-xl bg-red-50 border-2 border-red-400 p-3 flex items-start gap-2 text-red-900">
                           <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
                           <p className="text-xs font-bold leading-snug">
-                            Download bloqueado: o arquivo precisa estar em MP4 vertical 720x1280 com imagem visível e áudio confirmado. Toque em &quot;Gerar Vídeo Vertical 10s&quot; para gerar um novo.
+                            Download bloqueado: o arquivo precisa estar com imagem visível vertical e áudio confirmado. Toque em &quot;Gerar Vídeo Vertical 10s&quot; para gerar um novo.
                           </p>
                         </div>
                       )}

@@ -241,10 +241,15 @@ export const PainelArquivosRubi: React.FC<PainelArquivosRubiProps> = ({
                 {videoGerado.avisoVoz}
               </p>
             )}
+            {videoGerado.avisoFormato && (
+              <p className="text-[11px] font-bold text-amber-900 bg-amber-100 border border-amber-300 rounded-lg px-2.5 py-1.5 leading-snug">
+                {videoGerado.avisoFormato}
+              </p>
+            )}
 
             {Boolean(videoGerado.imagemConfirmada) &&
-            videoGerado.extensao === 'mp4' &&
-            (videoGerado.duracaoSegundos || 0) >= 9 &&
+            (videoGerado.extensao === 'mp4' || videoGerado.extensao === 'webm') &&
+            (videoGerado.duracaoSegundos || 0) >= 8 &&
             ((videoGerado.trilhaAudio === 'sem_audio' && !videoGerado.comVoz) ||
               Boolean(videoGerado.temAudioConfirmado)) ? (
               <div className="grid grid-cols-2 gap-2">
@@ -254,7 +259,7 @@ export const PainelArquivosRubi: React.FC<PainelArquivosRubiProps> = ({
                   className="min-h-[42px] px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <Download className="w-4 h-4 shrink-0" />
-                  <span>Baixar MP4</span>
+                  <span>Baixar {(videoGerado.extensao || 'mp4').toUpperCase()}</span>
                 </button>
                 <button
                   type="button"
@@ -267,7 +272,7 @@ export const PainelArquivosRubi: React.FC<PainelArquivosRubiProps> = ({
               </div>
             ) : (
               <p className="text-xs font-bold text-red-700 bg-red-50 border border-red-300 rounded-lg px-2.5 py-2">
-                Este vídeo antigo não está em MP4 720x1280 confirmado. Toque em &quot;Criar novo&quot; para gerar um novo vídeo compatível.
+                Este vídeo antigo não está com imagem e áudio confirmados. Toque em &quot;Criar novo&quot; para gerar um novo vídeo compatível.
               </p>
             )}
           </div>

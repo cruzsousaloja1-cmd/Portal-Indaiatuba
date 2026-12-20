@@ -484,6 +484,7 @@ export interface VideoRubiGerado {
   imagemConfirmada?: boolean;
   temAudioConfirmado?: boolean;
   avisoVoz?: string;
+  avisoFormato?: string;
   criadoEm: string;
   pedidoPlanoId?: string;
 }

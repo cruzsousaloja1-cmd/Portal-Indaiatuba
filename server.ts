@@ -4852,8 +4852,8 @@ async function startServer() {
       const comVoz = Boolean(body.comVoz);
       const temAudioConfirmado = Boolean(body.temAudioConfirmado);
       const imagemConfirmada = Boolean(body.imagemConfirmada);
-      const largura = Number(body.largura || 720);
-      const altura = Number(body.altura || 1280);
+      const largura = Number(body.largura || 540);
+      const altura = Number(body.altura || 960);
       const posterUrl =
         typeof body.posterUrl === 'string' &&
         body.posterUrl.startsWith('data:image/') &&
@@ -4864,6 +4864,10 @@ async function startServer() {
         typeof body.avisoVoz === 'string' && body.avisoVoz.trim()
           ? body.avisoVoz.trim().slice(0, 300)
           : undefined;
+      const avisoFormato =
+        typeof body.avisoFormato === 'string' && body.avisoFormato.trim()
+          ? body.avisoFormato.trim().slice(0, 300)
+          : undefined;
 
       if (!comercioNome || !videoUrl) {
         return res.status(400).json({
@@ -4871,9 +4875,9 @@ async function startServer() {
         });
       }
 
-      if (!imagemConfirmada || extensao !== 'mp4') {
+      if (!imagemConfirmada) {
         return res.status(400).json({
-          erro: 'O arquivo MP4 precisa ter imagem vertical 720x1280 e duração confirmadas antes de salvar.',
+          erro: 'O arquivo de vídeo precisa ter imagem vertical e duração confirmadas antes de salvar.',
         });
       }
 
@@ -4912,6 +4916,7 @@ async function startServer() {
         imagemConfirmada,
         temAudioConfirmado,
         ...(avisoVoz ? { avisoVoz } : {}),
+        ...(avisoFormato ? { avisoFormato } : {}),
         criadoEm: agoraIso,
         pedidoPlanoId: pedidoAlvo.id,
       };
@@ -5052,6 +5057,9 @@ async function startServer() {
       const body = req.body ?? {};
       const precisaAudio = body.precisaAudio !== false;
       const duracaoSegundos = Math.max(2, Math.min(15, Number(body.duracaoSegundos || 10)));
+      const larguraAlvo = Number(body.largura) === 720 ? 720 : 540;
+      const alturaAlvo = Number(body.altura) === 1280 ? 1280 : 960;
+      const fpsSaida = Math.max(12, Math.min(30, Number(body.framerateSaida || 24)));
 
       const audioEntrada = body.audioWavDataUrl
         ? extrairBufferDataUrl(body.audioWavDataUrl, 'audio/', 15 * 1024 * 1024)
@@ -5082,8 +5090,7 @@ async function startServer() {
       const outPath = path.join(tmpDir, `${idBase}-final.mp4`);
       arquivosTemp.push(outPath);
 
-      const filtroVideoVertical720 =
-        'fps=25,scale=720:1280:force_original_aspect_ratio=decrease,pad=720:1280:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p';
+      const filtroVideoVertical = `fps=${fpsSaida},scale=${larguraAlvo}:${alturaAlvo}:force_original_aspect_ratio=decrease,pad=${larguraAlvo}:${alturaAlvo}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p`;
 
       const framesBrutos = Array.isArray(body.framesBase64) ? body.framesBase64 : null;
       let ffmpegArgs: string[];
@@ -5112,7 +5119,7 @@ async function startServer() {
 
         const framerateEntrada = Math.max(
           1,
-          Math.min(30, Number(body.framerate || framesBrutos.length / duracaoSegundos || 15))
+          Math.min(30, Number(body.framerate || framesBrutos.length / duracaoSegundos || 12))
         );
 
         ffmpegArgs = [
@@ -5126,7 +5133,7 @@ async function startServer() {
           '0:v:0',
           ...(audioPath ? ['-map', '1:a:0'] : []),
           '-vf',
-          filtroVideoVertical720,
+          filtroVideoVertical,
           '-c:v',
           'libx264',
           '-profile:v',
@@ -5134,11 +5141,11 @@ async function startServer() {
           '-level',
           '3.1',
           '-preset',
-          'veryfast',
+          'ultrafast',
           '-crf',
-          '23',
+          '24',
           '-g',
-          '25',
+          String(fpsSaida),
           ...(audioPath
             ? ['-c:a', 'aac', '-b:a', '128k', '-ar', '44100', '-ac', '2']
             : ['-an']),
@@ -5172,7 +5179,7 @@ async function startServer() {
               '-map',
               '1:a:0',
               '-vf',
-              filtroVideoVertical720,
+              filtroVideoVertical,
               '-c:v',
               'libx264',
               '-profile:v',
@@ -5180,11 +5187,11 @@ async function startServer() {
               '-level',
               '3.1',
               '-preset',
-              'veryfast',
+              'ultrafast',
               '-crf',
-              '23',
+              '24',
               '-g',
-              '25',
+              String(fpsSaida),
               '-c:a',
               'aac',
               '-b:a',
@@ -5209,7 +5216,7 @@ async function startServer() {
               '-map',
               '0:a:0',
               '-vf',
-              filtroVideoVertical720,
+              filtroVideoVertical,
               '-c:v',
               'libx264',
               '-profile:v',
@@ -5217,11 +5224,11 @@ async function startServer() {
               '-level',
               '3.1',
               '-preset',
-              'veryfast',
+              'ultrafast',
               '-crf',
-              '23',
+              '24',
               '-g',
-              '25',
+              String(fpsSaida),
               '-c:a',
               'aac',
               '-b:a',
@@ -5244,7 +5251,7 @@ async function startServer() {
               '0:v:0',
               '-an',
               '-vf',
-              filtroVideoVertical720,
+              filtroVideoVertical,
               '-c:v',
               'libx264',
               '-profile:v',
@@ -5252,11 +5259,11 @@ async function startServer() {
               '-level',
               '3.1',
               '-preset',
-              'veryfast',
+              'ultrafast',
               '-crf',
-              '23',
+              '24',
               '-g',
-              '25',
+              String(fpsSaida),
               '-t',
               String(duracaoSegundos),
               '-movflags',
@@ -5272,7 +5279,7 @@ async function startServer() {
       }
 
       await execFileAsync(ffmpegPath, ffmpegArgs, {
-        timeout: 32_000,
+        timeout: 80_000,
         maxBuffer: 8 * 1024 * 1024,
       });
 
@@ -5283,7 +5290,7 @@ async function startServer() {
       }
 
       const outBuf = fs.readFileSync(outPath);
-      if (outBuf.length < (duracaoSegundos >= 5 ? 15_000 : 1_500)) {
+      if (outBuf.length < (duracaoSegundos >= 5 ? 12_000 : 1_500)) {
         return res.status(422).json({
           erro: 'O arquivo MP4 gerado ficou pequeno demais ou incompleto.',
         });
@@ -5300,16 +5307,17 @@ async function startServer() {
         '-',
       ];
       const probeRes = await execFileAsync(ffmpegPath, probeArgs, {
-        timeout: 15_000,
+        timeout: 20_000,
         maxBuffer: 4 * 1024 * 1024,
       }).catch((err: { stderr?: string }) => ({ stderr: String(err?.stderr || ''), stdout: '' }));
 
       const stderrProbe = String(probeRes.stderr || '');
       const temVideoH264 = /Video:\s*h264/i.test(stderrProbe);
-      const ehVertical720x1280 = /\b720x1280\b/.test(stderrProbe);
-      if (!temVideoH264 || !ehVertical720x1280) {
+      const regexDim = new RegExp(`\\b${larguraAlvo}x${alturaAlvo}\\b`);
+      const ehVerticalAlvo = regexDim.test(stderrProbe);
+      if (!temVideoH264 || !ehVerticalAlvo) {
         return res.status(422).json({
-          erro: 'O vídeo MP4 final não ficou no formato vertical 720x1280 H.264 compatível com Android e WhatsApp.',
+          erro: `O vídeo MP4 final não ficou no formato vertical ${larguraAlvo}x${alturaAlvo} H.264 compatível com WhatsApp.`,
         });
       }
 
@@ -5355,8 +5363,8 @@ async function startServer() {
         videoUrl: `data:video/mp4;base64,${outBuf.toString('base64')}`,
         mimeType: 'video/mp4',
         extensao: 'mp4',
-        largura: 720,
-        altura: 1280,
+        largura: larguraAlvo,
+        altura: alturaAlvo,
         duracaoSegundos: Number(duracaoReal.toFixed(2)),
         imagemConfirmada: true,
         temAudioConfirmado: precisaAudio,

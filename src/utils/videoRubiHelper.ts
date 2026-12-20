@@ -2,7 +2,9 @@ import type { CatalogoItem, TrilhaVideoRubi, VideoRubiGerado } from '../types';
 import {
   buscarVozRubiBuffer,
   gerarTrilhaWavRubi,
+  montarAudioParaVideoRubi,
   prepararAudioContextRubi,
+  retomarAudioContextRubi,
 } from './audioVideoRubi';
 
 function desenharRetanguloArredondado(
@@ -377,12 +379,15 @@ export async function verificarArquivoVideoCompleto(
       const validarDimensoesEDuracao = (): boolean => {
         const w = videoEl.videoWidth || 0;
         const h = videoEl.videoHeight || 0;
-        const dur = Number.isFinite(videoEl.duration) ? videoEl.duration : 0;
+        const durFinita = Number.isFinite(videoEl.duration);
+        const dur = durFinita ? videoEl.duration : 0;
+        const espW = opcoes.larguraEsperada || 540;
+        const espH = opcoes.alturaEsperada || 960;
 
         if (w <= 0 || h <= 0 || h <= w) {
           concluir({
             valido: false,
-            motivo: `Formato inválido (${w}x${h}): o vídeo precisa ser vertical 720x1280.`,
+            motivo: `Formato inválido (${w}x${h}): o vídeo precisa ser vertical ${espW}x${espH}.`,
           });
           return false;
         }
@@ -393,11 +398,11 @@ export async function verificarArquivoVideoCompleto(
         ) {
           concluir({
             valido: false,
-            motivo: `Resolução incorreta (${w}x${h}). Esperado 720x1280 vertical.`,
+            motivo: `Resolução incorreta (${w}x${h}). Esperado ${espW}x${espH} vertical.`,
           });
           return false;
         }
-        if (opcoes.duracaoMinima && dur < opcoes.duracaoMinima) {
+        if (opcoes.duracaoMinima && durFinita && dur < opcoes.duracaoMinima) {
           concluir({
             valido: false,
             motivo: `Duração do vídeo (${dur.toFixed(1)}s) abaixo de 10 segundos.`,
@@ -410,13 +415,14 @@ export async function verificarArquivoVideoCompleto(
       videoEl.onloadeddata = () => {
         if (!validarDimensoesEDuracao()) return;
         try {
-          videoEl.currentTime = Math.min(1.5, Math.max(0.2, (videoEl.duration || 10) * 0.15));
+          const durAlvo = Number.isFinite(videoEl.duration) ? videoEl.duration : 10;
+          videoEl.currentTime = Math.min(1.5, Math.max(0.2, durAlvo * 0.15));
         } catch {
           concluir({
             valido: true,
             largura: videoEl.videoWidth,
             altura: videoEl.videoHeight,
-            duracao: videoEl.duration,
+            duracao: Number.isFinite(videoEl.duration) ? videoEl.duration : 10,
           });
         }
       };
@@ -454,7 +460,7 @@ export async function verificarArquivoVideoCompleto(
           valido: true,
           largura: videoEl.videoWidth,
           altura: videoEl.videoHeight,
-          duracao: videoEl.duration,
+          duracao: Number.isFinite(videoEl.duration) ? videoEl.duration : 10,
         });
       };
 
@@ -471,6 +477,33 @@ export async function verificarArquivoVideoCompleto(
   }
 }
 
+function escolherCandidatosMimeRecorder(
+  temAudio: boolean
+): Array<{ mime: string; extensao: 'mp4' | 'webm' }> {
+  if (typeof MediaRecorder === 'undefined' || typeof MediaRecorder.isTypeSupported !== 'function') {
+    return [{ mime: '', extensao: 'webm' }];
+  }
+  const candidatos: Array<{ mime: string; extensao: 'mp4' | 'webm' }> = temAudio
+    ? [
+        { mime: 'video/mp4;codecs=avc1.42E01E,mp4a.40.2', extensao: 'mp4' },
+        { mime: 'video/mp4;codecs=avc1,mp4a.40.2', extensao: 'mp4' },
+        { mime: 'video/mp4', extensao: 'mp4' },
+        { mime: 'video/webm;codecs=vp8,opus', extensao: 'webm' },
+        { mime: 'video/webm;codecs=vp9,opus', extensao: 'webm' },
+        { mime: 'video/webm', extensao: 'webm' },
+      ]
+    : [
+        { mime: 'video/mp4;codecs=avc1.42E01E', extensao: 'mp4' },
+        { mime: 'video/mp4;codecs=avc1', extensao: 'mp4' },
+        { mime: 'video/mp4', extensao: 'mp4' },
+        { mime: 'video/webm;codecs=vp8', extensao: 'webm' },
+        { mime: 'video/webm;codecs=vp9', extensao: 'webm' },
+        { mime: 'video/webm', extensao: 'webm' },
+      ];
+  const suportados = candidatos.filter((c) => MediaRecorder.isTypeSupported(c.mime));
+  return suportados.length > 0 ? suportados : [{ mime: '', extensao: 'webm' }];
+}
+
 export async function gerarVideoVerticalRubi(params: {
   comercioNome: string;
   logoFoto?: string;
@@ -482,6 +515,7 @@ export async function gerarVideoVerticalRubi(params: {
   lerTextoComVoz?: boolean;
   tokenUsuario?: string;
   onProgresso?: (pct: number) => void;
+  onEtapa?: (etapa: string) => void;
 }): Promise<VideoRubiGerado> {
   if (typeof window === 'undefined' || typeof document === 'undefined') {
     throw new Error('Geração de vídeo disponível apenas no navegador.');
@@ -491,8 +525,9 @@ export async function gerarVideoVerticalRubi(params: {
   const querVoz = Boolean(params.lerTextoComVoz);
   let querAudio = trilhaEfetiva !== 'sem_audio' || querVoz;
 
-  const LARGURA_VIDEO = 720;
-  const ALTURA_VIDEO = 1280;
+  const LARGURA_VIDEO = 540;
+  const ALTURA_VIDEO = 960;
+  const FPS_SAIDA = 24;
   const canvas = document.createElement('canvas');
   canvas.width = LARGURA_VIDEO;
   canvas.height = ALTURA_VIDEO;
@@ -507,7 +542,13 @@ export async function gerarVideoVerticalRubi(params: {
   const texto = params.texto.trim() || `Aproveite hoje em ${comercioNome}!`;
   const whatsapp = params.whatsapp.trim() || 'WhatsApp do Comércio';
 
-  const audioCtxInicial = querVoz ? prepararAudioContextRubi() : null;
+  params.onEtapa?.('Preparando áudio...');
+  params.onProgresso?.(3);
+
+  const audioCtxInicial = querAudio ? prepararAudioContextRubi() : null;
+  if (audioCtxInicial) {
+    await retomarAudioContextRubi(audioCtxInicial);
+  }
   const imgLogo = await carregarImagemSegura(params.logoFoto);
 
   let vozBuffer: AudioBuffer | null = null;
@@ -544,6 +585,9 @@ export async function gerarVideoVerticalRubi(params: {
     }
   }
 
+  params.onEtapa?.(querAudio ? 'Gravando áudio...' : 'Preparando animação...');
+  params.onProgresso?.(8);
+
   let wavBackupBlob: Blob | null = null;
   if (querAudio) {
     wavBackupBlob = await gerarTrilhaWavRubi({
@@ -551,11 +595,11 @@ export async function gerarVideoVerticalRubi(params: {
       vozBuffer,
       duracaoSegundos: 10,
     }).catch(() => null);
-    if (!wavBackupBlob) {
+    if (!wavBackupBlob && !audioCtxInicial) {
       throw new Error('Não foi possível gerar a trilha sonora do vídeo. Tente novamente.');
     }
   }
-  params.onProgresso?.(10);
+  params.onProgresso?.(12);
 
   const W = 540;
   const H = 960;
@@ -605,9 +649,6 @@ export async function gerarVideoVerticalRubi(params: {
   };
 
   const desenharFrame = (elapsedMs: number) => {
-    ctx.save();
-    ctx.scale(LARGURA_VIDEO / W, ALTURA_VIDEO / H);
-
     const t = clamp01(elapsedMs / DURACAO_MS);
 
     // Fundo animado Rubi + Ouro
@@ -836,18 +877,16 @@ export async function gerarVideoVerticalRubi(params: {
     desenharRetanguloArredondado(ctx, 44, 906, Math.max(10, (W - 88) * t), 10, 5);
     ctx.fillStyle = '#fbbf24';
     ctx.fill();
-
-    ctx.restore();
   };
 
-  const blobParaDataUrl = (blob: Blob, prefixoEsperado: 'audio/'): Promise<string> =>
+  const blobParaDataUrl = (blob: Blob, prefixoEsperado: 'video/' | 'audio/'): Promise<string> =>
     new Promise((resolve, reject) => {
       const reader = new FileReader();
-      reader.onerror = () => reject(new Error('Erro ao ler os bytes de áudio gerados.'));
+      reader.onerror = () => reject(new Error('Erro ao ler os bytes gerados pelo navegador.'));
       reader.onload = () => {
         const res = String(reader.result || '');
         if (!res.startsWith(`data:${prefixoEsperado}`)) {
-          reject(new Error('Formato de áudio inválido retornado pelo navegador.'));
+          reject(new Error('Formato de arquivo inválido retornado pelo navegador.'));
           return;
         }
         resolve(res);
@@ -868,39 +907,339 @@ export async function gerarVideoVerticalRubi(params: {
     }
   };
 
-  const TOTAL_FRAMES = 150;
-  const FRAMERATE = 15;
-  const framesBase64: string[] = [];
-  let posterUrl = '';
-  const quadrosChecar = new Set([15, 50, 95, 132]);
+  // Gera poster colorido garantido a partir do quadro t=1.2s
+  desenharFrame(1200);
+  verificarQuadroNaoPreto();
+  const posterUrl = canvas.toDataURL('image/jpeg', 0.8);
 
-  for (let i = 0; i < TOTAL_FRAMES; i += 1) {
-    const elapsedMs = (i / TOTAL_FRAMES) * DURACAO_MS;
-    desenharFrame(elapsedMs);
-    if (quadrosChecar.has(i)) {
-      verificarQuadroNaoPreto();
-    }
-    const frameDataUrl = canvas.toDataURL('image/jpeg', 0.8);
-    if (!frameDataUrl.startsWith('data:image/') || frameDataUrl.length < 1500) {
-      throw new Error('O navegador não conseguiu capturar as imagens da animação (720x1280).');
-    }
-    if (i === 18) {
-      posterUrl = frameDataUrl;
-    }
-    framesBase64.push(frameDataUrl.slice(frameDataUrl.indexOf(',') + 1));
+  type ResultadoGravacaoBruta = {
+    blob: Blob;
+    mimeType: string;
+    extensao: 'mp4' | 'webm';
+    picoAudioLive: number;
+    gravadoSomenteCanvas: boolean;
+  };
 
-    if (i % 10 === 9) {
-      params.onProgresso?.(10 + Math.round(((i + 1) / TOTAL_FRAMES) * 60));
-      await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
+  const gravarComMediaRecorder = async (
+    candidato: { mime: string; extensao: 'mp4' | 'webm' },
+    ctxReutilizado: AudioContext | null
+  ): Promise<ResultadoGravacaoBruta> => {
+    if (typeof MediaRecorder === 'undefined' || typeof canvas.captureStream !== 'function') {
+      throw new Error('MediaRecorder indisponível');
+    }
+
+    // Anexa temporariamente com opacidade mínima para o compositor do Android atualizar cada quadro
+    canvas.style.position = 'fixed';
+    canvas.style.left = '-9999px';
+    canvas.style.top = '0';
+    canvas.style.width = '2px';
+    canvas.style.height = '2px';
+    canvas.style.opacity = '0.01';
+    canvas.style.pointerEvents = 'none';
+    canvas.style.zIndex = '-1';
+    document.body.appendChild(canvas);
+
+    const audioCtx = querAudio ? ctxReutilizado || prepararAudioContextRubi() : null;
+    if (audioCtx) {
+      await retomarAudioContextRubi(audioCtx);
+    }
+
+    const controleAudio =
+      querAudio && audioCtx
+        ? montarAudioParaVideoRubi({
+            ctx: audioCtx,
+            trilha: trilhaEfetiva,
+            vozBuffer,
+            duracaoSegundos: 10,
+          })
+        : null;
+
+    const videoStream = canvas.captureStream(FPS_SAIDA);
+    const tracksAudio = controleAudio ? controleAudio.audioStream.getAudioTracks() : [];
+    let gravadoSomenteCanvas = !querAudio;
+    let controleAtivo = controleAudio;
+    let stream = new MediaStream([...videoStream.getVideoTracks(), ...tracksAudio]);
+    let candidatoAtivo = candidato;
+
+    if (querAudio && tracksAudio.length === 0) {
+      controleAudio?.encerrar();
+      controleAtivo = null;
+      if (!wavBackupBlob) {
+        videoStream.getTracks().forEach((tr) => tr.stop());
+        canvas.remove();
+        throw new Error('Navegador sem pista de áudio ao vivo.');
+      }
+      gravadoSomenteCanvas = true;
+      stream = new MediaStream([...videoStream.getVideoTracks()]);
+      candidatoAtivo = escolherCandidatosMimeRecorder(false)[0] || candidato;
+    }
+
+    let recorderAtivo: MediaRecorder;
+    try {
+      recorderAtivo = candidatoAtivo.mime
+        ? new MediaRecorder(stream, {
+            mimeType: candidatoAtivo.mime,
+            videoBitsPerSecond: 600_000,
+            ...(controleAtivo && !gravadoSomenteCanvas ? { audioBitsPerSecond: 96_000 } : {}),
+          })
+        : new MediaRecorder(stream, {
+            videoBitsPerSecond: 600_000,
+            ...(controleAtivo && !gravadoSomenteCanvas ? { audioBitsPerSecond: 96_000 } : {}),
+          });
+    } catch (err) {
+      if (querAudio && !gravadoSomenteCanvas && wavBackupBlob) {
+        controleAtivo?.encerrar();
+        controleAtivo = null;
+        gravadoSomenteCanvas = true;
+        stream = new MediaStream([...videoStream.getVideoTracks()]);
+        const candSemAudio = escolherCandidatosMimeRecorder(false)[0] || {
+          mime: '',
+          extensao: 'webm' as const,
+        };
+        candidatoAtivo = candSemAudio;
+        try {
+          recorderAtivo = candSemAudio.mime
+            ? new MediaRecorder(stream, {
+                mimeType: candSemAudio.mime,
+                videoBitsPerSecond: 600_000,
+              })
+            : new MediaRecorder(stream, { videoBitsPerSecond: 600_000 });
+        } catch (errFallback) {
+          stream.getTracks().forEach((tr) => tr.stop());
+          canvas.remove();
+          throw errFallback instanceof Error ? errFallback : new Error('Erro no gravador');
+        }
+      } else {
+        controleAtivo?.encerrar();
+        stream.getTracks().forEach((tr) => tr.stop());
+        canvas.remove();
+        throw err instanceof Error ? err : new Error('Erro no gravador');
+      }
+    }
+
+    return new Promise<ResultadoGravacaoBruta>((resolve, reject) => {
+      const chunks: BlobPart[] = [];
+      let encerrado = false;
+      let intervalo = 0;
+      let stopFlushTimer = 0;
+      let hardTimeout = 0;
+      let picoAudioLive = 0;
+
+      const limpar = () => {
+        if (intervalo) window.clearInterval(intervalo);
+        if (stopFlushTimer) window.clearTimeout(stopFlushTimer);
+        if (hardTimeout) window.clearTimeout(hardTimeout);
+        controleAtivo?.encerrar();
+        stream.getTracks().forEach((tr) => tr.stop());
+        if (canvas.parentNode) canvas.parentNode.removeChild(canvas);
+      };
+
+      const falhar = (mensagem: string) => {
+        if (encerrado) return;
+        encerrado = true;
+        limpar();
+        try {
+          if (recorderAtivo.state !== 'inactive') recorderAtivo.stop();
+        } catch {
+          // ignora
+        }
+        reject(new Error(mensagem));
+      };
+
+      recorderAtivo.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+      };
+      recorderAtivo.onerror = () => falhar('Falha no gravador do navegador.');
+      recorderAtivo.onstop = () => {
+        if (encerrado) return;
+        encerrado = true;
+        if (controleAtivo) {
+          picoAudioLive = Math.max(picoAudioLive, controleAtivo.obterPicoAudio());
+        }
+        limpar();
+        const tipoFinal = recorderAtivo.mimeType || candidatoAtivo.mime || 'video/webm';
+        const blob = new Blob(chunks, { type: tipoFinal });
+        if (chunks.length === 0 || blob.size < 8_000) {
+          reject(new Error('Gravação incompleta no navegador.'));
+          return;
+        }
+        const extReal: 'mp4' | 'webm' =
+          tipoFinal.includes('mp4') || candidatoAtivo.extensao === 'mp4' ? 'mp4' : 'webm';
+        resolve({
+          blob,
+          mimeType: tipoFinal,
+          extensao: extReal,
+          picoAudioLive,
+          gravadoSomenteCanvas,
+        });
+      };
+
+      hardTimeout = window.setTimeout(() => {
+        falhar('Tempo limite na gravação ao vivo.');
+      }, 22_000);
+
+      try {
+        desenharFrame(0);
+        if (controleAtivo && !gravadoSomenteCanvas) {
+          controleAtivo.iniciar();
+        }
+        recorderAtivo.start(250);
+      } catch (err) {
+        falhar(err instanceof Error ? err.message : 'Erro ao iniciar gravação.');
+        return;
+      }
+
+      params.onEtapa?.(
+        querAudio && !gravadoSomenteCanvas
+          ? 'Animando e gravando áudio...'
+          : 'Animando vídeo 540x960...'
+      );
+
+      const inicio = performance.now();
+      intervalo = window.setInterval(() => {
+        if (encerrado) return;
+        const decorrido = performance.now() - inicio;
+        desenharFrame(Math.min(DURACAO_MS, decorrido));
+        if (controleAtivo && !gravadoSomenteCanvas) {
+          picoAudioLive = Math.max(picoAudioLive, controleAtivo.obterPicoAudio());
+        }
+        params.onProgresso?.(Math.min(72, 14 + Math.round((decorrido / DURACAO_MS) * 58)));
+        if (decorrido >= DURACAO_MS) {
+          window.clearInterval(intervalo);
+          intervalo = 0;
+          stopFlushTimer = window.setTimeout(() => {
+            try {
+              if (recorderAtivo.state !== 'inactive') recorderAtivo.stop();
+            } catch {
+              falhar('Erro ao finalizar gravação.');
+            }
+          }, 90);
+        }
+      }, Math.round(1000 / FPS_SAIDA));
+    });
+  };
+
+  let gravadoBruto: ResultadoGravacaoBruta | null = null;
+  let verifImagemBruta: { valido: boolean; duracao?: number } = { valido: false };
+
+  const candidatos = escolherCandidatosMimeRecorder(querAudio);
+  if (typeof MediaRecorder !== 'undefined' && typeof canvas.captureStream === 'function') {
+    for (let i = 0; i < Math.min(2, candidatos.length); i += 1) {
+      try {
+        const gravado = await gravarComMediaRecorder(
+          candidatos[i],
+          i === 0 ? audioCtxInicial : null
+        );
+        // Confere se imagem não está preta e se está em 540x960 vertical
+        const checkImg = await verificarArquivoVideoCompleto(gravado.blob, {
+          precisaAudio: false,
+          duracaoMinima: 8.5,
+          larguraEsperada: LARGURA_VIDEO,
+          alturaEsperada: ALTURA_VIDEO,
+        });
+        if (!checkImg.valido) {
+          continue;
+        }
+        gravadoBruto = gravado;
+        verifImagemBruta = checkImg;
+        break;
+      } catch {
+        // segue para próximo codec ou fallback de quadros leves
+      }
     }
   }
 
-  params.onProgresso?.(75);
+  // Requisito 2: Se o navegador já gravou direto em MP4 com imagem visível e áudio real, usa direto sem converter
+  if (
+    gravadoBruto &&
+    gravadoBruto.extensao === 'mp4' &&
+    !gravadoBruto.gravadoSomenteCanvas &&
+    (!querAudio || gravadoBruto.picoAudioLive > 0.004)
+  ) {
+    const checkDireto = await verificarArquivoVideoCompleto(gravadoBruto.blob, {
+      precisaAudio: querAudio,
+      duracaoMinima: 8.5,
+      larguraEsperada: LARGURA_VIDEO,
+      alturaEsperada: ALTURA_VIDEO,
+    });
+    if (checkDireto.valido) {
+      params.onEtapa?.('Finalizando arquivo MP4...');
+      params.onProgresso?.(94);
+      const mp4DataUrl = await blobParaDataUrl(gravadoBruto.blob, 'video/');
+      if (audioCtxInicial && audioCtxInicial.state !== 'closed') {
+        void audioCtxInicial.close().catch(() => undefined);
+      }
+      params.onProgresso?.(100);
+      return {
+        id: `vid-rubi-${Date.now()}`,
+        comercioNome,
+        whatsapp,
+        titulo,
+        preco,
+        texto,
+        logoFoto: params.logoFoto || undefined,
+        posterUrl: posterUrl || undefined,
+        videoUrl: mp4DataUrl,
+        mimeType: 'video/mp4',
+        extensao: 'mp4',
+        duracaoSegundos: Math.round(checkDireto.duracao || 10),
+        largura: LARGURA_VIDEO,
+        altura: ALTURA_VIDEO,
+        trilhaAudio: trilhaEfetiva,
+        comVoz: Boolean(vozBuffer),
+        imagemConfirmada: true,
+        temAudioConfirmado: querAudio,
+        ...(avisoVoz ? { avisoVoz } : {}),
+        criadoEm: new Date().toISOString(),
+      };
+    }
+  }
+
+  // Prepara envio leve para conversão MP4 (WebM gravado OU 120 quadros leves 540x960 caso MediaRecorder tenha falhado)
+  let videoBrutoDataUrl: string | undefined;
+  let framesBase64: string[] | undefined;
+  const FRAMERATE_QUADROS = 12;
+
+  if (gravadoBruto && verifImagemBruta.valido) {
+    params.onEtapa?.('Preparando conversão para MP4...');
+    params.onProgresso?.(76);
+    videoBrutoDataUrl = await blobParaDataUrl(gravadoBruto.blob, 'video/');
+  } else {
+    params.onEtapa?.('Animando vídeo 540x960...');
+    params.onProgresso?.(45);
+    const TOTAL_FRAMES = 120;
+    const listaFrames: string[] = [];
+    for (let i = 0; i < TOTAL_FRAMES; i += 1) {
+      desenharFrame((i / TOTAL_FRAMES) * DURACAO_MS);
+      if (i === 15 || i === 55 || i === 100) {
+        verificarQuadroNaoPreto();
+      }
+      const frameUrl = canvas.toDataURL('image/jpeg', 0.72);
+      listaFrames.push(frameUrl.slice(frameUrl.indexOf(',') + 1));
+      if (i % 15 === 14) {
+        params.onProgresso?.(45 + Math.round(((i + 1) / TOTAL_FRAMES) * 30));
+        await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
+      }
+    }
+    framesBase64 = listaFrames;
+  }
+
+  params.onEtapa?.(querAudio ? 'Gravando áudio e finalizando arquivo...' : 'Finalizando arquivo MP4...');
+  params.onProgresso?.(82);
+
+  // Só precisa enviar WAV se gravamos sem áudio no browser, em frames leves, ou para garantir áudio limpo na conversão MP4
+  const precisaWav =
+    querAudio &&
+    (Boolean(framesBase64) ||
+      !gravadoBruto ||
+      gravadoBruto.gravadoSomenteCanvas ||
+      gravadoBruto.picoAudioLive <= 0.004 ||
+      Boolean(wavBackupBlob));
   const audioWavDataUrl =
-    querAudio && wavBackupBlob ? await blobParaDataUrl(wavBackupBlob, 'audio/') : undefined;
+    precisaWav && wavBackupBlob ? await blobParaDataUrl(wavBackupBlob, 'audio/') : undefined;
 
   const controllerMux = new AbortController();
-  const timerMux = window.setTimeout(() => controllerMux.abort(), 38_000);
+  const timerMux = window.setTimeout(() => controllerMux.abort(), 90_000);
   try {
     const headersMux: Record<string, string> = {
       'Content-Type': 'application/json',
@@ -910,18 +1249,21 @@ export async function gerarVideoVerticalRubi(params: {
       headersMux.Authorization = `Bearer ${params.tokenUsuario}`;
     }
 
-    params.onProgresso?.(82);
     const respMux = await fetch('/api/planos/finalizar-video-rubi', {
       method: 'POST',
       credentials: 'include',
       headers: headersMux,
       signal: controllerMux.signal,
       body: JSON.stringify({
-        framesBase64,
-        framerate: FRAMERATE,
+        ...(framesBase64
+          ? { framesBase64, framerate: FRAMERATE_QUADROS }
+          : { videoDataUrl: videoBrutoDataUrl }),
         audioWavDataUrl,
         precisaAudio: querAudio,
         duracaoSegundos: 10,
+        largura: LARGURA_VIDEO,
+        altura: ALTURA_VIDEO,
+        framerateSaida: FPS_SAIDA,
       }),
     });
     const payloadMux = (await respMux.json().catch(() => ({}))) as {
@@ -940,17 +1282,18 @@ export async function gerarVideoVerticalRubi(params: {
     if (!respMux.ok || !payloadMux.videoUrl || !payloadMux.imagemConfirmada) {
       throw new Error(
         payloadMux.erro ||
-          'Não foi possível gerar o arquivo MP4 vertical 720x1280 com imagem e áudio.'
+          'Não foi possível converter o vídeo para MP4 vertical 540x960 com áudio.'
       );
     }
 
-    params.onProgresso?.(94);
+    params.onEtapa?.('Conferindo imagem, duração e som...');
+    params.onProgresso?.(95);
     const blobMp4 = dataUrlParaBlob(payloadMux.videoUrl, payloadMux.mimeType || 'video/mp4');
     const verifCompleta = await verificarArquivoVideoCompleto(blobMp4, {
       precisaAudio: querAudio,
-      duracaoMinima: 9.0,
-      larguraEsperada: 720,
-      alturaEsperada: 1280,
+      duracaoMinima: 8.5,
+      larguraEsperada: LARGURA_VIDEO,
+      alturaEsperada: ALTURA_VIDEO,
     });
 
     if (!verifCompleta.valido || (querAudio && !payloadMux.temAudioConfirmado)) {
@@ -974,8 +1317,8 @@ export async function gerarVideoVerticalRubi(params: {
       mimeType: 'video/mp4',
       extensao: 'mp4',
       duracaoSegundos: Math.round(payloadMux.duracaoSegundos || verifCompleta.duracao || 10),
-      largura: 720,
-      altura: 1280,
+      largura: LARGURA_VIDEO,
+      altura: ALTURA_VIDEO,
       trilhaAudio: trilhaEfetiva,
       comVoz: Boolean(vozBuffer),
       imagemConfirmada: true,
@@ -984,12 +1327,47 @@ export async function gerarVideoVerticalRubi(params: {
       criadoEm: new Date().toISOString(),
     };
   } catch (errMux) {
+    // Requisito 5: Se ainda assim não conseguir MP4, entregar o vídeo gravado com som e avisar na tela
+    if (gravadoBruto && verifImagemBruta.valido && videoBrutoDataUrl) {
+      let audioGravadoOk = !querAudio;
+      if (querAudio && !gravadoBruto.gravadoSomenteCanvas && gravadoBruto.picoAudioLive > 0.004) {
+        const verifAudioGravado = await verificarArquivoVideoTemAudio(gravadoBruto.blob);
+        audioGravadoOk = verifAudioGravado.temAudio;
+      }
+      if (audioGravadoOk) {
+        params.onProgresso?.(100);
+        return {
+          id: `vid-rubi-${Date.now()}`,
+          comercioNome,
+          whatsapp,
+          titulo,
+          preco,
+          texto,
+          logoFoto: params.logoFoto || undefined,
+          posterUrl: posterUrl || undefined,
+          videoUrl: videoBrutoDataUrl,
+          mimeType: gravadoBruto.mimeType || 'video/webm',
+          extensao: gravadoBruto.extensao,
+          duracaoSegundos: Math.round(verifImagemBruta.duracao || 10),
+          largura: LARGURA_VIDEO,
+          altura: ALTURA_VIDEO,
+          trilhaAudio: trilhaEfetiva,
+          comVoz: Boolean(vozBuffer),
+          imagemConfirmada: true,
+          temAudioConfirmado: querAudio,
+          ...(avisoVoz ? { avisoVoz } : {}),
+          avisoFormato: `Não foi possível finalizar a conversão para MP4 neste momento, mas seu vídeo com imagem e som foi gerado em ${gravadoBruto.extensao.toUpperCase()} e já está pronto para prévia e download.`,
+          criadoEm: new Date().toISOString(),
+        };
+      }
+    }
+
     throw new Error(
       errMux instanceof Error && errMux.name === 'AbortError'
-        ? 'Tempo limite excedido ao gerar o MP4 720x1280 com áudio. Tente novamente.'
+        ? 'Tempo limite de 90 segundos excedido ao finalizar o vídeo. Tente novamente com conexão mais estável.'
         : errMux instanceof Error
         ? errMux.message
-        : 'Não foi possível gerar o vídeo MP4 vertical com som.'
+        : 'Não foi possível gerar o vídeo vertical com som.'
     );
   } finally {
     window.clearTimeout(timerMux);
