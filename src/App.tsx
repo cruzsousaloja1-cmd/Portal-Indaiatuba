@@ -343,6 +343,7 @@ export default function App() {
   const [tokenAdm, setTokenAdm] = useState<string>('');
   const [mensagemSucessoConta, setMensagemSucessoConta] = useState<string>('');
   const [avisoFeed, setAvisoFeed] = useState<string>('');
+  const [avisoEmpresas, setAvisoEmpresas] = useState<string>('');
   const [publicacaoEditando, setPublicacaoEditando] = useState<
     PortalData['publicacoes'][number] | null
   >(null);
@@ -2447,6 +2448,8 @@ export default function App() {
         {secaoAtiva === 'comercios' && (
           <SecaoComercios
             comercios={dados.comercios}
+            avisoSucesso={avisoEmpresas}
+            onFecharAvisoSucesso={() => setAvisoEmpresas('')}
             onVoltar={() => abrirSecao('inicio')}
             onVerAnuncio={(comercio) => setComercioModal(comercio)}
             onIrCadastro={() => abrirSecao('cadastro')}
@@ -2664,10 +2667,14 @@ export default function App() {
               };
               persistirDadosLocal(atualizado);
               setChavePublicacoes((n) => n + 1);
+              setAvisoEmpresas(
+                `Anúncio de ${payload.publicacao.autorNome} publicado no Portal com sucesso!`
+              );
             }}
             onIrEmpresas={() => {
               setCategoriaFaixaAtiva('empresas');
               abrirSecao('comercios');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
             onIrCriarAnuncio={(rascunho) => {
               setRascunhoAnuncioIA(rascunho || null);

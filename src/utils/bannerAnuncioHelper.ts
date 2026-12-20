@@ -217,7 +217,7 @@ function desenharBannerEmpresas(params: ParamsBannerAnuncioPortal): string {
 
 function desenharBannerStatusWhatsapp(params: ParamsBannerAnuncioPortal): string {
   const largura = 1080;
-  const altura = 1920;
+  const altura = 1080;
   const canvas = document.createElement('canvas');
   canvas.width = largura;
   canvas.height = altura;
@@ -226,16 +226,16 @@ function desenharBannerStatusWhatsapp(params: ParamsBannerAnuncioPortal): string
 
   const ehRubi = params.plano === 'rubi';
 
-  // Fundo colorido vertical 9:16
+  // Fundo colorido quadrado (1080x1080) para Status do WhatsApp e redes
   const grad = ctx.createLinearGradient(0, 0, largura, altura);
   if (ehRubi) {
     grad.addColorStop(0, '#4C0519');
-    grad.addColorStop(0.45, '#9F1239');
-    grad.addColorStop(1, '#7F1D1D');
+    grad.addColorStop(0.5, '#9F1239');
+    grad.addColorStop(1, '#BE123C');
   } else {
-    grad.addColorStop(0, '#0F2D5C');
-    grad.addColorStop(0.48, '#065F46');
-    grad.addColorStop(1, '#064E3B');
+    grad.addColorStop(0, '#0B234A');
+    grad.addColorStop(0.5, '#065F46');
+    grad.addColorStop(1, '#047857');
   }
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, largura, altura);
@@ -243,109 +243,111 @@ function desenharBannerStatusWhatsapp(params: ParamsBannerAnuncioPortal): string
   // Círculos decorativos
   ctx.fillStyle = ehRubi ? 'rgba(253, 224, 71, 0.14)' : 'rgba(250, 204, 21, 0.16)';
   ctx.beginPath();
-  ctx.arc(largura - 80, 220, 280, 0, Math.PI * 2);
+  ctx.arc(largura - 70, 140, 210, 0, Math.PI * 2);
   ctx.fill();
   ctx.beginPath();
-  ctx.arc(100, altura - 220, 250, 0, Math.PI * 2);
+  ctx.arc(80, altura - 110, 180, 0, Math.PI * 2);
   ctx.fill();
 
   // Moldura
-  ctx.strokeStyle = 'rgba(250, 204, 21, 0.65)';
-  ctx.lineWidth = 8;
-  desenharRetanguloArredondado(ctx, 32, 32, largura - 64, altura - 64, 48);
+  ctx.strokeStyle = 'rgba(250, 204, 21, 0.72)';
+  ctx.lineWidth = 7;
+  desenharRetanguloArredondado(ctx, 24, 24, largura - 48, altura - 48, 40);
   ctx.stroke();
 
-  // Selo Plano no topo centralizado
-  ctx.textAlign = 'center';
+  // Selo Plano no topo esquerdo + Categoria no topo direito
   ctx.textBaseline = 'middle';
   const seloTexto = ehRubi ? 'PLANO RUBI · DESTAQUE' : 'PLANO OURO · DESTAQUE';
+  ctx.font = '900 22px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  const largSelo = Math.min(440, ctx.measureText(seloTexto).width + 52);
   ctx.fillStyle = '#FACC15';
-  desenharRetanguloArredondado(ctx, largura / 2 - 250, 108, 500, 72, 36);
+  desenharRetanguloArredondado(ctx, 56, 56, largSelo, 52, 26);
   ctx.fill();
   ctx.fillStyle = '#0F172A';
-  ctx.font = '900 30px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-  ctx.fillText(seloTexto, largura / 2, 145);
+  ctx.textAlign = 'left';
+  ctx.fillText(seloTexto, 82, 83);
 
-  // Categoria
-  ctx.fillStyle = '#FEF08A';
-  ctx.font = '800 30px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-  ctx.fillText(`${(params.categoria || 'Comércios').toUpperCase()} · INDAIATUBA`, largura / 2, 238);
-
-  // Nome do comércio em grande destaque
+  const catTexto = (params.categoria || 'Comércios').toUpperCase();
+  ctx.font = '800 20px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  const largCat = Math.min(340, ctx.measureText(catTexto).width + 44);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.18)';
+  desenharRetanguloArredondado(ctx, largura - 56 - largCat, 56, largCat, 52, 26);
+  ctx.fill();
   ctx.fillStyle = '#FFFFFF';
-  ctx.font = '900 72px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-  ctx.textBaseline = 'top';
-  const linhasNome = quebrarLinhas(ctx, params.comercioNome || 'Seu Comércio', largura - 140, 2);
-  linhasNome.forEach((linha, idx) => {
-    ctx.fillText(linha, largura / 2, 286 + idx * 84);
-  });
+  ctx.fillText(catTexto, largura - 56 - largCat + 22, 83);
 
-  // Cartão central com a promoção
-  const topoCard = 480;
+  // Nome do comércio grande centralizado
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = '900 62px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  const linhasNome = quebrarLinhas(ctx, params.comercioNome || 'Seu Comércio', largura - 130, 1);
+  ctx.fillText(linhasNome[0] || params.comercioNome, largura / 2, 134);
+
+  // Cartão central claro com título da oferta, preço/promoção e texto
+  const topoCard = 230;
   ctx.fillStyle = 'rgba(255, 255, 255, 0.97)';
-  desenharRetanguloArredondado(ctx, 76, topoCard, largura - 152, 920, 44);
+  desenharRetanguloArredondado(ctx, 56, topoCard, largura - 112, 590, 34);
   ctx.fill();
 
   // Preço / Promoção em destaque
   const promoTexto = (params.precoPromocao || 'Oferta Especial').trim();
+  ctx.font = '900 32px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  const largPromo = Math.min(largura - 180, Math.max(320, ctx.measureText(promoTexto).width + 64));
   ctx.fillStyle = ehRubi ? '#BE123C' : '#B45309';
-  desenharRetanguloArredondado(ctx, 136, topoCard + 58, largura - 272, 94, 28);
+  desenharRetanguloArredondado(ctx, largura / 2 - largPromo / 2, topoCard + 36, largPromo, 66, 20);
   ctx.fill();
   ctx.fillStyle = '#FFFFFF';
   ctx.textBaseline = 'middle';
-  ctx.font = '900 42px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-  ctx.fillText(promoTexto, largura / 2, topoCard + 106);
+  ctx.fillText(promoTexto, largura / 2, topoCard + 70);
 
   // Título da Oferta
   ctx.fillStyle = '#0F172A';
   ctx.textBaseline = 'top';
-  ctx.font = '900 54px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-  const linhasTitulo = quebrarLinhas(ctx, params.titulo || 'Oferta Especial!', largura - 210, 3);
+  ctx.font = '900 42px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  const linhasTitulo = quebrarLinhas(ctx, params.titulo || 'Oferta Especial!', largura - 180, 2);
   linhasTitulo.forEach((linha, idx) => {
-    ctx.fillText(linha, largura / 2, topoCard + 196 + idx * 68);
+    ctx.fillText(linha, largura / 2, topoCard + 130 + idx * 52);
   });
 
   // Texto de divulgação
-  const yTexto = topoCard + 196 + Math.max(1, linhasTitulo.length) * 68 + 38;
+  const yTexto = topoCard + 130 + Math.max(1, linhasTitulo.length) * 52 + 24;
   ctx.fillStyle = '#334155';
-  ctx.font = '600 38px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-  const linhasTexto = quebrarLinhas(ctx, params.texto || '', largura - 210, 6);
+  ctx.font = '600 29px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  const linhasTexto = quebrarLinhas(ctx, params.texto || '', largura - 180, 5);
   linhasTexto.forEach((linha, idx) => {
-    ctx.fillText(linha, largura / 2, yTexto + idx * 54);
+    ctx.fillText(linha, largura / 2, yTexto + idx * 42);
   });
 
-  // Chamada para WhatsApp
+  // Chamada WhatsApp dentro do rodapé do card
   ctx.fillStyle = '#065F46';
-  ctx.font = '800 32px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  ctx.font = '800 24px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
   const linhasChamada = quebrarLinhas(
     ctx,
     params.chamadaWhatsapp || 'Chame agora no WhatsApp e aproveite!',
-    largura - 210,
-    2
+    largura - 180,
+    1
   );
-  linhasChamada.forEach((linha, idx) => {
-    ctx.fillText(linha, largura / 2, topoCard + 790 + idx * 42);
-  });
+  if (linhasChamada[0]) {
+    ctx.fillText(linhasChamada[0], largura / 2, topoCard + 532);
+  }
 
-  // Botão verde WhatsApp bem chamativo
+  // Botão verde WhatsApp abaixo do card
   const whatsFormatado = formatarWhatsappExibicao(params.whatsapp);
   ctx.fillStyle = '#16A34A';
-  desenharRetanguloArredondado(ctx, 110, 1466, largura - 220, 142, 36);
+  desenharRetanguloArredondado(ctx, 130, 854, largura - 260, 110, 28);
   ctx.fill();
   ctx.fillStyle = '#FFFFFF';
   ctx.textBaseline = 'middle';
-  ctx.font = '900 42px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-  ctx.fillText('CHAMAR NO WHATSAPP', largura / 2, 1514);
-  ctx.font = '800 36px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-  ctx.fillText(whatsFormatado, largura / 2, 1566);
+  ctx.font = '900 32px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  ctx.fillText('CHAMAR NO WHATSAPP', largura / 2, 892);
+  ctx.font = '800 28px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  ctx.fillText(whatsFormatado, largura / 2, 934);
 
   // Rodapé Portal
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
-  ctx.font = '800 30px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-  ctx.fillText('Portal Comercial de Indaiatuba', largura / 2, 1714);
   ctx.fillStyle = '#FEF08A';
-  ctx.font = '700 24px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-  ctx.fillText('Compre local · Fortaleça Indaiatuba', largura / 2, 1762);
+  ctx.font = '800 23px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  ctx.fillText('Portal Comercial de Indaiatuba', largura / 2, 1006);
 
   ctx.textAlign = 'left';
   return canvas.toDataURL('image/jpeg', 0.9);

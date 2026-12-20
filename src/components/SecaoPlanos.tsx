@@ -135,7 +135,7 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
   const [iaGerando, setIaGerando] = useState(false);
   const [iaErro, setIaErro] = useState('');
   const [iaResultado, setIaResultado] = useState<AnuncioPlanoGerado | null>(null);
-  const [iaFormatoPreview, setIaFormatoPreview] = useState<'empresas' | 'status'>('empresas');
+  const [iaFormatoPreview, setIaFormatoPreview] = useState<'empresas' | 'status'>('status');
   const [iaSalvoNoSupabase, setIaSalvoNoSupabase] = useState(false);
   const [iaAvisoSalvamento, setIaAvisoSalvamento] = useState('');
   const [iaPublicando, setIaPublicando] = useState(false);
@@ -175,7 +175,7 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
     setIaAvisoSalvamento('');
     setIaSalvoNoSupabase(false);
     setIaResultado(null);
-    setIaFormatoPreview('empresas');
+    setIaFormatoPreview('status');
   };
 
   const executarGeracaoAnuncio = async (forcarModeloPortal = false) => {
@@ -393,24 +393,21 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
 
   const publicarAnuncioGeradoNoPortal = async () => {
     if (!iaResultado) return;
-    if (!tokenUsuario || !contaAtiva?.id) {
-      setIaErroPublicar(
-        'Entre na sua conta antes de publicar na vitrine ou use o formulário completo.'
-      );
-      return;
-    }
 
     setIaPublicando(true);
     setIaErroPublicar('');
     try {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+      };
+      if (tokenUsuario) {
+        headers.Authorization = `Bearer ${tokenUsuario}`;
+      }
       const resp = await fetch('/api/planos/publicar-anuncio', {
         method: 'POST',
         credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${tokenUsuario}`,
-          'X-Requested-With': 'XMLHttpRequest',
-        },
+        headers,
         body: JSON.stringify(iaResultado),
       });
       const payload = (await resp.json().catch(() => ({}))) as {
@@ -422,7 +419,9 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
       };
 
       if (!resp.ok || !payload.publicacao) {
-        throw new Error(payload.erro || 'Não foi possível publicar o anúncio no Portal.');
+        throw new Error(
+          payload.erro || 'Não foi possível salvar e publicar o anúncio no Supabase.'
+        );
       }
 
       setIaPublicadoSucesso(true);
@@ -434,9 +433,15 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
         tempoRealIA: payload.tempoRealIA,
       });
       onPedidoCriado?.();
+      if (onIrEmpresas) {
+        setModalIAPlano(null);
+        onIrEmpresas();
+      }
     } catch (err) {
       setIaErroPublicar(
-        err instanceof Error ? err.message : 'Erro ao publicar anúncio no Portal.'
+        err instanceof Error
+          ? err.message
+          : 'Erro ao salvar anúncio no Supabase. Tente novamente.'
       );
     } finally {
       setIaPublicando(false);
@@ -871,6 +876,17 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                     <div className="grid grid-cols-2 gap-2">
                       <button
                         type="button"
+                        onClick={() => setIaFormatoPreview('status')}
+                        className={`min-h-[42px] px-3 rounded-xl text-xs sm:text-sm font-extrabold cursor-pointer transition-colors ${
+                          iaFormatoPreview === 'status'
+                            ? 'bg-emerald-700 text-white'
+                            : 'bg-white text-slate-800 border border-slate-300 hover:bg-slate-50'
+                        }`}
+                      >
+                        Quadrado · Status WhatsApp
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => setIaFormatoPreview('empresas')}
                         className={`min-h-[42px] px-3 rounded-xl text-xs sm:text-sm font-extrabold cursor-pointer transition-colors ${
                           iaFormatoPreview === 'empresas'
@@ -879,17 +895,6 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                         }`}
                       >
                         Carrossel Empresas (16:10)
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setIaFormatoPreview('status')}
-                        className={`min-h-[42px] px-3 rounded-xl text-xs sm:text-sm font-extrabold cursor-pointer transition-colors ${
-                          iaFormatoPreview === 'status'
-                            ? 'bg-emerald-700 text-white'
-                            : 'bg-white text-slate-800 border border-slate-300 hover:bg-slate-50'
-                        }`}
-                      >
-                        Status do WhatsApp (9:16)
                       </button>
                     </div>
 
@@ -902,7 +907,7 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                         }
                         alt={
                           iaFormatoPreview === 'status'
-                            ? 'Banner para Status do WhatsApp'
+                            ? 'Banner quadrado para Status do WhatsApp'
                             : 'Banner para Carrossel Empresas'
                         }
                         className={
@@ -931,23 +936,9 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                   </div>
 
                   {iaErroPublicar && (
-                    <div className="rounded-xl bg-red-50 border border-red-300 p-3 space-y-2">
-                      <p className="text-sm font-bold text-red-800">{iaErroPublicar}</p>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const rascunho = {
-                            titulo: iaResultado.titulo,
-                            texto: `${iaResultado.texto}\n\n${iaResultado.chamadaWhatsapp}`,
-                            precoPromocao: iaResultado.precoPromocao,
-                          };
-                          setModalIAPlano(null);
-                          onIrCriarAnuncio(rascunho);
-                        }}
-                        className="text-xs font-extrabold text-emerald-900 underline cursor-pointer"
-                      >
-                        Abrir formulário de anúncio / login
-                      </button>
+                    <div className="rounded-xl bg-red-50 border-2 border-red-300 p-3 flex items-start gap-2 text-red-900">
+                      <AlertCircle className="w-5 h-5 text-red-700 shrink-0 mt-0.5" />
+                      <p className="text-sm font-bold">{iaErroPublicar}</p>
                     </div>
                   )}
 
@@ -976,7 +967,7 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                     </div>
                   )}
 
-                  {/* Botões de ação exigidos: Baixar banner, Compartilhar no WhatsApp e Publicar no Portal */}
+                  {/* Botões de ação exigidos: Baixar banner, Compartilhar no WhatsApp e Usar e Publicar no Portal */}
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                     <button
                       type="button"
@@ -1009,10 +1000,10 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                       )}
                       <span>
                         {iaPublicando
-                          ? 'Publicando...'
+                          ? 'Salvando e publicando...'
                           : iaPublicadoSucesso
                           ? 'Publicado no Portal'
-                          : 'Publicar no Portal'}
+                          : 'Usar e Publicar no Portal'}
                       </span>
                     </button>
                   </div>

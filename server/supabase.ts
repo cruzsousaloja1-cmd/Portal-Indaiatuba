@@ -668,7 +668,7 @@ export async function salvarPublicacaoSupabaseResultado(
     const { error } = await supabaseAdmin.from('publicacoes').upsert(
       {
         id: pub.id,
-        usuario_id: usuarioId || pub.usuarioId || pub.comercioId || null,
+        usuario_id: usuarioId || pub.usuarioId || null,
         tipo: pub.tipo,
         comercio_id: pub.comercioId || null,
         autor_nome: pub.autorNome,

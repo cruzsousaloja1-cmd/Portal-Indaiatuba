@@ -171,6 +171,8 @@ export const SecaoVideos: React.FC<
 export const SecaoComercios: React.FC<{
   comercios: Comercio[];
   categoriaInicial?: string;
+  avisoSucesso?: string;
+  onFecharAvisoSucesso?: () => void;
   onVoltar: () => void;
   onVerAnuncio: (comercio: Comercio) => void;
   onIrCadastro: () => void;
@@ -178,6 +180,8 @@ export const SecaoComercios: React.FC<{
 }> = ({
   comercios,
   categoriaInicial = 'Todas',
+  avisoSucesso,
+  onFecharAvisoSucesso,
   onVoltar,
   onVerAnuncio,
   onIrCadastro,
@@ -208,7 +212,11 @@ export const SecaoComercios: React.FC<{
     <div className="space-y-4 pb-24">
       <BarraVoltar
         titulo="Comércios de Indaiatuba"
-        subtitulo={`${comercios.length} estabelecimentos cadastrados`}
+        subtitulo={`${comercios.length} ${
+          comercios.length === 1
+            ? 'estabelecimento cadastrado'
+            : 'estabelecimentos cadastrados'
+        }`}
         onVoltar={onVoltar}
         acaoDireita={
           <button
@@ -223,6 +231,23 @@ export const SecaoComercios: React.FC<{
       />
 
       <div className="max-w-5xl mx-auto px-4 space-y-4">
+        {avisoSucesso && (
+          <div className="p-4 rounded-2xl bg-emerald-50 border-2 border-emerald-600 text-emerald-950 text-sm sm:text-base font-black flex items-center justify-between gap-3 shadow-xs">
+            <div className="flex items-center gap-2">
+              <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0" />
+              <span>{avisoSucesso}</span>
+            </div>
+            {onFecharAvisoSucesso && (
+              <button
+                type="button"
+                onClick={onFecharAvisoSucesso}
+                className="px-3 py-1 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-900 text-xs font-extrabold cursor-pointer shrink-0"
+              >
+                Fechar
+              </button>
+            )}
+          </div>
+        )}
         <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3">
           <div className="relative">
             <Search className="w-5 h-5 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -350,7 +375,7 @@ export const SecaoComercios: React.FC<{
                       className="flex-1 min-h-[46px] px-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm sm:text-base font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
                     >
                       <Phone className="w-4 h-4" />
-                      <span>WhatsApp</span>
+                      <span>Chamar no WhatsApp</span>
                     </a>
                     <button
                       type="button"
