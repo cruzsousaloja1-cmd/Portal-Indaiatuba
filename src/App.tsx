@@ -21,6 +21,7 @@ import { DinhoChat } from './components/DinhoChat';
 import { PublicacaoCard } from './components/PublicacaoCard';
 import { SecaoAdm } from './components/SecaoAdm';
 import { SecaoCadastroEscolha } from './components/SecaoCadastroEscolha';
+import { SecaoCatalogoComercio } from './components/SecaoCatalogoComercio';
 import { SecaoEditarCadastro } from './components/SecaoEditarCadastro';
 import { SecaoMeuSaldo } from './components/SecaoMeuSaldo';
 import { SecaoMonetizar, type TopGanhadorItem } from './components/SecaoMonetizar';
@@ -227,6 +228,22 @@ function lerRepDaUrlOuStorage(): { codigo: string; veioDaUrl: boolean } {
   }
 }
 
+function lerCatalogoDaUrl(): string {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const cat = (params.get('catalogo') || '').trim();
+    if (cat) return cat;
+    if (window.location.hash.includes('catalogo=')) {
+      const hashQuery =
+        window.location.hash.split('?')[1] || window.location.hash.replace(/^#/, '');
+      return (new URLSearchParams(hashQuery).get('catalogo') || '').trim();
+    }
+  } catch {
+    // ignora
+  }
+  return '';
+}
+
 export default function App() {
   const refInicial = useRef<{ codigo: string; veioDaUrl: boolean } | null>(null);
   if (refInicial.current === null) {
@@ -235,6 +252,10 @@ export default function App() {
   const repInicial = useRef<{ codigo: string; veioDaUrl: boolean } | null>(null);
   if (repInicial.current === null) {
     repInicial.current = lerRepDaUrlOuStorage();
+  }
+  const catalogoInicialUrl = useRef<string | null>(null);
+  if (catalogoInicialUrl.current === null) {
+    catalogoInicialUrl.current = lerCatalogoDaUrl();
   }
 
   const [dados, setDados] = useState<PortalData>(() => {
@@ -271,13 +292,25 @@ export default function App() {
   });
 
   const [secaoAtiva, setSecaoAtiva] = useState<SecaoAtiva>(() =>
-    repInicial.current?.veioDaUrl
+    catalogoInicialUrl.current
+      ? 'catalogo_comercio'
+      : repInicial.current?.veioDaUrl
       ? 'cadastro'
       : refInicial.current?.veioDaUrl
       ? 'monetizar'
       : 'inicio'
   );
   const [comercioModal, setComercioModal] = useState<Comercio | null>(null);
+  const [catalogoAlvo, setCatalogoAlvo] = useState<{
+    comercio: Comercio | null;
+    catalogo: CatalogoItem[];
+    carregando: boolean;
+    erro: string;
+  } | null>(null);
+  const [abaInicialRubiModal, setAbaInicialRubiModal] = useState<{
+    aba: 'anuncio' | 'video' | 'catalogo';
+    nonce: number;
+  } | null>(null);
   const [reacoes, setReacoes] = useState<ReacoesUsuario>(carregarReacoesLocais);
   const [menuTresPontosAberto, setMenuTresPontosAberto] = useState(false);
   const [buscaPortal, setBuscaPortal] = useState('');
@@ -536,6 +569,98 @@ export default function App() {
   useEffect(() => {
     void carregarMeuPlano();
   }, [carregarMeuPlano, contaAtiva?.id]);
+
+  const abrirPaginaCatalogo = useCallback(
+    async (comercioOuId: Comercio | string, catalogoOpcional?: CatalogoItem[]) => {
+      const alvoId =
+        typeof comercioOuId === 'string'
+          ? comercioOuId.trim()
+          : comercioOuId.id || comercioOuId.nome;
+      if (!alvoId) return;
+
+      const encontradoLocal =
+        typeof comercioOuId === 'string'
+          ? dados.comercios.find(
+              (c) =>
+                c.id === alvoId ||
+                c.nome.toLowerCase() === alvoId.toLowerCase()
+            ) || null
+          : comercioOuId;
+
+      const itensIniciais =
+        Array.isArray(catalogoOpcional) && catalogoOpcional.length > 0
+          ? catalogoOpcional.slice(0, 20)
+          : Array.isArray(encontradoLocal?.catalogo)
+          ? encontradoLocal!.catalogo!.slice(0, 20)
+          : [];
+
+      setComercioModal(null);
+      setCatalogoAlvo({
+        comercio: encontradoLocal,
+        catalogo: itensIniciais,
+        carregando: itensIniciais.length === 0,
+        erro: '',
+      });
+      setSecaoAtiva('catalogo_comercio');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+
+      try {
+        const urlAtual = new URL(window.location.href);
+        urlAtual.searchParams.set('catalogo', alvoId);
+        window.history.replaceState({}, '', urlAtual.toString());
+      } catch {
+        // ignora
+      }
+
+      try {
+        const resp = await fetch(`/api/catalogo/${encodeURIComponent(alvoId)}`);
+        const payload = (await resp.json().catch(() => ({}))) as {
+          comercio?: Comercio | null;
+          catalogo?: CatalogoItem[];
+          erro?: string;
+        };
+        if (!resp.ok) {
+          setCatalogoAlvo((prev) => ({
+            comercio: prev?.comercio || encontradoLocal,
+            catalogo: prev?.catalogo || itensIniciais,
+            carregando: false,
+            erro:
+              itensIniciais.length > 0
+                ? ''
+                : payload.erro || 'Catálogo não encontrado para este comércio.',
+          }));
+          return;
+        }
+        setCatalogoAlvo({
+          comercio: payload.comercio || encontradoLocal,
+          catalogo:
+            Array.isArray(payload.catalogo) && payload.catalogo.length > 0
+              ? payload.catalogo
+              : itensIniciais,
+          carregando: false,
+          erro: '',
+        });
+      } catch {
+        setCatalogoAlvo((prev) => ({
+          comercio: prev?.comercio || encontradoLocal,
+          catalogo: prev?.catalogo || itensIniciais,
+          carregando: false,
+          erro:
+            itensIniciais.length > 0
+              ? ''
+              : 'Erro de conexão ao carregar o catálogo.',
+        }));
+      }
+    },
+    [dados.comercios]
+  );
+
+  useEffect(() => {
+    if (catalogoInicialUrl.current) {
+      void abrirPaginaCatalogo(catalogoInicialUrl.current);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     let ativo = true;
@@ -1404,6 +1529,17 @@ export default function App() {
     setMenuTresPontosAberto(false);
     setMensagemSucessoConta('');
     setPublicacaoEditando(null);
+    if (secao !== 'catalogo_comercio') {
+      try {
+        const urlAtual = new URL(window.location.href);
+        if (urlAtual.searchParams.has('catalogo')) {
+          urlAtual.searchParams.delete('catalogo');
+          window.history.replaceState({}, '', urlAtual.toString());
+        }
+      } catch {
+        // ignora
+      }
+    }
     if (secao === 'anuncio' && !usuarioLogado) {
       setSecaoAtiva('cadastro_escolha');
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -2457,6 +2593,16 @@ export default function App() {
           />
         )}
 
+        {secaoAtiva === 'catalogo_comercio' && (
+          <SecaoCatalogoComercio
+            comercio={catalogoAlvo?.comercio || null}
+            catalogo={catalogoAlvo?.catalogo || []}
+            carregando={Boolean(catalogoAlvo?.carregando)}
+            erro={catalogoAlvo?.erro || ''}
+            onVoltar={() => abrirSecao('comercios')}
+          />
+        )}
+
         {secaoAtiva === 'servicos' && (
           <SecaoServicos
             servicos={servicosAprovados}
@@ -2623,6 +2769,14 @@ export default function App() {
             chavePublicacoes={chavePublicacoes}
             onEditarPublicacao={iniciarEdicaoPublicacao}
             onExcluirPublicacao={excluirPublicacao}
+            meuPlano={meuPlano}
+            onAbrirCatalogo={(idOuNome, itens) => {
+              void abrirPaginaCatalogo(idOuNome, itens);
+            }}
+            onAbrirRubiAba={(aba) => {
+              setAbaInicialRubiModal({ aba, nonce: Date.now() });
+              abrirSecao('planos');
+            }}
           />
         )}
 
@@ -2648,6 +2802,7 @@ export default function App() {
             contaAtiva={contaAtiva}
             meuPlano={meuPlano}
             representanteCodigo={codigoRepUrl}
+            abaInicialRubi={abaInicialRubiModal}
             onVoltar={() => abrirSecao('inicio')}
             onPedidoCriado={() => {
               void carregarMeuPlano();
@@ -2670,6 +2825,38 @@ export default function App() {
               setAvisoEmpresas(
                 `Anúncio de ${payload.publicacao.autorNome} publicado no Portal com sucesso!`
               );
+            }}
+            onVideoRubiSalvo={(payload) => {
+              setMeuPlano((prev) =>
+                prev
+                  ? { ...prev, videoGerado: payload.videoGerado }
+                  : {
+                      planoAtivo: 'rubi',
+                      pedidoAtual: null,
+                      catalogo: [],
+                      videoGerado: payload.videoGerado,
+                    }
+              );
+              if (Array.isArray(payload.comercios)) {
+                persistirDadosLocal({ ...dados, comercios: payload.comercios });
+              }
+            }}
+            onCatalogoPublicado={(payload) => {
+              setMeuPlano((prev) =>
+                prev
+                  ? { ...prev, catalogo: payload.catalogo }
+                  : {
+                      planoAtivo: 'rubi',
+                      pedidoAtual: null,
+                      catalogo: payload.catalogo,
+                    }
+              );
+              if (Array.isArray(payload.comercios)) {
+                persistirDadosLocal({ ...dados, comercios: payload.comercios });
+              }
+            }}
+            onAbrirCatalogo={(idOuNome, itens) => {
+              void abrirPaginaCatalogo(idOuNome, itens);
             }}
             onIrEmpresas={() => {
               setCategoriaFaixaAtiva('empresas');
@@ -2715,6 +2902,13 @@ export default function App() {
             meuPlano={meuPlano}
             onIrCriarAnuncio={() => abrirSecao('anuncio')}
             onAbrirPlanos={() => abrirSecao('planos')}
+            onAbrirCatalogo={(idOuNome, itens) => {
+              void abrirPaginaCatalogo(idOuNome, itens);
+            }}
+            onAbrirRubiAba={(aba) => {
+              setAbaInicialRubiModal({ aba, nonce: Date.now() });
+              abrirSecao('planos');
+            }}
           />
         )}
 
@@ -2880,7 +3074,13 @@ export default function App() {
       />
 
       {/* Modal Ver Anúncio */}
-      <ModalAnuncio comercio={comercioModal} onFechar={() => setComercioModal(null)} />
+      <ModalAnuncio
+        comercio={comercioModal}
+        onFechar={() => setComercioModal(null)}
+        onVerCatalogo={(comercio) => {
+          void abrirPaginaCatalogo(comercio, comercio.catalogo);
+        }}
+      />
     </div>
   );
 }

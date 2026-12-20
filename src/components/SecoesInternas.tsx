@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
+  BookOpen,
   Briefcase,
   Camera,
   CheckCircle2,
@@ -38,6 +39,7 @@ import {
 import { lerImagemComprimida, lerVideoComoDataUrl } from '../utils/midiaHelper';
 import { AvatarUsuario } from './AvatarUsuario';
 import { MinhasPublicacoes } from './MinhasPublicacoes';
+import { PainelArquivosRubi } from './PainelArquivosRubi';
 import { PlanoCriativoStudio } from './PlanoCriativoStudio';
 import { PublicacaoCard } from './PublicacaoCard';
 import { TextoComLinks } from './TextoComLinks';
@@ -336,6 +338,12 @@ export const SecaoComercios: React.FC<{
                       <span>
                         {comercio.planoDestaque === 'rubi' ? 'Plano Rubi' : 'Plano Ouro'}
                       </span>
+                    </span>
+                  )}
+                  {Array.isArray(comercio.catalogo) && comercio.catalogo.length > 0 && (
+                    <span className="absolute top-3 right-3 px-2.5 py-1 rounded-lg bg-slate-950/80 text-white text-xs font-extrabold inline-flex items-center gap-1 shadow-md">
+                      <BookOpen className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                      <span>Catálogo ({comercio.catalogo.length})</span>
                     </span>
                   )}
                 </div>
@@ -917,6 +925,8 @@ export const TelaCadastro: React.FC<{
   meuPlano?: MeuPlanoStatus | null;
   onIrCriarAnuncio?: () => void;
   onAbrirPlanos?: () => void;
+  onAbrirCatalogo?: (comercioIdOuNome: string, catalogo?: CatalogoItem[]) => void;
+  onAbrirRubiAba?: (aba: 'video' | 'catalogo') => void;
 }> = ({
   onVoltar,
   onSalvarComercio,
@@ -940,6 +950,8 @@ export const TelaCadastro: React.FC<{
   meuPlano,
   onIrCriarAnuncio,
   onAbrirPlanos,
+  onAbrirCatalogo,
+  onAbrirRubiAba,
 }) => {
   const [modo, setModo] = useState<'cadastro' | 'login'>('cadastro');
   const [nome, setNome] = useState('');
@@ -1254,6 +1266,37 @@ export const TelaCadastro: React.FC<{
             )}
           </div>
         )}
+
+        {comercioLogado &&
+          (meuPlano?.videoGerado || (meuPlano?.catalogo?.length || 0) > 0) && (
+            <PainelArquivosRubi
+              comercioNome={
+                meuPlano?.pedidoAtual?.nomeComercio || comercioLogado.nome
+              }
+              comercioId={
+                meuPlano?.pedidoAtual?.comercioId ||
+                meuPlano?.pedidoAtual?.id ||
+                comercioLogado.id
+              }
+              whatsapp={
+                meuPlano?.pedidoAtual?.whatsapp || comercioLogado.whatsapp
+              }
+              videoGerado={meuPlano?.videoGerado}
+              catalogo={meuPlano?.catalogo || []}
+              onAbrirCatalogo={
+                onAbrirCatalogo
+                  ? () =>
+                      onAbrirCatalogo(
+                        meuPlano?.pedidoAtual?.comercioId ||
+                          meuPlano?.pedidoAtual?.id ||
+                          comercioLogado.id,
+                        meuPlano?.catalogo || []
+                      )
+                  : undefined
+              }
+              onIrCriarRubi={onAbrirRubiAba}
+            />
+          )}
 
         {comercioLogado && tokenUsuario && onEditarPublicacao && onExcluirPublicacao && (
           <MinhasPublicacoes
@@ -2116,15 +2159,17 @@ export const TelaAnuncio: React.FC<{
 export const ModalAnuncio: React.FC<{
   comercio: Comercio | null;
   onFechar: () => void;
-}> = ({ comercio, onFechar }) => {
+  onVerCatalogo?: (comercio: Comercio) => void;
+}> = ({ comercio, onFechar, onVerCatalogo }) => {
   if (!comercio) return null;
+  const temCatalogo = Array.isArray(comercio.catalogo) && comercio.catalogo.length > 0;
   return (
     <div
       className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
       onClick={onFechar}
     >
       <div
-        className="w-full max-w-lg bg-white rounded-3xl overflow-hidden shadow-2xl border border-slate-200"
+        className="w-full max-w-lg bg-white rounded-3xl overflow-hidden shadow-2xl border border-slate-200 max-h-[92vh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="relative h-56 bg-slate-100">
@@ -2204,7 +2249,18 @@ export const ModalAnuncio: React.FC<{
             <span>{comercio.endereco}</span>
           </p>
 
-          <div className="pt-2 flex items-center gap-2">
+          {temCatalogo && onVerCatalogo && (
+            <button
+              type="button"
+              onClick={() => onVerCatalogo(comercio)}
+              className="w-full min-h-[48px] px-4 rounded-xl bg-rose-700 hover:bg-rose-800 text-white text-base font-black inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer"
+            >
+              <BookOpen className="w-5 h-5 shrink-0" />
+              <span>Ver Catálogo ({comercio.catalogo!.length})</span>
+            </button>
+          )}
+
+          <div className="pt-1 flex items-center gap-2">
             <button
               type="button"
               onClick={onFechar}

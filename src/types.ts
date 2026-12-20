@@ -103,6 +103,7 @@ export type SecaoAtiva =
   | 'cadastro_escolha'
   | 'meu_saldo'
   | 'editar_cadastro'
+  | 'catalogo_comercio'
   | 'adm';
 
 export type StatusRepresentante = 'pendente' | 'aprovado' | 'rejeitado';
@@ -320,6 +321,8 @@ export interface Comercio {
   anuncioTexto?: string;
   anuncioPreco?: string;
   planoDestaque?: 'ouro' | 'rubi';
+  catalogo?: CatalogoItem[];
+  videoRubi?: VideoRubiGerado | null;
   representanteCodigo?: string;
   statusAprovacao?: 'pendente' | 'aprovado' | 'rejeitado';
   criadoEm: string;
@@ -459,6 +462,22 @@ export interface AnuncioPlanoGerado {
   pedidoPlanoId?: string;
 }
 
+export interface VideoRubiGerado {
+  id: string;
+  comercioNome: string;
+  whatsapp: string;
+  titulo: string;
+  preco: string;
+  texto: string;
+  logoFoto?: string;
+  videoUrl: string;
+  mimeType: string;
+  extensao: 'mp4' | 'webm';
+  duracaoSegundos: number;
+  criadoEm: string;
+  pedidoPlanoId?: string;
+}
+
 export interface PedidoPlano {
   id: string;
   plano: string;
@@ -473,6 +492,7 @@ export interface PedidoPlano {
   status?: StatusPedidoPlano;
   catalogo?: CatalogoItem[];
   anuncioGerado?: AnuncioPlanoGerado | null;
+  videoGerado?: VideoRubiGerado | null;
   criadoEm: string;
   ativadoEm?: string;
   atualizadoEm?: string;
@@ -482,6 +502,7 @@ export interface MeuPlanoStatus {
   pedidoAtual: PedidoPlano | null;
   planoAtivo: 'ouro' | 'rubi' | null;
   catalogo: CatalogoItem[];
+  videoGerado?: VideoRubiGerado | null;
 }
 
 export interface PagamentoMonetizador {
@@ -649,6 +670,16 @@ export function montarLinkRepresentantePublico(codigoRepresentante?: string): st
   const codigoLimpo = (codigoRepresentante || '').trim().toUpperCase();
   if (!codigoLimpo) return LINK_PUBLICO_PORTAL;
   return `${LINK_PUBLICO_PORTAL}/?rep=${encodeURIComponent(codigoLimpo)}`;
+}
+
+export function montarLinkCatalogoPublico(comercioIdOuSlug?: string): string {
+  const idLimpo = (comercioIdOuSlug || '').trim();
+  const base =
+    typeof window !== 'undefined' && window.location?.origin
+      ? window.location.origin
+      : LINK_PUBLICO_PORTAL;
+  if (!idLimpo) return base;
+  return `${base}/?catalogo=${encodeURIComponent(idLimpo)}`;
 }
 
 export function montarMensagemIndicacao(codigoIndicacao: string): string {

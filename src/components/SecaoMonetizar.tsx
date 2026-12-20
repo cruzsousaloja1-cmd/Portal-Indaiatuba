@@ -28,11 +28,14 @@ import {
   formatarWhatsappLink,
   montarLinkIndicacaoPublico,
   montarMensagemIndicacao,
+  type CatalogoItem,
+  type MeuPlanoStatus,
   type MonetizadorPerfil,
 } from '../types';
 import { lerImagemComprimida } from '../utils/midiaHelper';
 import { AvatarUsuario } from './AvatarUsuario';
 import { MinhasPublicacoes } from './MinhasPublicacoes';
+import { PainelArquivosRubi } from './PainelArquivosRubi';
 import { BarraVoltar } from './SecoesInternas';
 import type { Publicacao } from '../types';
 
@@ -75,6 +78,9 @@ interface SecaoMonetizarProps {
   chavePublicacoes?: number;
   onEditarPublicacao?: (pub: Publicacao) => void;
   onExcluirPublicacao?: (id: string) => Promise<void>;
+  meuPlano?: MeuPlanoStatus | null;
+  onAbrirCatalogo?: (comercioIdOuNome: string, catalogo?: CatalogoItem[]) => void;
+  onAbrirRubiAba?: (aba: 'video' | 'catalogo') => void;
 }
 
 const BENEFICIOS_MONETIZAR = [
@@ -137,6 +143,9 @@ export const SecaoMonetizar: React.FC<SecaoMonetizarProps> = ({
   chavePublicacoes,
   onEditarPublicacao,
   onExcluirPublicacao,
+  meuPlano,
+  onAbrirCatalogo,
+  onAbrirRubiAba,
 }) => {
   const [modo, setModo] = useState<'cadastro' | 'login'>('cadastro');
   const [nome, setNome] = useState('');
@@ -1062,6 +1071,36 @@ export const SecaoMonetizar: React.FC<SecaoMonetizarProps> = ({
                 ))}
               </div>
             </div>
+
+            {(meuPlano?.videoGerado || (meuPlano?.catalogo?.length || 0) > 0) && (
+              <PainelArquivosRubi
+                comercioNome={
+                  meuPlano?.pedidoAtual?.nomeComercio || monetizador.nome
+                }
+                comercioId={
+                  meuPlano?.pedidoAtual?.comercioId ||
+                  meuPlano?.pedidoAtual?.id ||
+                  monetizador.id
+                }
+                whatsapp={
+                  meuPlano?.pedidoAtual?.whatsapp || monetizador.whatsapp
+                }
+                videoGerado={meuPlano?.videoGerado}
+                catalogo={meuPlano?.catalogo || []}
+                onAbrirCatalogo={
+                  onAbrirCatalogo
+                    ? () =>
+                        onAbrirCatalogo(
+                          meuPlano?.pedidoAtual?.comercioId ||
+                            meuPlano?.pedidoAtual?.id ||
+                            monetizador.id,
+                          meuPlano?.catalogo || []
+                        )
+                    : undefined
+                }
+                onIrCriarRubi={onAbrirRubiAba}
+              />
+            )}
 
             {tokenUsuario && onEditarPublicacao && onExcluirPublicacao && (
               <MinhasPublicacoes

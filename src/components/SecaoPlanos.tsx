@@ -1,6 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertCircle,
+  BookOpen,
+  Camera,
   Check,
   CheckCircle2,
   Clock,
@@ -9,31 +11,45 @@ import {
   Crown,
   Download,
   ExternalLink,
+  Film,
   Gem,
   Loader2,
   Megaphone,
+  Plus,
   QrCode,
   Share2,
   Sparkles,
   Store,
+  Trash2,
   X,
 } from 'lucide-react';
 import {
   CATEGORIAS_COMERCIO,
+  montarLinkCatalogoPublico,
   type AnuncioPlanoGerado,
   type AtualizacaoTempoRealIA,
+  type CatalogoItem,
   type Comercio,
   type ContaUsuarioSaldo,
   type EventoTempoReal,
   type MeuPlanoStatus,
   type PlanoConfigItem,
   type Publicacao,
+  type VideoRubiGerado,
 } from '../types';
 import {
   baixarDataUrlImagem,
   dataUrlParaFile,
   gerarBannersAnuncioPortal,
 } from '../utils/bannerAnuncioHelper';
+import {
+  baixarVideoRubi,
+  gerarImagemCatalogoRubi,
+  gerarVideoVerticalRubi,
+  lerImagemComprimidaRubi,
+  videoDataUrlParaFile,
+} from '../utils/videoRubiHelper';
+import { PainelArquivosRubi } from './PainelArquivosRubi';
 import { BarraVoltar } from './SecoesInternas';
 
 type PlanoId = 'ouro' | 'rubi';
@@ -93,6 +109,17 @@ interface SecaoPlanosProps {
     tempoReal?: EventoTempoReal[];
     tempoRealIA?: AtualizacaoTempoRealIA[];
   }) => void;
+  onVideoRubiSalvo?: (payload: {
+    videoGerado: VideoRubiGerado;
+    comercios?: Comercio[];
+  }) => void;
+  onCatalogoPublicado?: (payload: {
+    catalogo: CatalogoItem[];
+    comercioId?: string;
+    comercios?: Comercio[];
+  }) => void;
+  onAbrirCatalogo?: (comercioIdOuNome: string, catalogo?: CatalogoItem[]) => void;
+  abaInicialRubi?: { aba: AbaModalRubi; nonce: number } | null;
   onIrEmpresas?: () => void;
   onIrCriarAnuncio: (rascunho?: {
     titulo: string;
@@ -100,6 +127,8 @@ interface SecaoPlanosProps {
     precoPromocao: string;
   }) => void;
 }
+
+type AbaModalRubi = 'anuncio' | 'video' | 'catalogo';
 
 export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
   planosConfig,
@@ -110,6 +139,10 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
   onVoltar,
   onPedidoCriado,
   onAnuncioPublicado,
+  onVideoRubiSalvo,
+  onCatalogoPublicado,
+  onAbrirCatalogo,
+  abaInicialRubi,
   onIrEmpresas,
   onIrCriarAnuncio,
 }) => {
@@ -127,6 +160,7 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
   }).filter((p) => ('ativo' in p ? p.ativo !== false : true));
 
   const [modalIAPlano, setModalIAPlano] = useState<PlanoInfo | null>(null);
+  const [abaModalRubi, setAbaModalRubi] = useState<AbaModalRubi>('anuncio');
   const [iaComercio, setIaComercio] = useState('');
   const [iaWhatsapp, setIaWhatsapp] = useState('');
   const [iaCategoria, setIaCategoria] = useState<string>(CATEGORIAS_COMERCIO[0]);
@@ -142,6 +176,56 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
   const [iaErroPublicar, setIaErroPublicar] = useState('');
   const [iaPublicadoSucesso, setIaPublicadoSucesso] = useState(false);
 
+  // Estados exclusivos Plano Rubi: Criar Vídeo (10s vertical animado)
+  const [vidComercio, setVidComercio] = useState('');
+  const [vidLogoFoto, setVidLogoFoto] = useState('');
+  const [vidTitulo, setVidTitulo] = useState('');
+  const [vidPreco, setVidPreco] = useState('');
+  const [vidTexto, setVidTexto] = useState('');
+  const [vidWhatsapp, setVidWhatsapp] = useState('');
+  const [vidGerando, setVidGerando] = useState(false);
+  const [vidProgresso, setVidProgresso] = useState(0);
+  const [vidErro, setVidErro] = useState('');
+  const [vidResultado, setVidResultado] = useState<VideoRubiGerado | null>(
+    () => meuPlano?.videoGerado || null
+  );
+  const [vidSalvoMsg, setVidSalvoMsg] = useState('');
+
+  // Estados exclusivos Plano Rubi: Criar Catálogo (até 20 produtos)
+  const [catComercio, setCatComercio] = useState('');
+  const [catWhatsapp, setCatWhatsapp] = useState('');
+  const [catItens, setCatItens] = useState<CatalogoItem[]>(
+    () => (Array.isArray(meuPlano?.catalogo) ? meuPlano.catalogo.slice(0, 20) : [])
+  );
+  const [catProdNome, setCatProdNome] = useState('');
+  const [catProdPreco, setCatProdPreco] = useState('');
+  const [catProdDesc, setCatProdDesc] = useState('');
+  const [catProdFoto, setCatProdFoto] = useState('');
+  const [catSalvando, setCatSalvando] = useState(false);
+  const [catErro, setCatErro] = useState('');
+  const [catSucessoMsg, setCatSucessoMsg] = useState('');
+  const [catComercioIdSalvo, setCatComercioIdSalvo] = useState('');
+  const [catBaixandoImg, setCatBaixandoImg] = useState(false);
+
+  useEffect(() => {
+    if (Array.isArray(meuPlano?.catalogo) && meuPlano.catalogo.length > 0 && catItens.length === 0) {
+      setCatItens(meuPlano.catalogo.slice(0, 20));
+    }
+    if (meuPlano?.videoGerado && !vidResultado) {
+      setVidResultado(meuPlano.videoGerado);
+    }
+    if (meuPlano?.pedidoAtual?.comercioId || meuPlano?.pedidoAtual?.id) {
+      setCatComercioIdSalvo(
+        (atual) =>
+          atual ||
+          meuPlano.pedidoAtual?.comercioId ||
+          meuPlano.pedidoAtual?.usuarioId ||
+          meuPlano.pedidoAtual?.id ||
+          ''
+      );
+    }
+  }, [meuPlano, catItens.length, vidResultado]);
+
   const [pagamentoAberto, setPagamentoAberto] = useState<{
     plano: PlanoInfo;
     forma: FormaPagamento;
@@ -153,22 +237,16 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
   const [pagErro, setPagErro] = useState('');
   const [pixCopiado, setPixCopiado] = useState(false);
 
-  const abrirModalIAComPlano = (plano: PlanoInfo) => {
+  const abrirModalIAComPlano = (plano: PlanoInfo, abaInicial: AbaModalRubi = 'anuncio') => {
+    const nomeInicial =
+      meuPlano?.pedidoAtual?.nomeComercio || contaAtiva?.nome || '';
+    const whatsInicial =
+      meuPlano?.pedidoAtual?.whatsapp || contaAtiva?.whatsapp || '';
+
     setModalIAPlano(plano);
-    setIaComercio(
-      (atual) =>
-        atual ||
-        meuPlano?.pedidoAtual?.nomeComercio ||
-        contaAtiva?.nome ||
-        ''
-    );
-    setIaWhatsapp(
-      (atual) =>
-        atual ||
-        meuPlano?.pedidoAtual?.whatsapp ||
-        contaAtiva?.whatsapp ||
-        ''
-    );
+    setAbaModalRubi(plano.id === 'rubi' ? abaInicial : 'anuncio');
+    setIaComercio((atual) => atual || nomeInicial);
+    setIaWhatsapp((atual) => atual || whatsInicial);
     setIaErro('');
     setIaErroPublicar('');
     setIaPublicadoSucesso(false);
@@ -176,7 +254,28 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
     setIaSalvoNoSupabase(false);
     setIaResultado(null);
     setIaFormatoPreview('status');
+
+    if (plano.id === 'rubi') {
+      setVidComercio((atual) => atual || nomeInicial);
+      setVidWhatsapp((atual) => atual || whatsInicial);
+      setVidLogoFoto((atual) => atual || contaAtiva?.foto || '');
+      setVidErro('');
+      setVidSalvoMsg('');
+
+      setCatComercio((atual) => atual || nomeInicial);
+      setCatWhatsapp((atual) => atual || whatsInicial);
+      setCatErro('');
+      setCatSucessoMsg('');
+    }
   };
+
+  useEffect(() => {
+    if (!abaInicialRubi) return;
+    const rubiPlano =
+      planosExibidos.find((p) => p.id === 'rubi') || PLANOS[1];
+    abrirModalIAComPlano(rubiPlano, abaInicialRubi.aba);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [abaInicialRubi?.nonce]);
 
   const executarGeracaoAnuncio = async (forcarModeloPortal = false) => {
     const comercioLimpo = iaComercio.trim();
@@ -448,6 +547,325 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
     }
   };
 
+  // --- FUNÇÕES EXCLUSIVAS PLANO RUBI: CRIAR VÍDEO (10s VERTICAL) ---
+  const selecionarLogoVideoRubi = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const arq = e.target.files?.[0];
+    e.target.value = '';
+    if (!arq) return;
+    try {
+      const url = await lerImagemComprimidaRubi(arq, 640);
+      setVidLogoFoto(url);
+      setVidErro('');
+    } catch (err) {
+      setVidErro(
+        err instanceof Error ? err.message : 'Erro ao carregar logo ou foto.'
+      );
+    }
+  };
+
+  const gerarESalvarVideoRubi = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const nome = vidComercio.trim();
+    const titulo = vidTitulo.trim();
+    const preco = vidPreco.trim();
+    const texto = vidTexto.trim();
+    const whatsapp = vidWhatsapp.trim();
+
+    if (!nome || !titulo || !preco || !whatsapp) {
+      setVidErro(
+        'Preencha nome do comércio, título da promoção, preço em destaque e WhatsApp.'
+      );
+      return;
+    }
+
+    setVidGerando(true);
+    setVidProgresso(5);
+    setVidErro('');
+    setVidSalvoMsg('');
+
+    try {
+      const video = await gerarVideoVerticalRubi({
+        comercioNome: nome,
+        logoFoto: vidLogoFoto || undefined,
+        titulo,
+        preco,
+        texto,
+        whatsapp,
+        onProgresso: (pct) => setVidProgresso(pct),
+      });
+
+      setVidResultado(video);
+
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+      };
+      if (tokenUsuario) {
+        headers.Authorization = `Bearer ${tokenUsuario}`;
+      }
+
+      const resp = await fetch('/api/planos/salvar-video-rubi', {
+        method: 'POST',
+        credentials: 'include',
+        headers,
+        body: JSON.stringify({
+          ...video,
+          comercioId: meuPlano?.pedidoAtual?.comercioId || contaAtiva?.id,
+          pedidoPlanoId: meuPlano?.pedidoAtual?.id,
+        }),
+      });
+      const payload = (await resp.json().catch(() => ({}))) as {
+        erro?: string;
+        videoGerado?: VideoRubiGerado;
+        comercios?: Comercio[];
+      };
+      if (!resp.ok) {
+        setVidErro(
+          payload.erro ||
+            'Vídeo gerado na prévia, mas houve erro ao salvar no Supabase. Você ainda pode baixar o vídeo abaixo.'
+        );
+      } else {
+        const salvo = payload.videoGerado || video;
+        setVidResultado(salvo);
+        setVidSalvoMsg('Vídeo salvo no Supabase e no painel do seu comércio!');
+        onVideoRubiSalvo?.({ videoGerado: salvo, comercios: payload.comercios });
+        onPedidoCriado?.();
+      }
+    } catch (err) {
+      setVidErro(
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível gerar o arquivo de vídeo neste navegador.'
+      );
+    } finally {
+      setVidGerando(false);
+    }
+  };
+
+  const compartilharVideoRubiWhatsapp = async () => {
+    if (!vidResultado) return;
+    const msg = [
+      `🎬 *${vidResultado.comercioNome}*`,
+      `🔥 *${vidResultado.titulo}*`,
+      `💰 *${vidResultado.preco}*`,
+      vidResultado.texto || '',
+      `📲 Chame no WhatsApp: ${vidResultado.whatsapp}`,
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const arquivo = videoDataUrlParaFile(vidResultado);
+    if (
+      arquivo &&
+      typeof navigator !== 'undefined' &&
+      typeof navigator.share === 'function' &&
+      (!navigator.canShare || navigator.canShare({ files: [arquivo] }))
+    ) {
+      try {
+        await navigator.share({
+          title: vidResultado.titulo,
+          text: msg,
+          files: [arquivo],
+        });
+        return;
+      } catch {
+        // segue para wa.me
+      }
+    }
+    window.open(
+      `https://wa.me/?text=${encodeURIComponent(msg)}`,
+      '_blank',
+      'noopener,noreferrer'
+    );
+  };
+
+  // --- FUNÇÕES EXCLUSIVAS PLANO RUBI: CRIAR CATÁLOGO (ATÉ 20 PRODUTOS) ---
+  const selecionarFotoProdutoCatalogo = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const arq = e.target.files?.[0];
+    e.target.value = '';
+    if (!arq) return;
+    try {
+      const url = await lerImagemComprimidaRubi(arq, 640);
+      setCatProdFoto(url);
+      setCatErro('');
+    } catch (err) {
+      setCatErro(
+        err instanceof Error ? err.message : 'Erro ao carregar foto do produto.'
+      );
+    }
+  };
+
+  const persistirCatalogoRubiNoSupabase = async (
+    novaLista: CatalogoItem[],
+    msgSucesso: string
+  ): Promise<boolean> => {
+    const nomeLimpo = catComercio.trim() || contaAtiva?.nome || '';
+    const whatsLimpo = catWhatsapp.trim() || contaAtiva?.whatsapp || '';
+
+    if (!nomeLimpo) {
+      setCatErro('Informe o nome do comércio antes de salvar o catálogo.');
+      return false;
+    }
+
+    setCatSalvando(true);
+    setCatErro('');
+    setCatSucessoMsg('');
+    try {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+      };
+      if (tokenUsuario) {
+        headers.Authorization = `Bearer ${tokenUsuario}`;
+      }
+      const resp = await fetch('/api/planos/catalogo', {
+        method: 'POST',
+        credentials: 'include',
+        headers,
+        body: JSON.stringify({
+          comercioNome: nomeLimpo,
+          whatsapp: whatsLimpo,
+          comercioId: meuPlano?.pedidoAtual?.comercioId || contaAtiva?.id,
+          pedidoPlanoId: meuPlano?.pedidoAtual?.id,
+          catalogo: novaLista.slice(0, 20),
+        }),
+      });
+      const payload = (await resp.json().catch(() => ({}))) as {
+        erro?: string;
+        catalogo?: CatalogoItem[];
+        comercioId?: string;
+        comercios?: Comercio[];
+      };
+      if (!resp.ok) {
+        throw new Error(
+          payload.erro || 'Não foi possível salvar o catálogo no Supabase.'
+        );
+      }
+      const listaFinal = Array.isArray(payload.catalogo)
+        ? payload.catalogo
+        : novaLista;
+      setCatItens(listaFinal);
+      if (payload.comercioId) {
+        setCatComercioIdSalvo(payload.comercioId);
+      }
+      setCatSucessoMsg(msgSucesso);
+      onCatalogoPublicado?.({
+        catalogo: listaFinal,
+        comercioId: payload.comercioId,
+        comercios: payload.comercios,
+      });
+      onPedidoCriado?.();
+      return true;
+    } catch (err) {
+      setCatErro(
+        err instanceof Error
+          ? err.message
+          : 'Erro ao salvar catálogo no Supabase.'
+      );
+      return false;
+    } finally {
+      setCatSalvando(false);
+    }
+  };
+
+  const adicionarProdutoAoCatalogo = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (catItens.length >= 20) {
+      setCatErro('Limite máximo de 20 produtos atingido neste catálogo.');
+      return;
+    }
+    const nomeProd = catProdNome.trim();
+    const precoProd = catProdPreco.trim();
+    if (!nomeProd || !precoProd) {
+      setCatErro('Informe o nome e o preço do produto.');
+      return;
+    }
+    const novoProduto: CatalogoItem = {
+      id: `cat-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      nome: nomeProd,
+      preco: precoProd,
+      descricao: catProdDesc.trim() || undefined,
+      foto: catProdFoto || undefined,
+    };
+    const proximaLista = [...catItens, novoProduto].slice(0, 20);
+    setCatItens(proximaLista);
+    setCatProdNome('');
+    setCatProdPreco('');
+    setCatProdDesc('');
+    setCatProdFoto('');
+    await persistirCatalogoRubiNoSupabase(
+      proximaLista,
+      `Produto "${novoProduto.nome}" salvo no Catálogo Rubi (${proximaLista.length}/20)!`
+    );
+  };
+
+  const removerProdutoDoCatalogo = async (id: string) => {
+    const proxima = catItens.filter((it) => it.id !== id);
+    setCatItens(proxima);
+    await persistirCatalogoRubiNoSupabase(
+      proxima,
+      'Produto removido e catálogo atualizado no Supabase.'
+    );
+  };
+
+  const linkCatalogoAtual = montarLinkCatalogoPublico(
+    catComercioIdSalvo ||
+      meuPlano?.pedidoAtual?.comercioId ||
+      meuPlano?.pedidoAtual?.id ||
+      catComercio.trim()
+  );
+
+  const compartilharCatalogoRubiWhatsapp = () => {
+    const nome = catComercio.trim() || 'Meu Comércio';
+    const msg = [
+      `🛍️ *Catálogo Oficial — ${nome}*`,
+      catItens.length > 0
+        ? `Veja nossos ${catItens.length} produtos disponíveis:`
+        : '',
+      ...catItens
+        .slice(0, 5)
+        .map((p) => `• ${p.nome}${p.preco ? ` — ${p.preco}` : ''}`),
+      '',
+      `📲 Acesse o catálogo e peça no WhatsApp:`,
+      linkCatalogoAtual,
+    ]
+      .filter(Boolean)
+      .join('\n');
+    window.open(
+      `https://wa.me/?text=${encodeURIComponent(msg)}`,
+      '_blank',
+      'noopener,noreferrer'
+    );
+  };
+
+  const baixarCatalogoRubiImagem = async () => {
+    if (catItens.length === 0) return;
+    setCatBaixandoImg(true);
+    setCatErro('');
+    try {
+      const nome = catComercio.trim() || 'Comércio Rubi';
+      const dataUrl = await gerarImagemCatalogoRubi({
+        comercioNome: nome,
+        whatsapp: catWhatsapp.trim(),
+        itens: catItens,
+      });
+      const slug =
+        nome
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-|-$/g, '') || 'catalogo';
+      baixarDataUrlImagem(dataUrl, `${slug}-catalogo-rubi.jpg`);
+    } catch (err) {
+      setCatErro(
+        err instanceof Error ? err.message : 'Erro ao baixar imagem do catálogo.'
+      );
+    } finally {
+      setCatBaixandoImg(false);
+    }
+  };
+
   const abrirPagamento = (plano: PlanoInfo, forma: FormaPagamento) => {
     setPagamentoAberto({ plano, forma });
     setPagNomeComercio((atual) => atual || contaAtiva?.nome || '');
@@ -537,19 +955,48 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                 </p>
                 <p className="text-sm text-emerald-900 font-medium">
                   {meuPlano.planoAtivo === 'rubi'
-                    ? 'Seu comércio já pode usar Criar banner com IA, Criar imagem com IA, Criar vídeo e Catálogo.'
+                    ? 'Seu comércio tem acesso liberado a Criar Anúncio, Criar Vídeo (10s) e Criar Catálogo.'
                     : 'Seu comércio já pode usar Criar banner com IA e Criar imagem com IA direto no formulário de anúncio.'}
                 </p>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={() => onIrCriarAnuncio()}
-              className="min-h-[46px] px-5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm sm:text-base font-black inline-flex items-center gap-2 cursor-pointer"
-            >
-              <Megaphone className="w-4 h-4 shrink-0" />
-              <span>Criar Anúncio</span>
-            </button>
+            {meuPlano.planoAtivo === 'rubi' ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => abrirModalIAComPlano(PLANOS[1], 'anuncio')}
+                  className="min-h-[44px] px-4 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 text-sm font-black inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Megaphone className="w-4 h-4 shrink-0" />
+                  <span>Criar Anúncio</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => abrirModalIAComPlano(PLANOS[1], 'video')}
+                  className="min-h-[44px] px-4 rounded-xl bg-rose-700 hover:bg-rose-800 text-white text-sm font-black inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Film className="w-4 h-4 shrink-0" />
+                  <span>Criar Vídeo</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => abrirModalIAComPlano(PLANOS[1], 'catalogo')}
+                  className="min-h-[44px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-black inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <BookOpen className="w-4 h-4 shrink-0" />
+                  <span>Criar Catálogo</span>
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => onIrCriarAnuncio()}
+                className="min-h-[46px] px-5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm sm:text-base font-black inline-flex items-center gap-2 cursor-pointer"
+              >
+                <Megaphone className="w-4 h-4 shrink-0" />
+                <span>Criar Anúncio</span>
+              </button>
+            )}
           </div>
         ) : meuPlano?.pedidoAtual &&
           (meuPlano.pedidoAtual.status === 'aguardando_pagamento' ||
@@ -569,6 +1016,46 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
             </div>
           </div>
         ) : null}
+
+        {(vidResultado || catItens.length > 0) && (
+          <PainelArquivosRubi
+            comercioNome={
+              catComercio ||
+              vidComercio ||
+              meuPlano?.pedidoAtual?.nomeComercio ||
+              contaAtiva?.nome ||
+              'Seu Comércio'
+            }
+            comercioId={
+              catComercioIdSalvo ||
+              meuPlano?.pedidoAtual?.comercioId ||
+              meuPlano?.pedidoAtual?.id
+            }
+            whatsapp={
+              catWhatsapp ||
+              vidWhatsapp ||
+              meuPlano?.pedidoAtual?.whatsapp ||
+              contaAtiva?.whatsapp
+            }
+            videoGerado={vidResultado}
+            catalogo={catItens}
+            onAbrirCatalogo={
+              onAbrirCatalogo
+                ? () =>
+                    onAbrirCatalogo(
+                      catComercioIdSalvo ||
+                        meuPlano?.pedidoAtual?.comercioId ||
+                        meuPlano?.pedidoAtual?.id ||
+                        catComercio ||
+                        contaAtiva?.nome ||
+                        '',
+                      catItens
+                    )
+                : undefined
+            }
+            onIrCriarRubi={(aba) => abrirModalIAComPlano(PLANOS[1], aba)}
+          />
+        )}
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5 items-stretch">
           {(planosExibidos.length > 0 ? planosExibidos : PLANOS).map((plano) => {
@@ -653,14 +1140,43 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                 </div>
 
                 <div className="p-5 sm:p-6 pt-0 space-y-3">
-                  <button
-                    type="button"
-                    onClick={() => abrirModalIAComPlano(plano)}
-                    className="w-full min-h-[50px] px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 text-base sm:text-lg font-black inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer transition-colors"
-                  >
-                    <Sparkles className="w-5 h-5 shrink-0" />
-                    <span>Criar com IA</span>
-                  </button>
+                  {ehRubi ? (
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => abrirModalIAComPlano(plano, 'anuncio')}
+                        className="min-h-[48px] px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 text-sm font-black inline-flex items-center justify-center gap-1.5 shadow-sm cursor-pointer transition-colors"
+                      >
+                        <Sparkles className="w-4 h-4 shrink-0" />
+                        <span>Criar Anúncio</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => abrirModalIAComPlano(plano, 'video')}
+                        className="min-h-[48px] px-3 py-2 rounded-xl bg-rose-700 hover:bg-rose-800 text-white text-sm font-black inline-flex items-center justify-center gap-1.5 shadow-sm cursor-pointer transition-colors"
+                      >
+                        <Film className="w-4 h-4 shrink-0" />
+                        <span>Criar Vídeo</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => abrirModalIAComPlano(plano, 'catalogo')}
+                        className="min-h-[48px] px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-black inline-flex items-center justify-center gap-1.5 shadow-sm cursor-pointer transition-colors"
+                      >
+                        <BookOpen className="w-4 h-4 shrink-0" />
+                        <span>Criar Catálogo</span>
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => abrirModalIAComPlano(plano, 'anuncio')}
+                      className="w-full min-h-[50px] px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 text-base sm:text-lg font-black inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer transition-colors"
+                    >
+                      <Sparkles className="w-5 h-5 shrink-0" />
+                      <span>Criar Anúncio</span>
+                    </button>
+                  )}
 
                   <div className="grid grid-cols-2 gap-2.5">
                     <button
@@ -688,36 +1204,93 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
         </div>
       </div>
 
-      {/* Modal Criar Anúncio com IA */}
+      {/* Modal Criar Anúncio / Vídeo Rubi / Catálogo Rubi */}
       {modalIAPlano && (
         <div
           className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4"
           onClick={() => {
-            if (!iaGerando && !iaPublicando) setModalIAPlano(null);
+            if (!iaGerando && !iaPublicando && !vidGerando && !catSalvando) {
+              setModalIAPlano(null);
+            }
           }}
         >
           <div
-            className="w-full max-w-2xl max-h-[90vh] flex flex-col bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden"
+            className="w-full max-w-2xl max-h-[92vh] flex flex-col bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="px-5 py-4 bg-emerald-900 text-white flex items-center justify-between gap-3 shrink-0">
+            <div
+              className={`px-5 py-4 text-white flex items-center justify-between gap-3 shrink-0 ${
+                modalIAPlano.id === 'rubi'
+                  ? 'bg-gradient-to-r from-rose-800 to-rose-700'
+                  : 'bg-emerald-900'
+              }`}
+            >
               <div className="flex items-center gap-2 min-w-0">
-                <Sparkles className="w-5 h-5 text-amber-300 shrink-0" />
+                {modalIAPlano.id === 'rubi' ? (
+                  <Gem className="w-5 h-5 text-amber-300 shrink-0" />
+                ) : (
+                  <Sparkles className="w-5 h-5 text-amber-300 shrink-0" />
+                )}
                 <h3 className="text-base sm:text-lg font-black truncate">
-                  Criar Anúncio com IA · {modalIAPlano.nome}
+                  {modalIAPlano.id === 'rubi'
+                    ? 'Central Exclusiva · PLANO RUBI'
+                    : `Criar Anúncio com IA · ${modalIAPlano.nome}`}
                 </h3>
               </div>
               <button
                 type="button"
                 onClick={() => setModalIAPlano(null)}
-                aria-label="Fechar gerador com IA"
+                aria-label="Fechar janela"
                 className="w-9 h-9 rounded-full hover:bg-white/15 flex items-center justify-center cursor-pointer shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
+            {modalIAPlano.id === 'rubi' && (
+              <div className="px-4 sm:px-5 pt-3 pb-2 bg-rose-50 border-b border-rose-200 grid grid-cols-3 gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setAbaModalRubi('anuncio')}
+                  className={`min-h-[42px] px-2.5 rounded-xl text-xs sm:text-sm font-black inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                    abaModalRubi === 'anuncio'
+                      ? 'bg-amber-400 text-slate-950 shadow-xs'
+                      : 'bg-white text-slate-800 border border-rose-200 hover:bg-rose-100'
+                  }`}
+                >
+                  <Sparkles className="w-4 h-4 shrink-0" />
+                  <span>Criar Anúncio</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAbaModalRubi('video')}
+                  className={`min-h-[42px] px-2.5 rounded-xl text-xs sm:text-sm font-black inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                    abaModalRubi === 'video'
+                      ? 'bg-rose-700 text-white shadow-xs'
+                      : 'bg-white text-slate-800 border border-rose-200 hover:bg-rose-100'
+                  }`}
+                >
+                  <Film className="w-4 h-4 shrink-0" />
+                  <span>Criar Vídeo</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAbaModalRubi('catalogo')}
+                  className={`min-h-[42px] px-2.5 rounded-xl text-xs sm:text-sm font-black inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                    abaModalRubi === 'catalogo'
+                      ? 'bg-slate-900 text-white shadow-xs'
+                      : 'bg-white text-slate-800 border border-rose-200 hover:bg-rose-100'
+                  }`}
+                >
+                  <BookOpen className="w-4 h-4 shrink-0" />
+                  <span>Criar Catálogo ({catItens.length})</span>
+                </button>
+              </div>
+            )}
+
             <div className="p-4 sm:p-5 space-y-4 overflow-y-auto">
+              {(modalIAPlano.id !== 'rubi' || abaModalRubi === 'anuncio') && (
+                <>
               <form onSubmit={gerarAnuncioComIA} className="space-y-3">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
@@ -1007,6 +1580,436 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                       </span>
                     </button>
                   </div>
+                </div>
+              )}
+                </>
+              )}
+
+              {/* ABA 2 EXCLUSIVA PLANO RUBI: CRIAR VÍDEO VERTICAL ANIMADO 10s */}
+              {modalIAPlano.id === 'rubi' && abaModalRubi === 'video' && (
+                <div className="space-y-4">
+                  <div className="rounded-2xl bg-rose-50 border border-rose-200 p-3.5 text-xs sm:text-sm font-bold text-rose-950">
+                    Gera um vídeo vertical animado de 10 segundos (formato Status do WhatsApp): sua logo aparece, o título entra animado, preço em destaque e final com Chame no WhatsApp.
+                  </div>
+
+                  <form onSubmit={gerarESalvarVideoRubi} className="space-y-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-sm font-bold text-slate-800 mb-1">
+                          Nome do comércio *
+                        </label>
+                        <input
+                          type="text"
+                          value={vidComercio}
+                          onChange={(e) => setVidComercio(e.target.value)}
+                          placeholder="Ex: RACE Indaiatuba"
+                          className="w-full min-h-[46px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-sm font-bold text-slate-800 mb-1">
+                          WhatsApp com DDD *
+                        </label>
+                        <input
+                          type="tel"
+                          value={vidWhatsapp}
+                          onChange={(e) => setVidWhatsapp(e.target.value)}
+                          placeholder="Ex: (19) 99999-9999"
+                          className="w-full min-h-[46px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-center gap-3">
+                        {vidLogoFoto ? (
+                          <img
+                            src={vidLogoFoto}
+                            alt="Logo do comércio"
+                            className="w-14 h-14 rounded-xl object-cover border border-slate-300 shrink-0 bg-white"
+                          />
+                        ) : (
+                          <div className="w-14 h-14 rounded-xl bg-rose-100 text-rose-700 flex items-center justify-center shrink-0">
+                            <Camera className="w-6 h-6" />
+                          </div>
+                        )}
+                        <div>
+                          <p className="text-sm font-extrabold text-slate-900">
+                            Logo ou foto do comércio
+                          </p>
+                          <p className="text-xs text-slate-600">
+                            Aparece na abertura animada do vídeo.
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <label className="min-h-[40px] px-3.5 rounded-xl bg-white hover:bg-slate-100 border border-slate-300 text-slate-900 text-xs sm:text-sm font-extrabold inline-flex items-center gap-1.5 cursor-pointer">
+                          <Camera className="w-4 h-4 text-rose-700" />
+                          <span>{vidLogoFoto ? 'Trocar logo/foto' : 'Escolher logo/foto'}</span>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            onChange={selecionarLogoVideoRubi}
+                            className="hidden"
+                          />
+                        </label>
+                        {vidLogoFoto && (
+                          <button
+                            type="button"
+                            onClick={() => setVidLogoFoto('')}
+                            className="min-h-[40px] px-2.5 rounded-xl bg-white border border-slate-300 text-slate-700 text-xs font-bold cursor-pointer"
+                          >
+                            Remover
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-sm font-bold text-slate-800 mb-1">
+                          Título da promoção *
+                        </label>
+                        <input
+                          type="text"
+                          value={vidTitulo}
+                          onChange={(e) => setVidTitulo(e.target.value)}
+                          placeholder="Ex: Revisão Completa com Desconto"
+                          className="w-full min-h-[46px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-sm font-bold text-slate-800 mb-1">
+                          Preço em destaque *
+                        </label>
+                        <input
+                          type="text"
+                          value={vidPreco}
+                          onChange={(e) => setVidPreco(e.target.value)}
+                          placeholder="Ex: R$ 99,90 ou 30% OFF"
+                          className="w-full min-h-[46px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-sm font-bold text-slate-800 mb-1">
+                        Texto do vídeo (opcional)
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={vidTexto}
+                        onChange={(e) => setVidTexto(e.target.value)}
+                        placeholder="Ex: Atendimento rápido em Indaiatuba. Agende seu horário hoje!"
+                        className="w-full p-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
+                      />
+                    </div>
+
+                    <button
+                      type="submit"
+                      disabled={vidGerando}
+                      className="w-full min-h-[50px] px-4 rounded-xl bg-rose-700 hover:bg-rose-800 text-white text-base font-black inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-70"
+                    >
+                      {vidGerando ? (
+                        <Loader2 className="w-5 h-5 animate-spin shrink-0" />
+                      ) : (
+                        <Film className="w-5 h-5 shrink-0" />
+                      )}
+                      <span>
+                        {vidGerando
+                          ? `Gerando vídeo animado de 10s (${vidProgresso}%)...`
+                          : 'Gerar Vídeo Vertical 10s'}
+                      </span>
+                    </button>
+                  </form>
+
+                  {vidErro && (
+                    <div className="rounded-2xl bg-red-50 border-2 border-red-300 p-3.5 flex items-start gap-2 text-red-900">
+                      <AlertCircle className="w-5 h-5 text-red-700 shrink-0 mt-0.5" />
+                      <p className="text-sm font-bold leading-snug">{vidErro}</p>
+                    </div>
+                  )}
+
+                  {vidResultado && (
+                    <div className="rounded-2xl bg-rose-50/70 border-2 border-rose-500 p-4 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-sm font-black text-rose-950 inline-flex items-center gap-1.5">
+                          <CheckCircle2 className="w-4 h-4 text-emerald-700" />
+                          <span>Vídeo vertical de {vidResultado.duracaoSegundos}s pronto</span>
+                        </span>
+                        <span className="px-2.5 py-0.5 rounded-lg bg-rose-700 text-white text-xs font-black">
+                          Status WhatsApp (9:16)
+                        </span>
+                      </div>
+
+                      {vidSalvoMsg && (
+                        <p className="text-xs font-bold text-emerald-900 bg-emerald-100 border border-emerald-300 rounded-lg px-3 py-1.5">
+                          {vidSalvoMsg}
+                        </p>
+                      )}
+
+                      <div className="rounded-2xl overflow-hidden bg-slate-950 flex items-center justify-center p-2">
+                        <video
+                          key={vidResultado.id}
+                          src={vidResultado.videoUrl}
+                          controls
+                          autoPlay
+                          loop
+                          playsInline
+                          className="max-h-[380px] w-auto rounded-xl"
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <button
+                          type="button"
+                          onClick={() => baixarVideoRubi(vidResultado)}
+                          className="min-h-[48px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-black inline-flex items-center justify-center gap-2 cursor-pointer"
+                        >
+                          <Download className="w-4 h-4 shrink-0" />
+                          <span>Baixar vídeo</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void compartilharVideoRubiWhatsapp()}
+                          className="min-h-[48px] px-4 rounded-xl bg-green-600 hover:bg-green-700 text-white text-sm font-black inline-flex items-center justify-center gap-2 cursor-pointer"
+                        >
+                          <Share2 className="w-4 h-4 shrink-0" />
+                          <span>Compartilhar no WhatsApp</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* ABA 3 EXCLUSIVA PLANO RUBI: CRIAR CATÁLOGO (ATÉ 20 PRODUTOS) */}
+              {modalIAPlano.id === 'rubi' && abaModalRubi === 'catalogo' && (
+                <div className="space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-slate-900 text-white p-3.5">
+                    <div>
+                      <p className="text-sm font-black">Catálogo Digital do Comércio</p>
+                      <p className="text-xs text-slate-300">
+                        Adicione até 20 produtos com foto, nome, preço e descrição. Salva direto no Supabase e libera o botão Ver Catálogo em Empresas.
+                      </p>
+                    </div>
+                    <span className="px-3 py-1 rounded-lg bg-amber-400 text-slate-950 text-xs font-black shrink-0 tabular-nums">
+                      {catItens.length} / 20 produtos
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-sm font-bold text-slate-800 mb-1">
+                        Nome do comércio *
+                      </label>
+                      <input
+                        type="text"
+                        value={catComercio}
+                        onChange={(e) => setCatComercio(e.target.value)}
+                        placeholder="Ex: RACE Indaiatuba"
+                        className="w-full min-h-[46px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-sm font-bold text-slate-800 mb-1">
+                        WhatsApp para pedidos *
+                      </label>
+                      <input
+                        type="tel"
+                        value={catWhatsapp}
+                        onChange={(e) => setCatWhatsapp(e.target.value)}
+                        placeholder="Ex: (19) 99999-9999"
+                        className="w-full min-h-[46px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
+                      />
+                    </div>
+                  </div>
+
+                  <form
+                    onSubmit={adicionarProdutoAoCatalogo}
+                    className="rounded-2xl bg-slate-50 border border-slate-200 p-4 space-y-3"
+                  >
+                    <p className="text-sm font-black text-slate-950">
+                      Adicionar produto ({catItens.length}/20)
+                    </p>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <input
+                        type="text"
+                        value={catProdNome}
+                        onChange={(e) => setCatProdNome(e.target.value)}
+                        placeholder="Nome do produto *"
+                        className="min-h-[44px] px-3 rounded-xl border border-slate-300 bg-white text-sm sm:text-base text-slate-950"
+                      />
+                      <input
+                        type="text"
+                        value={catProdPreco}
+                        onChange={(e) => setCatProdPreco(e.target.value)}
+                        placeholder="Preço (ex: R$ 79,90) *"
+                        className="min-h-[44px] px-3 rounded-xl border border-slate-300 bg-white text-sm sm:text-base text-slate-950"
+                      />
+                    </div>
+                    <textarea
+                      rows={2}
+                      value={catProdDesc}
+                      onChange={(e) => setCatProdDesc(e.target.value)}
+                      placeholder="Descrição do produto (opcional)"
+                      className="w-full p-3 rounded-xl border border-slate-300 bg-white text-sm text-slate-950"
+                    />
+                    <div className="flex flex-wrap items-center justify-between gap-2.5">
+                      <div className="flex items-center gap-2">
+                        <label className="min-h-[42px] px-3.5 rounded-xl bg-white hover:bg-slate-100 border border-slate-300 text-slate-900 text-xs sm:text-sm font-extrabold inline-flex items-center gap-1.5 cursor-pointer">
+                          <Camera className="w-4 h-4 text-rose-700" />
+                          <span>{catProdFoto ? 'Foto adicionada' : 'Foto do produto'}</span>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            onChange={selecionarFotoProdutoCatalogo}
+                            className="hidden"
+                          />
+                        </label>
+                        {catProdFoto && (
+                          <img
+                            src={catProdFoto}
+                            alt="Prévia do produto"
+                            className="w-10 h-10 rounded-lg object-cover border border-slate-300"
+                          />
+                        )}
+                      </div>
+                      <button
+                        type="submit"
+                        disabled={catSalvando || catItens.length >= 20}
+                        className="min-h-[44px] px-4 rounded-xl bg-rose-700 hover:bg-rose-800 text-white text-sm font-black inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                      >
+                        {catSalvando ? (
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                        ) : (
+                          <Plus className="w-4 h-4" />
+                        )}
+                        <span>
+                          {catItens.length >= 20
+                            ? 'Limite de 20 atingido'
+                            : catSalvando
+                            ? 'Salvando...'
+                            : 'Adicionar Produto'}
+                        </span>
+                      </button>
+                    </div>
+                  </form>
+
+                  {catErro && (
+                    <div className="rounded-xl bg-red-50 border-2 border-red-300 p-3 flex items-start gap-2 text-red-900">
+                      <AlertCircle className="w-5 h-5 text-red-700 shrink-0 mt-0.5" />
+                      <p className="text-sm font-bold">{catErro}</p>
+                    </div>
+                  )}
+
+                  {catSucessoMsg && (
+                    <div className="rounded-xl bg-emerald-50 border-2 border-emerald-400 p-3 flex items-center gap-2 text-emerald-950">
+                      <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0" />
+                      <p className="text-sm font-bold">{catSucessoMsg}</p>
+                    </div>
+                  )}
+
+                  {catItens.length > 0 && (
+                    <div className="space-y-3">
+                      <div className="divide-y divide-slate-200 rounded-2xl border border-slate-200 bg-white max-h-64 overflow-y-auto px-3">
+                        {catItens.map((item, idx) => (
+                          <div
+                            key={item.id}
+                            className="py-2.5 flex items-center justify-between gap-2.5"
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <span className="text-xs font-black text-slate-400 w-5 shrink-0">
+                                {idx + 1}.
+                              </span>
+                              {item.foto ? (
+                                <img
+                                  src={item.foto}
+                                  alt={item.nome}
+                                  className="w-11 h-11 rounded-lg object-cover border border-slate-200 shrink-0"
+                                />
+                              ) : (
+                                <div className="w-11 h-11 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
+                                  <BookOpen className="w-4 h-4" />
+                                </div>
+                              )}
+                              <div className="min-w-0">
+                                <p className="text-sm font-extrabold text-slate-950 truncate">
+                                  {item.nome}{' '}
+                                  {item.preco && (
+                                    <span className="text-emerald-700 font-black">
+                                      · {item.preco}
+                                    </span>
+                                  )}
+                                </p>
+                                {item.descricao && (
+                                  <p className="text-xs text-slate-600 truncate">
+                                    {item.descricao}
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              disabled={catSalvando}
+                              onClick={() => void removerProdutoDoCatalogo(item.id)}
+                              aria-label={`Remover ${item.nome}`}
+                              className="p-2 rounded-lg text-red-600 hover:bg-red-50 cursor-pointer shrink-0"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+
+                      <div className="rounded-xl bg-rose-50 border border-rose-200 p-3 text-xs font-bold text-slate-800 break-all">
+                        Link público do catálogo:{' '}
+                        <span className="text-rose-800">{linkCatalogoAtual}</span>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        <button
+                          type="button"
+                          disabled={catBaixandoImg}
+                          onClick={() => void baixarCatalogoRubiImagem()}
+                          className="min-h-[46px] px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                        >
+                          {catBaixandoImg ? (
+                            <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                          ) : (
+                            <Download className="w-4 h-4 shrink-0" />
+                          )}
+                          <span>Baixar catálogo</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={compartilharCatalogoRubiWhatsapp}
+                          className="min-h-[46px] px-3 rounded-xl bg-green-600 hover:bg-green-700 text-white text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          <Share2 className="w-4 h-4 shrink-0" />
+                          <span>Compartilhar catálogo</span>
+                        </button>
+                        {onAbrirCatalogo && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const alvo =
+                                catComercioIdSalvo ||
+                                meuPlano?.pedidoAtual?.comercioId ||
+                                meuPlano?.pedidoAtual?.id ||
+                                catComercio.trim();
+                              setModalIAPlano(null);
+                              onAbrirCatalogo(alvo, catItens);
+                            }}
+                            className="min-h-[46px] px-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-black inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                          >
+                            <ExternalLink className="w-4 h-4 shrink-0" />
+                            <span>Ver Página do Catálogo</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
             </div>

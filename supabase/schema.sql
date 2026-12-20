@@ -706,6 +706,7 @@ create table if not exists public.pedidos_planos (
   pago boolean not null default false,
   catalogo jsonb not null default '[]'::jsonb,
   anuncio_gerado jsonb,
+  video_gerado jsonb,
   criado_em timestamptz not null default now(),
   ativado_em timestamptz,
   atualizado_em timestamptz
@@ -713,6 +714,7 @@ create table if not exists public.pedidos_planos (
 
 alter table public.pedidos_planos add column if not exists pago boolean not null default false;
 alter table public.pedidos_planos add column if not exists anuncio_gerado jsonb;
+alter table public.pedidos_planos add column if not exists video_gerado jsonb;
 
 create index if not exists idx_pedidos_planos_usuario on public.pedidos_planos (usuario_id);
 create index if not exists idx_pedidos_planos_comercio on public.pedidos_planos (comercio_id);

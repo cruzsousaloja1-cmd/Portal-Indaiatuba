@@ -31,10 +31,12 @@
   "tempoRealIA": [],
   "visitas": {
     "onlineAgora": 0,
-    "visitasHoje": 0,
-    "totalVisitas": 3,
-    "dataHoje": "2026-12-19",
-    "visitantesHojeIds": []
+    "visitasHoje": 1,
+    "totalVisitas": 4,
+    "dataHoje": "2026-12-20",
+    "visitantesHojeIds": [
+      "vis-975dea3c-3081-4a88-9d80-2f278037f2d1"
+    ]
   },
   "fundoMonetizacao": {
     "mesReferencia": "2026-12",
