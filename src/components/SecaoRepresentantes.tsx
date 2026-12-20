@@ -21,10 +21,10 @@ import {
 import {
   VALORES_COMISSAO_REPRESENTANTE,
   formatarMoedaBRL,
-  formatarWhatsappLink,
   montarLinkRepresentantePublico,
   type ResumoPainelRepresentante,
 } from '../types';
+import { MaterialRepresentante } from './MaterialRepresentante';
 
 function formatarDataHoraBr(iso?: string): string {
   if (!iso) return '-';
@@ -535,21 +535,6 @@ export const SecaoPainelRepresentante: React.FC<SecaoPainelRepresentanteProps> =
     ? `Olá! Conheça o Portal Comercial de Indaiatuba. Divulgue sua empresa nos planos Ouro ou Rubi com contato direto no seu WhatsApp, sem comissão sobre vendas. Cadastre seu comércio pelo meu link: ${link}`
     : '';
 
-  const materiaisProntos = link
-    ? [
-        {
-          id: 'mat-ouro',
-          titulo: 'Texto pronto — Plano Ouro (R$ 299,40)',
-          texto: `Olá! Estou divulgando o Portal Comercial de Indaiatuba. No Plano Ouro (R$ 299,40), sua empresa fica em destaque para moradores da cidade com botão direto para o seu WhatsApp. Faça seu cadastro pelo meu link: ${link}`,
-        },
-        {
-          id: 'mat-rubi',
-          titulo: 'Texto pronto — Plano Rubi (R$ 598,80)',
-          texto: `Olá! Que tal colocar seu comércio no topo do Portal Comercial de Indaiatuba? O Plano Rubi (R$ 598,80) entrega máxima visibilidade nos destaques e buscas da cidade. Cadastre sua loja pelo meu link: ${link}`,
-        },
-      ]
-    : [];
-
   return (
     <div className="max-w-5xl mx-auto px-3 sm:px-4 py-4 space-y-5 pb-24">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -684,44 +669,12 @@ export const SecaoPainelRepresentante: React.FC<SecaoPainelRepresentanteProps> =
             </div>
           </section>
 
-          {/* Material pronto para WhatsApp */}
-          <section className="rounded-2xl bg-white border border-slate-200 p-5 space-y-3 shadow-sm">
-            <h2 className="text-lg font-black text-slate-950">Material pronto para WhatsApp</h2>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {materiaisProntos.map((mat) => (
-                <div
-                  key={mat.id}
-                  className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-2.5 flex flex-col justify-between"
-                >
-                  <div className="space-y-1">
-                    <p className="text-xs font-black uppercase tracking-wide text-[#123366]">
-                      {mat.titulo}
-                    </p>
-                    <p className="text-sm text-slate-700 leading-relaxed">{mat.texto}</p>
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      onClick={() => void copiar(mat.texto, mat.id)}
-                      className="min-h-[40px] px-3 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-slate-900 text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
-                    >
-                      {copiadoId === mat.id ? <Check className="w-3.5 h-3.5 text-emerald-700" /> : <Copy className="w-3.5 h-3.5" />}
-                      <span>{copiadoId === mat.id ? 'Copiado!' : 'Copiar texto'}</span>
-                    </button>
-                    <a
-                      href={formatarWhatsappLink('', mat.texto).replace('wa.me/55?', 'wa.me/?')}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="min-h-[40px] px-3 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold inline-flex items-center gap-1"
-                    >
-                      <MessageCircle className="w-3.5 h-3.5" />
-                      <span>Enviar</span>
-                    </a>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </section>
+          {/* Material do Representante (exclusivo para representante aprovado) */}
+          <MaterialRepresentante
+            nomeRepresentante={rep.nome}
+            codigoRepresentante={rep.codigo}
+            linkRepresentante={link}
+          />
 
           {/* Comércios cadastrados por mim */}
           <section className="rounded-2xl bg-white border border-slate-200 p-5 space-y-3 shadow-sm">
