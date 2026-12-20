@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   BookOpen,
   Download,
@@ -7,12 +7,15 @@ import {
   Gem,
   Loader2,
   Share2,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import {
   montarLinkCatalogoPublico,
   type CatalogoItem,
   type VideoRubiGerado,
 } from '../types';
+import { rotuloTrilhaVideoRubi } from '../utils/audioVideoRubi';
 import { baixarDataUrlImagem } from '../utils/bannerAnuncioHelper';
 import {
   baixarVideoRubi,
@@ -41,6 +44,8 @@ export const PainelArquivosRubi: React.FC<PainelArquivosRubiProps> = ({
 }) => {
   const [baixandoCat, setBaixandoCat] = useState(false);
   const [erroCat, setErroCat] = useState('');
+  const [mudoVideo, setMudoVideo] = useState(false);
+  const videoPainelRef = useRef<HTMLVideoElement | null>(null);
 
   const temVideo = Boolean(videoGerado?.videoUrl);
   const temCatalogo = Array.isArray(catalogo) && catalogo.length > 0;
@@ -153,18 +158,50 @@ export const PainelArquivosRubi: React.FC<PainelArquivosRubiProps> = ({
               )}
             </div>
 
-            <div className="rounded-xl overflow-hidden bg-slate-950 flex justify-center">
+            <div className="relative rounded-xl overflow-hidden bg-slate-950 flex justify-center">
               <video
+                ref={videoPainelRef}
                 src={videoGerado.videoUrl}
+                muted={mudoVideo}
                 controls
                 playsInline
                 className="max-h-56 w-auto object-contain"
               />
+              {(videoGerado.trilhaAudio !== 'sem_audio' || videoGerado.comVoz) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const proximo = !mudoVideo;
+                    setMudoVideo(proximo);
+                    if (videoPainelRef.current) {
+                      videoPainelRef.current.muted = proximo;
+                    }
+                  }}
+                  className="absolute top-2 right-2 min-h-[32px] px-2.5 rounded-lg bg-black/75 hover:bg-black text-white text-[11px] font-extrabold inline-flex items-center gap-1 border border-white/25 cursor-pointer"
+                >
+                  {mudoVideo ? (
+                    <>
+                      <VolumeX className="w-3.5 h-3.5 text-rose-400" />
+                      <span>Ativar som</span>
+                    </>
+                  ) : (
+                    <>
+                      <Volume2 className="w-3.5 h-3.5 text-emerald-400" />
+                      <span>Mudo</span>
+                    </>
+                  )}
+                </button>
+              )}
             </div>
 
             <p className="text-xs font-bold text-slate-800 line-clamp-1">
               {videoGerado.titulo}{' '}
               {videoGerado.preco ? `· ${videoGerado.preco}` : ''}
+              {videoGerado.trilhaAudio
+                ? ` · ${rotuloTrilhaVideoRubi(videoGerado.trilhaAudio)}${
+                    videoGerado.comVoz ? ' + Voz' : ''
+                  }`
+                : ''}
             </p>
 
             <div className="grid grid-cols-2 gap-2">

@@ -462,6 +462,8 @@ export interface AnuncioPlanoGerado {
   pedidoPlanoId?: string;
 }
 
+export type TrilhaVideoRubi = 'animada' | 'calma' | 'loja_promocao' | 'sem_audio';
+
 export interface VideoRubiGerado {
   id: string;
   comercioNome: string;
@@ -474,6 +476,8 @@ export interface VideoRubiGerado {
   mimeType: string;
   extensao: 'mp4' | 'webm';
   duracaoSegundos: number;
+  trilhaAudio?: TrilhaVideoRubi;
+  comVoz?: boolean;
   criadoEm: string;
   pedidoPlanoId?: string;
 }

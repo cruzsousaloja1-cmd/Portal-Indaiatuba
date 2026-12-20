@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   BookOpen,
@@ -15,12 +15,16 @@ import {
   Gem,
   Loader2,
   Megaphone,
+  Mic,
+  Music,
   Plus,
   QrCode,
   Share2,
   Sparkles,
   Store,
   Trash2,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import {
@@ -35,8 +39,13 @@ import {
   type MeuPlanoStatus,
   type PlanoConfigItem,
   type Publicacao,
+  type TrilhaVideoRubi,
   type VideoRubiGerado,
 } from '../types';
+import {
+  TRILHAS_VIDEO_RUBI,
+  rotuloTrilhaVideoRubi,
+} from '../utils/audioVideoRubi';
 import {
   baixarDataUrlImagem,
   dataUrlParaFile,
@@ -176,13 +185,17 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
   const [iaErroPublicar, setIaErroPublicar] = useState('');
   const [iaPublicadoSucesso, setIaPublicadoSucesso] = useState(false);
 
-  // Estados exclusivos Plano Rubi: Criar Vídeo (10s vertical animado)
+  // Estados exclusivos Plano Rubi: Criar Vídeo (10s vertical animado com áudio)
   const [vidComercio, setVidComercio] = useState('');
   const [vidLogoFoto, setVidLogoFoto] = useState('');
   const [vidTitulo, setVidTitulo] = useState('');
   const [vidPreco, setVidPreco] = useState('');
   const [vidTexto, setVidTexto] = useState('');
   const [vidWhatsapp, setVidWhatsapp] = useState('');
+  const [vidTrilhaAudio, setVidTrilhaAudio] = useState<TrilhaVideoRubi>('animada');
+  const [vidLerVoz, setVidLerVoz] = useState(false);
+  const [vidPreviewMudo, setVidPreviewMudo] = useState(false);
+  const vidPreviewRef = useRef<HTMLVideoElement | null>(null);
   const [vidGerando, setVidGerando] = useState(false);
   const [vidProgresso, setVidProgresso] = useState(0);
   const [vidErro, setVidErro] = useState('');
@@ -582,6 +595,7 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
     setVidProgresso(5);
     setVidErro('');
     setVidSalvoMsg('');
+    setVidPreviewMudo(false);
 
     try {
       const video = await gerarVideoVerticalRubi({
@@ -591,10 +605,25 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
         preco,
         texto,
         whatsapp,
+        trilhaAudio: vidTrilhaAudio,
+        lerTextoComVoz: vidLerVoz,
+        tokenUsuario,
         onProgresso: (pct) => setVidProgresso(pct),
       });
 
       setVidResultado(video);
+      window.setTimeout(() => {
+        const el = vidPreviewRef.current;
+        if (el) {
+          el.muted = false;
+          el.volume = 1;
+          void el.play().catch(() => {
+            setVidPreviewMudo(true);
+            el.muted = true;
+            void el.play().catch(() => undefined);
+          });
+        }
+      }, 60);
 
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
@@ -1705,6 +1734,65 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                       />
                     </div>
 
+                    <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3.5 space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-sm font-extrabold text-slate-900 inline-flex items-center gap-1.5">
+                          <Music className="w-4 h-4 text-rose-700 shrink-0" />
+                          <span>Trilha sonora do vídeo (10s + efeitos)</span>
+                        </span>
+                        <span className="text-[11px] font-bold text-slate-500">
+                          Embutida no arquivo
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                        {TRILHAS_VIDEO_RUBI.map((tr) => {
+                          const selecionada = vidTrilhaAudio === tr.id;
+                          return (
+                            <button
+                              key={tr.id}
+                              type="button"
+                              onClick={() => setVidTrilhaAudio(tr.id)}
+                              className={`min-h-[44px] px-2.5 py-2 rounded-xl border text-left transition-colors cursor-pointer ${
+                                selecionada
+                                  ? 'bg-rose-700 border-rose-700 text-white shadow-xs'
+                                  : 'bg-white border-slate-300 text-slate-800 hover:bg-rose-50'
+                              }`}
+                            >
+                              <p className="text-xs sm:text-sm font-black leading-tight">
+                                {tr.rotulo}
+                              </p>
+                              <p
+                                className={`text-[10px] leading-tight mt-0.5 ${
+                                  selecionada ? 'text-rose-100' : 'text-slate-500'
+                                }`}
+                              >
+                                {tr.descricao}
+                              </p>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <label className="flex items-start gap-2.5 p-2.5 rounded-xl bg-white border border-slate-200 cursor-pointer hover:border-rose-300">
+                        <input
+                          type="checkbox"
+                          checked={vidLerVoz}
+                          onChange={(e) => setVidLerVoz(e.target.checked)}
+                          className="mt-0.5 w-4 h-4 accent-rose-700 shrink-0"
+                        />
+                        <div className="min-w-0">
+                          <span className="text-xs sm:text-sm font-extrabold text-slate-900 inline-flex items-center gap-1.5">
+                            <Mic className="w-3.5 h-3.5 text-rose-700 shrink-0" />
+                            <span>Ler texto com voz (opcional)</span>
+                          </span>
+                          <p className="text-[11px] text-slate-600 leading-snug mt-0.5">
+                            Voz em português lendo o título da promoção e &quot;Chame no WhatsApp&quot; por cima da música mais baixa.
+                          </p>
+                        </div>
+                      </label>
+                    </div>
+
                     <button
                       type="submit"
                       disabled={vidGerando}
@@ -1737,9 +1825,21 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                           <CheckCircle2 className="w-4 h-4 text-emerald-700" />
                           <span>Vídeo vertical de {vidResultado.duracaoSegundos}s pronto</span>
                         </span>
-                        <span className="px-2.5 py-0.5 rounded-lg bg-rose-700 text-white text-xs font-black">
-                          Status WhatsApp (9:16)
-                        </span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="px-2.5 py-0.5 rounded-lg bg-slate-900 text-amber-300 text-xs font-black inline-flex items-center gap-1">
+                            <Music className="w-3 h-3" />
+                            <span>
+                              {vidResultado.trilhaAudio === 'sem_audio' && !vidResultado.comVoz
+                                ? 'Sem áudio'
+                                : `${rotuloTrilhaVideoRubi(vidResultado.trilhaAudio)}${
+                                    vidResultado.comVoz ? ' + Voz' : ''
+                                  }`}
+                            </span>
+                          </span>
+                          <span className="px-2.5 py-0.5 rounded-lg bg-rose-700 text-white text-xs font-black">
+                            Status WhatsApp (9:16)
+                          </span>
+                        </div>
                       </div>
 
                       {vidSalvoMsg && (
@@ -1748,16 +1848,47 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                         </p>
                       )}
 
-                      <div className="rounded-2xl overflow-hidden bg-slate-950 flex items-center justify-center p-2">
+                      <div className="relative rounded-2xl overflow-hidden bg-slate-950 flex items-center justify-center p-2">
                         <video
+                          ref={vidPreviewRef}
                           key={vidResultado.id}
                           src={vidResultado.videoUrl}
+                          muted={vidPreviewMudo}
                           controls
                           autoPlay
                           loop
                           playsInline
                           className="max-h-[380px] w-auto rounded-xl"
                         />
+                        {(vidResultado.trilhaAudio !== 'sem_audio' || vidResultado.comVoz) && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const proximoMudo = !vidPreviewMudo;
+                              setVidPreviewMudo(proximoMudo);
+                              if (vidPreviewRef.current) {
+                                vidPreviewRef.current.muted = proximoMudo;
+                                if (!proximoMudo) {
+                                  vidPreviewRef.current.volume = 1;
+                                  void vidPreviewRef.current.play().catch(() => undefined);
+                                }
+                              }
+                            }}
+                            className="absolute top-3 right-3 min-h-[36px] px-3 rounded-xl bg-black/75 hover:bg-black text-white text-xs font-extrabold inline-flex items-center gap-1.5 border border-white/25 cursor-pointer shadow-md"
+                          >
+                            {vidPreviewMudo ? (
+                              <>
+                                <VolumeX className="w-4 h-4 text-rose-400 shrink-0" />
+                                <span>Ativar áudio</span>
+                              </>
+                            ) : (
+                              <>
+                                <Volume2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                                <span>Mudo</span>
+                              </>
+                            )}
+                          </button>
+                        )}
                       </div>
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">

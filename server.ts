@@ -324,6 +324,14 @@ const aiClient = process.env.GEMINI_API_KEY
     })
   : null;
 
+const audioAi = process.env.GEMINI_API_KEY
+  ? new GoogleGenAI({
+      apiKey: process.env.GEMINI_API_KEY,
+      apiVersion: 'v1beta',
+      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+    })
+  : null;
+
 async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
@@ -4796,6 +4804,14 @@ async function startServer() {
       const mimeType = String(body.mimeType || 'video/webm').slice(0, 60);
       const extensao: 'mp4' | 'webm' = body.extensao === 'mp4' ? 'mp4' : 'webm';
       const duracaoSegundos = Math.max(1, Math.min(30, Number(body.duracaoSegundos || 10)));
+      const trilhaAudio =
+        body.trilhaAudio === 'animada' ||
+        body.trilhaAudio === 'calma' ||
+        body.trilhaAudio === 'loja_promocao' ||
+        body.trilhaAudio === 'sem_audio'
+          ? body.trilhaAudio
+          : 'animada';
+      const comVoz = Boolean(body.comVoz);
 
       if (!comercioNome || !videoUrl) {
         return res.status(400).json({
@@ -4824,6 +4840,8 @@ async function startServer() {
         mimeType,
         extensao,
         duracaoSegundos,
+        trilhaAudio,
+        comVoz,
         criadoEm: agoraIso,
         pedidoPlanoId: pedidoAlvo.id,
       };
@@ -4931,6 +4949,120 @@ async function startServer() {
     } catch (err) {
       return res.status(500).json({
         erro: err instanceof Error ? err.message : 'Erro ao salvar vídeo Rubi no Supabase.',
+      });
+    }
+  });
+
+  app.post('/api/planos/gerar-voz-rubi', async (req, res) => {
+    try {
+      const body = req.body ?? {};
+      const titulo = String(body.titulo || '').trim().slice(0, 120);
+      const comercioNome = String(body.comercioNome || '').trim().slice(0, 80);
+      if (!titulo) {
+        return res.status(400).json({
+          erro: 'Informe o título da promoção para gerar a voz em português.',
+        });
+      }
+
+      const falaLimpa = `${titulo}. Chame no WhatsApp!`;
+      let ultimaFalha = '';
+
+      if (audioAi) {
+        try {
+          const interaction = await Promise.race([
+            audioAi.interactions.create({
+              model: 'gemini-3.8-flash-lite-tts',
+              input: [
+                {
+                  type: 'text',
+                  text: falaLimpa,
+                  annotations: [
+                    {
+                      type: 'speech_metadata',
+                      style:
+                        'Locutor comercial brasileiro animado, claro e objetivo em português do Brasil',
+                    },
+                  ],
+                },
+              ],
+              response_format: { type: 'audio' },
+              generation_config: {
+                speech_config: [
+                  {
+                    language: 'pt-BR',
+                    voice: 'Kore',
+                  },
+                ],
+              },
+              store: false,
+            }),
+            new Promise<never>((_, reject) =>
+              setTimeout(() => reject(new Error('Tempo limite na geração de voz IA.')), 8500)
+            ),
+          ]);
+
+          const audioOut = interaction.output_audio;
+          if (audioOut?.data) {
+            return res.json({
+              ok: true,
+              audioBase64: audioOut.data,
+              mimeType: audioOut.mime_type || 'audio/wav',
+              origem: 'gemini-tts',
+              textoFalado: falaLimpa,
+              comercioNome,
+            });
+          }
+          ultimaFalha = 'A IA não retornou dados de áudio.';
+        } catch (err) {
+          ultimaFalha =
+            err instanceof Error ? err.message : 'Falha na geração de voz via Gemini TTS.';
+        }
+      }
+
+      // Fallback gratuito em português do Brasil caso Gemini TTS não esteja disponível
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 7500);
+        const ttsUrl = `https://translate.google.com/translate_tts?ie=UTF-8&q=${encodeURIComponent(
+          falaLimpa
+        )}&tl=pt-BR&client=tw-ob`;
+        const ttsResp = await fetch(ttsUrl, {
+          signal: controller.signal,
+          headers: {
+            'User-Agent':
+              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+          },
+        });
+        clearTimeout(timer);
+        if (ttsResp.ok) {
+          const arrBuf = await ttsResp.arrayBuffer();
+          if (arrBuf.byteLength > 200) {
+            const b64 = Buffer.from(arrBuf).toString('base64');
+            return res.json({
+              ok: true,
+              audioBase64: b64,
+              mimeType: ttsResp.headers.get('content-type') || 'audio/mpeg',
+              origem: 'ptbr-tts',
+              textoFalado: falaLimpa,
+              comercioNome,
+            });
+          }
+        }
+        ultimaFalha = ultimaFalha || `Serviço de voz retornou status ${ttsResp.status}.`;
+      } catch (err) {
+        ultimaFalha =
+          ultimaFalha ||
+          (err instanceof Error ? err.message : 'Erro ao consultar síntese de voz PT-BR.');
+      }
+
+      return res.status(502).json({
+        erro:
+          ultimaFalha ||
+          'Não foi possível gerar a voz em português agora. Tente novamente ou gere sem voz.',
+      });
+    } catch (err) {
+      return res.status(500).json({
+        erro: err instanceof Error ? err.message : 'Erro interno ao gerar voz em português.',
       });
     }
   });
