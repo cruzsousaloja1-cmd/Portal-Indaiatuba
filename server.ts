@@ -4598,21 +4598,17 @@ async function startServer() {
     });
   });
 
-  const ADM_HASH_PADRAO =
-    '2588f75eb028cef98c9704fed8c0ef6d:be806ad9e8aa633c4d8c23bd725ddb04ec6bf0554f155e536c9c7b5c124d3ff487575e8b4ec5851184f1f52f1ccc088716c20c3837834af14a935dcb64287e16';
+  const ADM_HASH_SHA256 =
+    '828f430cb5a13106385eb104c1d3a7cc3d3b753a2dae6ceb3407b83529edc65b';
   const ADM_SESSION_SECRET =
     process.env.ADM_SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 
   const verificarCodigoAdm = (codigoInformado: string): boolean => {
-    const limpo = codigoInformado.trim();
+    const limpo = codigoInformado.trim().toUpperCase();
     if (!limpo) return false;
-    const envCodigo = (process.env.ADM_CODIGO || '').trim();
-    if (envCodigo) {
-      const digestA = crypto.createHash('sha256').update(limpo).digest();
-      const digestB = crypto.createHash('sha256').update(envCodigo).digest();
-      return crypto.timingSafeEqual(digestA, digestB);
-    }
-    return verificarSenha(limpo, ADM_HASH_PADRAO);
+    const digestA = crypto.createHash('sha256').update(limpo).digest();
+    const digestB = Buffer.from(ADM_HASH_SHA256, 'hex');
+    return digestA.length === digestB.length && crypto.timingSafeEqual(digestA, digestB);
   };
 
   const criarTokenAdm = (): string => {
