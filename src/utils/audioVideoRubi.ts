@@ -52,7 +52,7 @@ export function prepararAudioContextRubi(): AudioContext | null {
 }
 
 export async function buscarVozRubiBuffer(params: {
-  ctx: AudioContext;
+  ctx: BaseAudioContext;
   titulo: string;
   comercioNome: string;
   tokenUsuario?: string;

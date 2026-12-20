@@ -17,6 +17,8 @@ import {
   Megaphone,
   Mic,
   Music,
+  Pause,
+  Play,
   Plus,
   QrCode,
   Share2,
@@ -53,6 +55,7 @@ import {
 } from '../utils/bannerAnuncioHelper';
 import {
   baixarVideoRubi,
+  dataUrlParaBlob,
   gerarImagemCatalogoRubi,
   gerarVideoVerticalRubi,
   lerImagemComprimidaRubi,
@@ -247,6 +250,8 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
   const [vidTrilhaAudio, setVidTrilhaAudio] = useState<TrilhaVideoRubi>('animada');
   const [vidLerVoz, setVidLerVoz] = useState(false);
   const [vidPreviewMudo, setVidPreviewMudo] = useState(false);
+  const [vidPreviewTocando, setVidPreviewTocando] = useState(false);
+  const [vidPreviewBlobUrl, setVidPreviewBlobUrl] = useState('');
   const vidPreviewRef = useRef<HTMLVideoElement | null>(null);
   const [vidGerando, setVidGerando] = useState(false);
   const [vidProgresso, setVidProgresso] = useState(0);
@@ -280,6 +285,30 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
   useEffect(() => {
     setCatEditadoLocalmente(false);
   }, [contaAtiva?.id]);
+
+  useEffect(() => {
+    const raw = vidResultado?.videoUrl || '';
+    if (!raw) {
+      setVidPreviewBlobUrl('');
+      setVidPreviewTocando(false);
+      return;
+    }
+    if (!raw.startsWith('data:') || typeof URL === 'undefined') {
+      setVidPreviewBlobUrl(raw);
+      setVidPreviewTocando(false);
+      return;
+    }
+    try {
+      const blob = dataUrlParaBlob(raw, vidResultado?.mimeType || 'video/mp4');
+      const objUrl = URL.createObjectURL(blob);
+      setVidPreviewBlobUrl(objUrl);
+      setVidPreviewTocando(false);
+      return () => URL.revokeObjectURL(objUrl);
+    } catch {
+      setVidPreviewBlobUrl(raw);
+      setVidPreviewTocando(false);
+    }
+  }, [vidResultado?.videoUrl, vidResultado?.mimeType]);
 
   useEffect(() => {
     if (!catEditadoLocalmente && catalogoServidor.length > 0) {
@@ -701,6 +730,11 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
       });
 
       const exigeAudio = video.trilhaAudio !== 'sem_audio' || Boolean(video.comVoz);
+      if (!video.imagemConfirmada || video.extensao !== 'mp4' || (video.duracaoSegundos || 0) < 9) {
+        throw new Error(
+          'O vídeo não apresentou imagem vertical 720x1280 e duração de 10s válidas. Gere novamente.'
+        );
+      }
       if (exigeAudio && !video.temAudioConfirmado) {
         throw new Error(
           'O arquivo de vídeo gerado não apresentou trilha de áudio válida. Gere novamente antes de baixar ou salvar.'
@@ -709,18 +743,7 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
 
       setVidResultado(video);
       setVidPreviewMudo(false);
-      window.setTimeout(() => {
-        const el = vidPreviewRef.current;
-        if (el) {
-          el.muted = false;
-          el.volume = 1;
-          void el.play().catch(() => {
-            // Não silencia automaticamente: mantém muted=false para tocar com som assim que o usuário apertar Play
-            el.muted = false;
-            el.volume = 1;
-          });
-        }
-      }, 60);
+      setVidPreviewTocando(false);
 
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
@@ -1971,19 +1994,23 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                         <video
                           ref={vidPreviewRef}
                           key={vidResultado.id}
-                          src={vidResultado.videoUrl}
+                          src={vidPreviewBlobUrl || vidResultado.videoUrl}
+                          poster={vidResultado.posterUrl}
                           muted={vidPreviewMudo}
+                          preload="auto"
                           controls
-                          autoPlay
                           loop
                           playsInline
                           onPlay={() => {
-                            if (!vidPreviewMudo && vidPreviewRef.current) {
-                              vidPreviewRef.current.muted = false;
+                            setVidPreviewTocando(true);
+                            if (vidPreviewRef.current) {
+                              vidPreviewRef.current.muted = vidPreviewMudo;
                               vidPreviewRef.current.volume = 1;
                             }
                           }}
-                          className="max-h-[380px] w-auto rounded-xl"
+                          onPause={() => setVidPreviewTocando(false)}
+                          onEnded={() => setVidPreviewTocando(false)}
+                          className="max-h-[400px] w-auto rounded-xl bg-slate-900"
                         />
                         {(vidResultado.trilhaAudio !== 'sem_audio' || vidResultado.comVoz) && (
                           <button
@@ -1995,16 +2022,15 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                                 vidPreviewRef.current.muted = proximoMudo;
                                 if (!proximoMudo) {
                                   vidPreviewRef.current.volume = 1;
-                                  void vidPreviewRef.current.play().catch(() => undefined);
                                 }
                               }
                             }}
-                            className="absolute top-3 right-3 min-h-[36px] px-3 rounded-xl bg-black/75 hover:bg-black text-white text-xs font-extrabold inline-flex items-center gap-1.5 border border-white/25 cursor-pointer shadow-md"
+                            className="absolute top-3 right-3 min-h-[36px] px-3 rounded-xl bg-black/80 hover:bg-black text-white text-xs font-extrabold inline-flex items-center gap-1.5 border border-white/25 cursor-pointer shadow-md"
                           >
                             {vidPreviewMudo ? (
                               <>
                                 <VolumeX className="w-4 h-4 text-rose-400 shrink-0" />
-                                <span>Ativar áudio</span>
+                                <span>Mudo ligado</span>
                               </>
                             ) : (
                               <>
@@ -2016,8 +2042,50 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                         )}
                       </div>
 
-                      {(vidResultado.trilhaAudio === 'sem_audio' && !vidResultado.comVoz) ||
-                      vidResultado.temAudioConfirmado ? (
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const el = vidPreviewRef.current;
+                            if (!el) return;
+                            if (el.paused) {
+                              el.muted = vidPreviewMudo;
+                              el.volume = 1;
+                              void el.play().catch(() => {
+                                setVidErro(
+                                  'Não foi possível iniciar a reprodução automática da prévia. Toque no botão Play dentro do vídeo.'
+                                );
+                              });
+                            } else {
+                              el.pause();
+                            }
+                          }}
+                          className="min-h-[40px] px-3.5 rounded-xl bg-rose-700 hover:bg-rose-800 text-white text-xs font-black inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          {vidPreviewTocando ? (
+                            <>
+                              <Pause className="w-4 h-4 shrink-0" />
+                              <span>Pausar prévia</span>
+                            </>
+                          ) : (
+                            <>
+                              <Play className="w-4 h-4 shrink-0" />
+                              <span>
+                                {vidPreviewMudo ? 'Tocar prévia (mudo)' : 'Tocar prévia com som'}
+                              </span>
+                            </>
+                          )}
+                        </button>
+                        <span className="text-[11px] font-bold text-slate-600">
+                          MP4 Vertical 720x1280 · {vidResultado.duracaoSegundos}s
+                        </span>
+                      </div>
+
+                      {Boolean(vidResultado.imagemConfirmada) &&
+                      vidResultado.extensao === 'mp4' &&
+                      (vidResultado.duracaoSegundos || 0) >= 9 &&
+                      ((vidResultado.trilhaAudio === 'sem_audio' && !vidResultado.comVoz) ||
+                        Boolean(vidResultado.temAudioConfirmado)) ? (
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                           <button
                             type="button"
@@ -2025,7 +2093,7 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                             className="min-h-[48px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-black inline-flex items-center justify-center gap-2 cursor-pointer"
                           >
                             <Download className="w-4 h-4 shrink-0" />
-                            <span>Baixar vídeo</span>
+                            <span>Baixar vídeo MP4</span>
                           </button>
                           <button
                             type="button"
@@ -2040,7 +2108,7 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                         <div className="rounded-xl bg-red-50 border-2 border-red-400 p-3 flex items-start gap-2 text-red-900">
                           <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
                           <p className="text-xs font-bold leading-snug">
-                            Download e compartilhamento bloqueados: este vídeo não teve a trilha de áudio confirmada no arquivo final. Gere novamente.
+                            Download bloqueado: o arquivo precisa estar em MP4 vertical 720x1280 com imagem visível e áudio confirmado. Toque em &quot;Gerar Vídeo Vertical 10s&quot; para gerar um novo.
                           </p>
                         </div>
                       )}

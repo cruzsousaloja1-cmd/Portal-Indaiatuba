@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   BookOpen,
   Download,
@@ -19,6 +19,7 @@ import { rotuloTrilhaVideoRubi } from '../utils/audioVideoRubi';
 import { baixarDataUrlImagem } from '../utils/bannerAnuncioHelper';
 import {
   baixarVideoRubi,
+  dataUrlParaBlob,
   gerarImagemCatalogoRubi,
   videoDataUrlParaFile,
 } from '../utils/videoRubiHelper';
@@ -45,7 +46,28 @@ export const PainelArquivosRubi: React.FC<PainelArquivosRubiProps> = ({
   const [baixandoCat, setBaixandoCat] = useState(false);
   const [erroCat, setErroCat] = useState('');
   const [mudoVideo, setMudoVideo] = useState(false);
+  const [blobVideoUrl, setBlobVideoUrl] = useState('');
   const videoPainelRef = useRef<HTMLVideoElement | null>(null);
+
+  useEffect(() => {
+    const raw = videoGerado?.videoUrl || '';
+    if (!raw) {
+      setBlobVideoUrl('');
+      return;
+    }
+    if (!raw.startsWith('data:') || typeof URL === 'undefined') {
+      setBlobVideoUrl(raw);
+      return;
+    }
+    try {
+      const blob = dataUrlParaBlob(raw, videoGerado?.mimeType || 'video/mp4');
+      const objUrl = URL.createObjectURL(blob);
+      setBlobVideoUrl(objUrl);
+      return () => URL.revokeObjectURL(objUrl);
+    } catch {
+      setBlobVideoUrl(raw);
+    }
+  }, [videoGerado?.videoUrl, videoGerado?.mimeType]);
 
   const temVideo = Boolean(videoGerado?.videoUrl);
   const temCatalogo = Array.isArray(catalogo) && catalogo.length > 0;
@@ -161,17 +183,19 @@ export const PainelArquivosRubi: React.FC<PainelArquivosRubiProps> = ({
             <div className="relative rounded-xl overflow-hidden bg-slate-950 flex justify-center">
               <video
                 ref={videoPainelRef}
-                src={videoGerado.videoUrl}
+                src={blobVideoUrl || videoGerado.videoUrl}
+                poster={videoGerado.posterUrl}
                 muted={mudoVideo}
+                preload="auto"
                 controls
                 playsInline
                 onPlay={() => {
-                  if (!mudoVideo && videoPainelRef.current) {
-                    videoPainelRef.current.muted = false;
+                  if (videoPainelRef.current) {
+                    videoPainelRef.current.muted = mudoVideo;
                     videoPainelRef.current.volume = 1;
                   }
                 }}
-                className="max-h-56 w-auto object-contain"
+                className="max-h-56 w-auto object-contain bg-slate-900"
               />
               {(videoGerado.trilhaAudio !== 'sem_audio' || videoGerado.comVoz) && (
                 <button
@@ -186,12 +210,12 @@ export const PainelArquivosRubi: React.FC<PainelArquivosRubiProps> = ({
                       }
                     }
                   }}
-                  className="absolute top-2 right-2 min-h-[32px] px-2.5 rounded-lg bg-black/75 hover:bg-black text-white text-[11px] font-extrabold inline-flex items-center gap-1 border border-white/25 cursor-pointer"
+                  className="absolute top-2 right-2 min-h-[32px] px-2.5 rounded-lg bg-black/80 hover:bg-black text-white text-[11px] font-extrabold inline-flex items-center gap-1 border border-white/25 cursor-pointer"
                 >
                   {mudoVideo ? (
                     <>
                       <VolumeX className="w-3.5 h-3.5 text-rose-400" />
-                      <span>Ativar som</span>
+                      <span>Mudo ligado</span>
                     </>
                   ) : (
                     <>
@@ -218,8 +242,11 @@ export const PainelArquivosRubi: React.FC<PainelArquivosRubiProps> = ({
               </p>
             )}
 
-            {(videoGerado.trilhaAudio === 'sem_audio' && !videoGerado.comVoz) ||
-            Boolean(videoGerado.temAudioConfirmado) ? (
+            {Boolean(videoGerado.imagemConfirmada) &&
+            videoGerado.extensao === 'mp4' &&
+            (videoGerado.duracaoSegundos || 0) >= 9 &&
+            ((videoGerado.trilhaAudio === 'sem_audio' && !videoGerado.comVoz) ||
+              Boolean(videoGerado.temAudioConfirmado)) ? (
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
@@ -227,7 +254,7 @@ export const PainelArquivosRubi: React.FC<PainelArquivosRubiProps> = ({
                   className="min-h-[42px] px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <Download className="w-4 h-4 shrink-0" />
-                  <span>Baixar vídeo</span>
+                  <span>Baixar MP4</span>
                 </button>
                 <button
                   type="button"
@@ -240,7 +267,7 @@ export const PainelArquivosRubi: React.FC<PainelArquivosRubiProps> = ({
               </div>
             ) : (
               <p className="text-xs font-bold text-red-700 bg-red-50 border border-red-300 rounded-lg px-2.5 py-2">
-                Este vídeo antigo está sem áudio confirmado. Toque em "Criar novo" para gerar com som em MP4.
+                Este vídeo antigo não está em MP4 720x1280 confirmado. Toque em &quot;Criar novo&quot; para gerar um novo vídeo compatível.
               </p>
             )}
           </div>

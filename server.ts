@@ -4851,6 +4851,15 @@ async function startServer() {
           : 'animada';
       const comVoz = Boolean(body.comVoz);
       const temAudioConfirmado = Boolean(body.temAudioConfirmado);
+      const imagemConfirmada = Boolean(body.imagemConfirmada);
+      const largura = Number(body.largura || 720);
+      const altura = Number(body.altura || 1280);
+      const posterUrl =
+        typeof body.posterUrl === 'string' &&
+        body.posterUrl.startsWith('data:image/') &&
+        body.posterUrl.length < 400_000
+          ? body.posterUrl
+          : undefined;
       const avisoVoz =
         typeof body.avisoVoz === 'string' && body.avisoVoz.trim()
           ? body.avisoVoz.trim().slice(0, 300)
@@ -4859,6 +4868,12 @@ async function startServer() {
       if (!comercioNome || !videoUrl) {
         return res.status(400).json({
           erro: 'Arquivo de vídeo inválido ou nome do comércio ausente para salvar.',
+        });
+      }
+
+      if (!imagemConfirmada || extensao !== 'mp4') {
+        return res.status(400).json({
+          erro: 'O arquivo MP4 precisa ter imagem vertical 720x1280 e duração confirmadas antes de salvar.',
         });
       }
 
@@ -4885,12 +4900,16 @@ async function startServer() {
         preco: preco || 'Condição Especial',
         texto,
         logoFoto,
+        ...(posterUrl ? { posterUrl } : {}),
         videoUrl,
         mimeType,
         extensao,
         duracaoSegundos,
+        largura,
+        altura,
         trilhaAudio,
         comVoz,
+        imagemConfirmada,
         temAudioConfirmado,
         ...(avisoVoz ? { avisoVoz } : {}),
         criadoEm: agoraIso,
@@ -5034,13 +5053,6 @@ async function startServer() {
       const precisaAudio = body.precisaAudio !== false;
       const duracaoSegundos = Math.max(2, Math.min(15, Number(body.duracaoSegundos || 10)));
 
-      const videoEntrada = extrairBufferDataUrl(body.videoDataUrl, 'video/', 30 * 1024 * 1024);
-      if (!videoEntrada) {
-        return res.status(400).json({
-          erro: 'Arquivo de vídeo gravado inválido ou ausente para combinação com o áudio.',
-        });
-      }
-
       const audioEntrada = body.audioWavDataUrl
         ? extrairBufferDataUrl(body.audioWavDataUrl, 'audio/', 15 * 1024 * 1024)
         : null;
@@ -5053,18 +5065,15 @@ async function startServer() {
 
       const idBase = `rubi-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
       const tmpDir = os.tmpdir();
-      const extVideo = videoEntrada.mime.includes('mp4') ? 'mp4' : 'webm';
-      const videoPath = path.join(tmpDir, `${idBase}-in.${extVideo}`);
-      arquivosTemp.push(videoPath);
-      fs.writeFileSync(videoPath, videoEntrada.buf);
 
       let audioPath: string | null = null;
       if (audioEntrada) {
-        const extAudio = audioEntrada.mime.includes('mp3') || audioEntrada.mime.includes('mpeg')
-          ? 'mp3'
-          : audioEntrada.mime.includes('ogg')
-          ? 'ogg'
-          : 'wav';
+        const extAudio =
+          audioEntrada.mime.includes('mp3') || audioEntrada.mime.includes('mpeg')
+            ? 'mp3'
+            : audioEntrada.mime.includes('ogg')
+            ? 'ogg'
+            : 'wav';
         audioPath = path.join(tmpDir, `${idBase}-audio.${extAudio}`);
         arquivosTemp.push(audioPath);
         fs.writeFileSync(audioPath, audioEntrada.buf);
@@ -5073,107 +5082,197 @@ async function startServer() {
       const outPath = path.join(tmpDir, `${idBase}-final.mp4`);
       arquivosTemp.push(outPath);
 
-      const ffmpegArgs = audioPath
-        ? [
-            '-y',
-            '-i',
-            videoPath,
-            '-i',
-            audioPath,
-            '-map',
-            '0:v:0',
-            '-map',
-            '1:a:0',
-            '-c:v',
-            'libx264',
-            '-preset',
-            'veryfast',
-            '-crf',
-            '24',
-            '-pix_fmt',
-            'yuv420p',
-            '-r',
-            '25',
-            '-fps_mode',
-            'cfr',
-            '-c:a',
-            'aac',
-            '-b:a',
-            '128k',
-            '-ar',
-            '44100',
-            '-ac',
-            '2',
-            '-t',
-            String(duracaoSegundos),
-            '-shortest',
-            '-movflags',
-            '+faststart',
-            outPath,
-          ]
-        : precisaAudio
-        ? [
-            '-y',
-            '-i',
-            videoPath,
-            '-map',
-            '0:v:0',
-            '-map',
-            '0:a:0',
-            '-c:v',
-            'libx264',
-            '-preset',
-            'veryfast',
-            '-crf',
-            '24',
-            '-pix_fmt',
-            'yuv420p',
-            '-r',
-            '25',
-            '-fps_mode',
-            'cfr',
-            '-c:a',
-            'aac',
-            '-b:a',
-            '128k',
-            '-ar',
-            '44100',
-            '-ac',
-            '2',
-            '-t',
-            String(duracaoSegundos),
-            '-movflags',
-            '+faststart',
-            outPath,
-          ]
-        : [
-            '-y',
-            '-i',
-            videoPath,
-            '-map',
-            '0:v:0',
-            '-an',
-            '-c:v',
-            'libx264',
-            '-preset',
-            'veryfast',
-            '-crf',
-            '24',
-            '-pix_fmt',
-            'yuv420p',
-            '-r',
-            '25',
-            '-fps_mode',
-            'cfr',
-            '-t',
-            String(duracaoSegundos),
-            '-movflags',
-            '+faststart',
-            outPath,
-          ];
+      const filtroVideoVertical720 =
+        'fps=25,scale=720:1280:force_original_aspect_ratio=decrease,pad=720:1280:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p';
+
+      const framesBrutos = Array.isArray(body.framesBase64) ? body.framesBase64 : null;
+      let ffmpegArgs: string[];
+
+      if (framesBrutos && framesBrutos.length >= 10 && framesBrutos.length <= 360) {
+        const framePrefix = path.join(tmpDir, `${idBase}-frame_%04d.jpg`);
+        for (let idx = 0; idx < framesBrutos.length; idx += 1) {
+          const item = framesBrutos[idx];
+          if (typeof item !== 'string') {
+            return res.status(400).json({ erro: 'Um dos quadros de imagem do vídeo é inválido.' });
+          }
+          const b64Limpo = item.replace(/^data:image\/[a-z0-9.+-]+;base64,/i, '').trim();
+          const bufFrame = Buffer.from(b64Limpo, 'base64');
+          if (bufFrame.length < 300 || bufFrame.length > 2 * 1024 * 1024) {
+            return res.status(400).json({
+              erro: 'Um dos quadros desenhados para o vídeo ficou vazio ou corrompido.',
+            });
+          }
+          const framePath = path.join(
+            tmpDir,
+            `${idBase}-frame_${String(idx).padStart(4, '0')}.jpg`
+          );
+          arquivosTemp.push(framePath);
+          fs.writeFileSync(framePath, bufFrame);
+        }
+
+        const framerateEntrada = Math.max(
+          1,
+          Math.min(30, Number(body.framerate || framesBrutos.length / duracaoSegundos || 15))
+        );
+
+        ffmpegArgs = [
+          '-y',
+          '-framerate',
+          String(framerateEntrada),
+          '-i',
+          framePrefix,
+          ...(audioPath ? ['-i', audioPath] : []),
+          '-map',
+          '0:v:0',
+          ...(audioPath ? ['-map', '1:a:0'] : []),
+          '-vf',
+          filtroVideoVertical720,
+          '-c:v',
+          'libx264',
+          '-profile:v',
+          'baseline',
+          '-level',
+          '3.1',
+          '-preset',
+          'veryfast',
+          '-crf',
+          '23',
+          '-g',
+          '25',
+          ...(audioPath
+            ? ['-c:a', 'aac', '-b:a', '128k', '-ar', '44100', '-ac', '2']
+            : ['-an']),
+          '-t',
+          String(duracaoSegundos),
+          '-movflags',
+          '+faststart',
+          outPath,
+        ];
+      } else {
+        const videoEntrada = extrairBufferDataUrl(body.videoDataUrl, 'video/', 30 * 1024 * 1024);
+        if (!videoEntrada) {
+          return res.status(400).json({
+            erro: 'Quadros ou arquivo de vídeo gravado ausentes para gerar o MP4.',
+          });
+        }
+        const extVideo = videoEntrada.mime.includes('mp4') ? 'mp4' : 'webm';
+        const videoPath = path.join(tmpDir, `${idBase}-in.${extVideo}`);
+        arquivosTemp.push(videoPath);
+        fs.writeFileSync(videoPath, videoEntrada.buf);
+
+        ffmpegArgs = audioPath
+          ? [
+              '-y',
+              '-i',
+              videoPath,
+              '-i',
+              audioPath,
+              '-map',
+              '0:v:0',
+              '-map',
+              '1:a:0',
+              '-vf',
+              filtroVideoVertical720,
+              '-c:v',
+              'libx264',
+              '-profile:v',
+              'baseline',
+              '-level',
+              '3.1',
+              '-preset',
+              'veryfast',
+              '-crf',
+              '23',
+              '-g',
+              '25',
+              '-c:a',
+              'aac',
+              '-b:a',
+              '128k',
+              '-ar',
+              '44100',
+              '-ac',
+              '2',
+              '-t',
+              String(duracaoSegundos),
+              '-movflags',
+              '+faststart',
+              outPath,
+            ]
+          : precisaAudio
+          ? [
+              '-y',
+              '-i',
+              videoPath,
+              '-map',
+              '0:v:0',
+              '-map',
+              '0:a:0',
+              '-vf',
+              filtroVideoVertical720,
+              '-c:v',
+              'libx264',
+              '-profile:v',
+              'baseline',
+              '-level',
+              '3.1',
+              '-preset',
+              'veryfast',
+              '-crf',
+              '23',
+              '-g',
+              '25',
+              '-c:a',
+              'aac',
+              '-b:a',
+              '128k',
+              '-ar',
+              '44100',
+              '-ac',
+              '2',
+              '-t',
+              String(duracaoSegundos),
+              '-movflags',
+              '+faststart',
+              outPath,
+            ]
+          : [
+              '-y',
+              '-i',
+              videoPath,
+              '-map',
+              '0:v:0',
+              '-an',
+              '-vf',
+              filtroVideoVertical720,
+              '-c:v',
+              'libx264',
+              '-profile:v',
+              'baseline',
+              '-level',
+              '3.1',
+              '-preset',
+              'veryfast',
+              '-crf',
+              '23',
+              '-g',
+              '25',
+              '-t',
+              String(duracaoSegundos),
+              '-movflags',
+              '+faststart',
+              outPath,
+            ];
+      }
+
+      if (precisaAudio && !audioPath && !body.videoDataUrl) {
+        return res.status(422).json({
+          erro: 'A trilha de áudio não foi gerada para embutir no vídeo.',
+        });
+      }
 
       await execFileAsync(ffmpegPath, ffmpegArgs, {
-        timeout: 24_000,
+        timeout: 32_000,
         maxBuffer: 8 * 1024 * 1024,
       });
 
@@ -5184,23 +5283,53 @@ async function startServer() {
       }
 
       const outBuf = fs.readFileSync(outPath);
-      if (outBuf.length < (duracaoSegundos >= 5 ? 10_000 : 1_500)) {
+      if (outBuf.length < (duracaoSegundos >= 5 ? 15_000 : 1_500)) {
         return res.status(422).json({
           erro: 'O arquivo MP4 gerado ficou pequeno demais ou incompleto.',
         });
       }
 
-      const probeRes = await execFileAsync(
-        ffmpegPath,
-        ['-i', outPath, '-af', 'volumedetect', '-f', 'null', '-'],
-        { timeout: 15_000, maxBuffer: 4 * 1024 * 1024 }
-      ).catch((err: { stderr?: string }) => ({ stderr: String(err?.stderr || ''), stdout: '' }));
+      const probeArgs = [
+        '-i',
+        outPath,
+        '-vf',
+        'blackdetect=d=0.5:pix_th=0.10',
+        ...(precisaAudio ? ['-af', 'volumedetect'] : []),
+        '-f',
+        'null',
+        '-',
+      ];
+      const probeRes = await execFileAsync(ffmpegPath, probeArgs, {
+        timeout: 15_000,
+        maxBuffer: 4 * 1024 * 1024,
+      }).catch((err: { stderr?: string }) => ({ stderr: String(err?.stderr || ''), stdout: '' }));
 
       const stderrProbe = String(probeRes.stderr || '');
       const temVideoH264 = /Video:\s*h264/i.test(stderrProbe);
-      if (!temVideoH264) {
+      const ehVertical720x1280 = /\b720x1280\b/.test(stderrProbe);
+      if (!temVideoH264 || !ehVertical720x1280) {
         return res.status(422).json({
-          erro: 'A trilha de vídeo compatível (H.264) não foi confirmada no MP4 final.',
+          erro: 'O vídeo MP4 final não ficou no formato vertical 720x1280 H.264 compatível com Android e WhatsApp.',
+        });
+      }
+
+      const durMatch = /Duration:\s*(\d{2}):(\d{2}):(\d{2}(?:\.\d+)?)/.exec(stderrProbe);
+      const duracaoReal = durMatch
+        ? Number(durMatch[1]) * 3600 + Number(durMatch[2]) * 60 + Number(durMatch[3])
+        : 0;
+      if (duracaoReal < Math.max(1, duracaoSegundos - 0.8)) {
+        return res.status(422).json({
+          erro: `Duração do vídeo (${duracaoReal.toFixed(1)}s) ficou abaixo dos ${duracaoSegundos}s esperados.`,
+        });
+      }
+
+      let totalPretoSegundos = 0;
+      for (const m of stderrProbe.matchAll(/black_duration:\s*([\d.]+)/g)) {
+        totalPretoSegundos += Number(m[1] || 0);
+      }
+      if (totalPretoSegundos >= Math.min(1.2, duracaoSegundos * 0.35)) {
+        return res.status(422).json({
+          erro: 'O vídeo gerado apresentou tela preta e foi bloqueado antes do salvamento.',
         });
       }
 
@@ -5226,6 +5355,10 @@ async function startServer() {
         videoUrl: `data:video/mp4;base64,${outBuf.toString('base64')}`,
         mimeType: 'video/mp4',
         extensao: 'mp4',
+        largura: 720,
+        altura: 1280,
+        duracaoSegundos: Number(duracaoReal.toFixed(2)),
+        imagemConfirmada: true,
         temAudioConfirmado: precisaAudio,
         maxVolumeDb,
       });
@@ -5233,9 +5366,10 @@ async function startServer() {
       const msg =
         err instanceof Error ? err.message : 'Erro ao combinar vídeo e trilha sonora em MP4.';
       return res.status(500).json({
-        erro: msg.includes('Output stream') || msg.includes('matches no streams')
-          ? 'O vídeo gravado não possuía faixa de áudio e não recebeu trilha de áudio substituta.'
-          : `Não foi possível finalizar o vídeo MP4 com áudio: ${msg}`,
+        erro:
+          msg.includes('Output stream') || msg.includes('matches no streams')
+            ? 'O vídeo gravado não possuía faixa de áudio e não recebeu trilha de áudio substituta.'
+            : `Não foi possível finalizar o vídeo MP4 com áudio: ${msg}`,
       });
     } finally {
       for (const arq of arquivosTemp) {

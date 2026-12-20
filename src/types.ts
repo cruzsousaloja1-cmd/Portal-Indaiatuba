@@ -472,12 +472,16 @@ export interface VideoRubiGerado {
   preco: string;
   texto: string;
   logoFoto?: string;
+  posterUrl?: string;
   videoUrl: string;
   mimeType: string;
   extensao: 'mp4' | 'webm';
   duracaoSegundos: number;
+  largura?: number;
+  altura?: number;
   trilhaAudio?: TrilhaVideoRubi;
   comVoz?: boolean;
+  imagemConfirmada?: boolean;
   temAudioConfirmado?: boolean;
   avisoVoz?: string;
   criadoEm: string;
