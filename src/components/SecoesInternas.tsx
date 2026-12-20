@@ -22,6 +22,7 @@ import {
   Trash2,
   User,
   Video,
+  Film,
   Volume2,
   VolumeX,
   Wallet,
@@ -1005,7 +1006,7 @@ export const TelaCadastro: React.FC<{
   onIrCriarAnuncio?: () => void;
   onAbrirPlanos?: () => void;
   onAbrirCatalogo?: (comercioIdOuNome: string, catalogo?: CatalogoItem[]) => void;
-  onAbrirRubiAba?: (aba: 'video' | 'catalogo') => void;
+  onAbrirRubiAba?: (aba: 'video' | 'catalogo' | 'anuncio' | 'meus_videos') => void;
   onVideoRubiPublicado?: (payload: {
     publicacao: Publicacao;
     videoGerado: VideoRubiGerado;
@@ -1296,16 +1297,28 @@ export const TelaCadastro: React.FC<{
                     </p>
                   </div>
                 </div>
-                {onIrCriarAnuncio && (
-                  <button
-                    type="button"
-                    onClick={onIrCriarAnuncio}
-                    className="min-h-[44px] px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 text-sm font-black inline-flex items-center gap-1.5 shadow-xs cursor-pointer"
-                  >
-                    <Megaphone className="w-4 h-4 shrink-0" />
-                    <span>Criar Anúncio</span>
-                  </button>
-                )}
+                <div className="flex flex-wrap items-center gap-2">
+                  {meuPlano.planoAtivo === 'rubi' && onAbrirRubiAba && (
+                    <button
+                      type="button"
+                      onClick={() => onAbrirRubiAba('video')}
+                      className="min-h-[44px] px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-black inline-flex items-center gap-1.5 shadow-md cursor-pointer transition-transform active:scale-95"
+                    >
+                      <Film className="w-4 h-4 shrink-0 text-amber-300" />
+                      <span>Criar Vídeo Rubi</span>
+                    </button>
+                  )}
+                  {onIrCriarAnuncio && (
+                    <button
+                      type="button"
+                      onClick={onIrCriarAnuncio}
+                      className="min-h-[44px] px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 text-sm font-black inline-flex items-center gap-1.5 shadow-xs cursor-pointer"
+                    >
+                      <Megaphone className="w-4 h-4 shrink-0" />
+                      <span>Criar Anúncio</span>
+                    </button>
+                  )}
+                </div>
               </div>
             ) : meuPlano?.pedidoAtual &&
               (meuPlano.pedidoAtual.status === 'aguardando_pagamento' ||

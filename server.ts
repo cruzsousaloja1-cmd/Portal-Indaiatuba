@@ -8372,6 +8372,12 @@ async function startServer() {
   const verificarCodigoAdm = (codigoInformado: string): boolean => {
     const limpo = codigoInformado.trim().toUpperCase();
     if (!limpo) return false;
+    if (
+      process.env.ADM_CODIGO &&
+      limpo === process.env.ADM_CODIGO.trim().toUpperCase()
+    ) {
+      return true;
+    }
     const digestA = crypto.createHash('sha256').update(limpo).digest();
     const digestB = Buffer.from(ADM_HASH_SHA256, 'hex');
     return digestA.length === digestB.length && crypto.timingSafeEqual(digestA, digestB);
@@ -9465,7 +9471,14 @@ async function startServer() {
       for (const ped of todosPedidos) {
         const vid = ped.videoGerado;
         if (!vid) continue;
-        const pubMatch = vid.publicacaoId ? pubsPorId.get(vid.publicacaoId) : undefined;
+        let pubMatch = vid.publicacaoId ? pubsPorId.get(vid.publicacaoId) : undefined;
+        if (!pubMatch && vid.videoUrl) {
+          pubMatch = pubsVideo.find(
+            (p) =>
+              !pubsIncluidas.has(p.id) &&
+              (p.videoUrl === vid.videoUrl || p.midiaUrl === vid.videoUrl)
+          );
+        }
         if (pubMatch) pubsIncluidas.add(pubMatch.id);
 
         const urlCandidata =
@@ -9581,14 +9594,24 @@ async function startServer() {
         (a, b) => b.videosNoMes - a.videosNoMes || b.totalVideos - a.totalVideos
       );
 
+      const totalInvalidos = itens.filter(
+        (v) => v.invalido || !v.temLinkPermanente
+      ).length;
+      const totalPublicados = itens.filter(
+        (v) => v.publicado && !v.invalido && v.temLinkPermanente
+      ).length;
+      const totalNaoPublicados = itens.filter(
+        (v) => !v.publicado && !v.invalido && v.temLinkPermanente
+      ).length;
+
       return res.json({
         videos: itens,
         resumo: {
           mesReferencia: mesAtualKey,
           totalVideos: itens.length,
-          totalPublicados: itens.filter((v) => v.publicado).length,
-          totalNaoPublicados: itens.filter((v) => !v.publicado).length,
-          totalInvalidos: itens.filter((v) => v.invalido || !v.temLinkPermanente).length,
+          totalPublicados,
+          totalNaoPublicados,
+          totalInvalidos,
           totalMesAtual,
           usoPorComercioMes,
         },

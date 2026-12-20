@@ -157,7 +157,7 @@ interface SecaoPlanosProps {
   }) => void;
 }
 
-type AbaModalRubi = 'anuncio' | 'video' | 'catalogo';
+type AbaModalRubi = 'anuncio' | 'video' | 'catalogo' | 'meus_videos';
 
 function normalizarDigitos(valor?: string): string {
   return (valor || '').replace(/\D/g, '');
@@ -450,6 +450,16 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
   const [pixCopiado, setPixCopiado] = useState(false);
 
   const abrirModalIAComPlano = (plano: PlanoInfo, abaInicial: AbaModalRubi = 'anuncio') => {
+    if (
+      plano.id === 'rubi' &&
+      (abaInicial === 'video' || abaInicial === 'catalogo' || abaInicial === 'meus_videos') &&
+      meuPlano?.planoAtivo !== 'rubi'
+    ) {
+      setModalIAPlano(null);
+      setPagamentoAberto({ plano, forma: 'pix' });
+      return;
+    }
+
     const nomeInicial = nomeComercioLogado;
     const whatsInicial = whatsappComercioLogado;
 
@@ -486,6 +496,14 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
     if (!abaInicialRubi) return;
     const rubiPlano =
       planosExibidos.find((p) => p.id === 'rubi') || PLANOS[1];
+
+    if (meuPlano?.planoAtivo !== 'rubi') {
+      // Bloqueio para quem não tem Rubi ativo: exibe a tela do Plano Rubi para assinar
+      setModalIAPlano(null);
+      setPagamentoAberto({ plano: rubiPlano, forma: 'pix' });
+      return;
+    }
+
     abrirModalIAComPlano(rubiPlano, abaInicialRubi.aba);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [abaInicialRubi?.nonce]);
@@ -778,6 +796,14 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
 
   const gerarESalvarVideoRubi = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (meuPlano?.planoAtivo !== 'rubi') {
+      setVidErro('O Criar Vídeo Rubi é exclusivo para assinantes do Plano Rubi ativo.');
+      setModalIAPlano(null);
+      const rubiPlano = planosExibidos.find((p) => p.id === 'rubi') || PLANOS[1];
+      setPagamentoAberto({ plano: rubiPlano, forma: 'pix' });
+      return;
+    }
+
     const nome = vidComercio.trim();
     const titulo = vidTitulo.trim();
     const preco = vidPreco.trim();
@@ -1305,48 +1331,133 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
 
       <div className="max-w-5xl mx-auto px-3 sm:px-6 space-y-6">
         {meuPlano?.planoAtivo ? (
-          <div className="rounded-2xl bg-emerald-50 border-2 border-emerald-600 p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3 shadow-xs">
-            <div className="flex items-start gap-3">
-              <CheckCircle2 className="w-6 h-6 text-emerald-700 shrink-0 mt-0.5" />
-              <div>
-                <p className="text-base sm:text-lg font-black text-emerald-950">
-                  {meuPlano.planoAtivo === 'rubi' ? 'Plano Rubi Ativo' : 'Plano Ouro Ativo'}
-                </p>
-                <p className="text-sm text-emerald-900 font-medium">
-                  {meuPlano.planoAtivo === 'rubi'
-                    ? 'Seu comércio tem acesso liberado a Criar Anúncio, Criar Vídeo (10s) e Criar Catálogo.'
-                    : 'Seu comércio já pode usar Criar banner com IA e Criar imagem com IA direto no formulário de anúncio.'}
-                </p>
+          meuPlano.planoAtivo === 'rubi' ? (
+            <div className="rounded-3xl bg-white border-2 border-rose-500 p-5 sm:p-6 shadow-md space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-rose-100 pb-3.5">
+                <div className="flex items-center gap-3">
+                  <div className="w-12 h-12 rounded-2xl bg-rose-700 text-white flex items-center justify-center shrink-0 shadow-sm">
+                    <Gem className="w-6 h-6 text-amber-300" />
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <p className="text-lg sm:text-xl font-black text-slate-950">
+                        Central Rubi · Recursos Exclusivos
+                      </p>
+                      <span className="px-2.5 py-0.5 rounded-full text-xs font-black bg-rose-600 text-white">
+                        Ativo
+                      </span>
+                    </div>
+                    <p className="text-xs sm:text-sm text-slate-600 font-medium">
+                      Toque em qualquer botão abaixo para criar materiais ou gerenciar seus vídeos:
+                    </p>
+                  </div>
+                </div>
               </div>
-            </div>
-            {meuPlano.planoAtivo === 'rubi' ? (
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => abrirModalIAComPlano(PLANOS[1], 'anuncio')}
-                  className="min-h-[44px] px-4 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 text-sm font-black inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Megaphone className="w-4 h-4 shrink-0" />
-                  <span>Criar Anúncio</span>
-                </button>
+
+              {/* 4 BOTÕES GRANDES E SEPARADOS NA ORDEM: Criar Vídeo, Criar Catálogo, Criar Anúncio e Meus Vídeos */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                {/* 1. Criar Vídeo */}
                 <button
                   type="button"
                   onClick={() => abrirModalIAComPlano(PLANOS[1], 'video')}
-                  className="min-h-[44px] px-4 rounded-xl bg-rose-700 hover:bg-rose-800 text-white text-sm font-black inline-flex items-center gap-1.5 cursor-pointer"
+                  className="p-4 rounded-2xl bg-rose-50 hover:bg-rose-100 border-2 border-rose-600 text-rose-950 shadow-sm hover:shadow-md flex flex-col justify-between gap-3 text-left cursor-pointer transition-all active:scale-[0.98]"
                 >
-                  <Film className="w-4 h-4 shrink-0" />
-                  <span>Criar Vídeo</span>
+                  <div className="flex items-center justify-between w-full">
+                    <div className="w-10 h-10 rounded-xl bg-rose-700 text-white flex items-center justify-center shrink-0 shadow-xs">
+                      <Film className="w-5 h-5 text-amber-300" />
+                    </div>
+                    <span className="text-[11px] font-black uppercase px-2 py-0.5 rounded-md bg-rose-200 text-rose-900">
+                      10s com áudio
+                    </span>
+                  </div>
+                  <div className="space-y-0.5">
+                    <p className="text-base sm:text-lg font-black text-rose-950">Criar Vídeo</p>
+                    <p className="text-xs text-rose-900 font-semibold">
+                      Vídeo 540x960 com logo, ofertas, música e voz
+                    </p>
+                  </div>
                 </button>
+
+                {/* 2. Criar Catálogo */}
                 <button
                   type="button"
                   onClick={() => abrirModalIAComPlano(PLANOS[1], 'catalogo')}
-                  className="min-h-[44px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-black inline-flex items-center gap-1.5 cursor-pointer"
+                  className="p-4 rounded-2xl bg-slate-50 hover:bg-slate-100 border-2 border-slate-700 text-slate-950 shadow-sm hover:shadow-md flex flex-col justify-between gap-3 text-left cursor-pointer transition-all active:scale-[0.98]"
                 >
-                  <BookOpen className="w-4 h-4 shrink-0" />
-                  <span>Criar Catálogo ({totalCatalogo})</span>
+                  <div className="flex items-center justify-between w-full">
+                    <div className="w-10 h-10 rounded-xl bg-slate-900 text-white flex items-center justify-center shrink-0 shadow-xs">
+                      <BookOpen className="w-5 h-5 text-sky-400" />
+                    </div>
+                    <span className="text-[11px] font-black uppercase px-2 py-0.5 rounded-md bg-slate-200 text-slate-900">
+                      {totalCatalogo} {totalCatalogo === 1 ? 'item' : 'itens'}
+                    </span>
+                  </div>
+                  <div className="space-y-0.5">
+                    <p className="text-base sm:text-lg font-black text-slate-950">Criar Catálogo</p>
+                    <p className="text-xs text-slate-700 font-medium">
+                      Vitrine de produtos, preços e fotos para o WhatsApp
+                    </p>
+                  </div>
+                </button>
+
+                {/* 3. Criar Anúncio */}
+                <button
+                  type="button"
+                  onClick={() => abrirModalIAComPlano(PLANOS[1], 'anuncio')}
+                  className="p-4 rounded-2xl bg-amber-50 hover:bg-amber-100 border-2 border-amber-400 text-slate-950 shadow-sm hover:shadow-md flex flex-col justify-between gap-3 text-left cursor-pointer transition-all active:scale-[0.98]"
+                >
+                  <div className="flex items-center justify-between w-full">
+                    <div className="w-10 h-10 rounded-xl bg-amber-400 text-slate-950 flex items-center justify-center shrink-0 shadow-xs">
+                      <Megaphone className="w-5 h-5" />
+                    </div>
+                    <span className="text-[11px] font-black uppercase px-2 py-0.5 rounded-md bg-amber-200 text-amber-950">
+                      Banner oficial
+                    </span>
+                  </div>
+                  <div className="space-y-0.5">
+                    <p className="text-base sm:text-lg font-black text-slate-950">Criar Anúncio</p>
+                    <p className="text-xs text-slate-700 font-medium">
+                      Banner com IA publicado no feed e em Empresas
+                    </p>
+                  </div>
+                </button>
+
+                {/* 4. Meus Vídeos */}
+                <button
+                  type="button"
+                  onClick={() => abrirModalIAComPlano(PLANOS[1], 'meus_videos')}
+                  className="p-4 rounded-2xl bg-purple-50 hover:bg-purple-100 border-2 border-purple-500 text-purple-950 shadow-sm hover:shadow-md flex flex-col justify-between gap-3 text-left cursor-pointer transition-all active:scale-[0.98]"
+                >
+                  <div className="flex items-center justify-between w-full">
+                    <div className="w-10 h-10 rounded-xl bg-purple-800 text-white flex items-center justify-center shrink-0 shadow-xs">
+                      <Play className="w-5 h-5 text-amber-300 fill-amber-300" />
+                    </div>
+                    <span className="text-[11px] font-black uppercase px-2 py-0.5 rounded-md bg-purple-200 text-purple-900">
+                      Painel
+                    </span>
+                  </div>
+                  <div className="space-y-0.5">
+                    <p className="text-base sm:text-lg font-black text-purple-950">Meus Vídeos</p>
+                    <p className="text-xs text-purple-900 font-medium">
+                      Tocar prévia com som, baixar MP4 e gerenciar
+                    </p>
+                  </div>
                 </button>
               </div>
-            ) : (
+            </div>
+          ) : (
+            <div className="rounded-2xl bg-emerald-50 border-2 border-emerald-600 p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3 shadow-xs">
+              <div className="flex items-start gap-3">
+                <CheckCircle2 className="w-6 h-6 text-emerald-700 shrink-0 mt-0.5" />
+                <div>
+                  <p className="text-base sm:text-lg font-black text-emerald-950">
+                    Plano Ouro Ativo
+                  </p>
+                  <p className="text-sm text-emerald-900 font-medium">
+                    Seu comércio já pode usar Criar banner com IA e Criar imagem com IA direto no formulário de anúncio.
+                  </p>
+                </div>
+              </div>
               <button
                 type="button"
                 onClick={() => onIrCriarAnuncio()}
@@ -1355,8 +1466,8 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                 <Megaphone className="w-4 h-4 shrink-0" />
                 <span>Criar Anúncio</span>
               </button>
-            )}
-          </div>
+            </div>
+          )
         ) : meuPlano?.pedidoAtual &&
           (meuPlano.pedidoAtual.status === 'aguardando_pagamento' ||
             meuPlano.pedidoAtual.status === 'pendente') ? (
@@ -1620,23 +1731,12 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
             </div>
 
             {modalIAPlano.id === 'rubi' && (
-              <div className="px-4 sm:px-5 pt-3 pb-2 bg-rose-50 border-b border-rose-200 grid grid-cols-3 gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setAbaModalRubi('anuncio')}
-                  className={`min-h-[42px] px-2.5 rounded-xl text-xs sm:text-sm font-black inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
-                    abaModalRubi === 'anuncio'
-                      ? 'bg-amber-400 text-slate-950 shadow-xs'
-                      : 'bg-white text-slate-800 border border-rose-200 hover:bg-rose-100'
-                  }`}
-                >
-                  <Sparkles className="w-4 h-4 shrink-0" />
-                  <span>Criar Anúncio</span>
-                </button>
+              <div className="px-3 sm:px-5 pt-3 pb-2 bg-rose-50 border-b border-rose-200 grid grid-cols-2 sm:grid-cols-4 gap-2 shrink-0">
+                {/* 1. Criar Vídeo */}
                 <button
                   type="button"
                   onClick={() => setAbaModalRubi('video')}
-                  className={`min-h-[42px] px-2.5 rounded-xl text-xs sm:text-sm font-black inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                  className={`min-h-[44px] px-2.5 rounded-xl text-xs sm:text-sm font-black inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
                     abaModalRubi === 'video'
                       ? 'bg-rose-700 text-white shadow-xs'
                       : 'bg-white text-slate-800 border border-rose-200 hover:bg-rose-100'
@@ -1645,10 +1745,12 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                   <Film className="w-4 h-4 shrink-0" />
                   <span>Criar Vídeo</span>
                 </button>
+
+                {/* 2. Criar Catálogo */}
                 <button
                   type="button"
                   onClick={() => setAbaModalRubi('catalogo')}
-                  className={`min-h-[42px] px-2.5 rounded-xl text-xs sm:text-sm font-black inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                  className={`min-h-[44px] px-2.5 rounded-xl text-xs sm:text-sm font-black inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
                     abaModalRubi === 'catalogo'
                       ? 'bg-slate-900 text-white shadow-xs'
                       : 'bg-white text-slate-800 border border-rose-200 hover:bg-rose-100'
@@ -1656,6 +1758,34 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                 >
                   <BookOpen className="w-4 h-4 shrink-0" />
                   <span>Criar Catálogo ({totalCatalogo})</span>
+                </button>
+
+                {/* 3. Criar Anúncio */}
+                <button
+                  type="button"
+                  onClick={() => setAbaModalRubi('anuncio')}
+                  className={`min-h-[44px] px-2.5 rounded-xl text-xs sm:text-sm font-black inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                    abaModalRubi === 'anuncio'
+                      ? 'bg-amber-400 text-slate-950 shadow-xs'
+                      : 'bg-white text-slate-800 border border-rose-200 hover:bg-rose-100'
+                  }`}
+                >
+                  <Sparkles className="w-4 h-4 shrink-0" />
+                  <span>Criar Anúncio</span>
+                </button>
+
+                {/* 4. Meus Vídeos */}
+                <button
+                  type="button"
+                  onClick={() => setAbaModalRubi('meus_videos')}
+                  className={`min-h-[44px] px-2.5 rounded-xl text-xs sm:text-sm font-black inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                    abaModalRubi === 'meus_videos'
+                      ? 'bg-purple-800 text-white shadow-xs'
+                      : 'bg-white text-slate-800 border border-rose-200 hover:bg-rose-100'
+                  }`}
+                >
+                  <Play className="w-4 h-4 shrink-0 fill-current" />
+                  <span>Meus Vídeos</span>
                 </button>
               </div>
             )}
@@ -2682,6 +2812,84 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                           </button>
                         )}
                       </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* ABA 4 EXCLUSIVA PLANO RUBI: MEUS VÍDEOS */}
+              {modalIAPlano.id === 'rubi' && abaModalRubi === 'meus_videos' && (
+                <div className="space-y-4">
+                  {vidResultado ? (
+                    <PainelArquivosRubi
+                      comercioNome={
+                        catComercio ||
+                        vidComercio ||
+                        meuPlano?.pedidoAtual?.nomeComercio ||
+                        contaAtiva?.nome ||
+                        'Seu Comércio'
+                      }
+                      comercioId={
+                        catComercioIdSalvo ||
+                        meuPlano?.pedidoAtual?.comercioId ||
+                        meuPlano?.pedidoAtual?.id
+                      }
+                      whatsapp={
+                        catWhatsapp ||
+                        vidWhatsapp ||
+                        meuPlano?.pedidoAtual?.whatsapp ||
+                        contaAtiva?.whatsapp
+                      }
+                      tokenUsuario={tokenUsuario}
+                      videoGerado={vidResultado}
+                      catalogo={catItens}
+                      onAbrirCatalogo={
+                        onAbrirCatalogo
+                          ? () =>
+                              onAbrirCatalogo(
+                                catComercioIdSalvo ||
+                                  meuPlano?.pedidoAtual?.comercioId ||
+                                  meuPlano?.pedidoAtual?.id ||
+                                  catComercio ||
+                                  contaAtiva?.nome ||
+                                  '',
+                                catItens
+                              )
+                          : undefined
+                      }
+                      onIrCriarRubi={(aba) => setAbaModalRubi(aba)}
+                      onVideoRubiPublicado={(payload) => {
+                        setVidResultado(payload.videoGerado);
+                        onVideoRubiPublicado?.(payload);
+                        onPedidoCriado?.();
+                      }}
+                      onVideoRubiExcluido={(payload) => {
+                        setVidResultado(null);
+                        onVideoRubiExcluido?.(payload);
+                        onPedidoCriado?.();
+                      }}
+                    />
+                  ) : (
+                    <div className="rounded-2xl bg-slate-50 border-2 border-dashed border-slate-300 p-8 text-center space-y-3">
+                      <div className="w-12 h-12 rounded-2xl bg-rose-100 text-rose-700 flex items-center justify-center mx-auto">
+                        <Film className="w-6 h-6" />
+                      </div>
+                      <div className="space-y-1">
+                        <h4 className="text-base font-black text-slate-950">
+                          Nenhum vídeo salvo no painel
+                        </h4>
+                        <p className="text-xs sm:text-sm text-slate-600 max-w-sm mx-auto">
+                          Gere seu primeiro vídeo vertical de 10s com logo, oferta e trilha sonora na aba Criar Vídeo.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setAbaModalRubi('video')}
+                        className="min-h-[44px] px-5 rounded-xl bg-rose-700 hover:bg-rose-800 text-white font-black text-sm inline-flex items-center gap-2 cursor-pointer shadow-md"
+                      >
+                        <Film className="w-4 h-4" />
+                        <span>Criar Vídeo Agora</span>
+                      </button>
                     </div>
                   )}
                 </div>

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Bell,
   Crown,
+  Film,
   Gem,
   Handshake,
   Home,
@@ -309,7 +310,7 @@ export default function App() {
     erro: string;
   } | null>(null);
   const [abaInicialRubiModal, setAbaInicialRubiModal] = useState<{
-    aba: 'anuncio' | 'video' | 'catalogo';
+    aba: 'anuncio' | 'video' | 'catalogo' | 'meus_videos';
     nonce: number;
   } | null>(null);
   const [reacoes, setReacoes] = useState<ReacoesUsuario>(carregarReacoesLocais);
@@ -1563,6 +1564,15 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const abrirCriarVideoRubiDireto = useCallback(() => {
+    if (meuPlano?.planoAtivo !== 'rubi') {
+      abrirSecao('planos');
+      return;
+    }
+    setAbaInicialRubiModal({ aba: 'video', nonce: Date.now() });
+    abrirSecao('planos');
+  }, [meuPlano?.planoAtivo]);
+
   const cadastrarMonetizador = useCallback(
     async (formDados: {
       nome: string;
@@ -2255,9 +2265,43 @@ export default function App() {
           onSelecionar={aoSelecionarCategoriaHome}
         />
 
+        {/* Botão vermelho direto Criar Vídeo Rubi abaixo da busca na página inicial */}
+        {meuPlano?.planoAtivo === 'rubi' && secaoAtiva === 'inicio' && (
+          <div className="w-full bg-rose-50 border-b-2 border-rose-600 shadow-sm py-2.5 px-3 sm:px-4">
+            <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2 text-rose-950 text-xs sm:text-sm font-extrabold min-w-0">
+                <Gem className="w-4 h-4 text-rose-700 shrink-0" />
+                <span className="truncate">Plano Rubi Ativo · Crie seus vídeos com música, ofertas e logo:</span>
+              </div>
+              <button
+                type="button"
+                onClick={abrirCriarVideoRubiDireto}
+                className="min-h-[44px] px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-black text-sm flex items-center justify-center gap-2 shadow-md cursor-pointer transition-all active:scale-95 shrink-0"
+              >
+                <Film className="w-4 h-4" />
+                <span>Criar Vídeo Rubi</span>
+              </button>
+            </div>
+          </div>
+        )}
+
         {secaoAtiva === 'inicio' && (
           <div className="w-full">
             <div className="max-w-6xl mx-auto px-3 sm:px-4 pt-4 space-y-6">
+              {/* Botão em destaque no topo da página inicial para quem tem Rubi ativo */}
+              {meuPlano?.planoAtivo === 'rubi' && (
+                <div className="flex items-center justify-center sm:justify-start">
+                  <button
+                    type="button"
+                    onClick={abrirCriarVideoRubiDireto}
+                    className="w-full sm:w-auto min-h-[48px] px-6 py-2.5 rounded-2xl bg-rose-700 hover:bg-rose-800 text-white font-black text-sm sm:text-base flex items-center justify-center gap-2.5 shadow-lg shadow-rose-900/20 cursor-pointer transition-all active:scale-95"
+                  >
+                    <Film className="w-5 h-5 shrink-0 text-amber-300" />
+                    <span>Criar Vídeo Rubi</span>
+                  </button>
+                </div>
+              )}
+
               {/* Banner carrossel grande com setas dos lados para Planos Ouro e Rubi */}
               <BannerPlanosCarrossel
                 planosConfig={dados.planosConfig}

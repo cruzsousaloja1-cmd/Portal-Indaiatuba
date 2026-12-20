@@ -137,10 +137,29 @@ export const SecaoAdmVideosRubi: React.FC<SecaoAdmVideosRubiProps> = ({
     void carregarVideos();
   }, [carregarVideos]);
 
+  const totalInvalidos = useMemo(
+    () => videos.filter((v) => v.invalido || !v.temLinkPermanente).length,
+    [videos]
+  );
+  const totalPublicados = useMemo(
+    () => videos.filter((v) => v.publicado && !v.invalido && v.temLinkPermanente).length,
+    [videos]
+  );
+  const totalNaoPublicados = useMemo(
+    () => videos.filter((v) => !v.publicado && !v.invalido && v.temLinkPermanente).length,
+    [videos]
+  );
+
   const videosFiltrados = useMemo(() => {
-    if (filtro === 'publicados') return videos.filter((v) => v.publicado);
-    if (filtro === 'nao_publicados') return videos.filter((v) => !v.publicado);
-    if (filtro === 'invalidos') return videos.filter((v) => v.invalido || !v.temLinkPermanente);
+    if (filtro === 'publicados') {
+      return videos.filter((v) => v.publicado && !v.invalido && v.temLinkPermanente);
+    }
+    if (filtro === 'nao_publicados') {
+      return videos.filter((v) => !v.publicado && !v.invalido && v.temLinkPermanente);
+    }
+    if (filtro === 'invalidos') {
+      return videos.filter((v) => v.invalido || !v.temLinkPermanente);
+    }
     return videos;
   }, [videos, filtro]);
 
@@ -288,14 +307,33 @@ export const SecaoAdmVideosRubi: React.FC<SecaoAdmVideosRubiProps> = ({
         </div>
       )}
 
-      {/* KPIs */}
+      {/* KPIs clicáveis para filtrar direto */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-1">
-          <p className="text-xs font-bold text-slate-600 uppercase">Total de vídeos</p>
-          <p className="text-2xl font-black text-slate-950 tabular-nums">
-            {resumo?.totalVideos ?? videos.length}
+        <button
+          type="button"
+          onClick={() => setFiltro('todos')}
+          className={`text-left rounded-2xl p-4 space-y-1 cursor-pointer transition-all ${
+            filtro === 'todos'
+              ? 'bg-slate-900 text-white shadow-md ring-2 ring-slate-900 ring-offset-2'
+              : 'bg-white border border-slate-200 hover:border-slate-300'
+          }`}
+        >
+          <p
+            className={`text-xs font-bold uppercase ${
+              filtro === 'todos' ? 'text-slate-300' : 'text-slate-600'
+            }`}
+          >
+            Total de vídeos
           </p>
-        </div>
+          <p
+            className={`text-2xl font-black tabular-nums ${
+              filtro === 'todos' ? 'text-white' : 'text-slate-950'
+            }`}
+          >
+            {videos.length}
+          </p>
+        </button>
+
         <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-1">
           <p className="text-xs font-bold text-slate-600 uppercase">
             Gerados em {formatarMesReferencia(resumo?.mesReferencia)}
@@ -304,18 +342,56 @@ export const SecaoAdmVideosRubi: React.FC<SecaoAdmVideosRubiProps> = ({
             {resumo?.totalMesAtual ?? 0}
           </p>
         </div>
-        <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-1">
-          <p className="text-xs font-bold text-slate-600 uppercase">Publicados no Portal</p>
-          <p className="text-2xl font-black text-emerald-700 tabular-nums">
-            {resumo?.totalPublicados ?? 0}
+
+        <button
+          type="button"
+          onClick={() => setFiltro('publicados')}
+          className={`text-left rounded-2xl p-4 space-y-1 cursor-pointer transition-all ${
+            filtro === 'publicados'
+              ? 'bg-emerald-800 text-white shadow-md ring-2 ring-emerald-700 ring-offset-2'
+              : 'bg-white border border-slate-200 hover:border-emerald-300'
+          }`}
+        >
+          <p
+            className={`text-xs font-bold uppercase ${
+              filtro === 'publicados' ? 'text-emerald-200' : 'text-slate-600'
+            }`}
+          >
+            Publicados no Portal
           </p>
-        </div>
-        <div className="bg-white border border-amber-300 rounded-2xl p-4 space-y-1 bg-amber-50/40">
-          <p className="text-xs font-bold text-amber-900 uppercase">Inválidos / sem link fixo</p>
-          <p className="text-2xl font-black text-amber-800 tabular-nums">
-            {resumo?.totalInvalidos ?? invalidosLista.length}
+          <p
+            className={`text-2xl font-black tabular-nums ${
+              filtro === 'publicados' ? 'text-white' : 'text-emerald-700'
+            }`}
+          >
+            {totalPublicados}
           </p>
-        </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setFiltro('invalidos')}
+          className={`text-left rounded-2xl p-4 space-y-1 cursor-pointer transition-all ${
+            filtro === 'invalidos'
+              ? 'bg-amber-600 text-white shadow-md ring-2 ring-amber-600 ring-offset-2'
+              : 'bg-white border border-amber-300 bg-amber-50/40 hover:bg-amber-50'
+          }`}
+        >
+          <p
+            className={`text-xs font-bold uppercase ${
+              filtro === 'invalidos' ? 'text-amber-100' : 'text-amber-900'
+            }`}
+          >
+            Inválidos / sem link fixo
+          </p>
+          <p
+            className={`text-2xl font-black tabular-nums ${
+              filtro === 'invalidos' ? 'text-white' : 'text-amber-800'
+            }`}
+          >
+            {totalInvalidos}
+          </p>
+        </button>
       </div>
 
       {/* Uso mensal por comércio */}
@@ -360,15 +436,15 @@ export const SecaoAdmVideosRubi: React.FC<SecaoAdmVideosRubiProps> = ({
               { id: 'todos', rotulo: `Todos (${videos.length})` },
               {
                 id: 'publicados',
-                rotulo: `Publicados (${videos.filter((v) => v.publicado).length})`,
+                rotulo: `Publicados (${totalPublicados})`,
               },
               {
                 id: 'nao_publicados',
-                rotulo: `Não publicados (${videos.filter((v) => !v.publicado).length})`,
+                rotulo: `Não publicados (${totalNaoPublicados})`,
               },
               {
                 id: 'invalidos',
-                rotulo: `Inválidos/sem link permanente (${invalidosLista.length})`,
+                rotulo: `Inválidos/sem link permanente (${totalInvalidos})`,
               },
             ] as Array<{ id: FiltroVideoAdm; rotulo: string }>
           ).map((item) => (
@@ -379,8 +455,8 @@ export const SecaoAdmVideosRubi: React.FC<SecaoAdmVideosRubiProps> = ({
               className={`min-h-[40px] px-3.5 rounded-xl text-sm font-bold cursor-pointer transition-colors ${
                 filtro === item.id
                   ? item.id === 'invalidos'
-                    ? 'bg-amber-600 text-white'
-                    : 'bg-slate-900 text-white'
+                    ? 'bg-amber-600 text-white shadow-xs'
+                    : 'bg-slate-900 text-white shadow-xs'
                   : 'bg-slate-100 hover:bg-slate-200 text-slate-800'
               }`}
             >
@@ -393,7 +469,7 @@ export const SecaoAdmVideosRubi: React.FC<SecaoAdmVideosRubiProps> = ({
           <button
             type="button"
             onClick={() => setConfirmandoLote(true)}
-            className="min-h-[40px] px-4 rounded-xl bg-red-600 hover:bg-red-700 text-white text-sm font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+            className="min-h-[40px] px-4 rounded-xl bg-red-600 hover:bg-red-700 text-white text-sm font-extrabold inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
           >
             <Trash2 className="w-4 h-4" />
             <span>Limpar todos os inválidos ({invalidosLista.length})</span>
@@ -407,8 +483,25 @@ export const SecaoAdmVideosRubi: React.FC<SecaoAdmVideosRubiProps> = ({
           Carregando Vídeos Rubi...
         </div>
       ) : videosFiltrados.length === 0 ? (
-        <div className="bg-white border border-dashed border-slate-300 rounded-2xl p-8 text-center text-slate-600 font-semibold">
-          Nenhum vídeo encontrado para este filtro.
+        <div className="bg-white border border-dashed border-slate-300 rounded-2xl p-8 text-center space-y-2">
+          <p className="text-base text-slate-800 font-bold">
+            {filtro === 'publicados'
+              ? 'Nenhum vídeo publicado com link permanente encontrado.'
+              : filtro === 'nao_publicados'
+              ? 'Nenhum vídeo salvo/não publicado encontrado.'
+              : filtro === 'invalidos'
+              ? 'Nenhum vídeo antigo ou inválido encontrado! Todos os vídeos possuem link permanente.'
+              : 'Nenhum vídeo cadastrado no Portal ainda.'}
+          </p>
+          {filtro !== 'todos' && videos.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setFiltro('todos')}
+              className="text-sm text-rose-700 hover:text-rose-800 hover:underline font-extrabold cursor-pointer"
+            >
+              Exibir todos os vídeos ({videos.length})
+            </button>
+          )}
         </div>
       ) : (
         <div className="space-y-3">
