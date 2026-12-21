@@ -8104,6 +8104,327 @@ async function startServer() {
     }
   });
 
+  const normalizarLoginEEmailCadastroPlano = (bruto: string): {
+    login: string;
+    email: string;
+    ehEmail: boolean;
+  } | null => {
+    const limpo = String(bruto || '').trim().toLowerCase();
+    if (!limpo) return null;
+    if (limpo.includes('@')) {
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(limpo)) return null;
+      const prefixoBruto = limpo.split('@')[0] || 'comercio';
+      const loginDerivado = prefixoBruto.replace(/[^a-z0-9._-]/g, '').slice(0, 40);
+      if (loginDerivado.length < 3) return null;
+      return { login: loginDerivado, email: limpo.slice(0, 120), ehEmail: true };
+    }
+    const loginLimpo = limpo.replace(/[^a-z0-9._-]/g, '').slice(0, 40);
+    if (loginLimpo.length < 3 || loginLimpo !== limpo.replace(/\s+/g, '')) return null;
+    return {
+      login: loginLimpo,
+      email: `${loginLimpo}@comercio.indaiatuba.local`,
+      ehEmail: false,
+    };
+  };
+
+  const verificarLoginOuEmailDuplicadoComercio = async (params: {
+    login: string;
+    email: string;
+    ehEmail: boolean;
+  }): Promise<string | null> => {
+    const loginL = params.login.trim().toLowerCase();
+    const emailL = params.email.trim().toLowerCase();
+
+    const mons = obterListaMonetizadores();
+    const coms = obterListaComerciosAuth();
+    if (
+      mons.some((m) => (m.login || '').trim().toLowerCase() === loginL) ||
+      coms.some((c) => (c.login || '').trim().toLowerCase() === loginL)
+    ) {
+      return `O login "${params.login}" já está em uso. Escolha outro login ou entre na sua conta.`;
+    }
+    if (
+      mons.some((m) => (m.email || '').trim().toLowerCase() === emailL) ||
+      coms.some((c) => (c.email || '').trim().toLowerCase() === emailL)
+    ) {
+      return params.ehEmail
+        ? `O e-mail "${params.email}" já está cadastrado. Escolha outro e-mail ou entre na sua conta.`
+        : `O login "${params.login}" já está em uso. Escolha outro login ou entre na sua conta.`;
+    }
+
+    if (supabaseAtivo()) {
+      const usuariosSupa = await listarUsuariosSupabase();
+      if (Array.isArray(usuariosSupa)) {
+        for (const u of usuariosSupa) {
+          if (u.login && u.login.trim().toLowerCase() === loginL) {
+            return `O login "${params.login}" já está em uso. Escolha outro login ou entre na sua conta.`;
+          }
+          if (u.email && u.email.trim().toLowerCase() === emailL) {
+            return params.ehEmail
+              ? `O e-mail "${params.email}" já está cadastrado. Escolha outro e-mail ou entre na sua conta.`
+              : `O login "${params.login}" já está em uso. Escolha outro login ou entre na sua conta.`;
+          }
+        }
+      } else {
+        const buscaEmail = await buscarUsuarioPorLoginOuEmailSupabase(emailL);
+        if (buscaEmail.row) {
+          return params.ehEmail
+            ? `O e-mail "${params.email}" já está cadastrado. Escolha outro e-mail ou entre na sua conta.`
+            : `O login "${params.login}" já está em uso. Escolha outro login ou entre na sua conta.`;
+        }
+        const buscaLogin = await buscarUsuarioPorLoginOuEmailSupabase(loginL);
+        if (buscaLogin.row) {
+          return `O login "${params.login}" já está em uso. Escolha outro login ou entre na sua conta.`;
+        }
+      }
+    }
+    return null;
+  };
+
+  app.post('/api/planos/validar-login', async (req, res) => {
+    try {
+      const { loginOuEmail } = req.body ?? {};
+      const parsed = normalizarLoginEEmailCadastroPlano(String(loginOuEmail || ''));
+      if (!parsed) {
+        return res.status(400).json({
+          erro: 'Informe um login válido (mínimo 3 letras/números sem espaço) ou um e-mail válido.',
+        });
+      }
+      const dupErro = await verificarLoginOuEmailDuplicadoComercio(parsed);
+      if (dupErro) {
+        return res.status(409).json({ erro: dupErro, disponivel: false });
+      }
+      return res.json({ disponivel: true, login: parsed.login, email: parsed.email });
+    } catch (err) {
+      return res.status(500).json({
+        erro: err instanceof Error ? err.message : 'Erro ao validar disponibilidade do login.',
+      });
+    }
+  });
+
+  app.post('/api/planos/cadastrar-e-pedir', async (req, res) => {
+    try {
+      const {
+        nomeComercio,
+        responsavel,
+        whatsapp,
+        categoria,
+        loginOuEmail,
+        senha,
+        confirmarSenha,
+        plano,
+        planoId,
+        formaPagamento,
+        valor,
+        representanteCodigo,
+      } = req.body ?? {};
+
+      const nomeLimpo = String(nomeComercio || '').trim().slice(0, 100);
+      const responsavelLimpo = String(responsavel || '').trim().slice(0, 100);
+      const whatsappLimpo = String(whatsapp || '').trim().slice(0, 30);
+      const categoriaLimpa = String(categoria || 'Serviços').trim().slice(0, 60);
+      const senhaStr = typeof senha === 'string' ? senha : '';
+      const confStr = typeof confirmarSenha === 'string' ? confirmarSenha : '';
+
+      if (!nomeLimpo || !responsavelLimpo) {
+        return res.status(400).json({ erro: 'Informe o nome do comércio e o nome do responsável.' });
+      }
+      if (normalizarDigitsWhatsapp(whatsappLimpo).length < 8) {
+        return res.status(400).json({ erro: 'Informe um WhatsApp válido com DDD.' });
+      }
+      const parsedLogin = normalizarLoginEEmailCadastroPlano(String(loginOuEmail || ''));
+      if (!parsedLogin) {
+        return res.status(400).json({
+          erro: 'Informe um login válido (mínimo 3 letras/números sem espaço) ou um e-mail válido.',
+        });
+      }
+      if (senhaStr.length < 4) {
+        return res.status(400).json({ erro: 'A senha deve ter pelo menos 4 caracteres.' });
+      }
+      if (senhaStr !== confStr) {
+        return res.status(400).json({ erro: 'A confirmação de senha não confere com a senha.' });
+      }
+
+      const dupErro = await verificarLoginOuEmailDuplicadoComercio(parsedLogin);
+      if (dupErro) {
+        return res.status(409).json({ erro: dupErro });
+      }
+
+      const planoTipo: 'ouro' | 'rubi' =
+        planoId === 'rubi' || identificarPlanoTipo(String(plano || '')) === 'rubi'
+          ? 'rubi'
+          : 'ouro';
+      const planoNome =
+        String(plano || (planoTipo === 'rubi' ? 'PLANO RUBI' : 'PLANO OURO'))
+          .trim()
+          .slice(0, 40);
+      const formaFinal: 'pix' | 'cartao' = formaPagamento === 'cartao' ? 'cartao' : 'pix';
+      const valorFinal = String(
+        valor ||
+          (planoTipo === 'rubi'
+            ? formaFinal === 'pix'
+              ? 'R$598,80'
+              : '12x R$49,90'
+            : formaFinal === 'pix'
+            ? 'R$299,40'
+            : '6x R$49,90')
+      )
+        .trim()
+        .slice(0, 40);
+
+      let repCodPedido: string | undefined;
+      if (typeof representanteCodigo === 'string' && representanteCodigo.trim()) {
+        const limpo = representanteCodigo
+          .trim()
+          .toUpperCase()
+          .replace(/[^A-Z0-9_-]/g, '')
+          .slice(0, 30);
+        if (limpo) repCodPedido = limpo;
+      }
+
+      const agoraIso = new Date().toISOString();
+      const comercioId = `com-${Date.now()}`;
+      const senhaHash = hashSenha(senhaStr);
+      const prefixo = nomeLimpo
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^A-Za-z]/g, '')
+        .slice(0, 3)
+        .toUpperCase()
+        .padEnd(3, 'C');
+      const codigoIndicacao = `IND-${prefixo}${Math.floor(100 + Math.random() * 900)}`;
+
+      const usuarioRow: UsuarioSupabaseRow = {
+        id: comercioId,
+        nome: nomeLimpo,
+        login: parsedLogin.login,
+        whatsapp: whatsappLimpo,
+        email: parsedLogin.email,
+        senha: senhaHash,
+        codigo_indicacao: codigoIndicacao,
+        indicado_por: null,
+        representante_codigo: repCodPedido || null,
+        saldo: 0,
+        tipo: 'Comercio',
+        cidade: 'Indaiatuba',
+        categoria: categoriaLimpa,
+        endereco: 'Indaiatuba - SP',
+        bairro: 'Centro',
+        descricao: `Responsável: ${responsavelLimpo}`,
+        foto: null,
+        status_aprovacao: 'pendente',
+        data_cadastro: agoraIso,
+      };
+
+      const resUsuario = await salvarUsuarioSupabase(usuarioRow);
+      if (!resUsuario.ok) {
+        return res.status(502).json({
+          erro: resUsuario.erro || 'Não foi possível salvar o cadastro do comércio no Supabase.',
+        });
+      }
+
+      const pedido: PedidoPlano = {
+        id: `ped-${Date.now()}`,
+        plano: planoNome,
+        planoTipo,
+        formaPagamento: formaFinal,
+        valor: valorFinal,
+        nomeComercio: nomeLimpo,
+        whatsapp: whatsappLimpo,
+        comercioId,
+        usuarioId: comercioId,
+        representanteCodigo: repCodPedido,
+        status: 'aguardando_pagamento',
+        catalogo: [],
+        criadoEm: agoraIso,
+      };
+
+      if (supabaseAtivo()) {
+        const dadosLinha: PedidoPlanoSupabaseRow = {
+          id: pedido.id,
+          comercio_id: comercioId,
+          usuario_id: comercioId,
+          nome_comercio: pedido.nomeComercio,
+          whatsapp: pedido.whatsapp,
+          plano: pedido.plano,
+          plano_tipo: planoTipo,
+          valor: pedido.valor,
+          forma_pagamento: pedido.formaPagamento,
+          representante_codigo: pedido.representanteCodigo || null,
+          status: 'aguardando_pagamento',
+          pago: false,
+          catalogo: [],
+          criado_em: pedido.criadoEm,
+          ativado_em: null,
+          atualizado_em: agoraIso,
+        };
+        let resPed = await salvarPedidoPlanoSupabase(dadosLinha);
+        if (!resPed.ok && resPed.erro?.toLowerCase().includes('pago')) {
+          const { pago: _omit, ...semPago } = dadosLinha;
+          resPed = await salvarPedidoPlanoSupabase(semPago);
+        }
+        if (!resPed.ok) {
+          return res.status(400).json({
+            erro:
+              resPed.erro ||
+              'Erro ao salvar pedido na tabela pedidos_planos do Supabase.',
+          });
+        }
+      }
+
+      const novoComercioLocal: Comercio = {
+        id: comercioId,
+        nome: nomeLimpo,
+        whatsapp: whatsappLimpo,
+        categoria: categoriaLimpa as CategoriaComercio,
+        endereco: 'Indaiatuba - SP',
+        bairro: 'Centro',
+        descricao: `Responsável: ${responsavelLimpo}`,
+        foto: '',
+        lat: -23.0905,
+        lng: -47.213,
+        representanteCodigo: repCodPedido,
+        statusAprovacao: 'pendente',
+        criadoEm: agoraIso,
+      };
+      dbCache.comercios = [
+        novoComercioLocal,
+        ...dbCache.comercios.filter((c) => c.id !== comercioId),
+      ];
+      obterListaComerciosAuth().unshift({
+        id: comercioId,
+        login: parsedLogin.login,
+        email: parsedLogin.email,
+        senhaHash,
+        codigoIndicacao,
+        saldo: 0,
+        saldoPendente: 0,
+        pontosMes: 0,
+        missoesConcluidasHoje: [],
+        dataMissoes: dataHojeIndaiatuba(),
+        extrato: [],
+      });
+      const listaPed = Array.isArray((dbCache as unknown as Record<string, unknown>).pedidosPlanos)
+        ? ((dbCache as unknown as Record<string, unknown>).pedidosPlanos as PedidoPlano[])
+        : [];
+      (dbCache as unknown as Record<string, unknown>).pedidosPlanos = [pedido, ...listaPed].slice(0, 200);
+      saveDb(dbCache);
+
+      return res.status(201).json({
+        ok: true,
+        comercioId,
+        login: parsedLogin.login,
+        email: parsedLogin.email,
+        loginInformado: parsedLogin.ehEmail ? parsedLogin.email : parsedLogin.login,
+        pedido,
+      });
+    } catch (err) {
+      return res.status(500).json({
+        erro: err instanceof Error ? err.message : 'Erro ao concluir cadastro e pedido.',
+      });
+    }
+  });
+
   app.post('/api/planos/pedido', async (req, res) => {
     try {
       const { plano, formaPagamento, valor, nomeComercio, whatsapp, representanteCodigo } =

@@ -313,6 +313,11 @@ export default function App() {
     aba: 'anuncio' | 'video' | 'catalogo' | 'meus_videos';
     nonce: number;
   } | null>(null);
+  const [abrirCadastroPlanoModal, setAbrirCadastroPlanoModal] = useState<{
+    nonce: number;
+    planoId?: 'ouro' | 'rubi';
+    forma?: 'pix' | 'cartao';
+  } | null>(null);
   const [reacoes, setReacoes] = useState<ReacoesUsuario>(carregarReacoesLocais);
   const [menuTresPontosAberto, setMenuTresPontosAberto] = useState(false);
   const [buscaPortal, setBuscaPortal] = useState('');
@@ -2909,6 +2914,8 @@ export default function App() {
             meuPlano={meuPlano}
             representanteCodigo={codigoRepUrl}
             abaInicialRubi={abaInicialRubiModal}
+            abrirCadastroInicial={abrirCadastroPlanoModal}
+            onCadastroInicialConsumido={() => setAbrirCadastroPlanoModal(null)}
             onVoltar={() => abrirSecao('inicio')}
             onIrEntrar={() => abrirSecao('cadastro_escolha')}
             onMeuPlanoAtualizado={(status) => setMeuPlano(status)}
@@ -3143,7 +3150,16 @@ export default function App() {
               onCatalogoSalvo={(itens: CatalogoItem[]) => {
                 setMeuPlano((prev) => (prev ? { ...prev, catalogo: itens } : prev));
               }}
-              onIrPlanos={() => abrirSecao('planos')}
+              onIrPlanos={() => {
+                if (!comercioLogado) {
+                  setAbrirCadastroPlanoModal({
+                    nonce: Date.now(),
+                    planoId: 'ouro',
+                    forma: 'pix',
+                  });
+                }
+                abrirSecao('planos');
+              }}
               onIrEntrarComercio={() => abrirSecao('cadastro')}
               onVoltar={() => {
                 setPublicacaoEditando(null);

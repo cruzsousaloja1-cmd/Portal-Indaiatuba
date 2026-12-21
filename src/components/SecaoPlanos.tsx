@@ -150,6 +150,12 @@ interface SecaoPlanosProps {
   }) => void;
   onAbrirCatalogo?: (comercioIdOuNome: string, catalogo?: CatalogoItem[]) => void;
   abaInicialRubi?: { aba: AbaModalRubi; nonce: number } | null;
+  abrirCadastroInicial?: {
+    nonce: number;
+    planoId?: 'ouro' | 'rubi';
+    forma?: FormaPagamento;
+  } | null;
+  onCadastroInicialConsumido?: () => void;
   onIrEmpresas?: () => void;
   onIrEntrar?: () => void;
   ehComercioLogado?: boolean;
@@ -184,6 +190,8 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
   onCatalogoPublicado,
   onAbrirCatalogo,
   abaInicialRubi,
+  abrirCadastroInicial,
+  onCadastroInicialConsumido,
   onIrEmpresas,
   onIrEntrar,
   ehComercioLogado,
@@ -480,12 +488,42 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
   const [modalEscolhaAcesso, setModalEscolhaAcesso] = useState<{
     titulo: string;
     descricao: string;
+    planoId?: 'ouro' | 'rubi';
   } | null>(null);
   const [modalBloqueioPlano, setModalBloqueioPlano] = useState<{
     tipo: 'exclusivo_rubi' | 'sem_plano' | 'pendente' | 'ja_ativo' | 'erro';
     titulo: string;
     mensagem: string;
     planoAtivoAtual?: 'ouro' | 'rubi' | null;
+  } | null>(null);
+
+  // Estado do fluxo guiado em 3 etapas: Cadastro -> Plano -> Pagamento -> Concluído
+  const [wizardAberto, setWizardAberto] = useState(false);
+  const [wizardEtapa, setWizardEtapa] = useState<
+    'cadastro' | 'plano' | 'pagamento' | 'concluido'
+  >('cadastro');
+  const [wizNomeComercio, setWizNomeComercio] = useState('');
+  const [wizResponsavel, setWizResponsavel] = useState('');
+  const [wizWhatsapp, setWizWhatsapp] = useState('');
+  const [wizCategoria, setWizCategoria] = useState<string>(
+    CATEGORIAS_COMERCIO[0]
+  );
+  const [wizLoginOuEmail, setWizLoginOuEmail] = useState('');
+  const [wizSenha, setWizSenha] = useState('');
+  const [wizConfirmarSenha, setWizConfirmarSenha] = useState('');
+  const [wizPlanoId, setWizPlanoId] = useState<'ouro' | 'rubi'>('ouro');
+  const [wizFormaPagamento, setWizFormaPagamento] =
+    useState<FormaPagamento>('pix');
+  const [wizValidandoLogin, setWizValidandoLogin] = useState(false);
+  const [wizEnviando, setWizEnviando] = useState(false);
+  const [wizErro, setWizErro] = useState('');
+  const [wizPixCopiado, setWizPixCopiado] = useState(false);
+  const [wizLoginCriado, setWizLoginCriado] = useState('');
+  const [wizLoginCopiado, setWizLoginCopiado] = useState(false);
+  const [wizPedidoInfo, setWizPedidoInfo] = useState<{
+    planoNome: string;
+    valor: string;
+    forma: FormaPagamento;
   } | null>(null);
 
   const ehComercioSessao =
@@ -499,6 +537,199 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
   useEffect(() => {
     setPlanoVerificadoSessao(meuPlano?.planoAtivo || null);
   }, [meuPlano?.planoAtivo, contaAtiva?.id, tokenUsuario]);
+
+  const abrirWizardCadastroPlano = (
+    planoId?: 'ouro' | 'rubi',
+    forma?: FormaPagamento
+  ) => {
+    setModalEscolhaAcesso(null);
+    setModalIAPlano(null);
+    setPagamentoAberto(null);
+    setModalBloqueioPlano(null);
+    setModalLoginComercioAberto(false);
+    setWizErro('');
+    setWizPixCopiado(false);
+    setWizLoginCopiado(false);
+    setWizLoginCriado('');
+    setWizPedidoInfo(null);
+    setWizardEtapa('cadastro');
+    if (planoId === 'ouro' || planoId === 'rubi') {
+      setWizPlanoId(planoId);
+    }
+    if (forma === 'pix' || forma === 'cartao') {
+      setWizFormaPagamento(forma);
+    }
+    setWizardAberto(true);
+  };
+
+  useEffect(() => {
+    if (!abrirCadastroInicial) return;
+    onCadastroInicialConsumido?.();
+    if (ehComercioSessao) return;
+    abrirWizardCadastroPlano(
+      abrirCadastroInicial.planoId || 'ouro',
+      abrirCadastroInicial.forma || 'pix'
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [abrirCadastroInicial?.nonce]);
+
+  const avancarParaPlano = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const nome = wizNomeComercio.trim();
+    const respNome = wizResponsavel.trim();
+    const whatsDigitos = normalizarDigitos(wizWhatsapp);
+    const loginLimpo = wizLoginOuEmail.trim();
+    if (!nome) {
+      setWizErro('Informe o nome do comércio.');
+      return;
+    }
+    if (!respNome) {
+      setWizErro('Informe o nome do responsável.');
+      return;
+    }
+    if (whatsDigitos.length < 8) {
+      setWizErro('Informe um WhatsApp válido com DDD.');
+      return;
+    }
+    if (!wizCategoria.trim()) {
+      setWizErro('Selecione a categoria do comércio.');
+      return;
+    }
+    if (!loginLimpo) {
+      setWizErro('Informe um login ou e-mail para sua conta de Comércio.');
+      return;
+    }
+    if (wizSenha.length < 4) {
+      setWizErro('A senha deve ter pelo menos 4 caracteres.');
+      return;
+    }
+    if (wizSenha !== wizConfirmarSenha) {
+      setWizErro('A confirmação de senha não confere com a senha.');
+      return;
+    }
+
+    setWizValidandoLogin(true);
+    setWizErro('');
+    try {
+      const resp = await fetch('/api/planos/validar-login', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+        },
+        body: JSON.stringify({ loginOuEmail: loginLimpo }),
+      });
+      const payload = (await resp.json().catch(() => ({}))) as {
+        erro?: string;
+        disponivel?: boolean;
+      };
+      if (!resp.ok || payload.disponivel === false) {
+        setWizErro(
+          payload.erro ||
+            'Este login ou e-mail já está em uso. Escolha outro para continuar.'
+        );
+        return;
+      }
+      setWizardEtapa('plano');
+    } catch (err) {
+      setWizErro(
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível validar o login agora. Tente novamente.'
+      );
+    } finally {
+      setWizValidandoLogin(false);
+    }
+  };
+
+  const finalizarCadastroEPedido = async (formaEscolhida: FormaPagamento) => {
+    const listaPlanos = planosExibidos.length > 0 ? planosExibidos : PLANOS;
+    const planoSel =
+      listaPlanos.find((p) => p.id === wizPlanoId) || listaPlanos[0] || PLANOS[0];
+    const valorEscolhido =
+      formaEscolhida === 'pix' ? planoSel.valorPix : planoSel.parcelado;
+
+    setWizFormaPagamento(formaEscolhida);
+    setWizEnviando(true);
+    setWizErro('');
+    try {
+      const resp = await fetch('/api/planos/cadastrar-e-pedir', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+        },
+        body: JSON.stringify({
+          nomeComercio: wizNomeComercio.trim(),
+          responsavel: wizResponsavel.trim(),
+          whatsapp: wizWhatsapp.trim(),
+          categoria: wizCategoria.trim(),
+          loginOuEmail: wizLoginOuEmail.trim(),
+          senha: wizSenha,
+          confirmarSenha: wizConfirmarSenha,
+          plano: planoSel.nome,
+          planoId: planoSel.id,
+          formaPagamento: formaEscolhida,
+          valor: valorEscolhido,
+          representanteCodigo: representanteCodigo || undefined,
+        }),
+      });
+      const payload = (await resp.json().catch(() => ({}))) as {
+        erro?: string;
+        login?: string;
+        loginInformado?: string;
+      };
+      if (!resp.ok) {
+        throw new Error(
+          payload.erro || 'Não foi possível concluir o cadastro e registrar o pedido.'
+        );
+      }
+      setWizLoginCriado(
+        payload.loginInformado || payload.login || wizLoginOuEmail.trim()
+      );
+      setWizPedidoInfo({
+        planoNome: planoSel.nome,
+        valor: valorEscolhido,
+        forma: formaEscolhida,
+      });
+      setWizardEtapa('concluido');
+      onPedidoCriado?.();
+    } catch (err) {
+      setWizErro(
+        err instanceof Error
+          ? err.message
+          : 'Erro ao registrar cadastro e pedido no Supabase.'
+      );
+    } finally {
+      setWizEnviando(false);
+    }
+  };
+
+  const gerarCodigoPixPorPlano = (planoId: 'ouro' | 'rubi') =>
+    planoId === 'rubi'
+      ? '00020126580014BR.GOV.BCB.PIX0136portalindaiatuba-rubi5204000053039865406598.805802BR5925PORTAL COMERCIAL INDAIATUBA6304RUBI'
+      : '00020126580014BR.GOV.BCB.PIX0136portalindaiatuba-ouro5204000053039865406299.405802BR5925PORTAL COMERCIAL INDAIATUBA6304OURO';
+
+  const copiarPixWizard = async () => {
+    try {
+      await navigator.clipboard.writeText(gerarCodigoPixPorPlano(wizPlanoId));
+      setWizPixCopiado(true);
+      window.setTimeout(() => setWizPixCopiado(false), 2500);
+    } catch {
+      // ignora
+    }
+  };
+
+  const copiarLoginWizard = async () => {
+    if (!wizLoginCriado) return;
+    try {
+      await navigator.clipboard.writeText(wizLoginCriado);
+      setWizLoginCopiado(true);
+      window.setTimeout(() => setWizLoginCopiado(false), 2500);
+    } catch {
+      // ignora
+    }
+  };
 
   const rolarParaPlanos = () => {
     const el = document.getElementById('planos-assinatura-lista');
@@ -544,6 +775,7 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
             : 'Entrar ou assinar para Criar Anúncio',
         descricao:
           'A criação de anúncios, vídeos e catálogos é liberada somente após entrar como Comércio ou fazer cadastro e assinar um plano com pagamento confirmado pelo ADM.',
+        planoId: plano.id,
       });
       return;
     }
@@ -1429,29 +1661,34 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
   };
 
   const abrirPagamento = async (plano: PlanoInfo, forma: FormaPagamento) => {
-    if (ehComercioSessao) {
-      setVerificandoAcessoPlano(true);
-      let statusServidor: MeuPlanoStatus | null = null;
-      try {
-        statusServidor = await verificarPlanoServidor();
-      } finally {
-        setVerificandoAcessoPlano(false);
-      }
-      const ativo = statusServidor?.planoAtivo || null;
-      if (ativo === 'rubi' || (ativo === 'ouro' && plano.id === 'ouro')) {
-        setPagamentoAberto(null);
-        setModalBloqueioPlano({
-          tipo: 'ja_ativo',
-          titulo: ativo === 'rubi' ? 'Plano Rubi já está ativo' : 'Plano Ouro já está ativo',
-          mensagem:
-            ativo === 'rubi'
-              ? 'Seu comércio já possui o Plano Rubi ativo. Não é necessário pagar novamente nem gerar novo pedido — use direto Criar Anúncio, Criar Vídeo ou Criar Catálogo.'
-              : 'Seu comércio já possui o Plano Ouro ativo. Não é necessário pagar novamente nem gerar novo pedido — use direto Criar Anúncio.',
-          planoAtivoAtual: ativo,
-        });
-        return;
-      }
+    // Não logado como Comércio: nunca abre Pix/Cartão direto sem cadastro
+    if (!ehComercioSessao) {
+      abrirWizardCadastroPlano(plano.id, forma);
+      return;
     }
+
+    setVerificandoAcessoPlano(true);
+    let statusServidor: MeuPlanoStatus | null = null;
+    try {
+      statusServidor = await verificarPlanoServidor();
+    } finally {
+      setVerificandoAcessoPlano(false);
+    }
+    const ativo = statusServidor?.planoAtivo || null;
+    if (ativo === 'rubi' || (ativo === 'ouro' && plano.id === 'ouro')) {
+      setPagamentoAberto(null);
+      setModalBloqueioPlano({
+        tipo: 'ja_ativo',
+        titulo: ativo === 'rubi' ? 'Plano Rubi já está ativo' : 'Plano Ouro já está ativo',
+        mensagem:
+          ativo === 'rubi'
+            ? 'Seu comércio já possui o Plano Rubi ativo. Não é necessário pagar novamente nem gerar novo pedido — use direto Criar Anúncio, Criar Vídeo ou Criar Catálogo.'
+            : 'Seu comércio já possui o Plano Ouro ativo. Não é necessário pagar novamente nem gerar novo pedido — use direto Criar Anúncio.',
+        planoAtivoAtual: ativo,
+      });
+      return;
+    }
+
     setPagamentoAberto({ plano, forma });
     setPagNomeComercio((atual) => atual || contaAtiva?.nome || '');
     setPagWhatsapp((atual) => atual || contaAtiva?.whatsapp || '');
@@ -3451,8 +3688,8 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  setModalEscolhaAcesso(null);
-                  rolarParaPlanos();
+                  const planoPreferido = modalEscolhaAcesso.planoId || 'ouro';
+                  abrirWizardCadastroPlano(planoPreferido, 'pix');
                 }}
                 className="w-full min-h-[50px] px-4 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 text-sm sm:text-base font-black inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
               >
@@ -3610,6 +3847,574 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
           </div>
         </div>
       )}
+
+      {/* Modal Cadastro e Assinatura em 3 Etapas (Cadastro -> Plano -> Pagamento) */}
+      {wizardAberto &&
+        (() => {
+          const listaPlanosWizard =
+            planosExibidos.length > 0 ? planosExibidos : PLANOS;
+          const planoWizardAtual =
+            listaPlanosWizard.find((p) => p.id === wizPlanoId) ||
+            listaPlanosWizard[0] ||
+            PLANOS[0];
+          const codigoPixWizard = gerarCodigoPixPorPlano(planoWizardAtual.id);
+          const ocupadoWizard = wizValidandoLogin || wizEnviando;
+
+          return (
+            <div
+              className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
+              onClick={() => (!ocupadoWizard ? setWizardAberto(false) : undefined)}
+            >
+              <div
+                className="w-full max-w-lg bg-white rounded-3xl p-5 sm:p-6 shadow-2xl border border-slate-200 space-y-5 my-auto max-h-[92vh] overflow-y-auto"
+                onClick={(e) => e.stopPropagation()}
+              >
+                {/* Cabeçalho */}
+                <div className="flex items-start justify-between gap-3 border-b border-slate-200 pb-3">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-10 h-10 rounded-2xl bg-amber-400 text-slate-950 flex items-center justify-center shrink-0">
+                      <Store className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <h3 className="text-lg font-black text-slate-950 leading-tight">
+                        {wizardEtapa === 'cadastro'
+                          ? 'Cadastro do Comércio'
+                          : wizardEtapa === 'plano'
+                          ? 'Escolha seu Plano'
+                          : wizardEtapa === 'pagamento'
+                          ? 'Pagamento do Plano'
+                          : 'Cadastro concluído'}
+                      </h3>
+                      <p className="text-xs text-slate-600 font-medium">
+                        {wizardEtapa === 'concluido'
+                          ? 'Aguardando confirmação do ADM'
+                          : 'Siga as 3 etapas para criar sua conta e registrar seu pedido'}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={ocupadoWizard}
+                    onClick={() => setWizardAberto(false)}
+                    aria-label="Fechar"
+                    className="w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center cursor-pointer shrink-0 disabled:opacity-50"
+                  >
+                    <X className="w-5 h-5 text-slate-800" />
+                  </button>
+                </div>
+
+                {/* Indicador de etapas */}
+                {wizardEtapa !== 'concluido' && (
+                  <div className="grid grid-cols-3 gap-2">
+                    {[
+                      { id: 'cadastro', label: '1. Cadastro' },
+                      { id: 'plano', label: '2. Plano' },
+                      { id: 'pagamento', label: '3. Pagamento' },
+                    ].map((etapa, idx) => {
+                      const ordemAtual =
+                        wizardEtapa === 'cadastro'
+                          ? 0
+                          : wizardEtapa === 'plano'
+                          ? 1
+                          : 2;
+                      const ativa = idx === ordemAtual;
+                      const concluida = idx < ordemAtual;
+                      return (
+                        <div
+                          key={etapa.id}
+                          className={`text-center py-2 px-1.5 rounded-xl text-xs font-black border ${
+                            ativa
+                              ? 'bg-slate-900 text-amber-300 border-slate-900'
+                              : concluida
+                              ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                              : 'bg-slate-50 text-slate-500 border-slate-200'
+                          }`}
+                        >
+                          {etapa.label}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* ETAPA 1: CADASTRO DO COMÉRCIO */}
+                {wizardEtapa === 'cadastro' && (
+                  <form onSubmit={avancarParaPlano} className="space-y-3.5">
+                    <div>
+                      <label className="block text-sm font-bold text-slate-800 mb-1">
+                        Nome do comércio *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={wizNomeComercio}
+                        onChange={(e) => setWizNomeComercio(e.target.value)}
+                        placeholder="Ex: Padaria Central Indaiatuba"
+                        className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-300 text-sm sm:text-base text-slate-950"
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-sm font-bold text-slate-800 mb-1">
+                          Responsável *
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={wizResponsavel}
+                          onChange={(e) => setWizResponsavel(e.target.value)}
+                          placeholder="Seu nome completo"
+                          className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-300 text-sm sm:text-base text-slate-950"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-sm font-bold text-slate-800 mb-1">
+                          WhatsApp *
+                        </label>
+                        <input
+                          type="tel"
+                          required
+                          value={wizWhatsapp}
+                          onChange={(e) => setWizWhatsapp(e.target.value)}
+                          placeholder="(19) 99999-9999"
+                          className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-300 text-sm sm:text-base text-slate-950"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-sm font-bold text-slate-800 mb-1">
+                        Categoria *
+                      </label>
+                      <select
+                        required
+                        value={wizCategoria}
+                        onChange={(e) => setWizCategoria(e.target.value)}
+                        className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-300 bg-white text-sm sm:text-base text-slate-950"
+                      >
+                        {CATEGORIAS_COMERCIO.map((cat) => (
+                          <option key={cat} value={cat}>
+                            {cat}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-sm font-bold text-slate-800 mb-1">
+                        Login ou E-mail *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        autoComplete="username"
+                        value={wizLoginOuEmail}
+                        onChange={(e) => setWizLoginOuEmail(e.target.value)}
+                        placeholder="Ex: padariacentral ou contato@loja.com"
+                        className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-300 text-sm sm:text-base text-slate-950"
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-sm font-bold text-slate-800 mb-1">
+                          Senha *
+                        </label>
+                        <input
+                          type="password"
+                          required
+                          minLength={4}
+                          autoComplete="new-password"
+                          value={wizSenha}
+                          onChange={(e) => setWizSenha(e.target.value)}
+                          placeholder="Mínimo 4 caracteres"
+                          className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-300 text-sm sm:text-base text-slate-950"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-sm font-bold text-slate-800 mb-1">
+                          Confirmar senha *
+                        </label>
+                        <input
+                          type="password"
+                          required
+                          minLength={4}
+                          autoComplete="new-password"
+                          value={wizConfirmarSenha}
+                          onChange={(e) => setWizConfirmarSenha(e.target.value)}
+                          placeholder="Repita a senha"
+                          className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-300 text-sm sm:text-base text-slate-950"
+                        />
+                      </div>
+                    </div>
+
+                    {wizErro && (
+                      <div
+                        role="alert"
+                        className="p-3 rounded-xl bg-red-50 border border-red-300 text-red-900 text-sm font-bold flex items-start gap-2"
+                      >
+                        <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                        <span>{wizErro}</span>
+                      </div>
+                    )}
+
+                    <button
+                      type="submit"
+                      disabled={wizValidandoLogin}
+                      className="w-full min-h-[48px] px-4 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 text-sm sm:text-base font-black inline-flex items-center justify-center gap-2 cursor-pointer shadow-sm disabled:opacity-60 transition-colors"
+                    >
+                      {wizValidandoLogin ? (
+                        <>
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                          <span>Validando login...</span>
+                        </>
+                      ) : (
+                        <span>Continuar para escolher plano</span>
+                      )}
+                    </button>
+
+                    <div className="text-center pt-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setWizardAberto(false);
+                          setLoginComercioInput('');
+                          setSenhaComercioInput('');
+                          setLoginComercioErro('');
+                          setModalLoginComercioAberto(true);
+                        }}
+                        className="text-xs sm:text-sm font-extrabold text-slate-700 hover:text-slate-950 hover:underline cursor-pointer"
+                      >
+                        Já tenho conta de Comércio, entrar
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                {/* ETAPA 2: ESCOLHA DO PLANO */}
+                {wizardEtapa === 'plano' && (
+                  <div className="space-y-4">
+                    <div className="space-y-3">
+                      {listaPlanosWizard.map((plano) => {
+                        const selecionado = wizPlanoId === plano.id;
+                        const ehRubi = plano.id === 'rubi';
+                        return (
+                          <button
+                            key={plano.id}
+                            type="button"
+                            onClick={() => {
+                              setWizPlanoId(plano.id);
+                              setWizErro('');
+                            }}
+                            className={`w-full text-left rounded-2xl p-4 border-2 transition-all cursor-pointer ${
+                              selecionado
+                                ? ehRubi
+                                  ? 'border-rose-700 bg-rose-50/70 shadow-sm'
+                                  : 'border-amber-500 bg-amber-50/80 shadow-sm'
+                                : 'border-slate-200 bg-white hover:border-slate-400'
+                            }`}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="flex items-center gap-2">
+                                {ehRubi ? (
+                                  <Gem className="w-5 h-5 text-rose-700 shrink-0" />
+                                ) : (
+                                  <Crown className="w-5 h-5 text-amber-600 shrink-0" />
+                                )}
+                                <div>
+                                  <p className="text-base font-black text-slate-950">
+                                    {plano.nome}
+                                  </p>
+                                  <p className="text-xs font-bold text-slate-600">
+                                    {plano.duracao}
+                                  </p>
+                                </div>
+                              </div>
+                              <div
+                                className={`w-6 h-6 rounded-full flex items-center justify-center border-2 shrink-0 ${
+                                  selecionado
+                                    ? ehRubi
+                                      ? 'bg-rose-700 border-rose-700 text-white'
+                                      : 'bg-amber-500 border-amber-500 text-slate-950'
+                                    : 'border-slate-300 bg-white'
+                                }`}
+                              >
+                                {selecionado && <Check className="w-3.5 h-3.5" />}
+                              </div>
+                            </div>
+
+                            <div className="mt-3 flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm">
+                              <span className="font-black text-slate-950">
+                                Pix: {plano.valorPix}
+                              </span>
+                              <span className="font-bold text-slate-700">
+                                Cartão: {plano.parcelado}
+                              </span>
+                            </div>
+
+                            <ul className="mt-2.5 space-y-1">
+                              {plano.beneficios.map((ben, i) => (
+                                <li
+                                  key={i}
+                                  className="text-xs text-slate-700 font-medium flex items-start gap-1.5"
+                                >
+                                  <CheckCircle2
+                                    className={`w-3.5 h-3.5 shrink-0 mt-0.5 ${
+                                      ehRubi ? 'text-rose-700' : 'text-amber-600'
+                                    }`}
+                                  />
+                                  <span>{ben}</span>
+                                </li>
+                              ))}
+                            </ul>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="flex items-center gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setWizErro('');
+                          setWizardEtapa('cadastro');
+                        }}
+                        className="min-h-[48px] px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-900 text-sm font-black cursor-pointer"
+                      >
+                        Voltar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setWizErro('');
+                          setWizardEtapa('pagamento');
+                        }}
+                        className="flex-1 min-h-[48px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm sm:text-base font-black cursor-pointer transition-colors"
+                      >
+                        Continuar para pagamento
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* ETAPA 3: PAGAMENTO */}
+                {wizardEtapa === 'pagamento' && (
+                  <div className="space-y-4">
+                    <div className="rounded-2xl bg-slate-50 border border-slate-200 p-4 space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-sm font-black text-slate-950">
+                          {planoWizardAtual.nome}
+                        </span>
+                        <span className="text-xs font-bold text-slate-600">
+                          {planoWizardAtual.duracao}
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-700 font-medium">
+                        Comércio: <strong className="text-slate-950">{wizNomeComercio}</strong>
+                      </p>
+                      <p className="text-xs text-slate-700 font-medium">
+                        Login: <strong className="text-slate-950">{wizLoginOuEmail}</strong>
+                      </p>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <button
+                        type="button"
+                        disabled={wizEnviando}
+                        onClick={() => setWizFormaPagamento('pix')}
+                        className={`min-h-[48px] px-3 rounded-xl border-2 text-sm font-black inline-flex items-center justify-center gap-2 cursor-pointer transition-colors ${
+                          wizFormaPagamento === 'pix'
+                            ? 'border-emerald-600 bg-emerald-50 text-emerald-950'
+                            : 'border-slate-200 bg-white text-slate-800 hover:border-slate-400'
+                        }`}
+                      >
+                        <QrCode className="w-4 h-4 shrink-0" />
+                        <span>Pagar com Pix</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={wizEnviando}
+                        onClick={() => setWizFormaPagamento('cartao')}
+                        className={`min-h-[48px] px-3 rounded-xl border-2 text-sm font-black inline-flex items-center justify-center gap-2 cursor-pointer transition-colors ${
+                          wizFormaPagamento === 'cartao'
+                            ? 'border-slate-900 bg-slate-900 text-white'
+                            : 'border-slate-200 bg-white text-slate-800 hover:border-slate-400'
+                        }`}
+                      >
+                        <CreditCard className="w-4 h-4 shrink-0" />
+                        <span>Pagar com Cartão</span>
+                      </button>
+                    </div>
+
+                    {wizFormaPagamento === 'pix' ? (
+                      <div className="rounded-2xl bg-emerald-50/70 border border-emerald-200 p-4 space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-sm font-black text-emerald-950">
+                            Valor no Pix: {planoWizardAtual.valorPix}
+                          </span>
+                        </div>
+                        <p className="text-xs text-emerald-900 font-medium">
+                          Copie o código Pix abaixo para pagar após concluir o registro do pedido:
+                        </p>
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="text"
+                            readOnly
+                            value={codigoPixWizard}
+                            className="flex-1 min-w-0 min-h-[40px] px-3 rounded-xl border border-emerald-300 bg-white text-xs text-slate-800 font-mono"
+                          />
+                          <button
+                            type="button"
+                            onClick={copiarPixWizard}
+                            className="min-h-[40px] px-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-black inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                          >
+                            <Copy className="w-3.5 h-3.5" />
+                            <span>{wizPixCopiado ? 'Copiado!' : 'Copiar'}</span>
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="rounded-2xl bg-slate-50 border border-slate-200 p-4 space-y-1.5">
+                        <p className="text-sm font-black text-slate-950">
+                          Cartão: {planoWizardAtual.parcelado}
+                        </p>
+                        <p className="text-xs text-slate-700 font-medium">
+                          Ao confirmar o pedido abaixo, seu cadastro será criado com status Pendente e o ADM enviará o link de pagamento no seu WhatsApp para confirmação e liberação do plano.
+                        </p>
+                      </div>
+                    )}
+
+                    {wizErro && (
+                      <div
+                        role="alert"
+                        className="p-3 rounded-xl bg-red-50 border border-red-300 text-red-900 text-sm font-bold flex items-start gap-2"
+                      >
+                        <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                        <span>{wizErro}</span>
+                      </div>
+                    )}
+
+                    <div className="flex items-center gap-2.5">
+                      <button
+                        type="button"
+                        disabled={wizEnviando}
+                        onClick={() => {
+                          setWizErro('');
+                          setWizardEtapa('plano');
+                        }}
+                        className="min-h-[48px] px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-900 text-sm font-black cursor-pointer disabled:opacity-60"
+                      >
+                        Voltar
+                      </button>
+                      <button
+                        type="button"
+                        disabled={wizEnviando}
+                        onClick={() => void finalizarCadastroEPedido(wizFormaPagamento)}
+                        className={`flex-1 min-h-[48px] px-4 rounded-xl text-sm sm:text-base font-black inline-flex items-center justify-center gap-2 cursor-pointer shadow-sm disabled:opacity-60 transition-colors ${
+                          wizFormaPagamento === 'pix'
+                            ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                            : 'bg-slate-900 hover:bg-slate-800 text-white'
+                        }`}
+                      >
+                        {wizEnviando ? (
+                          <>
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                            <span>Salvando cadastro e pedido...</span>
+                          </>
+                        ) : wizFormaPagamento === 'pix' ? (
+                          <span>Confirmar pedido Pix</span>
+                        ) : (
+                          <span>Confirmar pedido Cartão</span>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* ETAPA CONCLUÍDO (SEM botão Criar) */}
+                {wizardEtapa === 'concluido' && (
+                  <div className="space-y-4">
+                    <div className="rounded-2xl bg-amber-50 border border-amber-300 p-4 flex items-start gap-3">
+                      <Clock className="w-6 h-6 text-amber-700 shrink-0 mt-0.5" />
+                      <div className="space-y-1">
+                        <p className="text-sm sm:text-base font-black text-slate-950">
+                          Cadastro feito, pague e aguarde confirmação do ADM. Seu login já está criado.
+                        </p>
+                        <p className="text-xs text-slate-700 font-medium">
+                          Status do pedido: <strong>Pendente</strong>
+                          {wizPedidoInfo
+                            ? ` · ${wizPedidoInfo.planoNome} (${wizPedidoInfo.valor} — ${
+                                wizPedidoInfo.forma === 'pix' ? 'Pix' : 'Cartão'
+                              })`
+                            : ''}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="rounded-2xl bg-slate-50 border border-slate-200 p-4 space-y-2">
+                      <p className="text-xs font-bold text-slate-600">
+                        Seu login de acesso (salvo no Supabase)
+                      </p>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-sm sm:text-base font-black text-slate-950 break-all">
+                          {wizLoginCriado}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={copiarLoginWizard}
+                          className="min-h-[38px] px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-black inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                        >
+                          <Copy className="w-3.5 h-3.5" />
+                          <span>{wizLoginCopiado ? 'Copiado!' : 'Copiar'}</span>
+                        </button>
+                      </div>
+                      <p className="text-xs text-slate-600 font-medium">
+                        Use esse login e a senha escolhida após o ADM confirmar o pagamento e ativar seu plano.
+                      </p>
+                    </div>
+
+                    {wizPedidoInfo?.forma === 'pix' && (
+                      <div className="rounded-2xl bg-emerald-50/70 border border-emerald-200 p-3.5 space-y-2">
+                        <p className="text-xs font-black text-emerald-950">
+                          Código Pix Copia e Cola ({wizPedidoInfo.valor})
+                        </p>
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="text"
+                            readOnly
+                            value={codigoPixWizard}
+                            className="flex-1 min-w-0 min-h-[38px] px-3 rounded-xl border border-emerald-300 bg-white text-xs text-slate-800 font-mono"
+                          />
+                          <button
+                            type="button"
+                            onClick={copiarPixWizard}
+                            className="min-h-[38px] px-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-black inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                          >
+                            <Copy className="w-3.5 h-3.5" />
+                            <span>{wizPixCopiado ? 'Copiado!' : 'Copiar'}</span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setWizardAberto(false);
+                        setWizSenha('');
+                        setWizConfirmarSenha('');
+                      }}
+                      className="w-full min-h-[48px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm sm:text-base font-black cursor-pointer"
+                    >
+                      Entendi, fechar
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })()}
 
       {/* Modal Login de Comércio Direto */}
       {modalLoginComercioAberto && (
