@@ -13,6 +13,7 @@ import {
   ExternalLink,
   Film,
   Gem,
+  Handshake,
   Loader2,
   Lock,
   Megaphone,
@@ -158,6 +159,8 @@ interface SecaoPlanosProps {
   onCadastroInicialConsumido?: () => void;
   onIrEmpresas?: () => void;
   onIrEntrar?: () => void;
+  onAbrirPainelRepresentante?: () => void;
+  onAbrirSejaRepresentante?: () => void;
   ehComercioLogado?: boolean;
   onMeuPlanoAtualizado?: (status: MeuPlanoStatus) => void;
   onLogin?: (dados: { loginOuEmail: string; senha: string }) => Promise<void>;
@@ -194,6 +197,8 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
   onCadastroInicialConsumido,
   onIrEmpresas,
   onIrEntrar,
+  onAbrirPainelRepresentante,
+  onAbrirSejaRepresentante,
   ehComercioLogado,
   onMeuPlanoAtualizado,
   onLogin,
@@ -565,6 +570,37 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
   useEffect(() => {
     setPlanoVerificadoSessao(ehComercioSessao ? meuPlano?.planoAtivo || null : null);
   }, [ehComercioSessao, meuPlano?.planoAtivo, contaAtiva?.id, tokenUsuario]);
+
+  const [statusRepConta, setStatusRepConta] = useState<
+    'nenhum' | 'pendente' | 'aprovado'
+  >('nenhum');
+
+  useEffect(() => {
+    if (!tokenUsuario) {
+      setStatusRepConta('nenhum');
+      return;
+    }
+    let ativo = true;
+    fetch('/api/representantes/meu', {
+      credentials: 'include',
+      cache: 'no-store',
+      headers: { Authorization: `Bearer ${tokenUsuario}` },
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((payload: { representante?: { statusAprovacao?: string } | null } | null) => {
+        if (!ativo) return;
+        const st = payload?.representante?.statusAprovacao;
+        if (st === 'aprovado') setStatusRepConta('aprovado');
+        else if (st === 'pendente') setStatusRepConta('pendente');
+        else setStatusRepConta('nenhum');
+      })
+      .catch(() => {
+        if (ativo) setStatusRepConta('nenhum');
+      });
+    return () => {
+      ativo = false;
+    };
+  }, [tokenUsuario, contaAtiva?.id]);
 
   const abrirWizardCadastroPlano = (
     planoId?: 'ouro' | 'rubi',
@@ -2313,6 +2349,65 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
             );
           })}
         </div>
+
+        {(onAbrirPainelRepresentante || onAbrirSejaRepresentante) && (
+          <section
+            aria-label="Programa de Representantes"
+            className="rounded-3xl bg-white border-2 border-slate-200 p-5 sm:p-6 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+          >
+            <div className="flex items-start gap-3.5 min-w-0">
+              <div className="w-12 h-12 rounded-2xl bg-slate-900 text-amber-300 flex items-center justify-center shrink-0">
+                <Handshake className="w-6 h-6" />
+              </div>
+              <div className="space-y-1 min-w-0">
+                <h2 className="text-xl sm:text-2xl font-black text-slate-950 tracking-tight">
+                  Programa de Representantes
+                </h2>
+                <p className="text-sm sm:text-base text-slate-700 font-medium">
+                  Ganhe <strong className="text-slate-950">30% na primeira venda</strong> e{' '}
+                  <strong className="text-slate-950">10% nas renovações</strong> divulgando o Portal.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              {statusRepConta === 'aprovado' || statusRepConta === 'pendente' ? (
+                <button
+                  type="button"
+                  onClick={() =>
+                    (onAbrirPainelRepresentante || onAbrirSejaRepresentante)?.()
+                  }
+                  className="min-h-[48px] px-5 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 text-sm sm:text-base font-black inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer whitespace-nowrap transition-colors"
+                >
+                  <Handshake className="w-5 h-5 shrink-0" />
+                  <span>Painel do Representante</span>
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      (onAbrirSejaRepresentante || onAbrirPainelRepresentante)?.()
+                    }
+                    className="min-h-[48px] px-5 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 text-sm sm:text-base font-black inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer whitespace-nowrap transition-colors"
+                  >
+                    <Handshake className="w-5 h-5 shrink-0" />
+                    <span>Quero ser Representante</span>
+                  </button>
+                  {onAbrirPainelRepresentante && (
+                    <button
+                      type="button"
+                      onClick={onAbrirPainelRepresentante}
+                      className="min-h-[48px] px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-black inline-flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap transition-colors"
+                    >
+                      <span>Painel do Representante</span>
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
+          </section>
+        )}
       </div>
 
       {/* Modal Criar Anúncio / Vídeo Rubi / Catálogo Rubi */}

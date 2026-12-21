@@ -2953,6 +2953,8 @@ export default function App() {
             onCadastroInicialConsumido={() => setAbrirCadastroPlanoModal(null)}
             onVoltar={() => abrirSecao('inicio')}
             onIrEntrar={() => abrirSecao('cadastro_escolha')}
+            onAbrirPainelRepresentante={() => abrirSecao('painel_representante')}
+            onAbrirSejaRepresentante={() => abrirSecao('seja_representante')}
             onMeuPlanoAtualizado={(status) => setMeuPlano(status)}
             onLogin={entrarUsuario}
             onPedidoCriado={() => {
