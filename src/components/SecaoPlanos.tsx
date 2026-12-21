@@ -152,6 +152,7 @@ interface SecaoPlanosProps {
   abaInicialRubi?: { aba: AbaModalRubi; nonce: number } | null;
   onIrEmpresas?: () => void;
   onIrEntrar?: () => void;
+  ehComercioLogado?: boolean;
   onMeuPlanoAtualizado?: (status: MeuPlanoStatus) => void;
   onLogin?: (dados: { loginOuEmail: string; senha: string }) => Promise<void>;
   onIrCriarAnuncio: (rascunho?: {
@@ -185,6 +186,7 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
   abaInicialRubi,
   onIrEmpresas,
   onIrEntrar,
+  ehComercioLogado,
   onMeuPlanoAtualizado,
   onLogin,
   onIrCriarAnuncio,
@@ -486,9 +488,10 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
     planoAtivoAtual?: 'ouro' | 'rubi' | null;
   } | null>(null);
 
-  const ehComercioSessao = Boolean(
-    tokenUsuario && contaAtiva && contaAtiva.tipo !== 'Monetizador'
-  );
+  const ehComercioSessao =
+    typeof ehComercioLogado === 'boolean'
+      ? ehComercioLogado
+      : Boolean(tokenUsuario && contaAtiva && contaAtiva.tipo !== 'Monetizador');
 
   const planoAtivoEfetivo: 'ouro' | 'rubi' | null =
     planoVerificadoSessao || meuPlano?.planoAtivo || null;
@@ -505,11 +508,14 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
   };
 
   const verificarPlanoServidor = async (): Promise<MeuPlanoStatus | null> => {
-    if (!tokenUsuario) return null;
     try {
+      const headers: Record<string, string> = {};
+      if (tokenUsuario) {
+        headers.Authorization = `Bearer ${tokenUsuario}`;
+      }
       const resp = await fetch('/api/planos/meu', {
         credentials: 'include',
-        headers: { Authorization: `Bearer ${tokenUsuario}` },
+        headers,
       });
       if (!resp.ok) {
         return meuPlano || null;
@@ -542,19 +548,24 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
       return;
     }
 
-    // 2. Verifica login e plano ativo diretamente no Supabase antes de abrir qualquer formulário ou Pix
+    // 2. Verifica login e plano ativo (se já confirmado em sessão, abre imediatamente sem Pix e atualiza em segundo plano)
     setModalEscolhaAcesso(null);
     setModalBloqueioPlano(null);
     setPagamentoAberto(null);
-    setVerificandoAcessoPlano(true);
     let statusServidor: MeuPlanoStatus | null = null;
-    try {
-      statusServidor = await verificarPlanoServidor();
-    } finally {
-      setVerificandoAcessoPlano(false);
+    if (planoAtivoEfetivo === 'rubi' || planoAtivoEfetivo === 'ouro') {
+      statusServidor = meuPlano || null;
+      void verificarPlanoServidor();
+    } else {
+      setVerificandoAcessoPlano(true);
+      try {
+        statusServidor = await verificarPlanoServidor();
+      } finally {
+        setVerificandoAcessoPlano(false);
+      }
     }
 
-    const planoAtivo = statusServidor?.planoAtivo || null;
+    const planoAtivo = statusServidor?.planoAtivo || planoAtivoEfetivo || null;
     const rubiPlano = planosExibidos.find((p) => p.id === 'rubi') || PLANOS[1];
     const ouroPlano = planosExibidos.find((p) => p.id === 'ouro') || PLANOS[0];
 
@@ -1519,6 +1530,25 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
       />
 
       <div className="max-w-5xl mx-auto px-3 sm:px-6 space-y-6">
+        {ehComercioSessao && contaAtiva && (
+          <div className="rounded-2xl bg-emerald-50 border-2 border-emerald-600 px-4 py-3 flex flex-wrap items-center justify-between gap-2 shadow-xs">
+            <div className="flex items-center gap-2 min-w-0">
+              <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0" />
+              <p className="text-sm sm:text-base font-black text-emerald-950 truncate">
+                Conta Comércio conectada: {contaAtiva.nome}
+              </p>
+            </div>
+            {planoAtivoEfetivo === 'rubi' ? (
+              <span className="px-2.5 py-0.5 rounded-md bg-rose-700 text-white text-xs font-black uppercase">
+                Plano Rubi Ativo
+              </span>
+            ) : planoAtivoEfetivo === 'ouro' ? (
+              <span className="px-2.5 py-0.5 rounded-md bg-amber-400 text-slate-950 text-xs font-black uppercase">
+                Plano Ouro Ativo
+              </span>
+            ) : null}
+          </div>
+        )}
         {meuPlano?.planoAtivo ? (
           meuPlano.planoAtivo === 'rubi' ? (
             <div className="rounded-3xl bg-white border-2 border-rose-500 p-5 sm:p-6 shadow-md space-y-4">
@@ -1824,6 +1854,34 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                 </div>
 
                 <div className="p-5 sm:p-6 pt-0 space-y-3">
+                  {ehComercioSessao && planoAtivoEfetivo === 'rubi' && ehRubi && (
+                    <div className="rounded-xl bg-rose-50 border-2 border-rose-500 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs sm:text-sm font-black text-rose-950 inline-flex items-center gap-1.5">
+                        <CheckCircle2 className="w-4 h-4 text-rose-700 shrink-0" />
+                        <span>Seu plano atual · Ativo</span>
+                      </span>
+                      <span className="text-xs font-black text-rose-800 tabular-nums">
+                        Vídeos este mês: {videosEsteMes} de {limiteVideosMes}
+                      </span>
+                    </div>
+                  )}
+                  {ehComercioSessao && planoAtivoEfetivo === 'rubi' && !ehRubi && (
+                    <div className="rounded-xl bg-emerald-50 border border-emerald-400 px-3.5 py-2 flex items-center gap-1.5">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+                      <span className="text-xs sm:text-sm font-black text-emerald-950">
+                        Incluído no seu Plano Rubi Ativo
+                      </span>
+                    </div>
+                  )}
+                  {ehComercioSessao && planoAtivoEfetivo === 'ouro' && !ehRubi && (
+                    <div className="rounded-xl bg-amber-50 border-2 border-amber-500 px-3.5 py-2 flex items-center gap-1.5">
+                      <CheckCircle2 className="w-4 h-4 text-amber-700 shrink-0" />
+                      <span className="text-xs sm:text-sm font-black text-slate-950">
+                        Seu plano atual · Ativo
+                      </span>
+                    </div>
+                  )}
+
                   {ehRubi ? (
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                       <button
@@ -1837,18 +1895,42 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                       <button
                         type="button"
                         onClick={() => abrirModalIAComPlano(plano, 'video')}
-                        className="min-h-[48px] px-3 py-2 rounded-xl bg-rose-700 hover:bg-rose-800 text-white text-sm font-black inline-flex items-center justify-center gap-1.5 shadow-sm cursor-pointer transition-colors"
+                        className={`min-h-[48px] px-3 py-2 rounded-xl text-sm font-black inline-flex items-center justify-center gap-1.5 shadow-sm cursor-pointer transition-colors ${
+                          ehComercioSessao && planoAtivoEfetivo === 'ouro'
+                            ? 'bg-slate-200 hover:bg-slate-300 text-slate-700 border border-slate-300'
+                            : 'bg-rose-700 hover:bg-rose-800 text-white'
+                        }`}
                       >
-                        <Film className="w-4 h-4 shrink-0" />
-                        <span>Criar Vídeo</span>
+                        {ehComercioSessao && planoAtivoEfetivo === 'ouro' ? (
+                          <Lock className="w-4 h-4 shrink-0 text-rose-700" />
+                        ) : (
+                          <Film className="w-4 h-4 shrink-0" />
+                        )}
+                        <span>
+                          {ehComercioSessao && planoAtivoEfetivo === 'ouro'
+                            ? 'Vídeo · Exclusivo Rubi'
+                            : 'Criar Vídeo'}
+                        </span>
                       </button>
                       <button
                         type="button"
                         onClick={() => abrirModalIAComPlano(plano, 'catalogo')}
-                        className="min-h-[48px] px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-black inline-flex items-center justify-center gap-1.5 shadow-sm cursor-pointer transition-colors"
+                        className={`min-h-[48px] px-3 py-2 rounded-xl text-sm font-black inline-flex items-center justify-center gap-1.5 shadow-sm cursor-pointer transition-colors ${
+                          ehComercioSessao && planoAtivoEfetivo === 'ouro'
+                            ? 'bg-slate-200 hover:bg-slate-300 text-slate-700 border border-slate-300'
+                            : 'bg-slate-900 hover:bg-slate-800 text-white'
+                        }`}
                       >
-                        <BookOpen className="w-4 h-4 shrink-0" />
-                        <span>Criar Catálogo ({totalCatalogo})</span>
+                        {ehComercioSessao && planoAtivoEfetivo === 'ouro' ? (
+                          <Lock className="w-4 h-4 shrink-0 text-rose-700" />
+                        ) : (
+                          <BookOpen className="w-4 h-4 shrink-0" />
+                        )}
+                        <span>
+                          {ehComercioSessao && planoAtivoEfetivo === 'ouro'
+                            ? 'Catálogo · Exclusivo Rubi'
+                            : `Criar Catálogo (${totalCatalogo})`}
+                        </span>
                       </button>
                     </div>
                   ) : (
@@ -1862,41 +1944,57 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                     </button>
                   )}
 
-                  <div className="pt-2 border-t border-slate-100">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setLoginComercioInput('');
-                        setSenhaComercioInput('');
-                        setLoginComercioErro('');
-                        setModalLoginComercioAberto(true);
-                      }}
-                      className="w-full min-h-[46px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm sm:text-base font-black inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer transition-colors"
-                    >
-                      <Store className="w-4 h-4 shrink-0 text-amber-300" />
-                      <span>Já sou Comércio, Entrar</span>
-                    </button>
-                  </div>
+                  {!ehComercioSessao && (
+                    <div className="pt-2 border-t border-slate-100">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLoginComercioInput('');
+                          setSenhaComercioInput('');
+                          setLoginComercioErro('');
+                          setModalLoginComercioAberto(true);
+                        }}
+                        className="w-full min-h-[46px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm sm:text-base font-black inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer transition-colors"
+                      >
+                        <Store className="w-4 h-4 shrink-0 text-amber-300" />
+                        <span>Já sou Comércio, Entrar</span>
+                      </button>
+                    </div>
+                  )}
 
-                  <div className="grid grid-cols-2 gap-2.5">
-                    <button
-                      type="button"
-                      onClick={() => abrirPagamento(plano, 'pix')}
-                      className="min-h-[50px] px-3 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm sm:text-base font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-                    >
-                      <QrCode className="w-5 h-5 shrink-0" />
-                      <span>Pagar com Pix</span>
-                    </button>
+                  {!(
+                    ehComercioSessao &&
+                    (planoAtivoEfetivo === 'rubi' ||
+                      (planoAtivoEfetivo === 'ouro' && !ehRubi))
+                  ) && (
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => abrirPagamento(plano, 'pix')}
+                        className="min-h-[50px] px-3 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm sm:text-base font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                      >
+                        <QrCode className="w-5 h-5 shrink-0" />
+                        <span>
+                          {ehComercioSessao && planoAtivoEfetivo === 'ouro' && ehRubi
+                            ? 'Upgrade no Pix'
+                            : 'Pagar com Pix'}
+                        </span>
+                      </button>
 
-                    <button
-                      type="button"
-                      onClick={() => abrirPagamento(plano, 'cartao')}
-                      className="min-h-[50px] px-3 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm sm:text-base font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-                    >
-                      <CreditCard className="w-5 h-5 shrink-0" />
-                      <span>Pagar com Cartão</span>
-                    </button>
-                  </div>
+                      <button
+                        type="button"
+                        onClick={() => abrirPagamento(plano, 'cartao')}
+                        className="min-h-[50px] px-3 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm sm:text-base font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                      >
+                        <CreditCard className="w-5 h-5 shrink-0" />
+                        <span>
+                          {ehComercioSessao && planoAtivoEfetivo === 'ouro' && ehRubi
+                            ? 'Upgrade Cartão'
+                            : 'Pagar com Cartão'}
+                        </span>
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
             );

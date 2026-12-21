@@ -2781,11 +2781,279 @@ async function startServer() {
       );
     }
 
+    const normalizarTextoMatch = (valor?: string) =>
+      String(valor || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/\s+/g, ' ')
+        .trim();
+    const nomesBatem = (a?: string, b?: string) => {
+      const na = normalizarTextoMatch(a);
+      const nb = normalizarTextoMatch(b);
+      if (!na || !nb) return false;
+      if (na === nb) return true;
+      const menor = na.length <= nb.length ? na : nb;
+      const maior = na.length <= nb.length ? nb : na;
+      return menor.length >= 4 && maior.startsWith(`${menor} `);
+    };
+
+    type ItemExtraConta = {
+      id: string;
+      tipo: 'video' | 'catalogo' | 'anuncio';
+      titulo: string;
+      descricao?: string;
+      fotoUrl?: string;
+      videoUrl?: string;
+      criadoEm: string;
+      status: string;
+      totalItensCatalogo?: number;
+    };
+    const itensExtras: ItemExtraConta[] = [];
+
+    // Para contas de Comércio/Colunista, busca também publicações, vídeos, anúncios e catálogos vinculados ao mesmo comércio no Supabase
+    if (sessao.tipo !== 'Monetizador') {
+      const uSupa = supabaseAtivo()
+        ? await buscarUsuarioPorIdSupabase(sessao.usuarioId)
+        : null;
+      const comLocalBase = dbCache.comercios.find((c) => c.id === sessao.usuarioId);
+      const comerciosAprov = supabaseAtivo() ? await listarComerciosAprovadosSupabase() : [];
+      const todosComercios = [...dbCache.comercios];
+      for (const ca of comerciosAprov) {
+        if (!todosComercios.some((c) => c.id === ca.id)) todosComercios.push(ca);
+      }
+
+      const idsVinculados = new Set<string>([sessao.usuarioId]);
+      const whatsVinculados = new Set<string>();
+      const nomesVinculados = new Set<string>();
+      const addWhats = (w?: string) => {
+        const d = normalizarDigitsWhatsapp(w || '');
+        if (d.length >= 8) whatsVinculados.add(d);
+      };
+      const addNome = (n?: string) => {
+        const l = String(n || '').trim();
+        if (l) nomesVinculados.add(l);
+      };
+
+      addWhats(uSupa?.whatsapp || comLocalBase?.whatsapp);
+      addNome(uSupa?.nome || comLocalBase?.nome);
+
+      const todosPedidos = await listarTodosPedidosPlanosSincronizados();
+      const pedidosDoComercio = todosPedidos.filter((p) => {
+        if (p.usuarioId && idsVinculados.has(p.usuarioId)) return true;
+        if (p.comercioId && idsVinculados.has(p.comercioId)) return true;
+        const dw = normalizarDigitsWhatsapp(p.whatsapp || '');
+        if (dw.length >= 8 && whatsVinculados.has(dw)) return true;
+        for (const n of nomesVinculados) {
+          if (nomesBatem(p.nomeComercio, n)) return true;
+        }
+        return false;
+      });
+
+      for (const p of pedidosDoComercio) {
+        if (p.comercioId) idsVinculados.add(p.comercioId);
+        if (p.usuarioId) idsVinculados.add(p.usuarioId);
+        addWhats(p.whatsapp);
+        addNome(p.nomeComercio);
+      }
+
+      const comerciosDoUsuario = todosComercios.filter((c) => {
+        if (idsVinculados.has(c.id)) return true;
+        const dw = normalizarDigitsWhatsapp(c.whatsapp || '');
+        if (dw.length >= 8 && whatsVinculados.has(dw)) return true;
+        for (const n of nomesVinculados) {
+          if (nomesBatem(c.nome, n)) return true;
+        }
+        return false;
+      });
+
+      for (const c of comerciosDoUsuario) {
+        idsVinculados.add(c.id);
+        addWhats(c.whatsapp);
+        addNome(c.nome);
+      }
+
+      const porIdPub = new Map<string, Publicacao>();
+      for (const p of lista) {
+        if (p?.id) porIdPub.set(p.id, p);
+      }
+
+      const todasPublicacoes = supabaseAtivo()
+        ? (await listarPublicacoesSupabase()) || dbCache.publicacoes
+        : dbCache.publicacoes;
+
+      for (const pub of todasPublicacoes) {
+        if (!pub?.id || porIdPub.has(pub.id)) continue;
+        const matchId =
+          (pub.usuarioId && idsVinculados.has(pub.usuarioId)) ||
+          (pub.comercioId && idsVinculados.has(pub.comercioId));
+        const dwPub = normalizarDigitsWhatsapp(pub.whatsapp || '');
+        const matchWhats = dwPub.length >= 8 && whatsVinculados.has(dwPub);
+        let matchNome = false;
+        if (!matchId && !matchWhats && pub.autorNome) {
+          for (const n of nomesVinculados) {
+            if (nomesBatem(pub.autorNome, n)) {
+              matchNome = true;
+              break;
+            }
+          }
+        }
+        if (matchId || matchWhats || matchNome) {
+          porIdPub.set(pub.id, pub);
+        }
+      }
+      lista = Array.from(porIdPub.values());
+
+      const fotoLogoPadrao =
+        uSupa?.foto || comerciosDoUsuario.find((c) => c.foto)?.foto || '';
+      const temVideoNaListaPub = lista.some(
+        (p) => p.midiaTipo === 'video' || p.tipo === 'video' || Boolean(p.videoUrl)
+      );
+
+      // Vídeos Rubi salvos em pedidos_planos ou comercios
+      const videosVistos = new Set<string>();
+      for (const p of pedidosDoComercio) {
+        const vg = p.videoGerado;
+        if (!vg || (!vg.videoUrl && !vg.streamUrl)) continue;
+        const chaveV = vg.id || vg.streamUrl || vg.videoUrl;
+        if (videosVistos.has(chaveV)) continue;
+        videosVistos.add(chaveV);
+        const jaNaPub = lista.some(
+          (pub) =>
+            pub.titulo &&
+            vg.titulo &&
+            normalizarTextoMatch(pub.titulo) === normalizarTextoMatch(vg.titulo) &&
+            (pub.midiaTipo === 'video' || pub.tipo === 'video')
+        );
+        if (!jaNaPub && (!temVideoNaListaPub || videosVistos.size > 0)) {
+          itensExtras.push({
+            id: `extra-vid-${vg.id || p.id}`,
+            tipo: 'video',
+            titulo: vg.titulo || `Vídeo Rubi · ${p.nomeComercio}`,
+            descricao: vg.texto || vg.comercioNome || '',
+            fotoUrl: vg.posterUrl || vg.logoFoto || fotoLogoPadrao || undefined,
+            videoUrl: vg.streamUrl || vg.videoUrl || undefined,
+            criadoEm: vg.publicadoEm || p.atualizadoEm || p.criadoEm,
+            status: vg.publicadoEm || vg.publicacaoId ? 'Publicado' : 'Salvo na conta',
+          });
+        }
+      }
+      for (const c of comerciosDoUsuario) {
+        const vg = c.videoRubi;
+        if (!vg || (!vg.videoUrl && !vg.streamUrl) || vg.videoInvalido) continue;
+        const chaveV = vg.id || vg.streamUrl || vg.videoUrl;
+        if (videosVistos.has(chaveV)) continue;
+        videosVistos.add(chaveV);
+        const jaNaPub = lista.some(
+          (pub) =>
+            pub.titulo &&
+            vg.titulo &&
+            normalizarTextoMatch(pub.titulo) === normalizarTextoMatch(vg.titulo) &&
+            (pub.midiaTipo === 'video' || pub.tipo === 'video')
+        );
+        if (!jaNaPub) {
+          itensExtras.push({
+            id: `extra-comvid-${vg.id || c.id}`,
+            tipo: 'video',
+            titulo: vg.titulo || `Vídeo Rubi · ${c.nome}`,
+            descricao: vg.texto || c.descricao || '',
+            fotoUrl: vg.posterUrl || vg.logoFoto || c.foto || fotoLogoPadrao || undefined,
+            videoUrl: vg.streamUrl || vg.videoUrl || undefined,
+            criadoEm: vg.publicadoEm || c.criadoEm,
+            status: 'Publicado',
+          });
+        }
+      }
+
+      // Catálogo Rubi salvo em pedidos_planos ou comercios
+      const catalogoMaior =
+        pedidosDoComercio
+          .filter((p) => Array.isArray(p.catalogo) && p.catalogo.length > 0)
+          .sort((a, b) => (b.catalogo?.length || 0) - (a.catalogo?.length || 0))[0] || null;
+      const comercioComCatalogo =
+        comerciosDoUsuario.find((c) => Array.isArray(c.catalogo) && c.catalogo.length > 0) || null;
+      const itensCat =
+        (catalogoMaior?.catalogo && catalogoMaior.catalogo.length > 0
+          ? catalogoMaior.catalogo
+          : comercioComCatalogo?.catalogo) || [];
+      if (itensCat.length > 0) {
+        const primeiraFotoCat =
+          itensCat.find((i) => i.foto)?.foto || fotoLogoPadrao || undefined;
+        itensExtras.push({
+          id: `extra-cat-${catalogoMaior?.id || comercioComCatalogo?.id || sessao.usuarioId}`,
+          tipo: 'catalogo',
+          titulo: `Catálogo Digital (${itensCat.length} ${itensCat.length === 1 ? 'item' : 'itens'})`,
+          descricao: itensCat
+            .slice(0, 3)
+            .map((i) => i.nome)
+            .filter(Boolean)
+            .join(', '),
+          fotoUrl: primeiraFotoCat,
+          criadoEm:
+            catalogoMaior?.atualizadoEm ||
+            catalogoMaior?.criadoEm ||
+            comercioComCatalogo?.criadoEm ||
+            new Date().toISOString(),
+          status: 'Publicado',
+          totalItensCatalogo: itensCat.length,
+        });
+      }
+
+      // Anúncio salvo em comercios/pedidos_planos caso ainda não esteja em publicacoes
+      for (const p of pedidosDoComercio) {
+        const ag = p.anuncioGerado;
+        if (!ag || !ag.titulo) continue;
+        const jaNaPub = lista.some(
+          (pub) =>
+            pub.titulo &&
+            normalizarTextoMatch(pub.titulo) === normalizarTextoMatch(ag.titulo)
+        );
+        if (!jaNaPub) {
+          itensExtras.push({
+            id: `extra-anun-${ag.id || p.id}`,
+            tipo: 'anuncio',
+            titulo: ag.titulo,
+            descricao: ag.texto || '',
+            fotoUrl: ag.bannerEmpresas || ag.bannerStatus || fotoLogoPadrao || undefined,
+            criadoEm: ag.geradoEm || p.atualizadoEm || p.criadoEm,
+            status: 'Publicado',
+          });
+        }
+      }
+      for (const c of comerciosDoUsuario) {
+        if (!c.anuncioTitulo) continue;
+        const jaNaPub = lista.some(
+          (pub) =>
+            pub.titulo &&
+            normalizarTextoMatch(pub.titulo) === normalizarTextoMatch(c.anuncioTitulo)
+        );
+        const jaNoExtra = itensExtras.some(
+          (ex) =>
+            ex.tipo === 'anuncio' &&
+            normalizarTextoMatch(ex.titulo) === normalizarTextoMatch(c.anuncioTitulo)
+        );
+        if (!jaNaPub && !jaNoExtra) {
+          itensExtras.push({
+            id: `extra-comanun-${c.id}`,
+            tipo: 'anuncio',
+            titulo: c.anuncioTitulo,
+            descricao: c.anuncioTexto || c.descricao || '',
+            fotoUrl: c.foto || fotoLogoPadrao || undefined,
+            criadoEm: c.criadoEm,
+            status: 'Publicado',
+          });
+        }
+      }
+    }
+
     const ordenadas = [...lista].sort(
       (a, b) => new Date(b.criadoEm).getTime() - new Date(a.criadoEm).getTime()
     );
+    const extrasOrdenados = [...itensExtras].sort(
+      (a, b) => new Date(b.criadoEm).getTime() - new Date(a.criadoEm).getTime()
+    );
     const enriquecidas = await enriquecerPublicacoesComAutorFoto(ordenadas);
-    return res.json({ publicacoes: enriquecidas });
+    return res.json({ publicacoes: enriquecidas, itensExtras: extrasOrdenados });
   });
 
   app.post('/api/cupom-do-dia/resgatar', async (req, res) => {
@@ -4826,12 +5094,28 @@ async function startServer() {
     const uid = (params.usuarioId || '').trim();
     const whatsDigitos = normalizarDigitsWhatsapp(params.whatsapp || '');
     const nomeLower = (params.nomeComercio || '').trim().toLowerCase();
+    const normNomePlano = (v?: string) =>
+      String(v || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/\s+/g, ' ')
+        .trim();
+    const nomesBatemPlano = (a?: string, b?: string) => {
+      const na = normNomePlano(a);
+      const nb = normNomePlano(b);
+      if (!na || !nb) return false;
+      if (na === nb) return true;
+      const menor = na.length <= nb.length ? na : nb;
+      const maior = na.length <= nb.length ? nb : na;
+      return menor.length >= 4 && maior.startsWith(`${menor} `);
+    };
     const meus = todos.filter((p) => {
       if (uid && (p.usuarioId === uid || p.comercioId === uid)) return true;
       if (whatsDigitos.length >= 8 && normalizarDigitsWhatsapp(p.whatsapp) === whatsDigitos) {
         return true;
       }
-      if (nomeLower && p.nomeComercio.trim().toLowerCase() === nomeLower) {
+      if (nomeLower && nomesBatemPlano(p.nomeComercio, nomeLower)) {
         return true;
       }
       return false;
@@ -4899,13 +5183,28 @@ async function startServer() {
         whatsappUsuario = whatsappUsuario || uSupa?.whatsapp || '';
         nomeUsuario = nomeUsuario || uSupa?.nome || '';
       }
+      const normNomeMatch = (v?: string) =>
+        String(v || '')
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .toLowerCase()
+          .replace(/\s+/g, ' ')
+          .trim();
+      const nomesComBatem = (a?: string, b?: string) => {
+        const na = normNomeMatch(a);
+        const nb = normNomeMatch(b);
+        if (!na || !nb) return false;
+        if (na === nb) return true;
+        const menor = na.length <= nb.length ? na : nb;
+        const maior = na.length <= nb.length ? nb : na;
+        return menor.length >= 4 && maior.startsWith(`${menor} `);
+      };
       if (!comLocal) {
         const dig = normalizarDigitsWhatsapp(whatsappUsuario);
-        const nomeL = nomeUsuario.trim().toLowerCase();
         comLocal = dbCache.comercios.find(
           (c) =>
             (dig.length >= 8 && normalizarDigitsWhatsapp(c.whatsapp) === dig) ||
-            (nomeL && c.nome.trim().toLowerCase() === nomeL)
+            (nomeUsuario && nomesComBatem(c.nome, nomeUsuario))
         );
       }
       const status = await obterMeuPlanoUsuario({
@@ -4916,12 +5215,11 @@ async function startServer() {
       if ((!status.planoAtivo || status.planoAtivo === 'ouro') && supabaseAtivo()) {
         const comerciosAprovados = await listarComerciosAprovadosSupabase();
         const dig = normalizarDigitsWhatsapp(whatsappUsuario);
-        const nomeL = nomeUsuario.trim().toLowerCase();
         const comAprov = comerciosAprovados.find(
           (c) =>
             c.id === sessao.usuarioId ||
             (dig.length >= 8 && normalizarDigitsWhatsapp(c.whatsapp) === dig) ||
-            (nomeL && c.nome.trim().toLowerCase() === nomeL)
+            (nomeUsuario && nomesComBatem(c.nome, nomeUsuario))
         );
         if (comAprov) {
           comLocal = comLocal ? { ...comLocal, ...comAprov } : comAprov;

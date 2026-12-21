@@ -1,8 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  BookOpen,
   Camera,
   Eye,
+  Film,
   Heart,
+  Megaphone,
   MessageCircle,
   Pencil,
   Trash2,
@@ -11,13 +14,29 @@ import {
 import type { Publicacao } from '../types';
 import { TextoComLinks, truncarTextoSemCortarLink } from './TextoComLinks';
 
+interface ItemExtraConta {
+  id: string;
+  tipo: 'video' | 'catalogo' | 'anuncio';
+  titulo: string;
+  descricao?: string;
+  fotoUrl?: string;
+  videoUrl?: string;
+  criadoEm: string;
+  status: string;
+  totalItensCatalogo?: number;
+}
+
 interface MinhasPublicacoesProps {
   usuarioId: string;
   tokenUsuario: string;
   chaveAtualizacao?: number;
+  ehComercio?: boolean;
+  fotoFallback?: string;
   onEditar: (pub: Publicacao) => void;
   onExcluir: (id: string) => Promise<void>;
   onIrPostar?: () => void;
+  onAbrirCatalogo?: () => void;
+  onIrCriarRubi?: (aba: 'video' | 'catalogo' | 'anuncio') => void;
 }
 
 function formatarDataPt(iso: string): string {
@@ -38,11 +57,16 @@ export const MinhasPublicacoes: React.FC<MinhasPublicacoesProps> = ({
   usuarioId,
   tokenUsuario,
   chaveAtualizacao = 0,
+  ehComercio = false,
+  fotoFallback = '',
   onEditar,
   onExcluir,
   onIrPostar,
+  onAbrirCatalogo,
+  onIrCriarRubi,
 }) => {
   const [publicacoes, setPublicacoes] = useState<Publicacao[]>([]);
+  const [itensExtras, setItensExtras] = useState<ItemExtraConta[]>([]);
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState('');
   const [pubParaExcluir, setPubParaExcluir] = useState<Publicacao | null>(null);
@@ -52,6 +76,7 @@ export const MinhasPublicacoes: React.FC<MinhasPublicacoesProps> = ({
   const carregar = useCallback(async () => {
     if (!usuarioId || !tokenUsuario) {
       setPublicacoes([]);
+      setItensExtras([]);
       setCarregando(false);
       return;
     }
@@ -67,13 +92,16 @@ export const MinhasPublicacoes: React.FC<MinhasPublicacoesProps> = ({
       });
       const payload = (await resp.json().catch(() => ({}))) as {
         publicacoes?: Publicacao[];
+        itensExtras?: ItemExtraConta[];
         erro?: string;
       };
       if (!resp.ok) {
         setErro(payload.erro || 'Não foi possível carregar suas publicações.');
         setPublicacoes([]);
+        setItensExtras([]);
       } else {
         setPublicacoes(Array.isArray(payload.publicacoes) ? payload.publicacoes : []);
+        setItensExtras(Array.isArray(payload.itensExtras) ? payload.itensExtras : []);
       }
     } catch {
       setErro('Erro de conexão ao buscar suas publicações.');
@@ -112,7 +140,9 @@ export const MinhasPublicacoes: React.FC<MinhasPublicacoesProps> = ({
         <div>
           <h3 className="text-xl font-black text-slate-950">Minhas Publicações</h3>
           <p className="text-sm font-semibold text-slate-600">
-            Todas as postagens salvas na sua conta ({publicacoes.length})
+            {ehComercio
+              ? `Anúncios, vídeos e catálogos salvos no Portal (${publicacoes.length + itensExtras.length})`
+              : `Todas as postagens salvas na sua conta (${publicacoes.length + itensExtras.length})`}
           </p>
         </div>
         {onIrPostar && (
@@ -134,7 +164,7 @@ export const MinhasPublicacoes: React.FC<MinhasPublicacoesProps> = ({
         <div className="p-4 rounded-2xl bg-red-50 border border-red-200 text-sm font-bold text-red-700">
           {erro}
         </div>
-      ) : publicacoes.length === 0 ? (
+      ) : publicacoes.length === 0 && itensExtras.length === 0 ? (
         <div className="p-6 rounded-2xl bg-slate-50 border border-slate-200 text-center space-y-3">
           <p className="text-base font-bold text-slate-700">
             Você ainda não fez nenhuma publicação.
@@ -151,9 +181,107 @@ export const MinhasPublicacoes: React.FC<MinhasPublicacoesProps> = ({
         </div>
       ) : (
         <div className="space-y-3">
+          {itensExtras.map((extra) => (
+            <div
+              key={extra.id}
+              className="p-3.5 rounded-2xl border border-slate-200 bg-slate-50 flex flex-col sm:flex-row gap-3.5"
+            >
+              <div className="w-full sm:w-28 h-40 sm:h-28 rounded-xl overflow-hidden bg-slate-200 shrink-0 flex items-center justify-center relative">
+                {extra.tipo === 'video' && extra.videoUrl ? (
+                  <>
+                    <video
+                      src={extra.videoUrl}
+                      poster={extra.fotoUrl || fotoFallback || undefined}
+                      muted
+                      playsInline
+                      preload="metadata"
+                      className="w-full h-full object-cover bg-black"
+                    />
+                    <span className="absolute bottom-1.5 right-1.5 px-2 py-0.5 rounded-md bg-rose-700 text-white text-[11px] font-black inline-flex items-center gap-1">
+                      <Film className="w-3 h-3" />
+                      <span>Vídeo Rubi</span>
+                    </span>
+                  </>
+                ) : extra.fotoUrl || fotoFallback ? (
+                  <img
+                    src={extra.fotoUrl || fotoFallback}
+                    alt={extra.titulo}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover"
+                  />
+                ) : extra.tipo === 'catalogo' ? (
+                  <BookOpen className="w-7 h-7 text-slate-500" />
+                ) : (
+                  <Megaphone className="w-7 h-7 text-slate-500" />
+                )}
+              </div>
+
+              <div className="flex-1 min-w-0 flex flex-col justify-between gap-2.5">
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span
+                      className={`px-2 py-0.5 rounded-md text-[11px] font-black uppercase ${
+                        extra.tipo === 'video'
+                          ? 'bg-rose-100 text-rose-800'
+                          : extra.tipo === 'catalogo'
+                          ? 'bg-slate-200 text-slate-900'
+                          : 'bg-amber-100 text-amber-900'
+                      }`}
+                    >
+                      {extra.tipo === 'video'
+                        ? 'Vídeo Rubi'
+                        : extra.tipo === 'catalogo'
+                        ? 'Catálogo'
+                        : 'Anúncio'}
+                    </span>
+                    <span className="px-2 py-0.5 rounded-md text-[11px] font-black bg-emerald-100 text-emerald-800">
+                      {extra.status}
+                    </span>
+                  </div>
+                  <h4 className="text-base sm:text-lg font-black text-slate-950 leading-snug break-words">
+                    {extra.titulo}
+                  </h4>
+                  {extra.descricao && (
+                    <p className="text-sm text-slate-700 leading-snug line-clamp-2 break-words">
+                      {extra.descricao}
+                    </p>
+                  )}
+                  <p className="text-xs sm:text-sm font-semibold text-slate-600">
+                    {formatarDataPt(extra.criadoEm)}
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap gap-2">
+                  {extra.tipo === 'catalogo' && onAbrirCatalogo && (
+                    <button
+                      type="button"
+                      onClick={onAbrirCatalogo}
+                      className="min-h-[42px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-black inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <BookOpen className="w-4 h-4 shrink-0 text-amber-300" />
+                      <span>Ver Catálogo</span>
+                    </button>
+                  )}
+                  {extra.tipo === 'video' && onIrCriarRubi && (
+                    <button
+                      type="button"
+                      onClick={() => onIrCriarRubi('video')}
+                      className="min-h-[42px] px-4 rounded-xl bg-rose-700 hover:bg-rose-800 text-white text-sm font-black inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Film className="w-4 h-4 shrink-0 text-amber-300" />
+                      <span>Gerenciar Vídeo</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          ))}
+
           {publicacoes.map((pub) => {
             const urlVideo = pub.videoUrl || (pub.midiaTipo === 'video' ? pub.midiaUrl : '');
             const urlFoto = pub.midiaTipo === 'foto' ? pub.midiaUrl : '';
+            const logoReserva = pub.autorFoto || fotoFallback || '';
+            const ehVideo = Boolean(urlVideo);
             return (
               <div
                 key={pub.id}
@@ -171,6 +299,7 @@ export const MinhasPublicacoes: React.FC<MinhasPublicacoesProps> = ({
                     <>
                       <video
                         src={urlVideo}
+                        poster={logoReserva || undefined}
                         muted
                         playsInline
                         preload="metadata"
@@ -181,6 +310,13 @@ export const MinhasPublicacoes: React.FC<MinhasPublicacoesProps> = ({
                         <span>Vídeo</span>
                       </span>
                     </>
+                  ) : logoReserva ? (
+                    <img
+                      src={logoReserva}
+                      alt={pub.autorNome || pub.titulo || 'Logo do comércio'}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
                   ) : (
                     <Camera className="w-7 h-7 text-slate-400" />
                   )}
@@ -188,6 +324,22 @@ export const MinhasPublicacoes: React.FC<MinhasPublicacoesProps> = ({
 
                 <div className="flex-1 min-w-0 flex flex-col justify-between gap-2.5">
                   <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span
+                        className={`px-2 py-0.5 rounded-md text-[11px] font-black uppercase ${
+                          ehVideo
+                            ? 'bg-rose-100 text-rose-800'
+                            : pub.tipo === 'anuncio'
+                            ? 'bg-amber-100 text-amber-900'
+                            : 'bg-slate-200 text-slate-800'
+                        }`}
+                      >
+                        {ehVideo ? 'Vídeo' : pub.tipo === 'anuncio' ? 'Anúncio' : 'Publicação'}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-md text-[11px] font-black bg-emerald-100 text-emerald-800">
+                        Publicado
+                      </span>
+                    </div>
                     <h4 className="text-base sm:text-lg font-black text-slate-950 leading-snug break-words">
                       <TextoComLinks
                         texto={

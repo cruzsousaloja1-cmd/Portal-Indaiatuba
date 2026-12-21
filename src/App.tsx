@@ -2651,6 +2651,8 @@ export default function App() {
             }}
             onIrCadastro={() => abrirSecao('cadastro')}
             onIrPlanos={() => abrirSecao('planos')}
+            comercioLogado={tokenUsuario ? comercioLogado : null}
+            planoAtivo={meuPlano?.planoAtivo || null}
           />
         )}
 
@@ -2903,6 +2905,7 @@ export default function App() {
             comercios={dados.comercios}
             tokenUsuario={tokenUsuario}
             contaAtiva={contaAtiva}
+            ehComercioLogado={Boolean(tokenUsuario && comercioLogado)}
             meuPlano={meuPlano}
             representanteCodigo={codigoRepUrl}
             abaInicialRubi={abaInicialRubiModal}
@@ -3050,6 +3053,7 @@ export default function App() {
             onExcluirPublicacao={excluirPublicacao}
             onIrPostar={() => abrirSecao('anuncio')}
             meuPlano={meuPlano}
+            verificandoPlano={verificandoMeuPlano}
             onIrCriarAnuncio={() => abrirSecao('anuncio')}
             onAbrirPlanos={() => abrirSecao('planos')}
             onAbrirCatalogo={(idOuNome, itens) => {

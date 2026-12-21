@@ -188,6 +188,8 @@ export const SecaoComercios: React.FC<{
   onVerCatalogo?: (comercio: Comercio) => void;
   onIrCadastro: () => void;
   onIrPlanos?: () => void;
+  comercioLogado?: ContaUsuarioSaldo | null;
+  planoAtivo?: 'ouro' | 'rubi' | null;
 }> = ({
   comercios,
   categoriaInicial = 'Todas',
@@ -199,6 +201,8 @@ export const SecaoComercios: React.FC<{
   onVerCatalogo,
   onIrCadastro,
   onIrPlanos,
+  comercioLogado,
+  planoAtivo,
 }) => {
   const [busca, setBusca] = useState('');
   const [categoria, setCategoria] = useState<string>(categoriaInicial);
@@ -232,14 +236,37 @@ export const SecaoComercios: React.FC<{
         }`}
         onVoltar={onVoltar}
         acaoDireita={
-          <button
-            type="button"
-            onClick={onIrCadastro}
-            className="min-h-[44px] px-4 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-sm sm:text-base font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Cadastrar</span>
-          </button>
+          comercioLogado ? (
+            <button
+              type="button"
+              onClick={onIrCadastro}
+              className={`min-h-[44px] px-4 rounded-xl text-sm sm:text-base font-black inline-flex items-center gap-1.5 cursor-pointer shrink-0 ${
+                planoAtivo === 'rubi'
+                  ? 'bg-rose-700 hover:bg-rose-800 text-white'
+                  : planoAtivo === 'ouro'
+                  ? 'bg-amber-400 hover:bg-amber-500 text-slate-950'
+                  : 'bg-emerald-800 hover:bg-emerald-900 text-white'
+              }`}
+            >
+              {planoAtivo === 'rubi' ? (
+                <Gem className="w-4 h-4 text-amber-300" />
+              ) : planoAtivo === 'ouro' ? (
+                <Crown className="w-4 h-4" />
+              ) : (
+                <Store className="w-4 h-4" />
+              )}
+              <span>Minha Conta</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={onIrCadastro}
+              className="min-h-[44px] px-4 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-sm sm:text-base font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Cadastrar</span>
+            </button>
+          )
         }
       />
 
@@ -1004,6 +1031,7 @@ export const TelaCadastro: React.FC<{
   onExcluirPublicacao?: (id: string) => Promise<void>;
   onIrPostar?: () => void;
   meuPlano?: MeuPlanoStatus | null;
+  verificandoPlano?: boolean;
   onIrCriarAnuncio?: () => void;
   onAbrirPlanos?: () => void;
   onAbrirCatalogo?: (comercioIdOuNome: string, catalogo?: CatalogoItem[]) => void;
@@ -1041,6 +1069,7 @@ export const TelaCadastro: React.FC<{
   onExcluirPublicacao,
   onIrPostar,
   meuPlano,
+  verificandoPlano = false,
   onIrCriarAnuncio,
   onAbrirPlanos,
   onAbrirCatalogo,
@@ -1280,47 +1309,146 @@ export const TelaCadastro: React.FC<{
               </div>
             </div>
 
-            {meuPlano?.planoAtivo ? (
-              <div className="p-3.5 rounded-xl bg-white border-2 border-emerald-500 flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5">
-                  {meuPlano.planoAtivo === 'rubi' ? (
-                    <Gem className="w-5 h-5 text-rose-600 shrink-0" />
-                  ) : (
-                    <Crown className="w-5 h-5 text-amber-600 shrink-0" />
-                  )}
-                  <div>
-                    <p className="text-sm sm:text-base font-black text-slate-950">
-                      {meuPlano.planoAtivo === 'rubi' ? 'Plano Rubi Ativo' : 'Plano Ouro Ativo'}
-                    </p>
-                    <p className="text-xs sm:text-sm text-slate-700 font-medium">
-                      {meuPlano.planoAtivo === 'rubi'
-                        ? 'Criar banner com IA, Criar imagem com IA, Criar vídeo e Catálogo liberados.'
-                        : 'Criar banner com IA e Criar imagem com IA liberados.'}
-                    </p>
+            {meuPlano?.planoAtivo ? (() => {
+              const ehRubiAtivo = meuPlano.planoAtivo === 'rubi';
+              const dataBaseIso =
+                meuPlano.pedidoAtual?.ativadoEm || meuPlano.pedidoAtual?.criadoEm || '';
+              let validadeTexto = '';
+              if (dataBaseIso) {
+                const dt = new Date(dataBaseIso);
+                if (!Number.isNaN(dt.getTime())) {
+                  dt.setMonth(dt.getMonth() + (ehRubiAtivo ? 12 : 6));
+                  validadeTexto = dt.toLocaleDateString('pt-BR');
+                }
+              }
+              const videosMes = Number(meuPlano.videosNoMes ?? 0);
+              const limiteMes = Number(meuPlano.limiteVideosMes ?? 30);
+              return (
+                <div
+                  className={`p-4 rounded-2xl bg-white border-2 space-y-3.5 shadow-xs ${
+                    ehRubiAtivo ? 'border-rose-500' : 'border-amber-500'
+                  }`}
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="flex items-start gap-2.5">
+                      <div
+                        className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                          ehRubiAtivo
+                            ? 'bg-rose-700 text-amber-300'
+                            : 'bg-amber-400 text-slate-950'
+                        }`}
+                      >
+                        {ehRubiAtivo ? (
+                          <Gem className="w-5 h-5" />
+                        ) : (
+                          <Crown className="w-5 h-5" />
+                        )}
+                      </div>
+                      <div className="space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="text-base sm:text-lg font-black text-slate-950">
+                            {ehRubiAtivo ? 'Plano Rubi Ativo' : 'Plano Ouro Ativo'}
+                          </p>
+                          <span
+                            className={`px-2 py-0.5 rounded-md text-[11px] font-black uppercase ${
+                              ehRubiAtivo
+                                ? 'bg-rose-600 text-white'
+                                : 'bg-amber-400 text-slate-950'
+                            }`}
+                          >
+                            Ativo
+                          </span>
+                        </div>
+                        <p className="text-xs sm:text-sm text-slate-700 font-semibold">
+                          {validadeTexto
+                            ? `Validade: até ${validadeTexto}`
+                            : ehRubiAtivo
+                            ? 'Validade: 12 meses a partir da ativação'
+                            : 'Validade: 6 meses a partir da ativação'}
+                        </p>
+                        {ehRubiAtivo && (
+                          <p className="text-xs sm:text-sm font-black text-rose-800 tabular-nums">
+                            Vídeos este mês: {videosMes} de {limiteMes}
+                          </p>
+                        )}
+                      </div>
+                    </div>
                   </div>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  {meuPlano.planoAtivo === 'rubi' && onAbrirRubiAba && (
-                    <button
-                      type="button"
-                      onClick={() => onAbrirRubiAba('video')}
-                      className="min-h-[44px] px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-black inline-flex items-center gap-1.5 shadow-md cursor-pointer transition-transform active:scale-95"
-                    >
-                      <Film className="w-4 h-4 shrink-0 text-amber-300" />
-                      <span>Criar Vídeo Rubi</span>
-                    </button>
+
+                  {ehRubiAtivo ? (
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                      {onAbrirRubiAba ? (
+                        <button
+                          type="button"
+                          onClick={() => onAbrirRubiAba('anuncio')}
+                          className="min-h-[46px] px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 text-sm font-black inline-flex items-center justify-center gap-1.5 shadow-xs cursor-pointer"
+                        >
+                          <Megaphone className="w-4 h-4 shrink-0" />
+                          <span>Criar Anúncio</span>
+                        </button>
+                      ) : (
+                        onIrCriarAnuncio && (
+                          <button
+                            type="button"
+                            onClick={onIrCriarAnuncio}
+                            className="min-h-[46px] px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 text-sm font-black inline-flex items-center justify-center gap-1.5 shadow-xs cursor-pointer"
+                          >
+                            <Megaphone className="w-4 h-4 shrink-0" />
+                            <span>Criar Anúncio</span>
+                          </button>
+                        )
+                      )}
+                      {onAbrirRubiAba && (
+                        <button
+                          type="button"
+                          onClick={() => onAbrirRubiAba('video')}
+                          className="min-h-[46px] px-4 py-2 rounded-xl bg-rose-700 hover:bg-rose-800 text-white text-sm font-black inline-flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
+                        >
+                          <Film className="w-4 h-4 shrink-0 text-amber-300" />
+                          <span>Criar Vídeo</span>
+                        </button>
+                      )}
+                      {onAbrirRubiAba && (
+                        <button
+                          type="button"
+                          onClick={() => onAbrirRubiAba('catalogo')}
+                          className="min-h-[46px] px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-black inline-flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
+                        >
+                          <BookOpen className="w-4 h-4 shrink-0 text-amber-300" />
+                          <span>Criar Catálogo</span>
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                      {onIrCriarAnuncio && (
+                        <button
+                          type="button"
+                          onClick={onIrCriarAnuncio}
+                          className="min-h-[46px] px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 text-sm font-black inline-flex items-center justify-center gap-1.5 shadow-xs cursor-pointer"
+                        >
+                          <Megaphone className="w-4 h-4 shrink-0" />
+                          <span>Criar Anúncio</span>
+                        </button>
+                      )}
+                      <div className="min-h-[46px] px-3 py-2 rounded-xl bg-slate-100 border border-slate-300 text-slate-600 text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-1.5">
+                        <Lock className="w-4 h-4 shrink-0 text-rose-600" />
+                        <span>Vídeo · Exclusivo Rubi</span>
+                      </div>
+                      <div className="min-h-[46px] px-3 py-2 rounded-xl bg-slate-100 border border-slate-300 text-slate-600 text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-1.5">
+                        <Lock className="w-4 h-4 shrink-0 text-rose-600" />
+                        <span>Catálogo · Exclusivo Rubi</span>
+                      </div>
+                    </div>
                   )}
-                  {onIrCriarAnuncio && (
-                    <button
-                      type="button"
-                      onClick={onIrCriarAnuncio}
-                      className="min-h-[44px] px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 text-sm font-black inline-flex items-center gap-1.5 shadow-xs cursor-pointer"
-                    >
-                      <Megaphone className="w-4 h-4 shrink-0" />
-                      <span>Criar Anúncio</span>
-                    </button>
-                  )}
                 </div>
+              );
+            })() : verificandoPlano ? (
+              <div className="p-3.5 rounded-xl bg-white/90 border border-emerald-200 flex items-center gap-2.5">
+                <Clock className="w-5 h-5 text-emerald-700 shrink-0" />
+                <p className="text-sm font-bold text-slate-800">
+                  Verificando status do seu plano...
+                </p>
               </div>
             ) : meuPlano?.pedidoAtual &&
               (meuPlano.pedidoAtual.status === 'aguardando_pagamento' ||
@@ -1335,7 +1463,7 @@ export const TelaCadastro: React.FC<{
                       : 'Plano Ouro aguardando confirmação do ADM'}
                   </p>
                   <p className="text-xs sm:text-sm text-slate-700 font-medium">
-                    Seu pedido já está registrado. Assim que o ADM confirmar o pagamento, os benefícios serão liberados aqui.
+                    Pedido registrado, pague e aguarde confirmação do ADM para liberar a criação.
                   </p>
                 </div>
               </div>
@@ -1414,18 +1542,32 @@ export const TelaCadastro: React.FC<{
             usuarioId={comercioLogado.id}
             tokenUsuario={tokenUsuario}
             chaveAtualizacao={chavePublicacoes}
+            ehComercio={true}
+            fotoFallback={comercioLogado.foto || ''}
             onEditar={onEditarPublicacao}
             onExcluir={onExcluirPublicacao}
             onIrPostar={onIrPostar}
+            onAbrirCatalogo={
+              onAbrirCatalogo
+                ? () =>
+                    onAbrirCatalogo(
+                      meuPlano?.pedidoAtual?.comercioId ||
+                        meuPlano?.pedidoAtual?.id ||
+                        comercioLogado.id,
+                      meuPlano?.catalogo || []
+                    )
+                : undefined
+            }
+            onIrCriarRubi={onAbrirRubiAba}
           />
         )}
 
+        {!comercioLogado && (
         <form
           onSubmit={enviar}
           className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4"
         >
-          {!comercioLogado && (
-            <div className="space-y-3">
+          <div className="space-y-3">
               <div className="grid grid-cols-2 gap-2 p-1 rounded-2xl bg-slate-100 border border-slate-200">
                 <button
                   type="button"
@@ -1494,7 +1636,6 @@ export const TelaCadastro: React.FC<{
                 </div>
               )}
             </div>
-          )}
 
           {sucesso && (
             <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-950 text-base font-bold flex items-center gap-2">
@@ -1717,6 +1858,7 @@ export const TelaCadastro: React.FC<{
               : 'Salvar Cadastro'}
           </button>
         </form>
+        )}
       </div>
     </div>
   );
