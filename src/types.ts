@@ -325,6 +325,8 @@ export interface Comercio {
   videoRubi?: VideoRubiGerado | null;
   representanteCodigo?: string;
   statusAprovacao?: 'pendente' | 'aprovado' | 'rejeitado';
+  temLogin?: boolean;
+  loginCriado?: string;
   criadoEm: string;
 }
 
@@ -512,6 +514,8 @@ export interface PedidoPlano {
   catalogo?: CatalogoItem[];
   anuncioGerado?: AnuncioPlanoGerado | null;
   videoGerado?: VideoRubiGerado | null;
+  temLogin?: boolean;
+  loginCriado?: string;
   criadoEm: string;
   ativadoEm?: string;
   atualizadoEm?: string;

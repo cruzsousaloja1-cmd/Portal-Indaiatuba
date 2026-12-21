@@ -3,10 +3,12 @@ import {
   Check,
   CheckCircle2,
   Coins,
+  Copy,
   Crown,
   Eye,
   Gift,
   Handshake,
+  KeyRound,
   Lock,
   LogOut,
   RefreshCw,
@@ -19,6 +21,7 @@ import {
   Users,
   Wallet,
   Wrench,
+  X,
   XCircle,
 } from 'lucide-react';
 import {
@@ -129,6 +132,52 @@ function rotuloStatusAprovacao(status?: 'pendente' | 'aprovado' | 'rejeitado'): 
   return 'Aprovado';
 }
 
+interface ItemPlanoEAcessoAdm {
+  chave: string;
+  origem: 'pedido' | 'comercio';
+  pedidoId?: string;
+  comercioId?: string;
+  nomeComercio: string;
+  planoNome: string;
+  planoTipo: 'ouro' | 'rubi';
+  detalhePagamento: string;
+  whatsapp: string;
+  criadoEm: string;
+  status: 'ativo' | 'pendente' | 'cancelado';
+  temLogin: boolean;
+  loginCriado?: string;
+}
+
+function sugerirLoginComercio(nome: string): string {
+  const base = (nome || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 32);
+  return base.length >= 3 ? base : `${base || 'comercio'}123`;
+}
+
+function gerarSenhaTemporaria(tamanho = 10): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+  const bytes = new Uint8Array(tamanho);
+  if (typeof window !== 'undefined' && window.crypto?.getRandomValues) {
+    window.crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < tamanho; i++) bytes[i] = Math.floor(Math.random() * 256);
+  }
+  return Array.from(bytes, (b) => chars[b % chars.length]).join('');
+}
+
+function ehTextoRubi(valor?: string | null): boolean {
+  return String(valor || '').toLowerCase().includes('rubi');
+}
+
+function normalizarDigits(valor?: string | null): string {
+  return String(valor || '').replace(/\D/g, '');
+}
+
 export const SecaoAdm: React.FC<SecaoAdmProps> = ({
   tokenAdm,
   onTokenChange,
@@ -150,6 +199,19 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
   const [processandoPedidoId, setProcessandoPedidoId] = useState<string | null>(null);
   const [mensagemPedidoPlano, setMensagemPedidoPlano] = useState('');
   const [erroPedidoPlano, setErroPedidoPlano] = useState('');
+
+  const [modalAcessoAlvo, setModalAcessoAlvo] = useState<ItemPlanoEAcessoAdm | null>(null);
+  const [acessoLogin, setAcessoLogin] = useState('');
+  const [acessoSenha, setAcessoSenha] = useState('');
+  const [salvandoAcesso, setSalvandoAcesso] = useState(false);
+  const [erroModalAcesso, setErroModalAcesso] = useState('');
+  const [credenciaisSalvas, setCredenciaisSalvas] = useState<{
+    login: string;
+    senha: string;
+    nomeComercio: string;
+    planoNome: string;
+  } | null>(null);
+  const [copiadoCredenciais, setCopiadoCredenciais] = useState(false);
 
   const [pagamentoAlvoId, setPagamentoAlvoId] = useState<string>('');
   const [pagamentoValor, setPagamentoValor] = useState<string>('');
@@ -383,6 +445,177 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
       setProcessandoPedidoId(null);
     }
   };
+
+  const abrirModalAcesso = (item: ItemPlanoEAcessoAdm) => {
+    setModalAcessoAlvo(item);
+    setAcessoLogin(
+      item.temLogin && item.loginCriado && !item.loginCriado.includes('@')
+        ? item.loginCriado
+        : sugerirLoginComercio(item.nomeComercio)
+    );
+    setAcessoSenha(gerarSenhaTemporaria());
+    setErroModalAcesso('');
+    setCredenciaisSalvas(null);
+    setCopiadoCredenciais(false);
+  };
+
+  const fecharModalAcesso = () => {
+    setModalAcessoAlvo(null);
+    setErroModalAcesso('');
+    setCredenciaisSalvas(null);
+    setCopiadoCredenciais(false);
+  };
+
+  const salvarAcessoComercio = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!tokenAdm || !modalAcessoAlvo || salvandoAcesso) return;
+    setSalvandoAcesso(true);
+    setErroModalAcesso('');
+    setMensagemPedidoPlano('');
+    setErroPedidoPlano('');
+    try {
+      const resp = await fetch('/api/adm/comercios/criar-acesso', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${tokenAdm}`,
+        },
+        body: JSON.stringify({
+          pedidoPlanoId: modalAcessoAlvo.pedidoId || undefined,
+          comercioId: modalAcessoAlvo.comercioId || undefined,
+          nomeComercio: modalAcessoAlvo.nomeComercio,
+          whatsapp: modalAcessoAlvo.whatsapp,
+          planoTipo: modalAcessoAlvo.planoTipo,
+          login: acessoLogin.trim().toLowerCase(),
+          senhaTemporaria: acessoSenha.trim(),
+        }),
+      });
+      if (resp.status === 401) {
+        setErroLogin('Sessão ADM expirada. Digite o código ADM novamente.');
+        onTokenChange('');
+        fecharModalAcesso();
+        return;
+      }
+      const payload = (await resp.json().catch(() => ({}))) as {
+        ok?: boolean;
+        login?: string;
+        erro?: string;
+        resumo?: ResumoAdm;
+      };
+      if (!resp.ok || !payload.ok) {
+        setErroModalAcesso(
+          payload.erro || 'Não foi possível salvar o acesso do comércio no Supabase.'
+        );
+        return;
+      }
+      if (payload.resumo) {
+        setResumo(payload.resumo);
+        sincronizarCamposConfig(payload.resumo);
+      }
+      const loginFinal = payload.login || acessoLogin.trim().toLowerCase();
+      setCredenciaisSalvas({
+        login: loginFinal,
+        senha: acessoSenha.trim(),
+        nomeComercio: modalAcessoAlvo.nomeComercio,
+        planoNome: modalAcessoAlvo.planoNome,
+      });
+      setMensagemPedidoPlano(
+        `Acesso salvo para ${modalAcessoAlvo.nomeComercio} (login: ${loginFinal}).`
+      );
+      onPortalAtualizado();
+    } catch {
+      setErroModalAcesso('Falha de conexão ao salvar o acesso no Supabase.');
+    } finally {
+      setSalvandoAcesso(false);
+    }
+  };
+
+  const copiarCredenciais = async () => {
+    if (!credenciaisSalvas) return;
+    const texto = `Acesso ${credenciaisSalvas.nomeComercio} (${credenciaisSalvas.planoNome})\nLogin: ${credenciaisSalvas.login}\nSenha: ${credenciaisSalvas.senha}`;
+    try {
+      await navigator.clipboard.writeText(texto);
+      setCopiadoCredenciais(true);
+      setTimeout(() => setCopiadoCredenciais(false), 2500);
+    } catch {
+      setErroModalAcesso('Não foi possível copiar automaticamente. Selecione e copie manualmente.');
+    }
+  };
+
+  const itensPlanosEAcessos = useMemo<ItemPlanoEAcessoAdm[]>(() => {
+    if (!resumo) return [];
+    const itens: ItemPlanoEAcessoAdm[] = [];
+    const comercios = Array.isArray(resumo.comercios) ? resumo.comercios : [];
+    const pedidos = Array.isArray(resumo.pedidosPlanos) ? resumo.pedidosPlanos : [];
+
+    for (const ped of pedidos) {
+      const ehRubi = ehTextoRubi(ped.planoTipo) || ehTextoRubi(ped.plano);
+      const planoTipo: 'ouro' | 'rubi' = ehRubi ? 'rubi' : 'ouro';
+      const statusNorm: 'ativo' | 'pendente' | 'cancelado' =
+        ped.status === 'ativo' || ped.status === 'pago'
+          ? 'ativo'
+          : ped.status === 'recusado' || ped.status === 'cancelado'
+            ? 'cancelado'
+            : 'pendente';
+
+      const dig = normalizarDigits(ped.whatsapp);
+      const nomeL = (ped.nomeComercio || '').trim().toLowerCase();
+      const comMatch = comercios.find(
+        (c) =>
+          (ped.comercioId && c.id === ped.comercioId) ||
+          (ped.usuarioId && c.id === ped.usuarioId) ||
+          (dig.length >= 8 && normalizarDigits(c.whatsapp) === dig) ||
+          (nomeL && c.nome.trim().toLowerCase() === nomeL)
+      );
+
+      itens.push({
+        chave: `pedido-${ped.id}`,
+        origem: 'pedido',
+        pedidoId: ped.id,
+        comercioId: ped.comercioId || ped.usuarioId || comMatch?.id,
+        nomeComercio: ped.nomeComercio,
+        planoNome: ped.plano || (planoTipo === 'rubi' ? 'Plano Rubi' : 'Plano Ouro'),
+        planoTipo,
+        detalhePagamento: `${ped.formaPagamento === 'pix' ? 'Pix' : 'Cartão'} · ${ped.valor}`,
+        whatsapp: ped.whatsapp || comMatch?.whatsapp || '-',
+        criadoEm: ped.criadoEm,
+        status: statusNorm,
+        temLogin: Boolean(ped.temLogin || comMatch?.temLogin),
+        loginCriado: ped.loginCriado || comMatch?.loginCriado,
+      });
+    }
+
+    for (const com of comercios) {
+      if (com.planoDestaque !== 'rubi' && com.planoDestaque !== 'ouro') continue;
+      const dig = normalizarDigits(com.whatsapp);
+      const nomeL = (com.nome || '').trim().toLowerCase();
+      const jaTemPedidoMesmoPlano = itens.some(
+        (it) =>
+          it.planoTipo === com.planoDestaque &&
+          ((it.comercioId && it.comercioId === com.id) ||
+            (dig.length >= 8 && normalizarDigits(it.whatsapp) === dig) ||
+            (nomeL && it.nomeComercio.trim().toLowerCase() === nomeL))
+      );
+      if (jaTemPedidoMesmoPlano) continue;
+
+      itens.push({
+        chave: `comercio-${com.id}-${com.planoDestaque}`,
+        origem: 'comercio',
+        comercioId: com.id,
+        nomeComercio: com.nome,
+        planoNome: com.planoDestaque === 'rubi' ? 'Plano Rubi' : 'Plano Ouro',
+        planoTipo: com.planoDestaque,
+        detalhePagamento: 'Plano ativo na tabela de empresas',
+        whatsapp: com.whatsapp || '-',
+        criadoEm: com.criadoEm,
+        status: 'ativo',
+        temLogin: Boolean(com.temLogin),
+        loginCriado: com.loginCriado,
+      });
+    }
+
+    return itens.sort((a, b) => (Date.parse(b.criadoEm) || 0) - (Date.parse(a.criadoEm) || 0));
+  }, [resumo]);
 
   const saldoTotalMonetizadores = useMemo(
     () => (resumo?.monetizadores || []).reduce((acc, m) => acc + (m.saldo || 0), 0),
@@ -1459,8 +1692,8 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                 </div>
 
                 <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3">
-                  <h3 className="text-lg font-black text-slate-950 flex items-center justify-between gap-2">
-                    <span>Pedidos Recebidos e Acessos ({resumo.pedidosPlanos.length})</span>
+                  <h3 className="text-lg font-black text-slate-950 flex flex-wrap items-center justify-between gap-2">
+                    <span>Pedidos Recebidos e Acessos ({itensPlanosEAcessos.length})</span>
                     <span className="text-xs font-bold text-rose-700 bg-rose-50 px-2.5 py-1 rounded-lg border border-rose-200">
                       Painel Ativo v2
                     </span>
@@ -1485,19 +1718,21 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                     </div>
                   )}
 
-                  {resumo.pedidosPlanos.length === 0 ? (
+                  {itensPlanosEAcessos.length === 0 ? (
                     <p className="text-sm text-slate-600">
-                      Nenhum pedido de Plano Ouro ou Rubi recebido ainda.
+                      Nenhum pedido ou comércio com Plano Ouro ou Rubi encontrado ainda.
                     </p>
                   ) : (
                     <div className="divide-y divide-slate-200">
-                      {resumo.pedidosPlanos.map((ped) => {
-                        const ehAtivo = ped.status === 'ativo' || ped.status === 'pago';
-                        const ehCancelado =
-                          ped.status === 'recusado' || ped.status === 'cancelado';
-                        const emProcessamento = processandoPedidoId === ped.id;
-                        const dataFormatada = ped.criadoEm
-                          ? new Date(ped.criadoEm).toLocaleString('pt-BR', {
+                      {itensPlanosEAcessos.map((item) => {
+                        const ehAtivo = item.status === 'ativo';
+                        const ehCancelado = item.status === 'cancelado';
+                        const ehRubi = item.planoTipo === 'rubi';
+                        const emProcessamento = Boolean(
+                          item.pedidoId && processandoPedidoId === item.pedidoId
+                        );
+                        const dataFormatada = item.criadoEm
+                          ? new Date(item.criadoEm).toLocaleString('pt-BR', {
                               day: '2-digit',
                               month: '2-digit',
                               year: 'numeric',
@@ -1507,19 +1742,30 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                           : '-';
                         return (
                           <div
-                            key={ped.id}
-                            className="py-3.5 flex flex-wrap items-center justify-between gap-3"
+                            key={item.chave}
+                            className="py-4 flex flex-col sm:flex-row sm:items-start justify-between gap-3"
                           >
-                            <div className="space-y-1 text-sm">
-                              <p className="font-extrabold text-slate-950">
-                                {ped.nomeComercio} · {ped.plano}
-                              </p>
+                            <div className="space-y-1.5 text-sm">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <p className="font-extrabold text-slate-950 text-base">
+                                  {item.nomeComercio}
+                                </p>
+                                <span
+                                  className={
+                                    ehRubi
+                                      ? 'px-2.5 py-0.5 rounded-md bg-rose-600 text-white text-xs font-black'
+                                      : 'px-2.5 py-0.5 rounded-md bg-amber-500 text-slate-950 text-xs font-black'
+                                  }
+                                >
+                                  {item.planoNome}
+                                </span>
+                              </div>
                               <p className="text-slate-700">
-                                {ped.formaPagamento === 'pix' ? 'Pix' : 'Cartão'} · {ped.valor} ·
-                                WhatsApp: {ped.whatsapp}
+                                {item.detalhePagamento} · WhatsApp: {item.whatsapp}
                               </p>
                               <p className="text-xs text-slate-500 font-medium">
-                                Data do pedido: {dataFormatada}
+                                {item.origem === 'pedido' ? 'Data do pedido:' : 'Cadastro/ativação:'}{' '}
+                                {dataFormatada}
                               </p>
                               <p className="font-bold text-slate-800">
                                 Status:{' '}
@@ -1539,14 +1785,47 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                                       : 'Pendente'}
                                 </span>
                               </p>
+
+                              <div className="pt-1 flex flex-wrap items-center gap-2">
+                                {item.temLogin ? (
+                                  <>
+                                    <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-900 text-xs sm:text-sm font-black">
+                                      <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+                                      <span>
+                                        Login criado
+                                        {item.loginCriado ? `: ${item.loginCriado}` : ''}
+                                      </span>
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => abrirModalAcesso(item)}
+                                      className="inline-flex items-center gap-1.5 min-h-[42px] px-4 rounded-xl bg-slate-950 hover:bg-slate-800 text-white text-sm font-black cursor-pointer"
+                                    >
+                                      <KeyRound className="w-4 h-4 shrink-0" />
+                                      <span>Redefinir senha</span>
+                                    </button>
+                                  </>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => abrirModalAcesso(item)}
+                                    className="inline-flex items-center gap-2 min-h-[44px] px-4 rounded-xl bg-slate-950 hover:bg-slate-800 text-white text-sm font-black cursor-pointer"
+                                  >
+                                    <KeyRound className="w-4 h-4 shrink-0" />
+                                    <span>Criar acesso do Comércio</span>
+                                  </button>
+                                )}
+                              </div>
                             </div>
 
-                            {!ehAtivo && !ehCancelado && (
-                              <div className="flex flex-wrap items-center gap-2">
+                            {item.origem === 'pedido' && item.pedidoId && !ehAtivo && !ehCancelado && (
+                              <div className="flex flex-wrap items-center gap-2 shrink-0">
                                 <button
                                   type="button"
                                   disabled={Boolean(processandoPedidoId)}
-                                  onClick={() => atualizarStatusPedidoPlano(ped.id, 'ativo')}
+                                  onClick={() =>
+                                    atualizarStatusPedidoPlano(item.pedidoId!, 'ativo')
+                                  }
                                   className="min-h-[42px] px-3.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-bold cursor-pointer disabled:opacity-60"
                                 >
                                   {emProcessamento ? 'Confirmando...' : 'Confirmar Pago'}
@@ -1554,7 +1833,9 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                                 <button
                                   type="button"
                                   disabled={Boolean(processandoPedidoId)}
-                                  onClick={() => atualizarStatusPedidoPlano(ped.id, 'cancelado')}
+                                  onClick={() =>
+                                    atualizarStatusPedidoPlano(item.pedidoId!, 'cancelado')
+                                  }
                                   className="min-h-[42px] px-3.5 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-900 text-sm font-bold cursor-pointer disabled:opacity-60"
                                 >
                                   {emProcessamento ? 'Cancelando...' : 'Cancelar'}
@@ -2455,6 +2736,167 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
           </>
         )}
       </div>
+
+      {modalAcessoAlvo && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="titulo-modal-acesso-comercio"
+        >
+          <div className="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-2xl p-5 space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3
+                  id="titulo-modal-acesso-comercio"
+                  className="text-lg font-black text-slate-950"
+                >
+                  {modalAcessoAlvo.temLogin
+                    ? 'Redefinir senha do Comércio'
+                    : 'Criar acesso do Comércio'}
+                </h3>
+                <p className="text-sm text-slate-600 font-medium">
+                  {modalAcessoAlvo.nomeComercio} · {modalAcessoAlvo.planoNome}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={fecharModalAcesso}
+                aria-label="Fechar janela"
+                className="p-2 rounded-xl text-slate-500 hover:text-slate-900 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {credenciaisSalvas ? (
+              <div className="space-y-4">
+                <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-300 space-y-2">
+                  <p className="text-sm font-black text-emerald-950 flex items-center gap-2">
+                    <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0" />
+                    <span>Acesso salvo no Supabase!</span>
+                  </p>
+                  <p className="text-xs text-emerald-900">
+                    Copie e envie para o cliente entrar em Entrar como Comércio:
+                  </p>
+                  <div className="bg-white border border-emerald-200 rounded-xl p-3 space-y-1.5 text-sm">
+                    <p className="text-slate-700">
+                      <span className="font-bold text-slate-950">Login:</span>{' '}
+                      <span className="font-mono font-bold select-all">
+                        {credenciaisSalvas.login}
+                      </span>
+                    </p>
+                    <p className="text-slate-700">
+                      <span className="font-bold text-slate-950">Senha:</span>{' '}
+                      <span className="font-mono font-bold select-all">
+                        {credenciaisSalvas.senha}
+                      </span>
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={copiarCredenciais}
+                    className="flex-1 min-h-[46px] px-4 rounded-xl bg-slate-950 hover:bg-slate-800 text-white text-sm font-black inline-flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <Copy className="w-4 h-4 shrink-0" />
+                    <span>
+                      {copiadoCredenciais ? 'Copiado!' : 'Copiar login e senha'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={fecharModalAcesso}
+                    className="min-h-[46px] px-4 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-900 text-sm font-bold cursor-pointer"
+                  >
+                    Fechar
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <form onSubmit={salvarAcessoComercio} className="space-y-4">
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="campo-login-comercio-adm"
+                    className="block text-sm font-bold text-slate-900"
+                  >
+                    Login do comércio
+                  </label>
+                  <input
+                    id="campo-login-comercio-adm"
+                    type="text"
+                    required
+                    value={acessoLogin}
+                    onChange={(e) => setAcessoLogin(e.target.value)}
+                    placeholder="ex.: race-indaiatuba"
+                    className="w-full min-h-[46px] px-3.5 rounded-xl border border-slate-300 text-slate-950 text-base font-medium focus:outline-none focus:ring-2 focus:ring-slate-900"
+                  />
+                  <p className="text-xs text-slate-500">
+                    Use letras sem acento, números, ponto, traço ou sublinhado.
+                  </p>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="campo-senha-comercio-adm"
+                    className="block text-sm font-bold text-slate-900"
+                  >
+                    Senha temporária
+                  </label>
+                  <div className="flex gap-2">
+                    <input
+                      id="campo-senha-comercio-adm"
+                      type="text"
+                      required
+                      minLength={6}
+                      value={acessoSenha}
+                      onChange={(e) => setAcessoSenha(e.target.value)}
+                      placeholder="Mínimo 6 caracteres"
+                      className="flex-1 min-h-[46px] px-3.5 rounded-xl border border-slate-300 text-slate-950 text-base font-mono font-bold focus:outline-none focus:ring-2 focus:ring-slate-900"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setAcessoSenha(gerarSenhaTemporaria())}
+                      className="min-h-[46px] px-4 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-950 text-sm font-black cursor-pointer shrink-0"
+                    >
+                      Gerar
+                    </button>
+                  </div>
+                </div>
+
+                {erroModalAcesso && (
+                  <div
+                    role="alert"
+                    className="p-3 rounded-xl bg-red-50 border border-red-300 text-red-900 text-sm font-bold"
+                  >
+                    {erroModalAcesso}
+                  </div>
+                )}
+
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <button
+                    type="submit"
+                    disabled={salvandoAcesso}
+                    className="flex-1 min-h-[46px] px-4 rounded-xl bg-slate-950 hover:bg-slate-800 text-white text-sm font-black cursor-pointer disabled:opacity-60"
+                  >
+                    {salvandoAcesso ? 'Salvando...' : 'Salvar acesso'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={salvandoAcesso}
+                    onClick={fecharModalAcesso}
+                    className="min-h-[46px] px-4 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-900 text-sm font-bold cursor-pointer disabled:opacity-60"
+                  >
+                    Cancelar
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 };

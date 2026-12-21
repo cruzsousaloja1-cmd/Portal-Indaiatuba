@@ -4913,6 +4913,20 @@ async function startServer() {
         whatsapp: whatsappUsuario,
         nomeComercio: nomeUsuario,
       });
+      if ((!status.planoAtivo || status.planoAtivo === 'ouro') && supabaseAtivo()) {
+        const comerciosAprovados = await listarComerciosAprovadosSupabase();
+        const dig = normalizarDigitsWhatsapp(whatsappUsuario);
+        const nomeL = nomeUsuario.trim().toLowerCase();
+        const comAprov = comerciosAprovados.find(
+          (c) =>
+            c.id === sessao.usuarioId ||
+            (dig.length >= 8 && normalizarDigitsWhatsapp(c.whatsapp) === dig) ||
+            (nomeL && c.nome.trim().toLowerCase() === nomeL)
+        );
+        if (comAprov) {
+          comLocal = comLocal ? { ...comLocal, ...comAprov } : comAprov;
+        }
+      }
       if (
         (!Array.isArray(status.catalogo) || status.catalogo.length === 0) &&
         Array.isArray(comLocal?.catalogo) &&
@@ -4922,6 +4936,32 @@ async function startServer() {
       }
       if (!status.videoGerado && comLocal?.videoRubi?.videoUrl) {
         status.videoGerado = comLocal.videoRubi;
+      }
+      const planoComercio =
+        comLocal?.planoDestaque === 'rubi' || comLocal?.planoDestaque === 'ouro'
+          ? comLocal.planoDestaque
+          : null;
+      const planoResolvido = escolherMaiorPlano(status.planoAtivo || undefined, planoComercio || undefined);
+      if (planoResolvido && planoResolvido !== status.planoAtivo) {
+        status.planoAtivo = planoResolvido;
+      }
+      if (status.planoAtivo && (!status.pedidoAtual || normalizarStatusPedidoPlano(status.pedidoAtual.status) !== 'ativo')) {
+        status.pedidoAtual = {
+          id: status.pedidoAtual?.id || `plano-ativo-${comLocal?.id || sessao.usuarioId}`,
+          plano: status.planoAtivo === 'rubi' ? 'Plano Rubi' : 'Plano Ouro',
+          planoTipo: status.planoAtivo,
+          formaPagamento: status.pedidoAtual?.formaPagamento || 'pix',
+          valor: status.pedidoAtual?.valor || (status.planoAtivo === 'rubi' ? 'Ativo' : 'Ativo'),
+          nomeComercio: comLocal?.nome || nomeUsuario || status.pedidoAtual?.nomeComercio || 'Comércio',
+          whatsapp: comLocal?.whatsapp || whatsappUsuario || status.pedidoAtual?.whatsapp || '',
+          comercioId: comLocal?.id || sessao.usuarioId,
+          usuarioId: sessao.usuarioId,
+          status: 'ativo',
+          catalogo: status.catalogo,
+          videoGerado: status.videoGerado,
+          criadoEm: comLocal?.criadoEm || status.pedidoAtual?.criadoEm || new Date().toISOString(),
+          ativadoEm: status.pedidoAtual?.ativadoEm || comLocal?.criadoEm || new Date().toISOString(),
+        };
       }
       return res.json(status);
     } catch (err) {
@@ -8465,10 +8505,15 @@ async function startServer() {
       statusAprovacao: m.statusAprovacao || 'aprovado',
     }));
     let indicacoesSupabase: Awaited<ReturnType<typeof listarIndicacoesSupabase>> = null;
+    let usuariosSupaLista: UsuarioSupabaseRow[] = [];
 
     if (supabaseAtivo()) {
-      const usuariosSupa = await listarUsuariosSupabase();
+      const [usuariosSupa, comerciosAprovadosSupa] = await Promise.all([
+        listarUsuariosSupabase(),
+        listarComerciosAprovadosSupabase(),
+      ]);
       if (Array.isArray(usuariosSupa) && usuariosSupa.length > 0) {
+        usuariosSupaLista = usuariosSupa;
         const hoje = dataHojeIndaiatuba();
         const supaCom = usuariosSupa
           .filter((u) => u.tipo === 'Comercio' || u.tipo === 'Colunista')
@@ -8494,8 +8539,136 @@ async function startServer() {
           ...monetizadoresAdm.filter((m) => !idsMonSupa.has(m.id)),
         ];
       }
+      if (Array.isArray(comerciosAprovadosSupa) && comerciosAprovadosSupa.length > 0) {
+        const mapaAdm = new Map<string, Comercio>();
+        for (const c of comerciosAdm) {
+          mapaAdm.set(c.id, c);
+        }
+        for (const cAprov of comerciosAprovadosSupa) {
+          const existente = mapaAdm.get(cAprov.id);
+          if (existente) {
+            const maiorPlano = escolherMaiorPlano(existente.planoDestaque, cAprov.planoDestaque);
+            mapaAdm.set(cAprov.id, {
+              ...existente,
+              ...cAprov,
+              statusAprovacao: existente.statusAprovacao || cAprov.statusAprovacao || 'aprovado',
+              ...(maiorPlano ? { planoDestaque: maiorPlano } : {}),
+            });
+          } else {
+            mapaAdm.set(cAprov.id, cAprov);
+          }
+        }
+        comerciosAdm = Array.from(mapaAdm.values());
+      }
       indicacoesSupabase = await listarIndicacoesSupabase();
     }
+
+    const contasComercioCredenciais: Array<{
+      id: string;
+      login?: string;
+      email?: string;
+      whatsapp?: string;
+      nome?: string;
+      temSenha: boolean;
+    }> = [];
+    const idsCredenciaisVistos = new Set<string>();
+    for (const u of usuariosSupaLista) {
+      if (u.tipo !== 'Comercio' && u.tipo !== 'Colunista') continue;
+      idsCredenciaisVistos.add(u.id);
+      contasComercioCredenciais.push({
+        id: u.id,
+        login: (u.login || '').trim() || undefined,
+        email: (u.email || '').trim() || undefined,
+        whatsapp: u.whatsapp || undefined,
+        nome: u.nome || undefined,
+        temSenha: Boolean(u.senha && u.senha.includes(':')),
+      });
+    }
+    for (const cAuth of obterListaComerciosAuth()) {
+      if (idsCredenciaisVistos.has(cAuth.id)) continue;
+      const comLocal = dbCache.comercios.find((c) => c.id === cAuth.id);
+      contasComercioCredenciais.push({
+        id: cAuth.id,
+        login: (cAuth.login || '').trim() || undefined,
+        email: (cAuth.email || '').trim() || undefined,
+        whatsapp: comLocal?.whatsapp || undefined,
+        nome: comLocal?.nome || undefined,
+        temSenha: Boolean(cAuth.senhaHash && cAuth.senhaHash.includes(':')),
+      });
+    }
+    const buscarCredencialComercio = (params: {
+      id?: string;
+      comercioId?: string;
+      usuarioId?: string;
+      whatsapp?: string;
+      nome?: string;
+    }) => {
+      const dig = normalizarDigitsWhatsapp(params.whatsapp || '');
+      const nomeL = (params.nome || '').trim().toLowerCase();
+      const match =
+        contasComercioCredenciais.find(
+          (c) =>
+            (params.id && c.id === params.id) ||
+            (params.comercioId && c.id === params.comercioId) ||
+            (params.usuarioId && c.id === params.usuarioId)
+        ) ||
+        (dig.length >= 8
+          ? contasComercioCredenciais.find((c) => normalizarDigitsWhatsapp(c.whatsapp) === dig)
+          : undefined) ||
+        (nomeL
+          ? contasComercioCredenciais.find((c) => (c.nome || '').trim().toLowerCase() === nomeL)
+          : undefined);
+      if (!match || !match.temSenha) return { temLogin: false as const, loginCriado: undefined };
+      const loginDisplay = match.login || match.email;
+      return loginDisplay
+        ? { temLogin: true as const, loginCriado: loginDisplay }
+        : { temLogin: false as const, loginCriado: undefined };
+    };
+
+    const pedidosPlanosBase = await listarTodosPedidosPlanosSincronizados();
+    const pedidosPlanosAdm: PedidoPlano[] = pedidosPlanosBase.map((ped) => {
+      const cred = buscarCredencialComercio({
+        comercioId: ped.comercioId,
+        usuarioId: ped.usuarioId,
+        whatsapp: ped.whatsapp,
+        nome: ped.nomeComercio,
+      });
+      return {
+        ...ped,
+        temLogin: cred.temLogin,
+        ...(cred.loginCriado ? { loginCriado: cred.loginCriado } : {}),
+      };
+    });
+
+    comerciosAdm = comerciosAdm.map((com) => {
+      const dig = normalizarDigitsWhatsapp(com.whatsapp);
+      const nomeL = (com.nome || '').trim().toLowerCase();
+      const pedidosMatch = pedidosPlanosAdm.filter(
+        (p) =>
+          p.comercioId === com.id ||
+          p.usuarioId === com.id ||
+          (dig.length >= 8 && normalizarDigitsWhatsapp(p.whatsapp) === dig) ||
+          (nomeL && p.nomeComercio.trim().toLowerCase() === nomeL)
+      );
+      let maiorPlano = com.planoDestaque;
+      for (const p of pedidosMatch) {
+        if (normalizarStatusPedidoPlano(p.status) === 'ativo') {
+          const tipoP = ehTextoPlanoRubi(p.planoTipo) || ehTextoPlanoRubi(p.plano) ? 'rubi' : 'ouro';
+          maiorPlano = escolherMaiorPlano(maiorPlano, tipoP);
+        }
+      }
+      const cred = buscarCredencialComercio({
+        id: com.id,
+        whatsapp: com.whatsapp,
+        nome: com.nome,
+      });
+      return {
+        ...com,
+        ...(maiorPlano ? { planoDestaque: maiorPlano } : {}),
+        temLogin: cred.temLogin,
+        ...(cred.loginCriado ? { loginCriado: cred.loginCriado } : {}),
+      };
+    });
 
     const dadosRecAdm = await obterDadosReconciliacaoSupabase();
     for (const m of obterListaMonetizadores()) {
@@ -8592,7 +8765,7 @@ async function startServer() {
       comercios: comerciosAdm,
       monetizadores: monetizadoresAdm,
       indicacoes: indicacoesSupabase || [],
-      pedidosPlanos: await listarTodosPedidosPlanosSincronizados(),
+      pedidosPlanos: pedidosPlanosAdm,
       pagamentos: obterListaPagamentos(),
       planosConfig: dbCache.planosConfig || PLANOS_CONFIG_PADRAO,
       cupomConfig:
@@ -9205,6 +9378,351 @@ async function startServer() {
     } catch (err) {
       return res.status(500).json({
         erro: err instanceof Error ? err.message : 'Erro ao atualizar pedido de plano.',
+      });
+    }
+  });
+
+  app.post('/api/adm/comercios/criar-acesso', exigirAdmin, async (req, res) => {
+    try {
+      const {
+        pedidoPlanoId,
+        comercioId,
+        nomeComercio,
+        whatsapp,
+        login,
+        senhaTemporaria,
+        planoTipo,
+      } = req.body ?? {};
+
+      const loginLimpo = String(login || '')
+        .trim()
+        .toLowerCase();
+      if (!/^[a-z0-9._-]{3,50}$/.test(loginLimpo)) {
+        return res.status(400).json({
+          erro: 'Login inválido. Use de 3 a 50 caracteres (letras sem acento, números, ponto, traço ou sublinhado).',
+        });
+      }
+
+      const senhaStr = String(senhaTemporaria || '').trim();
+      if (senhaStr.length < 6 || senhaStr.length > 120) {
+        return res.status(400).json({
+          erro: 'A senha temporária deve ter pelo menos 6 caracteres.',
+        });
+      }
+
+      const pedidoIdLimpo = String(pedidoPlanoId || '').trim();
+      const comIdLimpo = String(comercioId || '').trim();
+      const nomeLimpo = String(nomeComercio || '').trim().slice(0, 120);
+      const whatsLimpo = String(whatsapp || '').trim().slice(0, 40);
+      const planoNorm: 'ouro' | 'rubi' | undefined =
+        planoTipo === 'rubi' ? 'rubi' : planoTipo === 'ouro' ? 'ouro' : undefined;
+
+      const todosPedidos = await listarTodosPedidosPlanosSincronizados();
+      const pedidoAlvo = pedidoIdLimpo
+        ? todosPedidos.find((p) => p.id === pedidoIdLimpo) || null
+        : null;
+
+      const nomeFinal = nomeLimpo || pedidoAlvo?.nomeComercio || '';
+      const whatsFinal = whatsLimpo || pedidoAlvo?.whatsapp || '';
+      const digitosWhats = normalizarDigitsWhatsapp(whatsFinal);
+      const nomeLower = nomeFinal.trim().toLowerCase();
+
+      if (!nomeFinal && !comIdLimpo && !pedidoAlvo) {
+        return res.status(400).json({
+          erro: 'Não foi possível identificar o comércio para criar o acesso.',
+        });
+      }
+
+      const usuariosSupa = supabaseAtivo() ? await listarUsuariosSupabase() : null;
+      const listaUsuarios = Array.isArray(usuariosSupa) ? usuariosSupa : [];
+
+      const usuarioExistentePorId =
+        (comIdLimpo ? listaUsuarios.find((u) => u.id === comIdLimpo) : undefined) ||
+        (pedidoAlvo?.comercioId
+          ? listaUsuarios.find((u) => u.id === pedidoAlvo.comercioId)
+          : undefined) ||
+        (pedidoAlvo?.usuarioId
+          ? listaUsuarios.find((u) => u.id === pedidoAlvo.usuarioId)
+          : undefined);
+
+      const usuarioComercioPorWhats =
+        digitosWhats.length >= 8
+          ? listaUsuarios.find(
+              (u) =>
+                (u.tipo === 'Comercio' || u.tipo === 'Colunista') &&
+                normalizarDigitsWhatsapp(u.whatsapp) === digitosWhats
+            )
+          : undefined;
+
+      const usuarioComercioPorNome = nomeLower
+        ? listaUsuarios.find(
+            (u) =>
+              (u.tipo === 'Comercio' || u.tipo === 'Colunista') &&
+              (u.nome || '').trim().toLowerCase() === nomeLower
+          )
+        : undefined;
+
+      const usuarioAlvo =
+        usuarioExistentePorId || usuarioComercioPorWhats || usuarioComercioPorNome || null;
+
+      if (usuarioAlvo && usuarioAlvo.tipo === 'Monetizador') {
+        return res.status(409).json({
+          erro: `Este registro está vinculado à conta Monetizador (${usuarioAlvo.nome}). Ajuste o comércio antes de criar acesso de Comércio.`,
+        });
+      }
+
+      const comLocal =
+        dbCache.comercios.find(
+          (c) =>
+            (usuarioAlvo && c.id === usuarioAlvo.id) ||
+            (comIdLimpo && c.id === comIdLimpo) ||
+            (pedidoAlvo?.comercioId && c.id === pedidoAlvo.comercioId) ||
+            (digitosWhats.length >= 8 && normalizarDigitsWhatsapp(c.whatsapp) === digitosWhats) ||
+            (nomeLower && c.nome.trim().toLowerCase() === nomeLower)
+        ) || null;
+
+      const listaComAuth = obterListaComerciosAuth();
+      const authLocalExistente =
+        (usuarioAlvo ? listaComAuth.find((a) => a.id === usuarioAlvo.id) : undefined) ||
+        (comLocal ? listaComAuth.find((a) => a.id === comLocal.id) : undefined) ||
+        (comIdLimpo ? listaComAuth.find((a) => a.id === comIdLimpo) : undefined) ||
+        null;
+
+      const targetId =
+        usuarioAlvo?.id ||
+        authLocalExistente?.id ||
+        comLocal?.id ||
+        (comIdLimpo && !comIdLimpo.startsWith('pedido-') ? comIdLimpo : '') ||
+        `com-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`;
+
+      const loginEmUsoSupa = listaUsuarios.find(
+        (u) =>
+          u.id !== targetId &&
+          ((u.login && u.login.trim().toLowerCase() === loginLimpo) ||
+            (u.email && u.email.trim().toLowerCase() === loginLimpo))
+      );
+      if (loginEmUsoSupa) {
+        return res.status(409).json({
+          erro: `O login "${loginLimpo}" já está em uso por outra conta (${loginEmUsoSupa.nome}). Escolha outro login.`,
+        });
+      }
+
+      const loginEmUsoLocal =
+        listaComAuth.find(
+          (u) =>
+            u.id !== targetId &&
+            ((u.login && u.login.trim().toLowerCase() === loginLimpo) ||
+              u.email.trim().toLowerCase() === loginLimpo)
+        ) ||
+        obterListaMonetizadores().find(
+          (m) =>
+            m.id !== targetId &&
+            ((m.login && m.login.trim().toLowerCase() === loginLimpo) ||
+              m.email.trim().toLowerCase() === loginLimpo)
+        );
+      if (loginEmUsoLocal) {
+        return res.status(409).json({
+          erro: `O login "${loginLimpo}" já está em uso por outra conta. Escolha outro login.`,
+        });
+      }
+
+      const senhaHash = hashSenha(senhaStr);
+      const emailPadrao = `${loginLimpo}@comercio.portalindaiatuba.local`;
+      const agoraIso = new Date().toISOString();
+
+      if (supabaseAtivo()) {
+        if (usuarioAlvo) {
+          const patch: Partial<UsuarioSupabaseRow> = {
+            login: loginLimpo,
+            senha: senhaHash,
+            status_aprovacao: 'aprovado',
+          };
+          if (!usuarioAlvo.email || !usuarioAlvo.email.trim()) {
+            patch.email = emailPadrao;
+          }
+          const resUp = await atualizarUsuarioSupabaseResultado(usuarioAlvo.id, patch);
+          if (!resUp.ok || (resUp.linhas ?? 0) === 0) {
+            return res.status(502).json({
+              erro: resUp.erro || 'Não foi possível atualizar o login do comércio no Supabase.',
+            });
+          }
+        } else {
+          const conflitoWhats =
+            digitosWhats.length >= 8
+              ? listaUsuarios.find((u) => normalizarDigitsWhatsapp(u.whatsapp) === digitosWhats)
+              : undefined;
+          const whatsParaSalvar = conflitoWhats
+            ? ''
+            : whatsFinal || comLocal?.whatsapp || '';
+
+          let emailParaSalvar = emailPadrao;
+          if (listaUsuarios.some((u) => (u.email || '').trim().toLowerCase() === emailParaSalvar)) {
+            emailParaSalvar = `${loginLimpo}-${Date.now().toString(36)}@comercio.portalindaiatuba.local`;
+          }
+
+          const prefixo = (nomeFinal || loginLimpo)
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .replace(/[^A-Za-z]/g, '')
+            .slice(0, 3)
+            .toUpperCase()
+            .padEnd(3, 'X');
+          const codigoIndicacao = `IND-${prefixo}${Math.floor(100 + Math.random() * 900)}`;
+
+          const novaLinha: UsuarioSupabaseRow = {
+            id: targetId,
+            nome: nomeFinal || comLocal?.nome || loginLimpo,
+            login: loginLimpo,
+            whatsapp: whatsParaSalvar || comLocal?.whatsapp || '',
+            email: emailParaSalvar,
+            senha: senhaHash,
+            codigo_indicacao: codigoIndicacao,
+            representante_codigo:
+              pedidoAlvo?.representanteCodigo || comLocal?.representanteCodigo || null,
+            saldo: 0,
+            tipo: 'Comercio',
+            cidade: 'Indaiatuba',
+            categoria: comLocal?.categoria || 'Lojas',
+            endereco: comLocal?.endereco || 'Indaiatuba - SP',
+            bairro: comLocal?.bairro || 'Centro',
+            descricao: comLocal?.descricao || '',
+            foto: comLocal?.foto || null,
+            lat: typeof comLocal?.lat === 'number' ? comLocal.lat : -23.0905,
+            lng: typeof comLocal?.lng === 'number' ? comLocal.lng : -47.213,
+            anuncio_titulo: comLocal?.anuncioTitulo || null,
+            anuncio_texto: comLocal?.anuncioTexto || null,
+            anuncio_preco: comLocal?.anuncioPreco || null,
+            status_aprovacao: 'aprovado',
+            indicados_count: 0,
+            indicacao_bonificada: false,
+            missoes_concluidas_hoje: [],
+            data_missoes: dataHojeIndaiatuba(),
+            pontos_mes: 0,
+            extrato: [],
+            data_cadastro: comLocal?.criadoEm || pedidoAlvo?.criadoEm || agoraIso,
+          };
+
+          const resSave = await salvarUsuarioSupabase(novaLinha);
+          if (!resSave.ok) {
+            return res.status(502).json({
+              erro: resSave.erro || 'Não foi possível criar o acesso do comércio no Supabase.',
+            });
+          }
+        }
+      }
+
+      const comRegistroExistente =
+        dbCache.comercios.find((c) => c.id === targetId) || comLocal || null;
+      const planoElevado = escolherMaiorPlano(
+        comRegistroExistente?.planoDestaque,
+        planoNorm ||
+          (pedidoAlvo && ehTextoPlanoRubi(pedidoAlvo.planoTipo || pedidoAlvo.plano)
+            ? 'rubi'
+            : pedidoAlvo
+              ? 'ouro'
+              : undefined)
+      );
+      let comRegistroFinal: Comercio;
+      if (!comRegistroExistente) {
+        comRegistroFinal = {
+          id: targetId,
+          nome: nomeFinal || loginLimpo,
+          whatsapp: whatsFinal,
+          categoria: 'Lojas',
+          endereco: 'Indaiatuba - SP',
+          bairro: 'Centro',
+          descricao: '',
+          foto: '',
+          lat: -23.0905,
+          lng: -47.213,
+          ...(planoElevado ? { planoDestaque: planoElevado } : {}),
+          statusAprovacao: 'aprovado',
+          criadoEm: pedidoAlvo?.criadoEm || agoraIso,
+        };
+        dbCache.comercios.unshift(comRegistroFinal);
+      } else {
+        comRegistroExistente.statusAprovacao = 'aprovado';
+        if (planoElevado) {
+          comRegistroExistente.planoDestaque = planoElevado;
+        }
+        comRegistroFinal = comRegistroExistente;
+      }
+
+      if (authLocalExistente) {
+        authLocalExistente.id = targetId;
+        authLocalExistente.login = loginLimpo;
+        authLocalExistente.senhaHash = senhaHash;
+        if (!authLocalExistente.email) {
+          authLocalExistente.email = usuarioAlvo?.email || emailPadrao;
+        }
+      } else {
+        const prefixoLocal = (nomeFinal || loginLimpo)
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .replace(/[^A-Za-z]/g, '')
+          .slice(0, 3)
+          .toUpperCase()
+          .padEnd(3, 'X');
+        listaComAuth.unshift({
+          id: targetId,
+          tipo: usuarioAlvo?.tipo === 'Colunista' ? 'Colunista' : 'Comercio',
+          login: loginLimpo,
+          email: usuarioAlvo?.email || emailPadrao,
+          senhaHash,
+          foto: usuarioAlvo?.foto || comRegistroFinal.foto || undefined,
+          codigoIndicacao:
+            usuarioAlvo?.codigo_indicacao ||
+            `IND-${prefixoLocal}${Math.floor(100 + Math.random() * 900)}`,
+          saldo: Number(usuarioAlvo?.saldo || 0),
+          saldoPendente: 0,
+          pontosMes: Number(usuarioAlvo?.pontos_mes || 0),
+          missoesConcluidasHoje: [],
+          dataMissoes: dataHojeIndaiatuba(),
+          extrato: [],
+        });
+      }
+
+      const regPedidos = dbCache as unknown as { pedidosPlanos?: PedidoPlano[] };
+      if (!Array.isArray(regPedidos.pedidosPlanos)) {
+        regPedidos.pedidosPlanos = [];
+      }
+      const idsPedidosParaVincular = new Set<string>();
+      for (const ped of todosPedidos) {
+        const batePedidoId = Boolean(pedidoAlvo && ped.id === pedidoAlvo.id);
+        const bateComercioId = Boolean(ped.comercioId === targetId || ped.usuarioId === targetId);
+        const bateWhats =
+          digitosWhats.length >= 8 && normalizarDigitsWhatsapp(ped.whatsapp) === digitosWhats;
+        const bateNome = Boolean(nomeLower && ped.nomeComercio.trim().toLowerCase() === nomeLower);
+        if (batePedidoId || bateComercioId || bateWhats || bateNome) {
+          idsPedidosParaVincular.add(ped.id);
+          const pedLocal = regPedidos.pedidosPlanos.find((p) => p.id === ped.id);
+          if (pedLocal) {
+            pedLocal.comercioId = targetId;
+            pedLocal.usuarioId = targetId;
+            pedLocal.atualizadoEm = agoraIso;
+          }
+          if (supabaseAtivo()) {
+            await atualizarPedidoPlanoSupabase(ped.id, {
+              comercio_id: targetId,
+              usuario_id: targetId,
+              atualizado_em: agoraIso,
+            });
+          }
+        }
+      }
+
+      saveDb(dbCache);
+
+      return res.json({
+        ok: true,
+        login: loginLimpo,
+        comercioId: targetId,
+        pedidosVinculados: idsPedidosParaVincular.size,
+        resumo: await montarResumoAdm(),
+      });
+    } catch (err) {
+      return res.status(500).json({
+        erro: err instanceof Error ? err.message : 'Erro ao criar acesso do comércio.',
       });
     }
   });
