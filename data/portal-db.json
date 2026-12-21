@@ -14,7 +14,7 @@
       "curtidas": 0,
       "amei": 0,
       "apoiar": 0,
-      "visualizacoes": 5,
+      "visualizacoes": 7,
       "comentarios": [
         {
           "id": "comen-1797628319772",
@@ -32,17 +32,40 @@
   "visitas": {
     "onlineAgora": 0,
     "visitasHoje": 1,
-    "totalVisitas": 4,
-    "dataHoje": "2026-12-20",
+    "totalVisitas": 5,
+    "dataHoje": "2026-12-21",
     "visitantesHojeIds": [
       "vis-975dea3c-3081-4a88-9d80-2f278037f2d1"
     ]
   },
   "fundoMonetizacao": {
     "mesReferencia": "2026-12",
-    "receitaPlanosMes": 0
+    "receitaPlanosMes": 0,
+    "percentualFundo": 30
   },
-  "monetizadores": [],
+  "monetizadores": [
+    {
+      "id": "08d6cf3d-82ab-4f0c-b705-55ce4769cb6a",
+      "tipo": "Monetizador",
+      "nome": "Teste Rep Verificacao",
+      "login": "testerep1797872436844",
+      "whatsapp": "19999990000",
+      "email": "testerep1797872436844@teste.com",
+      "cidade": "Centro",
+      "codigoIndicacao": "IND-TES549",
+      "indicacaoBonificada": false,
+      "saldo": 0,
+      "saldoPendente": 0,
+      "pontosMes": 0,
+      "indicadosCount": 0,
+      "missoesConcluidasHoje": [],
+      "dataMissoes": "2026-12-21",
+      "extrato": [],
+      "statusAprovacao": "pendente",
+      "criadoEm": "2026-12-21T17:00:37.290Z",
+      "senhaHash": "ed6b88ece6d5333c5422ee25eb3882b7:f986acc2188777e9db76d980d64d292650998460dc8c2a3a7dca93d21c6393b7f7ba65a19be7addb3b093a62f2d2d5258c5d1c7aa714f1f303a505f2d0755609"
+    }
+  ],
   "comerciosUsuarios": [],
   "visualizadoresPorPub": {
     "pub-1": [
@@ -57,7 +80,14 @@
     ]
   },
   "autoresVisitantesPorPub": {},
-  "sessoesUsuarios": [],
+  "sessoesUsuarios": [
+    {
+      "hash": "6029550c4a939a3a34da6dbb6224cfd3d53b51cadfbabaaedd622ddc7858fc06",
+      "usuarioId": "08d6cf3d-82ab-4f0c-b705-55ce4769cb6a",
+      "tipo": "Monetizador",
+      "exp": 1800464437522
+    }
+  ],
   "controleBloqueioComentarios": {},
   "comentariosBloqueados": []
 }

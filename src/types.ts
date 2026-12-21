@@ -136,10 +136,16 @@ export interface RepresentantePerfil {
   whatsapp: string;
   regiao: string;
   chavePix?: string;
+  login?: string;
+  email?: string;
   codigo: string;
   statusAprovacao: StatusRepresentante;
   criadoEm: string;
   aprovadoEm?: string;
+  recusadoEm?: string;
+  motivoRecusa?: string;
+  ativo?: boolean;
+  aprovado?: boolean;
 }
 
 export interface ComissaoRepresentante {

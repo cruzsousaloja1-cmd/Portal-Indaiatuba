@@ -60,9 +60,13 @@ import {
   salvarUsuarioSupabase,
   atualizarComissaoRepresentanteSupabase,
   atualizarRepresentanteSupabase,
+  buscarRepresentanteFlexivelSupabase,
   buscarRepresentantePorCodigoSupabase,
   buscarRepresentantePorIdSupabase,
   buscarRepresentantePorUsuarioSupabase,
+  ehUuidValido,
+  excluirRepresentanteSupabase,
+  excluirUsuarioSupabase,
   listarComerciosPorRepresentanteCodigoSupabase,
   listarComissoesPorRepresentanteSupabase,
   listarComissoesRepresentantesSupabase,
@@ -8658,6 +8662,93 @@ async function startServer() {
       }
     }
 
+    if (supabaseAtivo()) {
+      const repSupa = await buscarRepresentanteFlexivelSupabase({
+        login: ident,
+        email: ident,
+      });
+      if (repSupa && repSupa.senha) {
+        const senhaConfere =
+          verificarSenha(senhaStr, String(repSupa.senha)) || String(repSupa.senha) === senhaStr;
+        if (senhaConfere) {
+          const hojeRep = dataHojeIndaiatuba();
+          const agoraIso = new Date().toISOString();
+          const repConvertido = converterRowParaRepresentante(repSupa);
+          const loginRep =
+            String(repSupa.login || '')
+              .trim()
+              .toLowerCase() ||
+            ident.split('@')[0].replace(/[^a-z0-9._-]/g, '') ||
+            repConvertido.codigo.toLowerCase();
+          const emailRep =
+            String(repSupa.email || '')
+              .trim()
+              .toLowerCase() || `${loginRep}@portal.indaiatuba.local`;
+          let usuarioVinculadoId = ehUuidValido(String(repSupa.usuario_id || ''))
+            ? String(repSupa.usuario_id)
+            : '';
+          let rowUsuarioReal = usuarioVinculadoId
+            ? await buscarUsuarioPorIdSupabase(usuarioVinculadoId)
+            : null;
+          if (!rowUsuarioReal) {
+            const buscaEmailRep = await buscarUsuarioPorLoginOuEmailSupabase(emailRep);
+            rowUsuarioReal = buscaEmailRep.row;
+            if (rowUsuarioReal) {
+              usuarioVinculadoId = rowUsuarioReal.id;
+            }
+          }
+          if (!rowUsuarioReal) {
+            const novoUserId = ehUuidValido(usuarioVinculadoId)
+              ? usuarioVinculadoId
+              : crypto.randomUUID();
+            const senhaHashFinal =
+              String(repSupa.senha).includes(':')
+                ? String(repSupa.senha)
+                : hashSenha(senhaStr);
+            const resCriaUser = await salvarUsuarioSupabase({
+              id: novoUserId,
+              nome: repConvertido.nome,
+              login: loginRep,
+              whatsapp: repConvertido.whatsapp,
+              email: emailRep,
+              senha: senhaHashFinal,
+              codigo_indicacao: `REPUSR-${repConvertido.codigo.replace(/[^A-Z0-9]/g, '').slice(0, 6)}${Math.floor(10 + Math.random() * 89)}`,
+              saldo: 0,
+              tipo: 'Monetizador',
+              cidade: repConvertido.regiao || 'Indaiatuba',
+              status_aprovacao: repConvertido.statusAprovacao,
+              indicados_count: 0,
+              indicacao_bonificada: false,
+              missoes_concluidas_hoje: [],
+              data_missoes: hojeRep,
+              data_cadastro: repConvertido.criadoEm || agoraIso,
+            });
+            if (resCriaUser.ok && resCriaUser.row) {
+              rowUsuarioReal = resCriaUser.row;
+              usuarioVinculadoId = resCriaUser.row.id;
+              await atualizarRepresentanteSupabase(
+                { id: String(repSupa.id || ''), codigo: repConvertido.codigo },
+                { usuario_id: usuarioVinculadoId }
+              );
+            }
+          }
+          if (rowUsuarioReal) {
+            const monRep = hidratarMonetizadorLocal(
+              converterRowParaMonetizador(rowUsuarioReal, hojeRep)
+            );
+            const tokenUsuario = criarTokenUsuario(rowUsuarioReal.id, 'Monetizador');
+            emitirCookieSessao(req, res, rowUsuarioReal.id, 'Monetizador');
+            return res.json({
+              tokenUsuario,
+              tipo: 'Monetizador',
+              monetizador: sanitizarMonetizador(monRep),
+              topGanhadores: await obterTopGanhadoresComSupabase(),
+            });
+          }
+        }
+      }
+    }
+
     if (buscaSupa.erro) {
       return res.status(502).json({ erro: buscaSupa.erro });
     }
@@ -10097,16 +10188,128 @@ async function startServer() {
 
   const atualizarStatusRepresentanteAdm = async (
     id: string,
-    statusAprovacao: 'aprovado' | 'rejeitado' | 'pendente'
+    statusAprovacao: 'aprovado' | 'rejeitado' | 'pendente',
+    extra?: { codigo?: string; login?: string; motivoRecusa?: string }
   ): Promise<{ ok: true } | { ok: false; statusCode: number; erro: string }> => {
-    const aprovadoEm = statusAprovacao === 'aprovado' ? new Date().toISOString() : undefined;
-    const local = obterRepresentantesLocal().find((r) => r.id === id);
+    const agoraIso = new Date().toISOString();
+    const codigoExtra = typeof extra?.codigo === 'string' ? extra.codigo.trim().toUpperCase() : '';
+    const loginExtra = typeof extra?.login === 'string' ? extra.login.trim().toLowerCase() : '';
+    const motivoLimpo =
+      typeof extra?.motivoRecusa === 'string' && extra.motivoRecusa.trim()
+        ? extra.motivoRecusa.trim().slice(0, 240)
+        : null;
+
+    const locais = obterRepresentantesLocal();
+    let local =
+      locais.find((r) => r.id === id) ||
+      (codigoExtra ? locais.find((r) => r.codigo.toUpperCase() === codigoExtra) : undefined) ||
+      (loginExtra ? locais.find((r) => (r.login || '').toLowerCase() === loginExtra) : undefined);
+
+    let usuarioIdReal =
+      local?.usuarioId && ehUuidValido(local.usuarioId) ? local.usuarioId : '';
 
     if (supabaseAtivo()) {
-      const resSupa = await atualizarRepresentanteSupabase(id, {
-        status_aprovacao: statusAprovacao,
-        ...(aprovadoEm ? { aprovado_em: aprovadoEm } : {}),
+      const rowSupa = await buscarRepresentanteFlexivelSupabase({
+        id,
+        codigo: codigoExtra || local?.codigo,
+        login: loginExtra || local?.login,
+        email: local?.email,
+        usuarioId: usuarioIdReal || undefined,
       });
+
+      if (!rowSupa && !local) {
+        return { ok: false, statusCode: 404, erro: 'Representante não encontrado no Supabase.' };
+      }
+
+      const dadosBase = rowSupa ? converterRowParaRepresentante(rowSupa) : local!;
+      const codigoReal = (codigoExtra || dadosBase.codigo || '').trim().toUpperCase();
+      const loginReal = (loginExtra || dadosBase.login || rowSupa?.login || '')
+        .trim()
+        .toLowerCase();
+      const emailReal = (dadosBase.email || rowSupa?.email || '').trim().toLowerCase();
+
+      if (rowSupa?.usuario_id && ehUuidValido(String(rowSupa.usuario_id))) {
+        usuarioIdReal = String(rowSupa.usuario_id);
+      }
+
+      // Garante usuário real em `usuarios` com UUID válido (nunca id sintético rep-...)
+      let userSupaExistente = usuarioIdReal
+        ? await buscarUsuarioPorIdSupabase(usuarioIdReal)
+        : null;
+      if (!userSupaExistente && (loginReal || emailReal)) {
+        const buscaLogin = await buscarUsuarioPorLoginOuEmailSupabase(loginReal || emailReal);
+        if (buscaLogin.row) {
+          userSupaExistente = buscaLogin.row;
+          usuarioIdReal = buscaLogin.row.id;
+        }
+      }
+
+      if (!userSupaExistente && statusAprovacao === 'aprovado') {
+        const novoUserUuid = ehUuidValido(usuarioIdReal) ? usuarioIdReal : crypto.randomUUID();
+        const loginGerado =
+          loginReal ||
+          `${dadosBase.nome
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .replace(/[^a-zA-Z0-9]/g, '')
+            .toLowerCase()
+            .slice(0, 14) || 'rep'}${Math.floor(100 + Math.random() * 900)}`;
+        const emailGerado = emailReal || `${loginGerado}@portal.indaiatuba.local`;
+        const senhaHashUser = rowSupa?.senha
+          ? String(rowSupa.senha).includes(':')
+            ? String(rowSupa.senha)
+            : hashSenha(String(rowSupa.senha))
+          : hashSenha(`${codigoReal || loginGerado}@2026`);
+        const hoje = dataHojeIndaiatuba();
+        const resCriaUser = await salvarUsuarioSupabase({
+          id: novoUserUuid,
+          nome: dadosBase.nome,
+          login: loginGerado,
+          whatsapp: dadosBase.whatsapp,
+          email: emailGerado,
+          senha: senhaHashUser,
+          codigo_indicacao: `REPUSR-${(codigoReal || 'REP').replace(/[^A-Z0-9]/g, '').slice(0, 6)}${Math.floor(10 + Math.random() * 89)}`,
+          saldo: 0,
+          tipo: 'Monetizador',
+          cidade: dadosBase.regiao || 'Indaiatuba',
+          status_aprovacao: 'aprovado',
+          indicados_count: 0,
+          indicacao_bonificada: false,
+          missoes_concluidas_hoje: [],
+          data_missoes: hoje,
+          data_cadastro: dadosBase.criadoEm || agoraIso,
+        });
+        if (resCriaUser.ok && resCriaUser.row) {
+          usuarioIdReal = resCriaUser.row.id;
+          userSupaExistente = resCriaUser.row;
+        }
+      } else if (userSupaExistente) {
+        await atualizarUsuarioSupabaseResultado(userSupaExistente.id, {
+          status_aprovacao: statusAprovacao,
+        });
+      }
+
+      const camposUpdate: Partial<RepresentanteSupabaseRow> = {
+        status: statusAprovacao === 'rejeitado' ? 'recusado' : statusAprovacao,
+        status_aprovacao: statusAprovacao,
+        aprovado: statusAprovacao === 'aprovado',
+        ativo: statusAprovacao === 'aprovado',
+        aprovado_em: statusAprovacao === 'aprovado' ? agoraIso : null,
+        recusado_em: statusAprovacao === 'rejeitado' ? agoraIso : null,
+        motivo_recusa: statusAprovacao === 'rejeitado' ? motivoLimpo : null,
+        ...(usuarioIdReal && ehUuidValido(usuarioIdReal) ? { usuario_id: usuarioIdReal } : {}),
+      };
+
+      const resSupa = await atualizarRepresentanteSupabase(
+        {
+          id: rowSupa?.id ? String(rowSupa.id) : id,
+          codigo: codigoReal,
+          login: loginReal,
+          usuarioId: usuarioIdReal,
+        },
+        camposUpdate
+      );
+
       if (!resSupa.ok) {
         return {
           ok: false,
@@ -10114,17 +10317,18 @@ async function startServer() {
           erro: resSupa.erro || 'Erro ao atualizar representante no Supabase.',
         };
       }
-      if ((resSupa.linhas ?? 0) === 0) {
-        const existeSupa = await buscarRepresentantePorIdSupabase(id);
-        if (existeSupa) {
-          return {
-            ok: false,
-            statusCode: 400,
-            erro: 'Não foi possível atualizar o representante no Supabase. Verifique as permissões da tabela representantes.',
-          };
-        }
-        if (!local) {
-          return { ok: false, statusCode: 404, erro: 'Representante não encontrado no Supabase.' };
+
+      if ((resSupa.linhas ?? 0) === 0 && !rowSupa && !local) {
+        return { ok: false, statusCode: 404, erro: 'Representante não encontrado no Supabase.' };
+      }
+
+      if (resSupa.row) {
+        const atualizado = converterRowParaRepresentante(resSupa.row);
+        if (local) {
+          Object.assign(local, atualizado);
+        } else {
+          locais.unshift(atualizado);
+          local = atualizado;
         }
       }
     } else if (!local) {
@@ -10133,9 +10337,24 @@ async function startServer() {
 
     if (local) {
       local.statusAprovacao = statusAprovacao;
-      if (aprovadoEm) local.aprovadoEm = aprovadoEm;
+      local.aprovado = statusAprovacao === 'aprovado';
+      local.ativo = statusAprovacao === 'aprovado';
+      if (statusAprovacao === 'aprovado') {
+        local.aprovadoEm = agoraIso;
+        local.recusadoEm = undefined;
+        local.motivoRecusa = undefined;
+      } else if (statusAprovacao === 'rejeitado') {
+        local.recusadoEm = agoraIso;
+        if (motivoLimpo) local.motivoRecusa = motivoLimpo;
+      } else {
+        local.aprovadoEm = undefined;
+        local.recusadoEm = undefined;
+        local.motivoRecusa = undefined;
+      }
+      if (usuarioIdReal) local.usuarioId = usuarioIdReal;
       saveDb(dbCache);
     }
+
     return { ok: true };
   };
 
@@ -10230,7 +10449,12 @@ async function startServer() {
       }
 
       if (tipo === 'representante') {
-        const resultado = await atualizarStatusRepresentanteAdm(id, status);
+        const { codigo, login, motivoRecusa } = req.body ?? {};
+        const resultado = await atualizarStatusRepresentanteAdm(id, status, {
+          codigo: typeof codigo === 'string' ? codigo : undefined,
+          login: typeof login === 'string' ? login : undefined,
+          motivoRecusa: typeof motivoRecusa === 'string' ? motivoRecusa : undefined,
+        });
         if (!resultado.ok) {
           return res.status(resultado.statusCode).json({ erro: resultado.erro });
         }
@@ -10241,6 +10465,95 @@ async function startServer() {
     } catch (err) {
       return res.status(500).json({
         erro: err instanceof Error ? err.message : 'Erro ao atualizar status no servidor.',
+      });
+    }
+  });
+
+  app.delete('/api/adm/cadastros/:tipo/:id', exigirAdmin, async (req, res) => {
+    try {
+      const tipo = String(req.params.tipo || '').trim();
+      const id = String(req.params.id || '').trim();
+      const codigo =
+        typeof req.query.codigo === 'string'
+          ? req.query.codigo
+          : typeof req.body?.codigo === 'string'
+            ? req.body.codigo
+            : '';
+      const login =
+        typeof req.query.login === 'string'
+          ? req.query.login
+          : typeof req.body?.login === 'string'
+            ? req.body.login
+            : '';
+
+      if (tipo === 'representante') {
+        if (supabaseAtivo()) {
+          const resDel = await excluirRepresentanteSupabase({ id, codigo, login });
+          if (!resDel.ok) {
+            return res.status(400).json({ erro: resDel.erro || 'Erro ao excluir representante.' });
+          }
+        }
+        const reg = dbCache as unknown as { representantes?: RepresentantePerfil[] };
+        if (Array.isArray(reg.representantes)) {
+          const codUpper = codigo.trim().toUpperCase();
+          const loginLower = login.trim().toLowerCase();
+          reg.representantes = reg.representantes.filter((r) => {
+            if (r.id === id) return false;
+            if (codUpper && r.codigo.toUpperCase() === codUpper) return false;
+            if (loginLower && (r.login || '').toLowerCase() === loginLower) return false;
+            return true;
+          });
+          saveDb(dbCache);
+        }
+        return res.json(await montarResumoAdm());
+      }
+
+      if (tipo === 'comercio') {
+        if (supabaseAtivo()) {
+          const resDel = await excluirUsuarioSupabase(id);
+          if (!resDel.ok) {
+            return res.status(400).json({ erro: resDel.erro || 'Erro ao excluir comércio.' });
+          }
+        }
+        dbCache.comercios = dbCache.comercios.filter((c) => c.id !== id);
+        if (Array.isArray((dbCache as unknown as { comerciosAuth?: Array<{ id: string }> }).comerciosAuth)) {
+          const reg = dbCache as unknown as { comerciosAuth: Array<{ id: string }> };
+          reg.comerciosAuth = reg.comerciosAuth.filter((u) => u.id !== id);
+        }
+        saveDb(dbCache);
+        return res.json(await montarResumoAdm());
+      }
+
+      if (tipo === 'monetizador') {
+        if (supabaseAtivo()) {
+          const resDel = await excluirUsuarioSupabase(id);
+          if (!resDel.ok) {
+            return res.status(400).json({ erro: resDel.erro || 'Erro ao excluir monetizador.' });
+          }
+        }
+        const lista = obterListaMonetizadores();
+        const filtrada = lista.filter((m) => m.id !== id);
+        (dbCache as unknown as { monetizadores?: MonetizadorArmazenado[] }).monetizadores = filtrada;
+        saveDb(dbCache);
+        return res.json(await montarResumoAdm());
+      }
+
+      if (tipo === 'servico') {
+        const reg = dbCache as unknown as { servicos?: ServicoAutonomo[] };
+        if (Array.isArray(reg.servicos)) {
+          reg.servicos = reg.servicos.filter((s) => s.id !== id);
+          saveDb(dbCache);
+        }
+        if (supabaseAtivo()) {
+          await excluirServicoSupabase(id);
+        }
+        return res.json(await montarResumoAdm());
+      }
+
+      return res.status(400).json({ erro: 'Tipo de cadastro inválido para exclusão.' });
+    } catch (err) {
+      return res.status(500).json({
+        erro: err instanceof Error ? err.message : 'Erro ao excluir cadastro.',
       });
     }
   });
@@ -11673,21 +11986,40 @@ async function startServer() {
     return reg.comissoesRepresentantes;
   };
 
-  const converterRowParaRepresentante = (row: RepresentanteSupabaseRow): RepresentantePerfil => ({
-    id: String(row.id),
-    usuarioId: String(row.usuario_id),
-    nome: String(row.nome || ''),
-    whatsapp: String(row.whatsapp || ''),
-    regiao: String(row.regiao || ''),
-    chavePix: row.chave_pix ? String(row.chave_pix) : undefined,
-    codigo: String(row.codigo || '').toUpperCase(),
-    statusAprovacao:
-      row.status_aprovacao === 'aprovado' || row.status_aprovacao === 'rejeitado'
-        ? row.status_aprovacao
-        : 'pendente',
-    criadoEm: String(row.criado_em || new Date().toISOString()),
-    aprovadoEm: row.aprovado_em ? String(row.aprovado_em) : undefined,
-  });
+  const converterRowParaRepresentante = (row: RepresentanteSupabaseRow): RepresentantePerfil => {
+    const stAprov = String(row.status_aprovacao || '').trim().toLowerCase();
+    const stSimples = String(row.status || '').trim().toLowerCase();
+    let statusNorm: 'pendente' | 'aprovado' | 'rejeitado' = 'pendente';
+    if (stAprov === 'aprovado' || stSimples === 'aprovado' || row.aprovado === true) {
+      statusNorm = 'aprovado';
+    } else if (
+      stAprov === 'rejeitado' ||
+      stAprov === 'recusado' ||
+      stSimples === 'rejeitado' ||
+      stSimples === 'recusado'
+    ) {
+      statusNorm = 'rejeitado';
+    }
+
+    return {
+      id: String(row.id || ''),
+      usuarioId: String(row.usuario_id || ''),
+      nome: String(row.nome || ''),
+      whatsapp: String(row.whatsapp || ''),
+      regiao: String(row.regiao || row.bairro_cidade || ''),
+      chavePix: row.chave_pix ? String(row.chave_pix) : undefined,
+      login: row.login ? String(row.login) : undefined,
+      email: row.email ? String(row.email) : undefined,
+      codigo: String(row.codigo || '').toUpperCase(),
+      statusAprovacao: statusNorm,
+      criadoEm: String(row.criado_em || new Date().toISOString()),
+      aprovadoEm: row.aprovado_em ? String(row.aprovado_em) : undefined,
+      recusadoEm: row.recusado_em ? String(row.recusado_em) : undefined,
+      motivoRecusa: row.motivo_recusa ? String(row.motivo_recusa) : undefined,
+      ativo: typeof row.ativo === 'boolean' ? row.ativo : statusNorm === 'aprovado',
+      aprovado: typeof row.aprovado === 'boolean' ? row.aprovado : statusNorm === 'aprovado',
+    };
+  };
 
   const converterRowParaComissao = (
     row: ComissaoRepresentanteSupabaseRow
@@ -11881,9 +12213,22 @@ async function startServer() {
     if (!sessao?.usuarioId) {
       return res.status(401).json({ erro: 'Faça login para acessar seu Painel do Representante.' });
     }
-    const localRep = obterRepresentantesLocal().find((r) => r.usuarioId === sessao.usuarioId) || null;
+    const rowUsuario = supabaseAtivo()
+      ? await buscarUsuarioPorIdSupabase(sessao.usuarioId)
+      : null;
+    const localMon = obterListaMonetizadores().find((m) => m.id === sessao.usuarioId);
+    const loginUsuario = rowUsuario?.login || localMon?.login || undefined;
+    const emailUsuario = rowUsuario?.email || localMon?.email || undefined;
+
+    const localRep =
+      obterRepresentantesLocal().find(
+        (r) =>
+          r.usuarioId === sessao.usuarioId ||
+          (loginUsuario && (r.login || '').toLowerCase() === loginUsuario.toLowerCase()) ||
+          (emailUsuario && (r.email || '').toLowerCase() === emailUsuario.toLowerCase())
+      ) || null;
     const supaRepRow = supabaseAtivo()
-      ? await buscarRepresentantePorUsuarioSupabase(sessao.usuarioId)
+      ? await buscarRepresentantePorUsuarioSupabase(sessao.usuarioId, loginUsuario, emailUsuario)
       : null;
     const rep = supaRepRow ? converterRowParaRepresentante(supaRepRow) : localRep;
 
@@ -11898,10 +12243,25 @@ async function startServer() {
       });
     }
 
+    // Pendente ou recusado não vê link de venda nem comissão
+    if (rep.statusAprovacao !== 'aprovado') {
+      return res.json({
+        representante: rep,
+        linkCompartilhamento: undefined,
+        comerciosCadastrados: [],
+        comissoes: [],
+        comissaoAReceber: 0,
+        comissaoJaPaga: 0,
+        totalVendasConfirmadas: 0,
+      });
+    }
+
     const supaComissoesRows = supabaseAtivo()
       ? await listarComissoesPorRepresentanteSupabase(rep.id)
       : null;
-    const locaisComissoes = obterComissoesLocal().filter((c) => c.representanteId === rep.id);
+    const locaisComissoes = obterComissoesLocal().filter(
+      (c) => c.representanteId === rep.id || c.representanteCodigo === rep.codigo
+    );
     const comissoes = supaComissoesRows
       ? [
           ...supaComissoesRows.map(converterRowParaComissao),
@@ -11937,8 +12297,7 @@ async function startServer() {
 
     return res.json({
       representante: rep,
-      linkCompartilhamento:
-        rep.statusAprovacao === 'aprovado' ? montarLinkRepresentantePublico(rep.codigo) : undefined,
+      linkCompartilhamento: montarLinkRepresentantePublico(rep.codigo),
       comerciosCadastrados,
       comissoes,
       comissaoAReceber,
@@ -11966,6 +12325,9 @@ async function startServer() {
     }
 
     let usuarioIdFinal = sessao?.usuarioId || '';
+    let loginRepFinal = '';
+    let emailRepFinal = '';
+    let senhaHashRepFinal = '';
     let tokenNovo: string | undefined;
     let monetizadorNovo: ReturnType<typeof sanitizarMonetizador> | undefined;
 
@@ -11997,11 +12359,12 @@ async function startServer() {
         .slice(0, 3)
         .toUpperCase()
         .padEnd(3, 'X');
-      const codigoIndicacao = `IND-${prefixoInd}${Math.floor(100 + Math.random() * 900)}`;
+      const codigoIndicacao = `REPUSR-${prefixoInd}${Math.floor(100 + Math.random() * 900)}${Math.floor(10 + Math.random() * 89)}`;
       const senhaHash = hashSenha(senhaStr);
+      const userUuid = crypto.randomUUID();
 
       const novoUsuario: MonetizadorArmazenado = {
-        id: `mon-${Date.now()}`,
+        id: userUuid,
         tipo: 'Monetizador',
         nome: nomeLimpo,
         login: parsedLogin.login,
@@ -12049,18 +12412,35 @@ async function startServer() {
         });
       }
 
+      if (resSupaUsuario.row?.id) {
+        novoUsuario.id = resSupaUsuario.row.id;
+      }
+
       const listaMon = obterListaMonetizadores();
       listaMon.unshift(novoUsuario);
       saveDb(dbCache);
 
       usuarioIdFinal = novoUsuario.id;
+      loginRepFinal = parsedLogin.login;
+      emailRepFinal = parsedLogin.email;
+      senhaHashRepFinal = senhaHash;
       tokenNovo = criarTokenUsuario(novoUsuario.id, 'Monetizador');
       emitirCookieSessao(req, res, novoUsuario.id, 'Monetizador');
       monetizadorNovo = sanitizarMonetizador(novoUsuario);
+    } else {
+      const rowExist = supabaseAtivo() ? await buscarUsuarioPorIdSupabase(usuarioIdFinal) : null;
+      const monLocal = obterListaMonetizadores().find((m) => m.id === usuarioIdFinal);
+      loginRepFinal = rowExist?.login || monLocal?.login || '';
+      emailRepFinal = rowExist?.email || monLocal?.email || '';
+      senhaHashRepFinal = rowExist?.senha || monLocal?.senhaHash || '';
     }
 
     const todosExistentes = await listarTodosRepresentantesSincronizados();
-    const jaExiste = todosExistentes.find((r) => r.usuarioId === usuarioIdFinal);
+    const jaExiste = todosExistentes.find(
+      (r) =>
+        r.usuarioId === usuarioIdFinal ||
+        (loginRepFinal && (r.login || '').toLowerCase() === loginRepFinal.toLowerCase())
+    );
     if (jaExiste) {
       return res.status(409).json({
         erro:
@@ -12079,41 +12459,58 @@ async function startServer() {
       .padEnd(3, 'R');
     const codigo = `REP-${prefixo}${Math.floor(100 + Math.random() * 900)}`;
 
+    const repUuid = crypto.randomUUID();
     const novoRep: RepresentantePerfil = {
-      id: `rep-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      id: repUuid,
       usuarioId: usuarioIdFinal,
       nome: nomeLimpo,
       whatsapp: whatsappLimpo,
       regiao: regiaoLimpa,
       chavePix: pixLimpo || undefined,
+      login: loginRepFinal || undefined,
+      email: emailRepFinal || undefined,
       codigo,
       statusAprovacao: 'pendente',
       criadoEm: new Date().toISOString(),
+      ativo: false,
+      aprovado: false,
     };
-
-    const locais = obterRepresentantesLocal();
-    locais.unshift(novoRep);
-    saveDb(dbCache);
 
     if (supabaseAtivo()) {
       const resRep = await salvarRepresentanteSupabase({
-        id: novoRep.id,
-        usuario_id: novoRep.usuarioId,
+        id: repUuid,
+        usuario_id: ehUuidValido(usuarioIdFinal) ? usuarioIdFinal : null,
         nome: novoRep.nome,
         whatsapp: novoRep.whatsapp,
         regiao: novoRep.regiao,
+        bairro_cidade: novoRep.regiao,
         chave_pix: novoRep.chavePix || null,
+        login: loginRepFinal || null,
+        email: emailRepFinal || null,
+        senha: senhaHashRepFinal || null,
         codigo: novoRep.codigo,
+        status: 'pendente',
         status_aprovacao: 'pendente',
+        ativo: false,
+        aprovado: false,
         criado_em: novoRep.criadoEm,
         aprovado_em: null,
+        recusado_em: null,
+        motivo_recusa: null,
       });
       if (!resRep.ok) {
         return res.status(502).json({
           erro: resRep.erro || 'Não foi possível salvar seu cadastro de representante no Supabase.',
         });
       }
+      if (resRep.row?.id) {
+        novoRep.id = String(resRep.row.id);
+      }
     }
+
+    const locais = obterRepresentantesLocal();
+    locais.unshift(novoRep);
+    saveDb(dbCache);
 
     return res.status(201).json({
       representante: novoRep,
@@ -12132,16 +12529,22 @@ async function startServer() {
   app.post('/api/adm/representantes/:id/status', exigirAdmin, async (req, res) => {
     try {
       const id = String(req.params.id || '').trim();
-      const { statusAprovacao } = req.body ?? {};
+      const { statusAprovacao, status, codigo, login, motivoRecusa } = req.body ?? {};
+      const statusRaw = statusAprovacao ?? status;
+      const statusNorm = statusRaw === 'recusado' ? 'rejeitado' : statusRaw;
       if (
-        statusAprovacao !== 'aprovado' &&
-        statusAprovacao !== 'rejeitado' &&
-        statusAprovacao !== 'pendente'
+        statusNorm !== 'aprovado' &&
+        statusNorm !== 'rejeitado' &&
+        statusNorm !== 'pendente'
       ) {
         return res.status(400).json({ erro: 'Status inválido.' });
       }
 
-      const resultado = await atualizarStatusRepresentanteAdm(id, statusAprovacao);
+      const resultado = await atualizarStatusRepresentanteAdm(id, statusNorm, {
+        codigo: typeof codigo === 'string' ? codigo : undefined,
+        login: typeof login === 'string' ? login : undefined,
+        motivoRecusa: typeof motivoRecusa === 'string' ? motivoRecusa : undefined,
+      });
       if (!resultado.ok) {
         return res.status(resultado.statusCode).json({ erro: resultado.erro });
       }
