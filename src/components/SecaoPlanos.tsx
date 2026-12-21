@@ -214,37 +214,27 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
 
   const comercioDaConta = React.useMemo(() => {
     if (!Array.isArray(comercios) || comercios.length === 0) return null;
-    if (!contaAtiva && !meuPlano?.pedidoAtual) return null;
-    const uid = contaAtiva?.id || meuPlano?.pedidoAtual?.comercioId || meuPlano?.pedidoAtual?.usuarioId || '';
-    const whatsConta = normalizarDigitos(
-      contaAtiva?.whatsapp || meuPlano?.pedidoAtual?.whatsapp || ''
-    );
-    const nomeConta = (
-      contaAtiva?.nome || meuPlano?.pedidoAtual?.nomeComercio || ''
-    )
-      .trim()
-      .toLowerCase();
-
-    return (
-      comercios.find((c) => {
-        if (uid && c.id === uid) return true;
-        const whatsCom = normalizarDigitos(c.whatsapp);
-        if (whatsConta.length >= 8 && whatsCom === whatsConta) return true;
-        if (nomeConta && c.nome.trim().toLowerCase() === nomeConta) return true;
-        return false;
-      }) || null
-    );
-  }, [comercios, contaAtiva, meuPlano?.pedidoAtual]);
+    if (!contaAtiva?.id) return null;
+    // Busca estritamente pelo ID da conta logada (nunca por WhatsApp ou nome de outro comércio)
+    return comercios.find((c) => c.id === contaAtiva.id) || null;
+  }, [comercios, contaAtiva?.id]);
 
   const catalogoServidor = React.useMemo<CatalogoItem[]>(() => {
+    if (!contaAtiva?.id || meuPlano?.planoAtivo !== 'rubi') {
+      return [];
+    }
     if (Array.isArray(meuPlano?.catalogo) && meuPlano.catalogo.length > 0) {
       return meuPlano.catalogo.slice(0, 20);
     }
-    if (Array.isArray(comercioDaConta?.catalogo) && comercioDaConta.catalogo.length > 0) {
+    if (
+      comercioDaConta?.id === contaAtiva.id &&
+      Array.isArray(comercioDaConta.catalogo) &&
+      comercioDaConta.catalogo.length > 0
+    ) {
       return comercioDaConta.catalogo.slice(0, 20);
     }
     return [];
-  }, [meuPlano?.catalogo, comercioDaConta?.catalogo]);
+  }, [contaAtiva?.id, meuPlano?.planoAtivo, meuPlano?.catalogo, comercioDaConta?.id, comercioDaConta?.catalogo]);
 
   const nomeComercioLogado =
     contaAtiva?.nome ||
@@ -339,15 +329,32 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
   const [catComercioIdSalvo, setCatComercioIdSalvo] = useState('');
   const [catBaixandoImg, setCatBaixandoImg] = useState(false);
 
-  const totalCatalogo = catEditadoLocalmente
-    ? catItens.length
-    : catItens.length > 0
-      ? catItens.length
-      : catalogoServidor.length;
+  const totalCatalogo =
+    meuPlano?.planoAtivo === 'rubi'
+      ? catEditadoLocalmente
+        ? catItens.length
+        : catItens.length > 0
+          ? catItens.length
+          : catalogoServidor.length
+      : 0;
 
   useEffect(() => {
     setCatEditadoLocalmente(false);
-  }, [contaAtiva?.id]);
+    setCatItens([]);
+    setCatComercioIdSalvo('');
+    setVidResultado(null);
+    setVidCotaLocal(null);
+    setVidLinksHttp(null);
+    setVidAcaoInfo(null);
+    setVidSalvoMsg('');
+    setVidErro('');
+    setIaResultado(null);
+    setIaErro('');
+    setIaPublicadoSucesso(false);
+    setModalIAPlano(null);
+    setPagamentoAberto(null);
+    setModalBloqueioPlano(null);
+  }, [contaAtiva?.id, tokenUsuario]);
 
   const vidPreviewBlobUrl = React.useMemo(() => {
     const raw = vidResultado?.videoUrl || '';
@@ -423,7 +430,12 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
   ]);
 
   useEffect(() => {
-    if (!catEditadoLocalmente && catalogoServidor.length > 0) {
+    if (meuPlano?.planoAtivo !== 'rubi') {
+      if (!catEditadoLocalmente) setCatItens([]);
+      if (vidResultado) setVidResultado(null);
+      return;
+    }
+    if (!catEditadoLocalmente) {
       setCatItens(catalogoServidor);
     }
     const vidFallback = meuPlano?.videoGerado || comercioDaConta?.videoRubi || null;
@@ -442,6 +454,7 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
       );
     }
   }, [
+    meuPlano?.planoAtivo,
     catalogoServidor,
     catEditadoLocalmente,
     meuPlano?.videoGerado,
@@ -531,12 +544,27 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
       ? ehComercioLogado
       : Boolean(tokenUsuario && contaAtiva && contaAtiva.tipo !== 'Monetizador');
 
-  const planoAtivoEfetivo: 'ouro' | 'rubi' | null =
-    planoVerificadoSessao || meuPlano?.planoAtivo || null;
+  const statusPedidoAtual = (meuPlano?.pedidoAtual?.status || '').toLowerCase();
+  const pedidoAtualEhPendente =
+    ehComercioSessao &&
+    !meuPlano?.planoAtivo &&
+    Boolean(meuPlano?.pedidoAtual) &&
+    (statusPedidoAtual === 'aguardando_pagamento' || statusPedidoAtual === 'pendente');
+  const planoPendenteTipo: 'ouro' | 'rubi' | null = pedidoAtualEhPendente
+    ? meuPlano?.pedidoAtual?.planoTipo === 'rubi' ||
+      (meuPlano?.pedidoAtual?.plano || '').toLowerCase().includes('rubi')
+      ? 'rubi'
+      : 'ouro'
+    : null;
+
+  // Nunca herda planoVerificadoSessao de sessão anterior: respeita sempre o plano do comércio logado agora
+  const planoAtivoEfetivo: 'ouro' | 'rubi' | null = ehComercioSessao
+    ? meuPlano?.planoAtivo || planoVerificadoSessao || null
+    : null;
 
   useEffect(() => {
-    setPlanoVerificadoSessao(meuPlano?.planoAtivo || null);
-  }, [meuPlano?.planoAtivo, contaAtiva?.id, tokenUsuario]);
+    setPlanoVerificadoSessao(ehComercioSessao ? meuPlano?.planoAtivo || null : null);
+  }, [ehComercioSessao, meuPlano?.planoAtivo, contaAtiva?.id, tokenUsuario]);
 
   const abrirWizardCadastroPlano = (
     planoId?: 'ouro' | 'rubi',
@@ -746,17 +774,18 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
       }
       const resp = await fetch('/api/planos/meu', {
         credentials: 'include',
+        cache: 'no-store',
         headers,
       });
       if (!resp.ok) {
-        return meuPlano || null;
+        return null;
       }
       const payload = (await resp.json()) as MeuPlanoStatus;
       setPlanoVerificadoSessao(payload?.planoAtivo || null);
       onMeuPlanoAtualizado?.(payload);
       return payload;
     } catch {
-      return meuPlano || null;
+      return null;
     }
   };
 
@@ -780,24 +809,19 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
       return;
     }
 
-    // 2. Verifica login e plano ativo (se já confirmado em sessão, abre imediatamente sem Pix e atualiza em segundo plano)
+    // 2. Sempre confere login e plano ativo atual direto no Supabase (sem usar cache antigo)
     setModalEscolhaAcesso(null);
     setModalBloqueioPlano(null);
     setPagamentoAberto(null);
+    setVerificandoAcessoPlano(true);
     let statusServidor: MeuPlanoStatus | null = null;
-    if (planoAtivoEfetivo === 'rubi' || planoAtivoEfetivo === 'ouro') {
-      statusServidor = meuPlano || null;
-      void verificarPlanoServidor();
-    } else {
-      setVerificandoAcessoPlano(true);
-      try {
-        statusServidor = await verificarPlanoServidor();
-      } finally {
-        setVerificandoAcessoPlano(false);
-      }
+    try {
+      statusServidor = await verificarPlanoServidor();
+    } finally {
+      setVerificandoAcessoPlano(false);
     }
 
-    const planoAtivo = statusServidor?.planoAtivo || planoAtivoEfetivo || null;
+    const planoAtivo = statusServidor?.planoAtivo || null;
     const rubiPlano = planosExibidos.find((p) => p.id === 'rubi') || PLANOS[1];
     const ouroPlano = planosExibidos.find((p) => p.id === 'ouro') || PLANOS[0];
 
@@ -806,11 +830,17 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
       setModalIAPlano(null);
       const statusPedido = (statusServidor?.pedidoAtual?.status || '').toLowerCase();
       if (statusPedido === 'aguardando_pagamento' || statusPedido === 'pendente') {
+        const ehPedRubi =
+          statusServidor?.pedidoAtual?.planoTipo === 'rubi' ||
+          (statusServidor?.pedidoAtual?.plano || '').toLowerCase().includes('rubi');
         setModalBloqueioPlano({
           tipo: 'pendente',
-          titulo: 'Plano aguardando confirmação do ADM',
-          mensagem:
-            'Pedido registrado, pague e aguarde confirmação do ADM para liberar a criação.',
+          titulo: ehPedRubi
+            ? 'Seu plano Rubi está Pendente'
+            : 'Seu plano Ouro está Pendente',
+          mensagem: ehPedRubi
+            ? 'Seu plano Rubi Pendente, aguardando confirmação do ADM. A criação será liberada após a confirmação do pagamento.'
+            : 'Seu plano Ouro Pendente, aguardando confirmação do ADM. A criação será liberada após a confirmação do pagamento.',
         });
       } else {
         setModalBloqueioPlano({
@@ -1783,10 +1813,18 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
               <span className="px-2.5 py-0.5 rounded-md bg-amber-400 text-slate-950 text-xs font-black uppercase">
                 Plano Ouro Ativo
               </span>
+            ) : planoPendenteTipo === 'rubi' ? (
+              <span className="px-2.5 py-0.5 rounded-md bg-amber-100 border border-amber-400 text-amber-950 text-xs font-black uppercase">
+                Plano Rubi Pendente
+              </span>
+            ) : planoPendenteTipo === 'ouro' ? (
+              <span className="px-2.5 py-0.5 rounded-md bg-amber-100 border border-amber-400 text-amber-950 text-xs font-black uppercase">
+                Plano Ouro Pendente
+              </span>
             ) : null}
           </div>
         )}
-        {meuPlano?.planoAtivo ? (
+        {ehComercioSessao && meuPlano?.planoAtivo ? (
           meuPlano.planoAtivo === 'rubi' ? (
             <div className="rounded-3xl bg-white border-2 border-rose-500 p-5 sm:p-6 shadow-md space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-rose-100 pb-3.5">
@@ -2118,27 +2156,53 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                       </span>
                     </div>
                   )}
+                  {ehComercioSessao && planoPendenteTipo === 'rubi' && ehRubi && (
+                    <div className="rounded-xl bg-amber-50 border-2 border-amber-500 px-3.5 py-2.5 flex items-start gap-2">
+                      <Clock className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                      <span className="text-xs sm:text-sm font-black text-slate-950">
+                        Seu plano Rubi Pendente, aguardando confirmação do ADM
+                      </span>
+                    </div>
+                  )}
+                  {ehComercioSessao && planoPendenteTipo === 'ouro' && !ehRubi && (
+                    <div className="rounded-xl bg-amber-50 border-2 border-amber-500 px-3.5 py-2.5 flex items-start gap-2">
+                      <Clock className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                      <span className="text-xs sm:text-sm font-black text-slate-950">
+                        Seu plano Ouro Pendente, aguardando confirmação do ADM
+                      </span>
+                    </div>
+                  )}
 
                   {ehRubi ? (
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                       <button
                         type="button"
                         onClick={() => abrirModalIAComPlano(plano, 'anuncio')}
-                        className="min-h-[48px] px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 text-sm font-black inline-flex items-center justify-center gap-1.5 shadow-sm cursor-pointer transition-colors"
+                        className={`min-h-[48px] px-3 py-2 rounded-xl text-sm font-black inline-flex items-center justify-center gap-1.5 shadow-sm cursor-pointer transition-colors ${
+                          planoPendenteTipo
+                            ? 'bg-slate-200 hover:bg-slate-300 text-slate-700 border border-slate-300'
+                            : 'bg-amber-400 hover:bg-amber-500 text-slate-950'
+                        }`}
                       >
-                        <Sparkles className="w-4 h-4 shrink-0" />
+                        {planoPendenteTipo ? (
+                          <Lock className="w-4 h-4 shrink-0 text-amber-700" />
+                        ) : (
+                          <Sparkles className="w-4 h-4 shrink-0" />
+                        )}
                         <span>Criar Anúncio</span>
                       </button>
                       <button
                         type="button"
                         onClick={() => abrirModalIAComPlano(plano, 'video')}
                         className={`min-h-[48px] px-3 py-2 rounded-xl text-sm font-black inline-flex items-center justify-center gap-1.5 shadow-sm cursor-pointer transition-colors ${
-                          ehComercioSessao && planoAtivoEfetivo === 'ouro'
+                          planoPendenteTipo || (ehComercioSessao && planoAtivoEfetivo === 'ouro')
                             ? 'bg-slate-200 hover:bg-slate-300 text-slate-700 border border-slate-300'
                             : 'bg-rose-700 hover:bg-rose-800 text-white'
                         }`}
                       >
-                        {ehComercioSessao && planoAtivoEfetivo === 'ouro' ? (
+                        {planoPendenteTipo ? (
+                          <Lock className="w-4 h-4 shrink-0 text-amber-700" />
+                        ) : ehComercioSessao && planoAtivoEfetivo === 'ouro' ? (
                           <Lock className="w-4 h-4 shrink-0 text-rose-700" />
                         ) : (
                           <Film className="w-4 h-4 shrink-0" />
@@ -2153,12 +2217,14 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                         type="button"
                         onClick={() => abrirModalIAComPlano(plano, 'catalogo')}
                         className={`min-h-[48px] px-3 py-2 rounded-xl text-sm font-black inline-flex items-center justify-center gap-1.5 shadow-sm cursor-pointer transition-colors ${
-                          ehComercioSessao && planoAtivoEfetivo === 'ouro'
+                          planoPendenteTipo || (ehComercioSessao && planoAtivoEfetivo === 'ouro')
                             ? 'bg-slate-200 hover:bg-slate-300 text-slate-700 border border-slate-300'
                             : 'bg-slate-900 hover:bg-slate-800 text-white'
                         }`}
                       >
-                        {ehComercioSessao && planoAtivoEfetivo === 'ouro' ? (
+                        {planoPendenteTipo ? (
+                          <Lock className="w-4 h-4 shrink-0 text-amber-700" />
+                        ) : ehComercioSessao && planoAtivoEfetivo === 'ouro' ? (
                           <Lock className="w-4 h-4 shrink-0 text-rose-700" />
                         ) : (
                           <BookOpen className="w-4 h-4 shrink-0" />
@@ -2166,7 +2232,9 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                         <span>
                           {ehComercioSessao && planoAtivoEfetivo === 'ouro'
                             ? 'Catálogo · Exclusivo Rubi'
-                            : `Criar Catálogo (${totalCatalogo})`}
+                            : ehComercioSessao && planoAtivoEfetivo === 'rubi'
+                            ? `Criar Catálogo (${totalCatalogo})`
+                            : 'Criar Catálogo'}
                         </span>
                       </button>
                     </div>
@@ -2174,9 +2242,17 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                     <button
                       type="button"
                       onClick={() => abrirModalIAComPlano(plano, 'anuncio')}
-                      className="w-full min-h-[50px] px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 text-base sm:text-lg font-black inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer transition-colors"
+                      className={`w-full min-h-[50px] px-4 py-2.5 rounded-xl text-base sm:text-lg font-black inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer transition-colors ${
+                        planoPendenteTipo
+                          ? 'bg-slate-200 hover:bg-slate-300 text-slate-700 border border-slate-300'
+                          : 'bg-amber-400 hover:bg-amber-500 text-slate-950'
+                      }`}
                     >
-                      <Sparkles className="w-5 h-5 shrink-0" />
+                      {planoPendenteTipo ? (
+                        <Lock className="w-5 h-5 shrink-0 text-amber-700" />
+                      ) : (
+                        <Sparkles className="w-5 h-5 shrink-0" />
+                      )}
                       <span>Criar Anúncio</span>
                     </button>
                   )}

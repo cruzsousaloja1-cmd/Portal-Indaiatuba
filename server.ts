@@ -2824,54 +2824,27 @@ async function startServer() {
       }
 
       const idsVinculados = new Set<string>([sessao.usuarioId]);
-      const whatsVinculados = new Set<string>();
-      const nomesVinculados = new Set<string>();
-      const addWhats = (w?: string) => {
-        const d = normalizarDigitsWhatsapp(w || '');
-        if (d.length >= 8) whatsVinculados.add(d);
-      };
-      const addNome = (n?: string) => {
-        const l = String(n || '').trim();
-        if (l) nomesVinculados.add(l);
-      };
-
-      addWhats(uSupa?.whatsapp || comLocalBase?.whatsapp);
-      addNome(uSupa?.nome || comLocalBase?.nome);
-
       const todosPedidos = await listarTodosPedidosPlanosSincronizados();
-      const pedidosDoComercio = todosPedidos.filter((p) => {
-        if (p.usuarioId && idsVinculados.has(p.usuarioId)) return true;
-        if (p.comercioId && idsVinculados.has(p.comercioId)) return true;
-        const dw = normalizarDigitsWhatsapp(p.whatsapp || '');
-        if (dw.length >= 8 && whatsVinculados.has(dw)) return true;
-        for (const n of nomesVinculados) {
-          if (nomesBatem(p.nomeComercio, n)) return true;
-        }
-        return false;
-      });
+      const pedidosDoComercio = todosPedidos.filter(
+        (p) =>
+          (p.usuarioId && idsVinculados.has(p.usuarioId)) ||
+          (p.comercioId && idsVinculados.has(p.comercioId))
+      );
 
       for (const p of pedidosDoComercio) {
-        if (p.comercioId) idsVinculados.add(p.comercioId);
-        if (p.usuarioId) idsVinculados.add(p.usuarioId);
-        addWhats(p.whatsapp);
-        addNome(p.nomeComercio);
+        if (p.comercioId === sessao.usuarioId) idsVinculados.add(p.comercioId);
+        if (p.usuarioId === sessao.usuarioId) idsVinculados.add(p.usuarioId);
       }
 
-      const comerciosDoUsuario = todosComercios.filter((c) => {
-        if (idsVinculados.has(c.id)) return true;
-        const dw = normalizarDigitsWhatsapp(c.whatsapp || '');
-        if (dw.length >= 8 && whatsVinculados.has(dw)) return true;
-        for (const n of nomesVinculados) {
-          if (nomesBatem(c.nome, n)) return true;
-        }
-        return false;
-      });
-
-      for (const c of comerciosDoUsuario) {
-        idsVinculados.add(c.id);
-        addWhats(c.whatsapp);
-        addNome(c.nome);
-      }
+      const comerciosDoUsuario = todosComercios.filter((c) => idsVinculados.has(c.id));
+      const nomesExatosSemId = new Set<string>();
+      const addNomeExato = (n?: string) => {
+        const l = normalizarTextoMatch(n);
+        if (l) nomesExatosSemId.add(l);
+      };
+      addNomeExato(uSupa?.nome || comLocalBase?.nome);
+      for (const p of pedidosDoComercio) addNomeExato(p.nomeComercio);
+      for (const c of comerciosDoUsuario) addNomeExato(c.nome);
 
       const porIdPub = new Map<string, Publicacao>();
       for (const p of lista) {
@@ -2884,21 +2857,16 @@ async function startServer() {
 
       for (const pub of todasPublicacoes) {
         if (!pub?.id || porIdPub.has(pub.id)) continue;
+        const temOwnerId = Boolean(pub.usuarioId || pub.comercioId);
         const matchId =
           (pub.usuarioId && idsVinculados.has(pub.usuarioId)) ||
           (pub.comercioId && idsVinculados.has(pub.comercioId));
-        const dwPub = normalizarDigitsWhatsapp(pub.whatsapp || '');
-        const matchWhats = dwPub.length >= 8 && whatsVinculados.has(dwPub);
-        let matchNome = false;
-        if (!matchId && !matchWhats && pub.autorNome) {
-          for (const n of nomesVinculados) {
-            if (nomesBatem(pub.autorNome, n)) {
-              matchNome = true;
-              break;
-            }
-          }
-        }
-        if (matchId || matchWhats || matchNome) {
+        // Somente usa nome exato para publicações legadas sem usuarioId e sem comercioId
+        const matchNomeLegado =
+          !temOwnerId &&
+          pub.autorNome &&
+          nomesExatosSemId.has(normalizarTextoMatch(pub.autorNome));
+        if (matchId || matchNomeLegado) {
           porIdPub.set(pub.id, pub);
         }
       }
@@ -5094,39 +5062,28 @@ async function startServer() {
     const uid = (params.usuarioId || '').trim();
     const whatsDigitos = normalizarDigitsWhatsapp(params.whatsapp || '');
     const nomeLower = (params.nomeComercio || '').trim().toLowerCase();
-    const normNomePlano = (v?: string) =>
-      String(v || '')
-        .normalize('NFD')
-        .replace(/[\u0300-\u036f]/g, '')
-        .toLowerCase()
-        .replace(/\s+/g, ' ')
-        .trim();
-    const nomesBatemPlano = (a?: string, b?: string) => {
-      const na = normNomePlano(a);
-      const nb = normNomePlano(b);
-      if (!na || !nb) return false;
-      if (na === nb) return true;
-      const menor = na.length <= nb.length ? na : nb;
-      const maior = na.length <= nb.length ? nb : na;
-      return menor.length >= 4 && maior.startsWith(`${menor} `);
-    };
-    const meus = todos.filter((p) => {
-      if (uid && (p.usuarioId === uid || p.comercioId === uid)) return true;
-      if (whatsDigitos.length >= 8 && normalizarDigitsWhatsapp(p.whatsapp) === whatsDigitos) {
-        return true;
-      }
-      if (nomeLower && nomesBatemPlano(p.nomeComercio, nomeLower)) {
-        return true;
-      }
-      return false;
-    });
+
+    // Sempre busca primeiro pelo ID exato da conta logada (nunca herda plano de outro comércio pelo mesmo WhatsApp/nome)
+    let meus = uid
+      ? todos.filter((p) => p.usuarioId === uid || p.comercioId === uid)
+      : [];
+
+    // Somente para chamadas legadas sem usuarioId usa WhatsApp/nome
+    if (!uid && meus.length === 0) {
+      meus = todos.filter((p) => {
+        if (whatsDigitos.length >= 8 && normalizarDigitsWhatsapp(p.whatsapp) === whatsDigitos) {
+          return true;
+        }
+        if (nomeLower && (p.nomeComercio || '').trim().toLowerCase() === nomeLower) {
+          return true;
+        }
+        return false;
+      });
+    }
+
     if (meus.length === 0) {
       return { pedidoAtual: null, planoAtivo: null, catalogo: [], videoGerado: null };
     }
-    const catalogoSalvo =
-      meus.find((p) => Array.isArray(p.catalogo) && p.catalogo.length > 0)?.catalogo || [];
-    const videoSalvo =
-      meus.find((p) => p.videoGerado && p.videoGerado.videoUrl)?.videoGerado || null;
 
     const ativos = meus.filter((p) => normalizarStatusPedidoPlano(p.status) === 'ativo');
     const ativoRubi = ativos.find(
@@ -5134,19 +5091,31 @@ async function startServer() {
     );
     const ativoMaisRecente = ativoRubi || ativos[0] || null;
     if (ativoMaisRecente) {
+      const planoAtivo: 'ouro' | 'rubi' =
+        ehTextoPlanoRubi(ativoMaisRecente.planoTipo) || ehTextoPlanoRubi(ativoMaisRecente.plano)
+          ? 'rubi'
+          : 'ouro';
+      const catalogoSalvo =
+        planoAtivo === 'rubi'
+          ? (Array.isArray(ativoMaisRecente.catalogo) && ativoMaisRecente.catalogo.length > 0
+              ? ativoMaisRecente.catalogo
+              : ativos.find((p) => Array.isArray(p.catalogo) && p.catalogo.length > 0)?.catalogo ||
+                [])
+          : [];
+      const videoSalvo =
+        planoAtivo === 'rubi'
+          ? ativoMaisRecente.videoGerado ||
+            ativos.find((p) => p.videoGerado && p.videoGerado.videoUrl)?.videoGerado ||
+            null
+          : null;
       return {
         pedidoAtual: ativoMaisRecente,
-        planoAtivo:
-          ehTextoPlanoRubi(ativoMaisRecente.planoTipo) || ehTextoPlanoRubi(ativoMaisRecente.plano)
-            ? 'rubi'
-            : 'ouro',
-        catalogo:
-          Array.isArray(ativoMaisRecente.catalogo) && ativoMaisRecente.catalogo.length > 0
-            ? ativoMaisRecente.catalogo
-            : catalogoSalvo,
-        videoGerado: ativoMaisRecente.videoGerado || videoSalvo,
+        planoAtivo,
+        catalogo: catalogoSalvo,
+        videoGerado: videoSalvo,
       };
     }
+
     const aguardando = meus.find(
       (p) => normalizarStatusPedidoPlano(p.status) === 'aguardando_pagamento'
     );
@@ -5154,105 +5123,123 @@ async function startServer() {
       return {
         pedidoAtual: aguardando,
         planoAtivo: null,
-        catalogo: catalogoSalvo,
-        videoGerado: videoSalvo,
+        catalogo: [],
+        videoGerado: null,
       };
     }
     return {
       pedidoAtual: meus[0],
       planoAtivo: null,
-      catalogo: catalogoSalvo,
-      videoGerado: videoSalvo,
+      catalogo: [],
+      videoGerado: null,
     };
   };
 
   app.get('/api/planos/meu', async (req, res) => {
     try {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
       const sessao = extrairSessaoUsuario(req);
       if (!sessao?.usuarioId) {
         return res.json({ pedidoAtual: null, planoAtivo: null, catalogo: [], videoGerado: null });
       }
       let whatsappUsuario = '';
       let nomeUsuario = '';
+      let statusAprovacaoConta = '';
       let comLocal = dbCache.comercios.find((c) => c.id === sessao.usuarioId);
       const monLocal = obterListaMonetizadores().find((m) => m.id === sessao.usuarioId);
       whatsappUsuario = comLocal?.whatsapp || monLocal?.whatsapp || '';
       nomeUsuario = comLocal?.nome || monLocal?.nome || '';
-      if ((!whatsappUsuario || !nomeUsuario) && supabaseAtivo()) {
+      statusAprovacaoConta = comLocal?.statusAprovacao || '';
+
+      if (supabaseAtivo()) {
         const uSupa = await buscarUsuarioPorIdSupabase(sessao.usuarioId);
-        whatsappUsuario = whatsappUsuario || uSupa?.whatsapp || '';
-        nomeUsuario = nomeUsuario || uSupa?.nome || '';
+        if (uSupa) {
+          whatsappUsuario = uSupa.whatsapp || whatsappUsuario;
+          nomeUsuario = uSupa.nome || nomeUsuario;
+          if (uSupa.status_aprovacao) {
+            statusAprovacaoConta = uSupa.status_aprovacao;
+          }
+        }
       }
-      const normNomeMatch = (v?: string) =>
-        String(v || '')
-          .normalize('NFD')
-          .replace(/[\u0300-\u036f]/g, '')
-          .toLowerCase()
-          .replace(/\s+/g, ' ')
-          .trim();
-      const nomesComBatem = (a?: string, b?: string) => {
-        const na = normNomeMatch(a);
-        const nb = normNomeMatch(b);
-        if (!na || !nb) return false;
-        if (na === nb) return true;
-        const menor = na.length <= nb.length ? na : nb;
-        const maior = na.length <= nb.length ? nb : na;
-        return menor.length >= 4 && maior.startsWith(`${menor} `);
-      };
-      if (!comLocal) {
-        const dig = normalizarDigitsWhatsapp(whatsappUsuario);
-        comLocal = dbCache.comercios.find(
-          (c) =>
-            (dig.length >= 8 && normalizarDigitsWhatsapp(c.whatsapp) === dig) ||
-            (nomeUsuario && nomesComBatem(c.nome, nomeUsuario))
-        );
-      }
+
       const status = await obterMeuPlanoUsuario({
         usuarioId: sessao.usuarioId,
         whatsapp: whatsappUsuario,
         nomeComercio: nomeUsuario,
       });
-      if ((!status.planoAtivo || status.planoAtivo === 'ouro') && supabaseAtivo()) {
+
+      const statusPedidoAtual = status.pedidoAtual
+        ? normalizarStatusPedidoPlano(status.pedidoAtual.status)
+        : '';
+      const pedidoPendente = statusPedidoAtual === 'aguardando_pagamento';
+
+      // Busca comércio aprovado no Supabase EXCLUSIVAMENTE pelo ID da conta logada (nunca por WhatsApp/nome)
+      if ((!status.planoAtivo || status.planoAtivo === 'ouro') && !pedidoPendente && supabaseAtivo()) {
         const comerciosAprovados = await listarComerciosAprovadosSupabase();
-        const dig = normalizarDigitsWhatsapp(whatsappUsuario);
-        const comAprov = comerciosAprovados.find(
-          (c) =>
-            c.id === sessao.usuarioId ||
-            (dig.length >= 8 && normalizarDigitsWhatsapp(c.whatsapp) === dig) ||
-            (nomeUsuario && nomesComBatem(c.nome, nomeUsuario))
-        );
+        const comAprov = comerciosAprovados.find((c) => c.id === sessao.usuarioId);
         if (comAprov) {
           comLocal = comLocal ? { ...comLocal, ...comAprov } : comAprov;
+          statusAprovacaoConta = comAprov.statusAprovacao || 'aprovado';
         }
       }
+
+      // Apenas comércio explicitamente aprovado E sem pedido pendente pode herdar planoDestaque do próprio registro
+      const ehComercioAprovado =
+        Boolean(comLocal && comLocal.id === sessao.usuarioId) &&
+        (comLocal?.statusAprovacao === 'aprovado' || statusAprovacaoConta === 'aprovado') &&
+        !pedidoPendente;
+
+      if (ehComercioAprovado && comLocal) {
+        const planoComercio =
+          comLocal.planoDestaque === 'rubi' || comLocal.planoDestaque === 'ouro'
+            ? comLocal.planoDestaque
+            : null;
+        const planoResolvido = escolherMaiorPlano(
+          status.planoAtivo || undefined,
+          planoComercio || undefined
+        );
+        if (planoResolvido && planoResolvido !== status.planoAtivo) {
+          status.planoAtivo = planoResolvido;
+        }
+      }
+
+      if (status.planoAtivo === 'rubi') {
+        if (
+          (!Array.isArray(status.catalogo) || status.catalogo.length === 0) &&
+          comLocal &&
+          comLocal.id === sessao.usuarioId &&
+          Array.isArray(comLocal.catalogo) &&
+          comLocal.catalogo.length > 0
+        ) {
+          status.catalogo = comLocal.catalogo.slice(0, 20);
+        }
+        if (
+          !status.videoGerado &&
+          comLocal &&
+          comLocal.id === sessao.usuarioId &&
+          comLocal.videoRubi?.videoUrl
+        ) {
+          status.videoGerado = comLocal.videoRubi;
+        }
+      } else {
+        // Contas pendentes, sem plano ou Ouro nunca recebem catálogo nem vídeo Rubi
+        status.catalogo = [];
+        status.videoGerado = null;
+      }
+
       if (
-        (!Array.isArray(status.catalogo) || status.catalogo.length === 0) &&
-        Array.isArray(comLocal?.catalogo) &&
-        comLocal.catalogo.length > 0
+        status.planoAtivo &&
+        (!status.pedidoAtual || normalizarStatusPedidoPlano(status.pedidoAtual.status) !== 'ativo')
       ) {
-        status.catalogo = comLocal.catalogo.slice(0, 20);
-      }
-      if (!status.videoGerado && comLocal?.videoRubi?.videoUrl) {
-        status.videoGerado = comLocal.videoRubi;
-      }
-      const planoComercio =
-        comLocal?.planoDestaque === 'rubi' || comLocal?.planoDestaque === 'ouro'
-          ? comLocal.planoDestaque
-          : null;
-      const planoResolvido = escolherMaiorPlano(status.planoAtivo || undefined, planoComercio || undefined);
-      if (planoResolvido && planoResolvido !== status.planoAtivo) {
-        status.planoAtivo = planoResolvido;
-      }
-      if (status.planoAtivo && (!status.pedidoAtual || normalizarStatusPedidoPlano(status.pedidoAtual.status) !== 'ativo')) {
         status.pedidoAtual = {
-          id: status.pedidoAtual?.id || `plano-ativo-${comLocal?.id || sessao.usuarioId}`,
+          id: status.pedidoAtual?.id || `plano-ativo-${sessao.usuarioId}`,
           plano: status.planoAtivo === 'rubi' ? 'Plano Rubi' : 'Plano Ouro',
           planoTipo: status.planoAtivo,
           formaPagamento: status.pedidoAtual?.formaPagamento || 'pix',
-          valor: status.pedidoAtual?.valor || (status.planoAtivo === 'rubi' ? 'Ativo' : 'Ativo'),
+          valor: status.pedidoAtual?.valor || 'Ativo',
           nomeComercio: comLocal?.nome || nomeUsuario || status.pedidoAtual?.nomeComercio || 'Comércio',
           whatsapp: comLocal?.whatsapp || whatsappUsuario || status.pedidoAtual?.whatsapp || '',
-          comercioId: comLocal?.id || sessao.usuarioId,
+          comercioId: sessao.usuarioId,
           usuarioId: sessao.usuarioId,
           status: 'ativo',
           catalogo: status.catalogo,
@@ -5261,12 +5248,11 @@ async function startServer() {
           ativadoEm: status.pedidoAtual?.ativadoEm || comLocal?.criadoEm || new Date().toISOString(),
         };
       }
+
       if (status.planoAtivo === 'rubi') {
         const cota = await obterCotaVideosRubiMes({
-          comercioId: comLocal?.id || status.pedidoAtual?.comercioId,
+          comercioId: sessao.usuarioId,
           usuarioId: sessao.usuarioId,
-          whatsapp: comLocal?.whatsapp || whatsappUsuario || status.pedidoAtual?.whatsapp || '',
-          nomeComercio: comLocal?.nome || nomeUsuario || status.pedidoAtual?.nomeComercio || '',
         });
         return res.json({
           ...status,
@@ -6105,6 +6091,12 @@ async function startServer() {
       }
       if (params.usuarioId && (alvo.usuarioId === params.usuarioId || alvo.comercioId === params.usuarioId)) {
         return true;
+      }
+      // Nunca mistura vídeos de comércios diferentes quando ambos possuem ID próprio
+      const alvoTemId = Boolean(alvo.comercioId || alvo.usuarioId);
+      const consultaTemId = Boolean(params.comercioId || params.usuarioId);
+      if (alvoTemId && consultaTemId) {
+        return false;
       }
       if (dig.length >= 8 && normalizarDigitsWhatsapp(alvo.whatsapp) === dig) {
         return true;

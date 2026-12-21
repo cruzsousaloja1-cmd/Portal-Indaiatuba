@@ -1453,18 +1453,31 @@ export const TelaCadastro: React.FC<{
             ) : meuPlano?.pedidoAtual &&
               (meuPlano.pedidoAtual.status === 'aguardando_pagamento' ||
                 meuPlano.pedidoAtual.status === 'pendente') ? (
-              <div className="p-3.5 rounded-xl bg-amber-50 border-2 border-amber-400 flex items-start gap-2.5">
-                <Clock className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
-                <div>
-                  <p className="text-sm sm:text-base font-black text-slate-950">
-                    {meuPlano.pedidoAtual.planoTipo === 'rubi' ||
-                    meuPlano.pedidoAtual.plano.toLowerCase().includes('rubi')
-                      ? 'Plano Rubi aguardando confirmação do ADM'
-                      : 'Plano Ouro aguardando confirmação do ADM'}
-                  </p>
-                  <p className="text-xs sm:text-sm text-slate-700 font-medium">
-                    Pedido registrado, pague e aguarde confirmação do ADM para liberar a criação.
-                  </p>
+              <div className="p-4 rounded-xl bg-amber-50 border-2 border-amber-400 space-y-3">
+                <div className="flex items-start gap-2.5">
+                  <Clock className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="text-sm sm:text-base font-black text-slate-950">
+                      {meuPlano.pedidoAtual.planoTipo === 'rubi' ||
+                      meuPlano.pedidoAtual.plano.toLowerCase().includes('rubi')
+                        ? 'Seu plano Rubi Pendente, aguardando confirmação do ADM'
+                        : 'Seu plano Ouro Pendente, aguardando confirmação do ADM'}
+                    </p>
+                    <p className="text-xs sm:text-sm text-slate-700 font-medium">
+                      Pedido registrado, pague e aguarde confirmação do ADM para liberar a criação.
+                    </p>
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  {['Criar Anúncio', 'Criar Vídeo', 'Criar Catálogo'].map((rotulo) => (
+                    <div
+                      key={rotulo}
+                      className="min-h-[42px] px-3 py-2 rounded-xl bg-slate-200/80 border border-slate-300 text-slate-600 text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-1.5"
+                    >
+                      <Lock className="w-3.5 h-3.5 shrink-0 text-amber-700" />
+                      <span>{rotulo}</span>
+                    </div>
+                  ))}
                 </div>
               </div>
             ) : meuPlano?.pedidoAtual &&
@@ -1504,6 +1517,7 @@ export const TelaCadastro: React.FC<{
         )}
 
         {comercioLogado &&
+          meuPlano?.planoAtivo === 'rubi' &&
           (meuPlano?.videoGerado || (meuPlano?.catalogo?.length || 0) > 0) && (
             <PainelArquivosRubi
               comercioNome={
@@ -1539,6 +1553,7 @@ export const TelaCadastro: React.FC<{
 
         {comercioLogado && tokenUsuario && onEditarPublicacao && onExcluirPublicacao && (
           <MinhasPublicacoes
+            key={comercioLogado.id}
             usuarioId={comercioLogado.id}
             tokenUsuario={tokenUsuario}
             chaveAtualizacao={chavePublicacoes}

@@ -560,8 +560,10 @@ export default function App() {
   }, [contaAtiva?.id, tokenUsuario]);
 
   const [verificandoMeuPlano, setVerificandoMeuPlano] = useState(false);
+  const reqMeuPlanoRef = useRef(0);
 
   const carregarMeuPlano = useCallback(async () => {
+    const reqId = ++reqMeuPlanoRef.current;
     if (!tokenUsuario) {
       setMeuPlano(null);
       setVerificandoMeuPlano(false);
@@ -571,19 +573,30 @@ export default function App() {
     try {
       const resp = await fetch('/api/planos/meu', {
         credentials: 'include',
+        cache: 'no-store',
         headers: { Authorization: `Bearer ${tokenUsuario}` },
       });
-      if (!resp.ok) return;
+      if (!resp.ok) {
+        if (reqId === reqMeuPlanoRef.current) {
+          setMeuPlano(null);
+        }
+        return;
+      }
       const payload = (await resp.json()) as MeuPlanoStatus;
-      setMeuPlano(payload);
+      if (reqId === reqMeuPlanoRef.current) {
+        setMeuPlano(payload);
+      }
     } catch {
       // ignora falha momentânea
     } finally {
-      setVerificandoMeuPlano(false);
+      if (reqId === reqMeuPlanoRef.current) {
+        setVerificandoMeuPlano(false);
+      }
     }
   }, [tokenUsuario]);
 
   useEffect(() => {
+    setMeuPlano(null);
     void carregarMeuPlano();
   }, [carregarMeuPlano, contaAtiva?.id]);
 
@@ -1655,6 +1668,20 @@ export default function App() {
       if (!resp.ok || !payload.tokenUsuario) {
         throw new Error(payload.erro || 'Login, e-mail ou senha incorretos.');
       }
+      // Limpa completamente a sessão anterior de Comércio/Monetizador antes de carregar a nova conta
+      reqMeuPlanoRef.current += 1;
+      setMeuPlano(null);
+      setVerificandoMeuPlano(true);
+      setPublicacaoEditando(null);
+      setRascunhoAnuncioIA(null);
+      setAbaInicialRubiModal(null);
+      setAbrirCadastroPlanoModal(null);
+      setChavePublicacoes((n) => n + 1);
+      try {
+        localStorage.removeItem(CHAVE_MONETIZADOR);
+      } catch {
+        // ignora
+      }
       setMensagemSucessoConta('');
       setTokenUsuario(payload.tokenUsuario);
       if (payload.tipo === 'Monetizador' && payload.monetizador) {
@@ -1674,10 +1701,17 @@ export default function App() {
   );
 
   const sairConta = useCallback(() => {
+    reqMeuPlanoRef.current += 1;
     setTokenUsuario('');
     setMonetizador(null);
     setComercioLogado(null);
     setMeuPlano(null);
+    setVerificandoMeuPlano(false);
+    setPublicacaoEditando(null);
+    setRascunhoAnuncioIA(null);
+    setAbaInicialRubiModal(null);
+    setAbrirCadastroPlanoModal(null);
+    setChavePublicacoes((n) => n + 1);
     setMensagemSucessoConta('');
     try {
       localStorage.removeItem(CHAVE_MONETIZADOR);
@@ -2906,6 +2940,7 @@ export default function App() {
 
         {secaoAtiva === 'planos' && (
           <SecaoPlanos
+            key={contaAtiva?.id || 'anon'}
             planosConfig={dados.planosConfig}
             comercios={dados.comercios}
             tokenUsuario={tokenUsuario}
@@ -3040,6 +3075,7 @@ export default function App() {
 
         {secaoAtiva === 'cadastro' && (
           <TelaCadastro
+            key={tokenUsuario && comercioLogado ? comercioLogado.id : 'anon-comercio'}
             onVoltar={() => abrirSecao('inicio')}
             onSalvarComercio={salvarComercio}
             onLogin={entrarUsuario}
