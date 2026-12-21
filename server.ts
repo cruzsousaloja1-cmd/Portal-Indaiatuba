@@ -67,6 +67,7 @@ import {
   ehUuidValido,
   excluirRepresentanteSupabase,
   excluirUsuarioSupabase,
+  excluirComissaoRepresentanteSupabase,
   listarComerciosPorRepresentanteCodigoSupabase,
   listarComissoesPorRepresentanteSupabase,
   listarComissoesRepresentantesSupabase,
@@ -8401,7 +8402,30 @@ async function startServer() {
           .toUpperCase()
           .replace(/[^A-Z0-9_-]/g, '')
           .slice(0, 30);
-        if (limpo) repCodPedido = limpo;
+        if (limpo) {
+          let repValido: RepresentantePerfil | null = null;
+          if (supabaseAtivo()) {
+            const rowSupa = await buscarRepresentanteFlexivelSupabase({ codigo: limpo });
+            if (rowSupa) {
+              repValido = converterRowParaRepresentante(rowSupa);
+            } else {
+              const resLista = await listarRepresentantesSupabaseResultado();
+              if (Array.isArray(resLista.rows)) {
+                const achado = resLista.rows.find(
+                  (r) => String(r.codigo || '').trim().toUpperCase() === limpo
+                );
+                if (achado) repValido = converterRowParaRepresentante(achado);
+              }
+            }
+          }
+          if (!repValido) {
+            repValido =
+              obterRepresentantesLocal().find((r) => r.codigo.toUpperCase() === limpo) || null;
+          }
+          if (repValido && repValido.statusAprovacao === 'aprovado') {
+            repCodPedido = repValido.codigo;
+          }
+        }
       }
 
       const agoraIso = new Date().toISOString();
@@ -8584,6 +8608,20 @@ async function startServer() {
       if (!repCodPedido && typeof representanteCodigo === 'string' && representanteCodigo.trim()) {
         const limpo = representanteCodigo.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 30);
         if (limpo) repCodPedido = limpo;
+      }
+      if (repCodPedido) {
+        let repValido: RepresentantePerfil | null = null;
+        if (supabaseAtivo()) {
+          const rowSupa = await buscarRepresentanteFlexivelSupabase({ codigo: repCodPedido });
+          if (rowSupa) repValido = converterRowParaRepresentante(rowSupa);
+        }
+        if (!repValido) {
+          repValido =
+            obterRepresentantesLocal().find((r) => r.codigo.toUpperCase() === repCodPedido) || null;
+        }
+        if (!repValido || repValido.statusAprovacao !== 'aprovado') {
+          repCodPedido = undefined;
+        }
       }
 
       const planoNome = String(plano || 'PLANO OURO').trim().slice(0, 40);
@@ -10862,6 +10900,19 @@ async function startServer() {
             plano: planoNorm,
           });
         }
+      } else {
+        // Pedido pendente, cancelado ou recusado não gera comissão
+        const todasCom = await listarTodasComissoesSincronizadas();
+        const comissoesDoPedido = todasCom.filter((c) => c.pedidoPlanoId === id);
+        for (const com of comissoesDoPedido) {
+          if (supabaseAtivo()) {
+            await excluirComissaoRepresentanteSupabase(com.id);
+          }
+          const locais = obterComissoesLocal();
+          const idx = locais.findIndex((l) => l.id === com.id);
+          if (idx >= 0) locais.splice(idx, 1);
+        }
+        saveDb(dbCache);
       }
 
       return res.json(await montarResumoAdm());
@@ -10896,6 +10947,18 @@ async function startServer() {
             erro: resDel.erro || 'Não foi possível excluir o pedido no Supabase.',
           });
         }
+      }
+
+      // Remover eventuais comissões associadas ao pedido excluído
+      const todasCom = await listarTodasComissoesSincronizadas();
+      const comissoesDoPedido = todasCom.filter((c) => c.pedidoPlanoId === id);
+      for (const com of comissoesDoPedido) {
+        if (supabaseAtivo()) {
+          await excluirComissaoRepresentanteSupabase(com.id);
+        }
+        const locais = obterComissoesLocal();
+        const idx = locais.findIndex((l) => l.id === com.id);
+        if (idx >= 0) locais.splice(idx, 1);
       }
 
       // Remove exclusivamente este pedido; não toca em comércio, login, outros pedidos, vídeos, catálogos ou anúncios
@@ -12542,7 +12605,7 @@ async function startServer() {
     }
 
     const supaComissoesRows = supabaseAtivo()
-      ? await listarComissoesPorRepresentanteSupabase(rep.id)
+      ? await listarComissoesPorRepresentanteSupabase(rep.id, rep.codigo)
       : null;
     const locaisComissoes = obterComissoesLocal().filter(
       (c) => c.representanteId === rep.id || c.representanteCodigo === rep.codigo
@@ -12590,6 +12653,66 @@ async function startServer() {
       totalVendasConfirmadas: comissoes.length,
     };
   };
+
+  app.get('/api/representantes/consultar/:codigo', async (req, res) => {
+    try {
+      const rawCod = String(req.params.codigo || '').trim().toUpperCase();
+      const codigoLimpo = rawCod.replace(/[^A-Z0-9_-]/g, '').slice(0, 30);
+      if (!codigoLimpo) {
+        return res.status(400).json({
+          existe: false,
+          aprovado: false,
+          erro: 'Código do representante inválido.',
+        });
+      }
+
+      let repPerfil: RepresentantePerfil | null = null;
+      if (supabaseAtivo()) {
+        const row = await buscarRepresentanteFlexivelSupabase({ codigo: codigoLimpo });
+        if (row) {
+          repPerfil = converterRowParaRepresentante(row);
+        } else {
+          const resLista = await listarRepresentantesSupabaseResultado();
+          if (Array.isArray(resLista.rows)) {
+            const achado = resLista.rows.find(
+              (r) => String(r.codigo || '').trim().toUpperCase() === codigoLimpo
+            );
+            if (achado) repPerfil = converterRowParaRepresentante(achado);
+          }
+        }
+      }
+      if (!repPerfil) {
+        const local = obterRepresentantesLocal().find(
+          (r) => r.codigo.toUpperCase() === codigoLimpo
+        );
+        if (local) repPerfil = local;
+      }
+
+      if (!repPerfil) {
+        return res.status(404).json({
+          existe: false,
+          aprovado: false,
+          erro: 'Código do representante não encontrado.',
+        });
+      }
+
+      const estaAprovado = repPerfil.statusAprovacao === 'aprovado';
+      return res.json({
+        existe: true,
+        aprovado: estaAprovado,
+        codigo: repPerfil.codigo,
+        nome: repPerfil.nome,
+        status: repPerfil.statusAprovacao,
+        erro: estaAprovado ? undefined : 'Representante com cadastro pendente de aprovação do ADM.',
+      });
+    } catch (err) {
+      return res.status(500).json({
+        existe: false,
+        aprovado: false,
+        erro: err instanceof Error ? err.message : 'Erro ao consultar representante.',
+      });
+    }
+  });
 
   app.get('/api/representantes/meu', async (req, res) => {
     const headerRep = typeof req.headers['x-representante-token'] === 'string'

@@ -155,6 +155,7 @@ interface ItemPlanoEAcessoAdm {
   status: 'ativo' | 'pendente' | 'cancelado';
   temLogin: boolean;
   loginCriado?: string;
+  representanteCodigo?: string;
 }
 
 function sugerirLoginComercio(nome: string): string {
@@ -823,6 +824,7 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
         status: statusNorm,
         temLogin: Boolean(ped.temLogin || comMatch?.temLogin),
         loginCriado: ped.loginCriado || comMatch?.loginCriado,
+        representanteCodigo: ped.representanteCodigo || comMatch?.representanteCodigo || undefined,
       });
     }
 
@@ -852,6 +854,7 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
         status: 'ativo',
         temLogin: Boolean(com.temLogin),
         loginCriado: com.loginCriado,
+        representanteCodigo: com.representanteCodigo || undefined,
       });
     }
 
@@ -2355,6 +2358,11 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                         const emProcessamento = Boolean(
                           item.pedidoId && processandoPedidoId === item.pedidoId
                         );
+                        const repMatch = item.representanteCodigo
+                          ? (resumo?.representantes || []).find(
+                              (r) => r.codigo.toUpperCase() === item.representanteCodigo!.toUpperCase()
+                            )
+                          : null;
                         const dataFormatada = item.criadoEm
                           ? new Date(item.criadoEm).toLocaleString('pt-BR', {
                               day: '2-digit',
@@ -2409,6 +2417,16 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                                       : 'Pendente'}
                                 </span>
                               </p>
+
+                              {item.representanteCodigo && (
+                                <p className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-300 text-xs font-black text-amber-950">
+                                  <Lock className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                                  <span>
+                                    Representante: <span className="font-mono">{item.representanteCodigo}</span>
+                                    {repMatch?.nome ? ` (${repMatch.nome})` : ''}
+                                  </span>
+                                </p>
+                              )}
 
                               <div className="pt-1 flex flex-wrap items-center gap-2">
                                 {item.temLogin ? (

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   BookOpen,
@@ -539,6 +539,104 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
     forma: FormaPagamento;
   } | null>(null);
 
+  const [wizRepCodigo, setWizRepCodigo] = useState<string>(() => {
+    const propRep = (representanteCodigo || '')
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9_-]/g, '')
+      .slice(0, 30);
+    if (propRep) return propRep;
+    try {
+      return (
+        localStorage.getItem('portal_indaiatuba_rep_v1') ||
+        sessionStorage.getItem('portal_indaiatuba_rep_v1') ||
+        ''
+      )
+        .trim()
+        .toUpperCase()
+        .replace(/[^A-Z0-9_-]/g, '')
+        .slice(0, 30);
+    } catch {
+      return '';
+    }
+  });
+
+  const [wizRepTravado, setWizRepTravado] = useState<boolean>(() => {
+    const propRep = (representanteCodigo || '').trim();
+    if (propRep) return true;
+    try {
+      const salvo =
+        localStorage.getItem('portal_indaiatuba_rep_v1') ||
+        sessionStorage.getItem('portal_indaiatuba_rep_v1');
+      return Boolean(salvo && salvo.trim());
+    } catch {
+      return false;
+    }
+  });
+
+  const [wizRepInfo, setWizRepInfo] = useState<{ nome: string; aprovado: boolean } | null>(null);
+  const [wizRepValidando, setWizRepValidando] = useState(false);
+  const [wizRepErro, setWizRepErro] = useState('');
+
+  const validarRepresentante = useCallback(async (codigo: string) => {
+    const codLimpo = (codigo || '')
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9_-]/g, '')
+      .slice(0, 30);
+    if (!codLimpo) {
+      setWizRepInfo(null);
+      setWizRepErro('');
+      return null;
+    }
+    setWizRepValidando(true);
+    setWizRepErro('');
+    try {
+      const resp = await fetch(`/api/representantes/consultar/${encodeURIComponent(codLimpo)}`);
+      const data = (await resp.json().catch(() => ({}))) as {
+        existe?: boolean;
+        aprovado?: boolean;
+        codigo?: string;
+        nome?: string;
+        erro?: string;
+      };
+      if (!resp.ok || !data.existe) {
+        setWizRepInfo(null);
+        setWizRepErro('Código do representante não encontrado.');
+        return null;
+      }
+      if (!data.aprovado) {
+        setWizRepInfo({ nome: data.nome || 'Representante', aprovado: false });
+        setWizRepErro('Representante com cadastro pendente de aprovação do ADM.');
+        return null;
+      }
+      setWizRepInfo({ nome: data.nome || 'Representante Oficial', aprovado: true });
+      setWizRepErro('');
+      return data;
+    } catch {
+      setWizRepErro('Erro ao verificar código do representante.');
+      return null;
+    } finally {
+      setWizRepValidando(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (representanteCodigo && representanteCodigo.trim()) {
+      const limpo = representanteCodigo
+        .trim()
+        .toUpperCase()
+        .replace(/[^A-Z0-9_-]/g, '')
+        .slice(0, 30);
+      setWizRepCodigo(limpo);
+      setWizRepTravado(true);
+      void validarRepresentante(limpo);
+    } else if (wizRepCodigo.trim()) {
+      void validarRepresentante(wizRepCodigo.trim());
+    }
+  }, [representanteCodigo, validarRepresentante]);
+
+
   const ehComercioSessao =
     typeof ehComercioLogado === 'boolean'
       ? ehComercioLogado
@@ -699,7 +797,7 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
           planoId: planoSel.id,
           formaPagamento: formaEscolhida,
           valor: valorEscolhido,
-          representanteCodigo: representanteCodigo || undefined,
+          representanteCodigo: wizRepCodigo.trim() || representanteCodigo || undefined,
         }),
       });
       const payload = (await resp.json().catch(() => ({}))) as {
@@ -1757,7 +1855,7 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
               : pagamentoAberto.plano.parcelado,
           nomeComercio: pagNomeComercio.trim(),
           whatsapp: pagWhatsapp.trim(),
-          representanteCodigo: representanteCodigo || undefined,
+          representanteCodigo: wizRepCodigo.trim() || representanteCodigo || undefined,
         }),
       });
       const payload = (await resp.json().catch(() => ({}))) as { erro?: string };
@@ -3618,6 +3716,28 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
             </div>
 
             <div className="p-5 space-y-4">
+              {wizRepCodigo && (
+                <div className="rounded-2xl border border-amber-300 bg-amber-50/90 p-3.5 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-8 h-8 rounded-xl bg-amber-200 text-amber-900 flex items-center justify-center shrink-0">
+                      <Lock className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xs font-black text-amber-950 uppercase tracking-wide">
+                        Código do Representante: <span className="text-slate-950">{wizRepCodigo}</span>
+                      </p>
+                      <p className="text-xs text-slate-700 truncate font-semibold">
+                        Indicado por: <strong className="text-slate-950 font-black">{wizRepInfo?.nome || 'Representante'}</strong>
+                      </p>
+                    </div>
+                  </div>
+                  <span className="text-[11px] font-black px-2 py-0.5 rounded-full bg-amber-200 text-amber-900 shrink-0 flex items-center gap-1">
+                    <Lock className="w-3 h-3" />
+                    Travado
+                  </span>
+                </div>
+              )}
+
               <div className="rounded-2xl bg-amber-50 border border-amber-300 p-4 flex items-center justify-between gap-2">
                 <div>
                   <p className="text-sm font-bold text-slate-700">{pagamentoAberto.plano.duracao}</p>
@@ -4077,6 +4197,79 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                       </select>
                     </div>
 
+                    {/* Código do Representante - Travado com cadeado se veio de link ?rep= ou storage; opcional editável caso contrário */}
+                    {wizRepTravado && wizRepCodigo ? (
+                      <div className="rounded-2xl border border-amber-300 bg-amber-50/90 p-3.5 space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <label className="text-xs font-black text-amber-950 uppercase tracking-wide flex items-center gap-1.5">
+                            <Lock className="w-3.5 h-3.5 text-amber-700" />
+                            Código do Representante
+                          </label>
+                          <span className="text-[11px] font-black px-2 py-0.5 rounded-full bg-amber-200 text-amber-900 flex items-center gap-1">
+                            <Lock className="w-3 h-3" />
+                            Travado no link
+                          </span>
+                        </div>
+                        <p className="text-sm font-black text-slate-950">
+                          {wizRepCodigo}
+                          <span className="font-semibold text-slate-700 ml-1.5">
+                            · Indicado por: <strong className="text-slate-950 font-black">{wizRepInfo?.nome || 'Representante'}</strong>
+                          </span>
+                        </p>
+                        {wizRepErro && (
+                          <p className="text-xs text-amber-700 font-bold flex items-center gap-1 pt-0.5">
+                            <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                            {wizRepErro}
+                          </p>
+                        )}
+                      </div>
+                    ) : (
+                      <div>
+                        <div className="flex items-center justify-between gap-2 mb-1">
+                          <label className="block text-sm font-bold text-slate-800">
+                            Código do Representante (opcional)
+                          </label>
+                          {wizRepValidando && (
+                            <span className="text-xs text-amber-800 flex items-center gap-1 font-semibold">
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                              Verificando...
+                            </span>
+                          )}
+                        </div>
+                        <input
+                          type="text"
+                          value={wizRepCodigo}
+                          onChange={(e) => {
+                            const val = e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 30);
+                            setWizRepCodigo(val);
+                            setWizRepErro('');
+                            if (!val) {
+                              setWizRepInfo(null);
+                            }
+                          }}
+                          onBlur={() => {
+                            if (wizRepCodigo.trim()) {
+                              void validarRepresentante(wizRepCodigo.trim());
+                            }
+                          }}
+                          placeholder="Ex: REP-JOS569 (se tiver)"
+                          className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-300 text-sm sm:text-base text-slate-950 uppercase"
+                        />
+                        {wizRepInfo && wizRepInfo.aprovado && (
+                          <p className="text-xs text-emerald-800 font-bold mt-1 flex items-center gap-1">
+                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                            Indicado por: {wizRepInfo.nome} ({wizRepCodigo})
+                          </p>
+                        )}
+                        {wizRepErro && (
+                          <p className="text-xs text-amber-700 font-bold mt-1 flex items-center gap-1">
+                            <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                            {wizRepErro}
+                          </p>
+                        )}
+                      </div>
+                    )}
+
                     <div>
                       <label className="block text-sm font-bold text-slate-800 mb-1">
                         Login ou E-mail *
@@ -4171,6 +4364,29 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                 {/* ETAPA 2: ESCOLHA DO PLANO */}
                 {wizardEtapa === 'plano' && (
                   <div className="space-y-4">
+                    {/* Código do Representante travado com cadeado */}
+                    {wizRepCodigo && (
+                      <div className="rounded-2xl border border-amber-300 bg-amber-50/90 p-3.5 flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div className="w-8 h-8 rounded-xl bg-amber-200 text-amber-900 flex items-center justify-center shrink-0">
+                            <Lock className="w-4 h-4" />
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-xs font-black text-amber-950 uppercase tracking-wide">
+                              Código do Representante: <span className="text-slate-950">{wizRepCodigo}</span>
+                            </p>
+                            <p className="text-xs text-slate-700 truncate font-semibold">
+                              Indicado por: <strong className="text-slate-950 font-black">{wizRepInfo?.nome || 'Representante'}</strong>
+                            </p>
+                          </div>
+                        </div>
+                        <span className="text-[11px] font-black px-2 py-0.5 rounded-full bg-amber-200 text-amber-900 shrink-0 flex items-center gap-1">
+                          <Lock className="w-3 h-3" />
+                          Travado
+                        </span>
+                      </div>
+                    )}
+
                     <div className="space-y-3">
                       {listaPlanosWizard.map((plano) => {
                         const selecionado = wizPlanoId === plano.id;
@@ -4277,6 +4493,29 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                 {/* ETAPA 3: PAGAMENTO */}
                 {wizardEtapa === 'pagamento' && (
                   <div className="space-y-4">
+                    {/* Código do Representante travado com cadeado */}
+                    {wizRepCodigo && (
+                      <div className="rounded-2xl border border-amber-300 bg-amber-50/90 p-3.5 flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div className="w-8 h-8 rounded-xl bg-amber-200 text-amber-900 flex items-center justify-center shrink-0">
+                            <Lock className="w-4 h-4" />
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-xs font-black text-amber-950 uppercase tracking-wide">
+                              Código do Representante: <span className="text-slate-950">{wizRepCodigo}</span>
+                            </p>
+                            <p className="text-xs text-slate-700 truncate font-semibold">
+                              Indicado por: <strong className="text-slate-950 font-black">{wizRepInfo?.nome || 'Representante'}</strong>
+                            </p>
+                          </div>
+                        </div>
+                        <span className="text-[11px] font-black px-2 py-0.5 rounded-full bg-amber-200 text-amber-900 shrink-0 flex items-center gap-1">
+                          <Lock className="w-3 h-3" />
+                          Travado
+                        </span>
+                      </div>
+                    )}
+
                     <div className="rounded-2xl bg-slate-50 border border-slate-200 p-4 space-y-1">
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-sm font-black text-slate-950">

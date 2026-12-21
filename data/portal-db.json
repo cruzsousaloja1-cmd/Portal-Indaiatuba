@@ -1,5 +1,35 @@
 {
-  "comercios": [],
+  "comercios": [
+    {
+      "id": "com-1797893687516",
+      "nome": "Comercio Invalido 1797893685967",
+      "whatsapp": "19988776655",
+      "categoria": "Alimentação",
+      "endereco": "Indaiatuba - SP",
+      "bairro": "Centro",
+      "descricao": "Responsável: Responsavel Teste",
+      "foto": "",
+      "lat": -23.0905,
+      "lng": -47.213,
+      "statusAprovacao": "pendente",
+      "criadoEm": "2026-12-21T22:54:47.516Z"
+    },
+    {
+      "id": "com-1797893680522",
+      "nome": "Padaria Teste Rep 1797893679887",
+      "whatsapp": "19988776655",
+      "categoria": "Alimentação",
+      "endereco": "Indaiatuba - SP",
+      "bairro": "Centro",
+      "descricao": "Responsável: Responsavel Teste",
+      "foto": "",
+      "lat": -23.0905,
+      "lng": -47.213,
+      "representanteCodigo": "REP-JOS569",
+      "statusAprovacao": "pendente",
+      "criadoEm": "2026-12-21T22:54:40.522Z"
+    }
+  ],
   "publicacoes": [
     {
       "id": "pub-1797624698232",
@@ -66,7 +96,34 @@
       "senhaHash": "ed6b88ece6d5333c5422ee25eb3882b7:f986acc2188777e9db76d980d64d292650998460dc8c2a3a7dca93d21c6393b7f7ba65a19be7addb3b093a62f2d2d5258c5d1c7aa714f1f303a505f2d0755609"
     }
   ],
-  "comerciosUsuarios": [],
+  "comerciosUsuarios": [
+    {
+      "id": "com-1797893687516",
+      "login": "testecominv1797893685967",
+      "email": "testecominv1797893685967@comercio.indaiatuba.local",
+      "senhaHash": "0e565ac1b8bec8214a9ef67e9a53c26e:70d8dde47eb7dc129f436b758b7a79c0edaea0e6d131389dd280e3c2a7da1fac517b11d72c8184cf05ee81f47c9a07e516772aaede3d086d4de060436034f4a5",
+      "codigoIndicacao": "IND-COM856",
+      "saldo": 0,
+      "saldoPendente": 0,
+      "pontosMes": 0,
+      "missoesConcluidasHoje": [],
+      "dataMissoes": "2026-12-21",
+      "extrato": []
+    },
+    {
+      "id": "com-1797893680522",
+      "login": "testecom1797893679887",
+      "email": "testecom1797893679887@comercio.indaiatuba.local",
+      "senhaHash": "bae3adb0835dc27ae26eafffe076d24f:008345f13601916deda7f4f5f5f0162746f2bbc3cb92d00e7efd9e2354516f9c567f03bca125012b7dbd27e80f495f102f415d961b7787f592c47a252d10d9bb",
+      "codigoIndicacao": "IND-PAD382",
+      "saldo": 0,
+      "saldoPendente": 0,
+      "pontosMes": 0,
+      "missoesConcluidasHoje": [],
+      "dataMissoes": "2026-12-21",
+      "extrato": []
+    }
+  ],
   "visualizadoresPorPub": {
     "pub-1": [
       "b41051f08b033a65",
@@ -89,5 +146,37 @@
     }
   ],
   "controleBloqueioComentarios": {},
-  "comentariosBloqueados": []
+  "comentariosBloqueados": [],
+  "representantes": [],
+  "pedidosPlanos": [
+    {
+      "id": "ped-1797893687833",
+      "plano": "PLANO OURO",
+      "planoTipo": "ouro",
+      "formaPagamento": "pix",
+      "valor": "R99,40",
+      "nomeComercio": "Comercio Invalido 1797893685967",
+      "whatsapp": "19988776655",
+      "comercioId": "com-1797893687516",
+      "usuarioId": "com-1797893687516",
+      "status": "aguardando_pagamento",
+      "catalogo": [],
+      "criadoEm": "2026-12-21T22:54:47.516Z"
+    },
+    {
+      "id": "ped-1797893680879",
+      "plano": "PLANO OURO",
+      "planoTipo": "ouro",
+      "formaPagamento": "pix",
+      "valor": "R99,40",
+      "nomeComercio": "Padaria Teste Rep 1797893679887",
+      "whatsapp": "19988776655",
+      "comercioId": "com-1797893680522",
+      "usuarioId": "com-1797893680522",
+      "representanteCodigo": "REP-JOS569",
+      "status": "aguardando_pagamento",
+      "catalogo": [],
+      "criadoEm": "2026-12-21T22:54:40.522Z"
+    }
+  ]
 }

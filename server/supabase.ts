@@ -2361,15 +2361,25 @@ export async function listarComissoesRepresentantesSupabase(): Promise<
 }
 
 export async function listarComissoesPorRepresentanteSupabase(
-  representanteId: string
+  representanteId: string,
+  representanteCodigo?: string
 ): Promise<ComissaoRepresentanteSupabaseRow[] | null> {
-  if (!supabaseAdmin || !representanteId) return null;
+  if (!supabaseAdmin) return null;
+  const idLimpo = String(representanteId || '').trim();
+  const codLimpo = String(representanteCodigo || '').trim().toUpperCase();
+  if (!idLimpo && !codLimpo) return null;
   try {
-    const { data, error } = await supabaseAdmin
+    let query = supabaseAdmin
       .from('comissoes_representantes')
-      .select('*')
-      .eq('representante_id', representanteId)
-      .order('criado_em', { ascending: false });
+      .select('*');
+    if (idLimpo && codLimpo) {
+      query = query.or(`representante_id.eq.${idLimpo},representante_codigo.eq.${codLimpo}`);
+    } else if (idLimpo) {
+      query = query.eq('representante_id', idLimpo);
+    } else {
+      query = query.eq('representante_codigo', codLimpo);
+    }
+    const { data, error } = await query.order('criado_em', { ascending: false });
     if (error) {
       registrarAvisoSupabase('listarComissoesPorRepresentante', error.message);
       return null;
@@ -2379,6 +2389,31 @@ export async function listarComissoesPorRepresentanteSupabase(
     return null;
   }
 }
+
+export async function excluirComissaoRepresentanteSupabase(
+  id: string
+): Promise<{ ok: boolean; erro?: string }> {
+  if (!supabaseAdmin || !id) {
+    return { ok: false, erro: 'ID da comissão ou Supabase indisponível.' };
+  }
+  try {
+    const { error } = await supabaseAdmin
+      .from('comissoes_representantes')
+      .delete()
+      .eq('id', id);
+    if (error) {
+      registrarAvisoSupabase('excluirComissaoRepresentante', error.message);
+      return { ok: false, erro: traduzirErroSupabase(error.message) };
+    }
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      erro: traduzirErroSupabase(err instanceof Error ? err.message : 'Erro desconhecido'),
+    };
+  }
+}
+
 
 export async function salvarComissaoRepresentanteSupabase(
   row: ComissaoRepresentanteSupabaseRow
