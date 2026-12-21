@@ -458,6 +458,20 @@ export async function listarIndicadosPorCodigoSupabase(
   }
 }
 
+const COLUNAS_OBRIGATORIAS_USUARIOS = new Set(['id', 'nome', 'email', 'senha', 'tipo']);
+
+function extrairColunaAusenteSchemaCache(mensagem?: string): string | null {
+  if (!mensagem) return null;
+  const match = mensagem.match(/Could not find the '([a-z0-9_]+)' column of 'usuarios'/i);
+  return match?.[1] || null;
+}
+
+function sanitizarPayloadUsuarioSupabase<T extends Partial<UsuarioSupabaseRow>>(dados: T): Record<string, unknown> {
+  const copia: Record<string, unknown> = { ...dados };
+  delete copia.extrato;
+  return copia;
+}
+
 export async function salvarUsuarioSupabase(
   row: UsuarioSupabaseRow
 ): Promise<{ ok: boolean; erro?: string; row?: UsuarioSupabaseRow }> {
@@ -468,18 +482,29 @@ export async function salvarUsuarioSupabase(
     };
   }
   try {
-    const { data, error } = await supabaseAdmin
-      .from('usuarios')
-      .upsert(row, { onConflict: 'id' })
-      .select()
-      .single();
+    const payload = sanitizarPayloadUsuarioSupabase(row);
+    for (let tentativa = 0; tentativa < 6; tentativa++) {
+      const { data, error } = await supabaseAdmin
+        .from('usuarios')
+        .upsert(payload, { onConflict: 'id' })
+        .select()
+        .single();
 
-    if (error || !data) {
+      if (!error && data) {
+        return { ok: true, row: data as UsuarioSupabaseRow };
+      }
+
       const msg = error?.message || 'O Supabase não confirmou o salvamento do cadastro.';
+      const colAusente = extrairColunaAusenteSchemaCache(msg);
+      if (colAusente && !COLUNAS_OBRIGATORIAS_USUARIOS.has(colAusente) && colAusente in payload) {
+        delete payload[colAusente];
+        continue;
+      }
+
       registrarAvisoSupabase('salvarUsuario', msg);
       return { ok: false, erro: traduzirErroSupabase(msg) };
     }
-    return { ok: true, row: data as UsuarioSupabaseRow };
+    return { ok: false, erro: 'Não foi possível salvar o cadastro no Supabase.' };
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Erro desconhecido ao salvar no Supabase.';
     registrarAvisoSupabase('salvarUsuario', msg);
@@ -499,16 +524,33 @@ export async function atualizarUsuarioSupabaseResultado(
     };
   }
   try {
-    const { data, error } = await supabaseAdmin
-      .from('usuarios')
-      .update(patch)
-      .eq('id', id)
-      .select('id, status_aprovacao');
-    if (error) {
+    const payload = sanitizarPayloadUsuarioSupabase(patch);
+    if (Object.keys(payload).length === 0) {
+      return { ok: true, linhas: 1 };
+    }
+    for (let tentativa = 0; tentativa < 6; tentativa++) {
+      const { data, error } = await supabaseAdmin
+        .from('usuarios')
+        .update(payload)
+        .eq('id', id)
+        .select('id, status_aprovacao');
+      if (!error) {
+        return { ok: true, linhas: Array.isArray(data) ? data.length : 0 };
+      }
+
+      const colAusente = extrairColunaAusenteSchemaCache(error.message);
+      if (colAusente && !COLUNAS_OBRIGATORIAS_USUARIOS.has(colAusente) && colAusente in payload) {
+        delete payload[colAusente];
+        if (Object.keys(payload).length === 0) {
+          return { ok: true, linhas: 1 };
+        }
+        continue;
+      }
+
       registrarAvisoSupabase('atualizarUsuario', error.message);
       return { ok: false, linhas: 0, erro: traduzirErroSupabase(error.message) };
     }
-    return { ok: true, linhas: Array.isArray(data) ? data.length : 0 };
+    return { ok: false, linhas: 0, erro: 'Não foi possível atualizar o usuário no Supabase.' };
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Erro desconhecido';
     registrarAvisoSupabase('atualizarUsuario', msg);
@@ -538,20 +580,31 @@ export async function atualizarUsuarioPorEmailSupabase(
   const emailLimpo = email.trim().toLowerCase();
   if (!emailLimpo) return { ok: false, row: null, erro: 'E-mail inválido.' };
   try {
-    const { data, error } = await supabaseAdmin
-      .from('usuarios')
-      .update(patch)
-      .eq('email', emailLimpo)
-      .select()
-      .maybeSingle();
-    if (error) {
+    const payload = sanitizarPayloadUsuarioSupabase(patch);
+    for (let tentativa = 0; tentativa < 6; tentativa++) {
+      const { data, error } = await supabaseAdmin
+        .from('usuarios')
+        .update(payload)
+        .eq('email', emailLimpo)
+        .select()
+        .maybeSingle();
+      if (!error) {
+        if (!data) {
+          return { ok: false, row: null, erro: 'Cadastro não encontrado no Supabase para atualização.' };
+        }
+        return { ok: true, row: data as UsuarioSupabaseRow };
+      }
+
+      const colAusente = extrairColunaAusenteSchemaCache(error.message);
+      if (colAusente && !COLUNAS_OBRIGATORIAS_USUARIOS.has(colAusente) && colAusente in payload) {
+        delete payload[colAusente];
+        continue;
+      }
+
       registrarAvisoSupabase('atualizarUsuarioPorEmail', error.message);
       return { ok: false, row: null, erro: traduzirErroSupabase(error.message) };
     }
-    if (!data) {
-      return { ok: false, row: null, erro: 'Cadastro não encontrado no Supabase para atualização.' };
-    }
-    return { ok: true, row: data as UsuarioSupabaseRow };
+    return { ok: false, row: null, erro: 'Não foi possível atualizar usuário no Supabase.' };
   } catch {
     return { ok: false, row: null, erro: 'Erro de comunicação ao atualizar usuário no Supabase.' };
   }

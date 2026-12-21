@@ -9635,16 +9635,7 @@ async function startServer() {
             foto: comLocal?.foto || null,
             lat: typeof comLocal?.lat === 'number' ? comLocal.lat : -23.0905,
             lng: typeof comLocal?.lng === 'number' ? comLocal.lng : -47.213,
-            anuncio_titulo: comLocal?.anuncioTitulo || null,
-            anuncio_texto: comLocal?.anuncioTexto || null,
-            anuncio_preco: comLocal?.anuncioPreco || null,
             status_aprovacao: 'aprovado',
-            indicados_count: 0,
-            indicacao_bonificada: false,
-            missoes_concluidas_hoje: [],
-            data_missoes: dataHojeIndaiatuba(),
-            pontos_mes: 0,
-            extrato: [],
             data_cadastro: comLocal?.criadoEm || pedidoAlvo?.criadoEm || agoraIso,
           };
 
