@@ -9,7 +9,6 @@ import {
   Coins,
   Crown,
   Gem,
-  Handshake,
   Lock,
   LogOut,
   MapPin,
@@ -1019,7 +1018,6 @@ export const TelaCadastro: React.FC<{
   onAbrirMeuSaldo?: () => void;
   onEditarCadastro?: () => void;
   onOferecerServico?: () => void;
-  onPainelRepresentante?: () => void;
   onCriadorLocal?: () => void;
   onMeusGanhos?: () => void;
   onTarefasPontos?: () => void;
@@ -1057,7 +1055,6 @@ export const TelaCadastro: React.FC<{
   onAbrirMeuSaldo,
   onEditarCadastro,
   onOferecerServico,
-  onPainelRepresentante,
   onCriadorLocal,
   onMeusGanhos,
   onTarefasPontos,
@@ -1504,35 +1501,6 @@ export const TelaCadastro: React.FC<{
               )
             )}
           </div>
-        )}
-
-        {comercioLogado && onPainelRepresentante && (
-          <section
-            aria-label="Programa de Representantes"
-            className="bg-white border-2 border-slate-200 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs"
-          >
-            <div className="flex items-start gap-3 min-w-0">
-              <div className="w-10 h-10 rounded-xl bg-slate-900 text-amber-300 flex items-center justify-center shrink-0">
-                <Handshake className="w-5 h-5" />
-              </div>
-              <div className="space-y-0.5 min-w-0">
-                <h3 className="text-base sm:text-lg font-black text-slate-950">
-                  Programa de Representantes
-                </h3>
-                <p className="text-xs sm:text-sm text-slate-700 font-medium">
-                  30% na primeira venda e 10% nas renovações.
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={onPainelRepresentante}
-              className="min-h-[44px] px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 text-sm font-black inline-flex items-center justify-center gap-1.5 shadow-xs cursor-pointer shrink-0 whitespace-nowrap"
-            >
-              <Handshake className="w-4 h-4 shrink-0" />
-              <span>Painel do Representante</span>
-            </button>
-          </section>
         )}
 
         {comercioLogado &&

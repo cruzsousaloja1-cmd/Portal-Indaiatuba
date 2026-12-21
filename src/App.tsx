@@ -27,11 +27,7 @@ import { SecaoEditarCadastro } from './components/SecaoEditarCadastro';
 import { SecaoMeuSaldo } from './components/SecaoMeuSaldo';
 import { SecaoMonetizar, type TopGanhadorItem } from './components/SecaoMonetizar';
 import { SecaoPlanos } from './components/SecaoPlanos';
-import {
-  CardConviteRepresentanteHome,
-  SecaoPainelRepresentante,
-  SecaoSejaRepresentante,
-} from './components/SecaoRepresentantes';
+import { SecaoPainelRepresentante } from './components/SecaoRepresentantes';
 import {
   SecaoCriadorLocal,
   SecaoMeusGanhosCriador,
@@ -2278,11 +2274,11 @@ export default function App() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => abrirSecao('seja_representante')}
+                    onClick={() => abrirSecao('painel_representante')}
                     className="w-full px-4 py-3 text-left text-base font-bold text-slate-950 hover:bg-amber-50 flex items-center gap-3 cursor-pointer"
                   >
                     <Handshake className="w-5 h-5 text-[#123366] shrink-0" />
-                    <span>Seja Representante</span>
+                    <span>Painel do Representante</span>
                   </button>
                   <button
                     type="button"
@@ -2497,11 +2493,6 @@ export default function App() {
                 servicos={servicosAprovados}
                 onVerTodos={() => aoSelecionarCategoriaHome('servicos')}
                 onOferecerServico={() => abrirSecao('oferecer_servico')}
-              />
-
-              {/* Convite Seja Representante */}
-              <CardConviteRepresentanteHome
-                onAbrir={() => abrirSecao('seja_representante')}
               />
 
               {/* Cupom do Dia (só aparece se houver cupom real configurado no ADM) */}
@@ -2734,30 +2725,12 @@ export default function App() {
           />
         )}
 
-        {secaoAtiva === 'seja_representante' && (
-          <SecaoSejaRepresentante
+        {(secaoAtiva === 'painel_representante' || secaoAtiva === 'seja_representante') && (
+          <SecaoPainelRepresentante
             tokenUsuario={tokenUsuario}
             nomeInicial={contaAtiva?.nome || ''}
             whatsappInicial={contaAtiva?.whatsapp || ''}
             onVoltar={() => abrirSecao('inicio')}
-            onEntrarConta={() => abrirSecao('cadastro_escolha')}
-            onAbrirPainel={() => abrirSecao('painel_representante')}
-          />
-        )}
-
-        {secaoAtiva === 'painel_representante' && (
-          <SecaoPainelRepresentante
-            tokenUsuario={tokenUsuario}
-            onVoltar={() =>
-              abrirSecao(
-                usuarioLogado
-                  ? monetizador
-                    ? 'monetizar'
-                    : 'cadastro'
-                  : 'inicio'
-              )
-            }
-            onAbrirSejaRepresentante={() => abrirSecao('seja_representante')}
             onEntrarConta={() => abrirSecao('cadastro_escolha')}
           />
         )}
@@ -2861,7 +2834,6 @@ export default function App() {
             onAbrirMeuSaldo={() => abrirSecao('meu_saldo')}
             onEditarCadastro={() => abrirSecao('editar_cadastro')}
             onOferecerServico={() => abrirSecao('oferecer_servico')}
-            onPainelRepresentante={() => abrirSecao('painel_representante')}
             onCriadorLocal={() => abrirSecao('criador_local')}
             onMeusGanhos={() => abrirSecao('meus_ganhos')}
             onTarefasPontos={() => abrirSecao('tarefas_pontos')}
@@ -2953,8 +2925,6 @@ export default function App() {
             onCadastroInicialConsumido={() => setAbrirCadastroPlanoModal(null)}
             onVoltar={() => abrirSecao('inicio')}
             onIrEntrar={() => abrirSecao('cadastro_escolha')}
-            onAbrirPainelRepresentante={() => abrirSecao('painel_representante')}
-            onAbrirSejaRepresentante={() => abrirSecao('seja_representante')}
             onMeuPlanoAtualizado={(status) => setMeuPlano(status)}
             onLogin={entrarUsuario}
             onPedidoCriado={() => {
@@ -3086,7 +3056,6 @@ export default function App() {
             onAbrirMeuSaldo={() => abrirSecao('meu_saldo')}
             onEditarCadastro={() => abrirSecao('editar_cadastro')}
             onOferecerServico={() => abrirSecao('oferecer_servico')}
-            onPainelRepresentante={() => abrirSecao('painel_representante')}
             onCriadorLocal={() => abrirSecao('criador_local')}
             onMeusGanhos={() => abrirSecao('meus_ganhos')}
             onTarefasPontos={() => abrirSecao('tarefas_pontos')}
