@@ -85,6 +85,7 @@ import {
   salvarEnvioTarefaSupabase,
   salvarPedidoCriadorSupabase,
   atualizarPedidoPlanoSupabase,
+  excluirPedidoPlanoSupabase,
   listarPedidosPlanosSupabase,
   salvarPedidoPlanoSupabase,
   ehUrlVideoPublicaPermanente,
@@ -10475,6 +10476,141 @@ async function startServer() {
     } catch (err) {
       return res.status(500).json({
         erro: err instanceof Error ? err.message : 'Erro ao atualizar pedido de plano.',
+      });
+    }
+  });
+
+  app.delete('/api/adm/pedidos-planos/:id', exigirAdmin, async (req, res) => {
+    try {
+      const id = String(req.params.id || '').trim();
+      if (!id) {
+        return res.status(400).json({ erro: 'ID do pedido inválido.' });
+      }
+      const todos = await listarTodosPedidosPlanosSincronizados();
+      const pedido = todos.find((p) => p.id === id);
+      if (!pedido) {
+        return res.status(404).json({ erro: 'Pedido não encontrado.' });
+      }
+      if (normalizarStatusPedidoPlano(pedido.status) === 'ativo') {
+        return res.status(400).json({
+          erro: 'Pedido Ativo não pode ser excluído diretamente. Use Cancelar plano.',
+        });
+      }
+
+      if (supabaseAtivo()) {
+        const resDel = await excluirPedidoPlanoSupabase(id);
+        if (!resDel.ok) {
+          return res.status(502).json({
+            erro: resDel.erro || 'Não foi possível excluir o pedido no Supabase.',
+          });
+        }
+      }
+
+      // Remove exclusivamente este pedido; não toca em comércio, login, outros pedidos, vídeos, catálogos ou anúncios
+      const reg = dbCache as unknown as { pedidosPlanos?: PedidoPlano[] };
+      if (Array.isArray(reg.pedidosPlanos)) {
+        reg.pedidosPlanos = reg.pedidosPlanos.filter((p) => p.id !== id);
+      }
+      saveDb(dbCache);
+
+      return res.json(await montarResumoAdm());
+    } catch (err) {
+      return res.status(500).json({
+        erro: err instanceof Error ? err.message : 'Erro ao excluir pedido de plano.',
+      });
+    }
+  });
+
+  app.post('/api/adm/pedidos-planos/cancelar-plano', exigirAdmin, async (req, res) => {
+    try {
+      const { pedidoId, comercioId } = req.body ?? {};
+      const pedIdLimpo = typeof pedidoId === 'string' ? pedidoId.trim() : '';
+      const comIdLimpo = typeof comercioId === 'string' ? comercioId.trim() : '';
+      if (!pedIdLimpo && !comIdLimpo) {
+        return res.status(400).json({ erro: 'Informe o pedido ou o comércio para cancelar o plano.' });
+      }
+
+      const agoraIso = new Date().toISOString();
+      const todos = await listarTodosPedidosPlanosSincronizados();
+      const reg = dbCache as unknown as { pedidosPlanos?: PedidoPlano[] };
+      if (!Array.isArray(reg.pedidosPlanos)) {
+        reg.pedidosPlanos = [];
+      }
+
+      const pedidosParaCancelar = todos.filter((p) => {
+        if (pedIdLimpo && p.id === pedIdLimpo) return true;
+        if (
+          !pedIdLimpo &&
+          comIdLimpo &&
+          normalizarStatusPedidoPlano(p.status) === 'ativo' &&
+          (p.comercioId === comIdLimpo || p.usuarioId === comIdLimpo)
+        ) {
+          return true;
+        }
+        return false;
+      });
+
+      const idsCancelados = new Set<string>();
+      const targetComIds = new Set<string>();
+      if (comIdLimpo) targetComIds.add(comIdLimpo);
+
+      for (const ped of pedidosParaCancelar) {
+        idsCancelados.add(ped.id);
+        if (ped.comercioId) targetComIds.add(ped.comercioId);
+        if (ped.usuarioId) targetComIds.add(ped.usuarioId);
+
+        if (supabaseAtivo()) {
+          const patch: Partial<PedidoPlanoSupabaseRow> = {
+            status: 'cancelado',
+            pago: false,
+            atualizado_em: agoraIso,
+          };
+          let resUp = await atualizarPedidoPlanoSupabase(ped.id, patch);
+          if (!resUp.ok && resUp.erro?.toLowerCase().includes('pago')) {
+            const { pago: _omit, ...semPago } = patch;
+            resUp = await atualizarPedidoPlanoSupabase(ped.id, semPago);
+          }
+          if (!resUp.ok) {
+            return res.status(502).json({
+              erro: resUp.erro || 'Não foi possível cancelar o pedido de plano no Supabase.',
+            });
+          }
+        }
+
+        const local = reg.pedidosPlanos.find((p) => p.id === ped.id);
+        if (local) {
+          local.status = 'cancelado' as PedidoPlano['status'];
+          local.atualizadoEm = agoraIso;
+        } else {
+          reg.pedidosPlanos.unshift({
+            ...ped,
+            status: 'cancelado' as PedidoPlano['status'],
+            atualizadoEm: agoraIso,
+          });
+        }
+      }
+
+      // Volta o comércio para sem plano apenas se não restar outro pedido ativo dele (sem apagar publicações, login ou arquivos)
+      for (const cid of targetComIds) {
+        const aindaTemOutroAtivo = todos.some(
+          (p) =>
+            !idsCancelados.has(p.id) &&
+            normalizarStatusPedidoPlano(p.status) === 'ativo' &&
+            (p.comercioId === cid || p.usuarioId === cid)
+        );
+        if (aindaTemOutroAtivo) continue;
+
+        const comLocal = dbCache.comercios.find((c) => c.id === cid);
+        if (comLocal) {
+          delete comLocal.planoDestaque;
+        }
+      }
+
+      saveDb(dbCache);
+      return res.json(await montarResumoAdm());
+    } catch (err) {
+      return res.status(500).json({
+        erro: err instanceof Error ? err.message : 'Erro ao cancelar plano ativo.',
       });
     }
   });

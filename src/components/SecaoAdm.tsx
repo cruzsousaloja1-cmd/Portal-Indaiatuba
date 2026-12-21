@@ -199,6 +199,10 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
   const [processandoPedidoId, setProcessandoPedidoId] = useState<string | null>(null);
   const [mensagemPedidoPlano, setMensagemPedidoPlano] = useState('');
   const [erroPedidoPlano, setErroPedidoPlano] = useState('');
+  const [confirmacaoPedidoPlano, setConfirmacaoPedidoPlano] = useState<{
+    tipo: 'excluir' | 'cancelar_ativo';
+    item: ItemPlanoEAcessoAdm;
+  } | null>(null);
 
   const [modalAcessoAlvo, setModalAcessoAlvo] = useState<ItemPlanoEAcessoAdm | null>(null);
   const [acessoLogin, setAcessoLogin] = useState('');
@@ -441,6 +445,111 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
       const msgFalha = 'Falha de conexão ao atualizar o pedido no Supabase.';
       setErroPedidoPlano(msgFalha);
       setErroAcao(msgFalha);
+    } finally {
+      setProcessandoPedidoId(null);
+    }
+  };
+
+  const excluirPedidoPendente = async (item: ItemPlanoEAcessoAdm) => {
+    if (!tokenAdm || !item.pedidoId || processandoPedidoId) return;
+    setProcessandoPedidoId(item.pedidoId);
+    setMensagemPedidoPlano('');
+    setErroPedidoPlano('');
+    setMensagemAcao('');
+    setErroAcao('');
+    try {
+      const resp = await fetch(
+        `/api/adm/pedidos-planos/${encodeURIComponent(item.pedidoId)}`,
+        {
+          method: 'DELETE',
+          headers: {
+            Authorization: `Bearer ${tokenAdm}`,
+          },
+        }
+      );
+      if (resp.status === 401) {
+        setErroLogin('Sessão ADM expirada. Digite o código ADM novamente.');
+        onTokenChange('');
+        setConfirmacaoPedidoPlano(null);
+        return;
+      }
+      const payload = (await resp.json().catch(() => ({}))) as ResumoAdm & {
+        erro?: string;
+      };
+      if (!resp.ok) {
+        const msgErro =
+          payload.erro || 'Não foi possível excluir o pedido pendente no Supabase.';
+        setErroPedidoPlano(msgErro);
+        setErroAcao(msgErro);
+        setConfirmacaoPedidoPlano(null);
+        return;
+      }
+      setResumo(payload);
+      sincronizarCamposConfig(payload);
+      setConfirmacaoPedidoPlano(null);
+      const msgOk = `Pedido pendente de ${item.nomeComercio} excluído do Supabase.`;
+      setMensagemPedidoPlano(msgOk);
+      setMensagemAcao(msgOk);
+      onPortalAtualizado();
+    } catch {
+      const msgFalha = 'Falha de conexão ao excluir o pedido no Supabase.';
+      setErroPedidoPlano(msgFalha);
+      setErroAcao(msgFalha);
+      setConfirmacaoPedidoPlano(null);
+    } finally {
+      setProcessandoPedidoId(null);
+    }
+  };
+
+  const cancelarPlanoAtivo = async (item: ItemPlanoEAcessoAdm) => {
+    if (!tokenAdm || processandoPedidoId) return;
+    const chaveProc = item.pedidoId || item.comercioId || item.chave;
+    setProcessandoPedidoId(chaveProc);
+    setMensagemPedidoPlano('');
+    setErroPedidoPlano('');
+    setMensagemAcao('');
+    setErroAcao('');
+    try {
+      const resp = await fetch('/api/adm/pedidos-planos/cancelar-plano', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${tokenAdm}`,
+        },
+        body: JSON.stringify({
+          pedidoId: item.pedidoId,
+          comercioId: item.comercioId,
+        }),
+      });
+      if (resp.status === 401) {
+        setErroLogin('Sessão ADM expirada. Digite o código ADM novamente.');
+        onTokenChange('');
+        setConfirmacaoPedidoPlano(null);
+        return;
+      }
+      const payload = (await resp.json().catch(() => ({}))) as ResumoAdm & {
+        erro?: string;
+      };
+      if (!resp.ok) {
+        const msgErro =
+          payload.erro || 'Não foi possível cancelar o plano ativo no Supabase.';
+        setErroPedidoPlano(msgErro);
+        setErroAcao(msgErro);
+        setConfirmacaoPedidoPlano(null);
+        return;
+      }
+      setResumo(payload);
+      sincronizarCamposConfig(payload);
+      setConfirmacaoPedidoPlano(null);
+      const msgOk = `Plano de ${item.nomeComercio} cancelado. Comércio voltou para sem plano, sem apagar publicações.`;
+      setMensagemPedidoPlano(msgOk);
+      setMensagemAcao(msgOk);
+      onPortalAtualizado();
+    } catch {
+      const msgFalha = 'Falha de conexão ao cancelar o plano no Supabase.';
+      setErroPedidoPlano(msgFalha);
+      setErroAcao(msgFalha);
+      setConfirmacaoPedidoPlano(null);
     } finally {
       setProcessandoPedidoId(null);
     }
@@ -1840,6 +1949,32 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                                 >
                                   {emProcessamento ? 'Cancelando...' : 'Cancelar'}
                                 </button>
+                                <button
+                                  type="button"
+                                  disabled={Boolean(processandoPedidoId)}
+                                  onClick={() =>
+                                    setConfirmacaoPedidoPlano({ tipo: 'excluir', item })
+                                  }
+                                  className="min-h-[42px] px-3.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                                >
+                                  <Trash2 className="w-4 h-4 shrink-0" />
+                                  <span>Excluir pedido</span>
+                                </button>
+                              </div>
+                            )}
+
+                            {ehAtivo && (
+                              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                                <button
+                                  type="button"
+                                  disabled={Boolean(processandoPedidoId)}
+                                  onClick={() =>
+                                    setConfirmacaoPedidoPlano({ tipo: 'cancelar_ativo', item })
+                                  }
+                                  className="min-h-[42px] px-3.5 rounded-xl bg-amber-100 hover:bg-amber-200 border border-amber-400 text-amber-950 text-sm font-bold cursor-pointer disabled:opacity-60"
+                                >
+                                  Cancelar plano
+                                </button>
                               </div>
                             )}
                           </div>
@@ -2896,6 +3031,78 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                 </div>
               </form>
             )}
+          </div>
+        </div>
+      )}
+
+      {confirmacaoPedidoPlano && (
+        <div
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => {
+            if (!processandoPedidoId) setConfirmacaoPedidoPlano(null);
+          }}
+        >
+          <div
+            className="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-2xl p-6 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="space-y-1.5">
+              <h3 className="text-lg font-black text-slate-950">
+                {confirmacaoPedidoPlano.tipo === 'excluir'
+                  ? 'Tem certeza que deseja excluir este pedido?'
+                  : 'Tem certeza que deseja cancelar este plano ativo?'}
+              </h3>
+              <p className="text-sm text-slate-700 font-medium">
+                {confirmacaoPedidoPlano.tipo === 'excluir' ? (
+                  <>
+                    Isso remove apenas este pedido pendente de{' '}
+                    <strong>{confirmacaoPedidoPlano.item.nomeComercio}</strong> (
+                    {confirmacaoPedidoPlano.item.planoNome}) do Supabase. Não apaga comércio,
+                    login, plano ativo, vídeos, catálogos nem anúncios.
+                  </>
+                ) : (
+                  <>
+                    O plano ativo de{' '}
+                    <strong>{confirmacaoPedidoPlano.item.nomeComercio}</strong> (
+                    {confirmacaoPedidoPlano.item.planoNome}) será cancelado. O comércio volta para
+                    sem plano e bloqueia Criar, sem apagar publicações, vídeos, catálogos ou login.
+                  </>
+                )}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap gap-2 pt-1">
+              <button
+                type="button"
+                disabled={Boolean(processandoPedidoId)}
+                onClick={() => {
+                  if (confirmacaoPedidoPlano.tipo === 'excluir') {
+                    void excluirPedidoPendente(confirmacaoPedidoPlano.item);
+                  } else {
+                    void cancelarPlanoAtivo(confirmacaoPedidoPlano.item);
+                  }
+                }}
+                className={`flex-1 min-h-[46px] px-4 rounded-xl text-white text-sm font-black cursor-pointer disabled:opacity-60 ${
+                  confirmacaoPedidoPlano.tipo === 'excluir'
+                    ? 'bg-red-600 hover:bg-red-700'
+                    : 'bg-amber-600 hover:bg-amber-700'
+                }`}
+              >
+                {processandoPedidoId
+                  ? 'Processando...'
+                  : confirmacaoPedidoPlano.tipo === 'excluir'
+                    ? 'Sim, excluir pedido'
+                    : 'Sim, cancelar plano'}
+              </button>
+              <button
+                type="button"
+                disabled={Boolean(processandoPedidoId)}
+                onClick={() => setConfirmacaoPedidoPlano(null)}
+                className="min-h-[46px] px-4 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-900 text-sm font-bold cursor-pointer disabled:opacity-60"
+              >
+                Voltar
+              </button>
+            </div>
           </div>
         </div>
       )}
