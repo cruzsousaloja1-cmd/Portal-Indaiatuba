@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   BadgeDollarSign,
@@ -20,6 +20,8 @@ import {
   VALORES_COMISSAO_REPRESENTANTE,
   formatarMoedaBRL,
   montarLinkRepresentantePublico,
+  type MonetizadorPerfil,
+  type RepresentantePerfil,
   type ResumoPainelRepresentante,
 } from '../types';
 import { MaterialRepresentante } from './MaterialRepresentante';
@@ -42,27 +44,29 @@ function formatarDataHoraBr(iso?: string): string {
   }
 }
 
+interface RespostaSolicitacaoRepresentante {
+  representante?: RepresentantePerfil;
+  tokenUsuario?: string;
+  monetizador?: MonetizadorPerfil;
+  erro?: string;
+}
+
 interface SecaoCadastroEInformacoesRepresentanteProps {
   tokenUsuario: string;
   nomeInicial: string;
   whatsappInicial: string;
-  onEntrarConta: () => void;
-  onSolicitacaoEnviada: () => void;
+  onSolicitacaoEnviada: (payload: RespostaSolicitacaoRepresentante) => void;
 }
 
 const SecaoCadastroEInformacoesRepresentante: React.FC<
   SecaoCadastroEInformacoesRepresentanteProps
-> = ({
-  tokenUsuario,
-  nomeInicial,
-  whatsappInicial,
-  onEntrarConta,
-  onSolicitacaoEnviada,
-}) => {
+> = ({ tokenUsuario, nomeInicial, whatsappInicial, onSolicitacaoEnviada }) => {
   const [nome, setNome] = useState(nomeInicial || '');
   const [whatsapp, setWhatsapp] = useState(whatsappInicial || '');
   const [regiao, setRegiao] = useState('');
   const [chavePix, setChavePix] = useState('');
+  const [loginOuEmail, setLoginOuEmail] = useState('');
+  const [senha, setSenha] = useState('');
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState('');
 
@@ -73,32 +77,41 @@ const SecaoCadastroEInformacoesRepresentante: React.FC<
 
   const enviarSolicitacao = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!tokenUsuario) {
-      onEntrarConta();
-      return;
-    }
     setErro('');
     setEnviando(true);
     try {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+      };
+      if (tokenUsuario) {
+        headers.Authorization = `Bearer ${tokenUsuario}`;
+      }
       const resp = await fetch('/api/representantes/solicitar', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${tokenUsuario}`,
-        },
+        credentials: 'include',
+        headers,
         body: JSON.stringify({
           nome: nome.trim(),
           whatsapp: whatsapp.trim(),
           regiao: regiao.trim(),
           chavePix: chavePix.trim(),
+          ...(tokenUsuario
+            ? {}
+            : {
+                loginOuEmail: loginOuEmail.trim(),
+                senha,
+              }),
         }),
       });
-      const payload = (await resp.json().catch(() => ({}))) as { erro?: string };
-      if (!resp.ok) {
+      const payload = (await resp
+        .json()
+        .catch(() => ({}))) as RespostaSolicitacaoRepresentante;
+      if (!resp.ok || !payload.representante) {
         setErro(payload.erro || 'Não foi possível enviar seu cadastro agora.');
         return;
       }
-      onSolicitacaoEnviada();
+      onSolicitacaoEnviada(payload);
     } catch {
       setErro('Falha de conexão. Tente novamente em instantes.');
     } finally {
@@ -229,21 +242,6 @@ const SecaoCadastroEInformacoesRepresentante: React.FC<
             </p>
           </div>
 
-          {!tokenUsuario && (
-            <div className="rounded-xl bg-amber-50 border border-amber-300 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <p className="text-sm font-bold text-amber-950">
-                Entre ou crie sua conta gratuita no Portal para enviar seu cadastro de representante.
-              </p>
-              <button
-                type="button"
-                onClick={onEntrarConta}
-                className="min-h-[42px] px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-black shrink-0 cursor-pointer"
-              >
-                Entrar ou criar conta
-              </button>
-            </div>
-          )}
-
           {erro && (
             <div className="p-3 rounded-xl bg-rose-50 border border-rose-300 text-rose-900 text-sm font-bold">
               {erro}
@@ -257,7 +255,7 @@ const SecaoCadastroEInformacoesRepresentante: React.FC<
               </label>
               <input
                 type="text"
-                required={Boolean(tokenUsuario)}
+                required
                 value={nome}
                 onChange={(e) => setNome(e.target.value)}
                 placeholder="Seu nome completo"
@@ -269,7 +267,7 @@ const SecaoCadastroEInformacoesRepresentante: React.FC<
               <label className="block text-sm font-bold text-slate-800 mb-1">WhatsApp *</label>
               <input
                 type="tel"
-                required={Boolean(tokenUsuario)}
+                required
                 value={whatsapp}
                 onChange={(e) => setWhatsapp(e.target.value)}
                 placeholder="(19) 99999-9999"
@@ -285,7 +283,7 @@ const SecaoCadastroEInformacoesRepresentante: React.FC<
               </label>
               <input
                 type="text"
-                required={Boolean(tokenUsuario)}
+                required
                 value={regiao}
                 onChange={(e) => setRegiao(e.target.value)}
                 placeholder="Ex: Cidade Nova, Morada do Sol, Indaiatuba"
@@ -307,19 +305,46 @@ const SecaoCadastroEInformacoesRepresentante: React.FC<
             </div>
           </div>
 
+          {!tokenUsuario && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <div>
+                <label className="block text-sm font-bold text-slate-800 mb-1">
+                  Login ou e-mail *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={loginOuEmail}
+                  onChange={(e) => setLoginOuEmail(e.target.value)}
+                  placeholder="Escolha seu login ou informe seu e-mail"
+                  className="w-full min-h-[48px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-bold text-slate-800 mb-1">
+                  Senha *
+                </label>
+                <input
+                  type="password"
+                  required
+                  minLength={4}
+                  value={senha}
+                  onChange={(e) => setSenha(e.target.value)}
+                  placeholder="Mínimo 4 caracteres"
+                  className="w-full min-h-[48px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
+                />
+              </div>
+            </div>
+          )}
+
           <button
             type="submit"
             disabled={enviando}
             className="w-full min-h-[52px] rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white text-base font-black inline-flex items-center justify-center gap-2 cursor-pointer shadow-sm"
           >
             <Send className="w-4 h-4" />
-            <span>
-              {!tokenUsuario
-                ? 'Entrar na conta para enviar cadastro'
-                : enviando
-                  ? 'Enviando cadastro...'
-                  : 'Quero ser Representante'}
-            </span>
+            <span>{enviando ? 'Enviando cadastro...' : 'Enviar cadastro de representante'}</span>
           </button>
         </form>
       </section>
@@ -332,7 +357,10 @@ interface SecaoPainelRepresentanteProps {
   nomeInicial?: string;
   whatsappInicial?: string;
   onVoltar: () => void;
-  onEntrarConta: () => void;
+  onContaCriadaAutenticada?: (dados: {
+    tokenUsuario: string;
+    monetizador: MonetizadorPerfil;
+  }) => void;
 }
 
 export const SecaoPainelRepresentante: React.FC<SecaoPainelRepresentanteProps> = ({
@@ -340,11 +368,13 @@ export const SecaoPainelRepresentante: React.FC<SecaoPainelRepresentanteProps> =
   nomeInicial = '',
   whatsappInicial = '',
   onVoltar,
-  onEntrarConta,
+  onContaCriadaAutenticada,
 }) => {
   const [resumo, setResumo] = useState<ResumoPainelRepresentante | null>(null);
+  const [repRecemEnviado, setRepRecemEnviado] = useState<RepresentantePerfil | null>(null);
   const [carregando, setCarregando] = useState(Boolean(tokenUsuario));
   const [copiadoId, setCopiadoId] = useState('');
+  const tokenAnteriorRef = useRef(tokenUsuario);
 
   const carregar = useCallback(async () => {
     if (!tokenUsuario) {
@@ -370,8 +400,12 @@ export const SecaoPainelRepresentante: React.FC<SecaoPainelRepresentanteProps> =
   }, [tokenUsuario]);
 
   useEffect(() => {
+    if (tokenAnteriorRef.current && !tokenUsuario) {
+      setRepRecemEnviado(null);
+    }
+    tokenAnteriorRef.current = tokenUsuario;
     void carregar();
-  }, [carregar]);
+  }, [tokenUsuario, carregar]);
 
   const copiar = async (texto: string, chave: string) => {
     try {
@@ -383,7 +417,7 @@ export const SecaoPainelRepresentante: React.FC<SecaoPainelRepresentanteProps> =
     }
   };
 
-  const rep = resumo?.representante;
+  const rep = resumo?.representante || repRecemEnviado;
   const link =
     rep?.statusAprovacao === 'aprovado'
       ? resumo?.linkCompartilhamento || montarLinkRepresentantePublico(rep.codigo)
@@ -425,29 +459,38 @@ export const SecaoPainelRepresentante: React.FC<SecaoPainelRepresentanteProps> =
         </h1>
       </div>
 
-      {carregando ? (
+      {carregando && !rep ? (
         <div className="rounded-2xl bg-white border border-slate-200 p-8 text-center text-sm font-bold text-slate-600">
           Carregando Painel do Representante...
         </div>
-      ) : !tokenUsuario || !rep ? (
+      ) : !rep ? (
         <SecaoCadastroEInformacoesRepresentante
           tokenUsuario={tokenUsuario}
           nomeInicial={nomeInicial}
           whatsappInicial={whatsappInicial}
-          onEntrarConta={onEntrarConta}
-          onSolicitacaoEnviada={() => {
-            void carregar();
+          onSolicitacaoEnviada={(payload) => {
+            if (payload.representante) {
+              setRepRecemEnviado(payload.representante);
+            }
+            if (payload.tokenUsuario && payload.monetizador && onContaCriadaAutenticada) {
+              onContaCriadaAutenticada({
+                tokenUsuario: payload.tokenUsuario,
+                monetizador: payload.monetizador,
+              });
+            } else {
+              void carregar();
+            }
           }}
         />
       ) : rep.statusAprovacao === 'pendente' ? (
         <div className="rounded-2xl bg-amber-50 border-2 border-amber-300 p-6 text-center space-y-2.5">
           <Clock className="w-10 h-10 text-amber-600 mx-auto" />
           <h2 className="text-xl font-black text-slate-950">
-            Cadastro pendente de aprovação do ADM
+            Cadastro enviado, aguardando aprovação do ADM
           </h2>
           <p className="text-sm text-slate-700 max-w-lg mx-auto">
-            Sua solicitação para atuar em <strong>{rep.regiao}</strong> foi enviada e está aguardando análise.
-            Enquanto estiver pendente, você fica <strong>sem link de venda e sem comissão liberada</strong>.
+            Seu cadastro para atuar em <strong>{rep.regiao}</strong> foi recebido. Enquanto aguarda
+            análise do ADM, você fica <strong>sem link de venda e sem comissão</strong>.
           </p>
         </div>
       ) : rep.statusAprovacao === 'rejeitado' ? (

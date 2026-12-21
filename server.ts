@@ -11949,10 +11949,7 @@ async function startServer() {
 
   app.post('/api/representantes/solicitar', async (req, res) => {
     const sessao = extrairSessaoUsuario(req);
-    if (!sessao?.usuarioId) {
-      return res.status(401).json({ erro: 'Faça login para se cadastrar como Representante.' });
-    }
-    const { nome, whatsapp, regiao, chavePix } = req.body ?? {};
+    const { nome, whatsapp, regiao, chavePix, loginOuEmail, senha } = req.body ?? {};
     const nomeLimpo = typeof nome === 'string' ? nome.trim().slice(0, 100) : '';
     const whatsappLimpo = typeof whatsapp === 'string' ? whatsapp.trim().slice(0, 30) : '';
     const regiaoLimpa = typeof regiao === 'string' ? regiao.trim().slice(0, 120) : '';
@@ -11968,8 +11965,102 @@ async function startServer() {
       return res.status(400).json({ erro: 'Informe o bairro ou cidade que vai divulgar.' });
     }
 
+    let usuarioIdFinal = sessao?.usuarioId || '';
+    let tokenNovo: string | undefined;
+    let monetizadorNovo: ReturnType<typeof sanitizarMonetizador> | undefined;
+
+    if (!usuarioIdFinal) {
+      const parsedLogin = normalizarLoginEEmailCadastroPlano(String(loginOuEmail || ''));
+      const senhaStr = typeof senha === 'string' ? senha : '';
+      if (!parsedLogin) {
+        return res.status(400).json({
+          erro: 'Informe um login válido (mínimo 3 letras/números sem espaço) ou um e-mail válido.',
+        });
+      }
+      if (senhaStr.length < 4) {
+        return res.status(400).json({
+          erro: 'Informe uma senha com pelo menos 4 caracteres para criar seu acesso.',
+        });
+      }
+
+      const dupErro = await verificarLoginOuEmailDuplicadoComercio(parsedLogin);
+      if (dupErro) {
+        return res.status(409).json({ erro: dupErro });
+      }
+
+      const hoje = dataHojeIndaiatuba();
+      const agoraIso = new Date().toISOString();
+      const prefixoInd = nomeLimpo
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^A-Za-z]/g, '')
+        .slice(0, 3)
+        .toUpperCase()
+        .padEnd(3, 'X');
+      const codigoIndicacao = `IND-${prefixoInd}${Math.floor(100 + Math.random() * 900)}`;
+      const senhaHash = hashSenha(senhaStr);
+
+      const novoUsuario: MonetizadorArmazenado = {
+        id: `mon-${Date.now()}`,
+        tipo: 'Monetizador',
+        nome: nomeLimpo,
+        login: parsedLogin.login,
+        whatsapp: whatsappLimpo,
+        email: parsedLogin.email,
+        cidade: regiaoLimpa.slice(0, 80) || 'Indaiatuba',
+        codigoIndicacao,
+        indicacaoBonificada: false,
+        saldo: 0,
+        saldoPendente: 0,
+        pontosMes: 0,
+        indicadosCount: 0,
+        missoesConcluidasHoje: [],
+        dataMissoes: hoje,
+        extrato: [],
+        statusAprovacao: 'pendente',
+        criadoEm: agoraIso,
+        senhaHash,
+      };
+
+      const resSupaUsuario = await salvarUsuarioSupabase({
+        id: novoUsuario.id,
+        nome: novoUsuario.nome,
+        login: novoUsuario.login,
+        whatsapp: novoUsuario.whatsapp,
+        email: novoUsuario.email,
+        senha: novoUsuario.senhaHash,
+        codigo_indicacao: novoUsuario.codigoIndicacao,
+        indicado_por: null,
+        saldo: 0,
+        tipo: 'Monetizador',
+        cidade: novoUsuario.cidade,
+        foto: null,
+        status_aprovacao: 'pendente',
+        indicados_count: 0,
+        indicacao_bonificada: false,
+        missoes_concluidas_hoje: [],
+        data_missoes: hoje,
+        data_cadastro: agoraIso,
+      });
+
+      if (!resSupaUsuario.ok) {
+        return res.status(502).json({
+          erro: resSupaUsuario.erro || 'Não foi possível criar sua conta no Supabase.',
+        });
+      }
+
+      const listaMon = obterListaMonetizadores();
+      listaMon.unshift(novoUsuario);
+      saveDb(dbCache);
+
+      usuarioIdFinal = novoUsuario.id;
+      tokenNovo = criarTokenUsuario(novoUsuario.id, 'Monetizador');
+      emitirCookieSessao(req, res, novoUsuario.id, 'Monetizador');
+      monetizadorNovo = sanitizarMonetizador(novoUsuario);
+    }
+
     const todosExistentes = await listarTodosRepresentantesSincronizados();
-    const jaExiste = todosExistentes.find((r) => r.usuarioId === sessao.usuarioId);
+    const jaExiste = todosExistentes.find((r) => r.usuarioId === usuarioIdFinal);
     if (jaExiste) {
       return res.status(409).json({
         erro:
@@ -11990,7 +12081,7 @@ async function startServer() {
 
     const novoRep: RepresentantePerfil = {
       id: `rep-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
-      usuarioId: sessao.usuarioId,
+      usuarioId: usuarioIdFinal,
       nome: nomeLimpo,
       whatsapp: whatsappLimpo,
       regiao: regiaoLimpa,
@@ -12005,7 +12096,7 @@ async function startServer() {
     saveDb(dbCache);
 
     if (supabaseAtivo()) {
-      await salvarRepresentanteSupabase({
+      const resRep = await salvarRepresentanteSupabase({
         id: novoRep.id,
         usuario_id: novoRep.usuarioId,
         nome: novoRep.nome,
@@ -12017,9 +12108,18 @@ async function startServer() {
         criado_em: novoRep.criadoEm,
         aprovado_em: null,
       });
+      if (!resRep.ok) {
+        return res.status(502).json({
+          erro: resRep.erro || 'Não foi possível salvar seu cadastro de representante no Supabase.',
+        });
+      }
     }
 
-    return res.status(201).json({ representante: novoRep });
+    return res.status(201).json({
+      representante: novoRep,
+      ...(tokenNovo ? { tokenUsuario: tokenNovo } : {}),
+      ...(monetizadorNovo ? { monetizador: monetizadorNovo, contaCriada: true } : {}),
+    });
   });
 
   app.get('/api/adm/representantes', exigirAdmin, async (_req, res) => {
