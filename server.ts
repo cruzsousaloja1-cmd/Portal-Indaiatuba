@@ -71,6 +71,7 @@ import {
   listarComissoesPorRepresentanteSupabase,
   listarComissoesRepresentantesSupabase,
   listarRepresentantesSupabase,
+  listarRepresentantesSupabaseResultado,
   salvarComissaoRepresentanteSupabase,
   salvarRepresentanteSupabase,
   atualizarBonusComercioSupabase,
@@ -10315,6 +10316,14 @@ async function startServer() {
     statusAprovacao: 'aprovado' | 'rejeitado' | 'pendente',
     extra?: { codigo?: string; login?: string; motivoRecusa?: string }
   ): Promise<{ ok: true } | { ok: false; statusCode: number; erro: string }> => {
+    if (!supabaseAtivo()) {
+      return {
+        ok: false,
+        statusCode: 502,
+        erro: 'Supabase não configurado no servidor (SUPABASE_SERVICE_ROLE_KEY ausente).',
+      };
+    }
+
     const agoraIso = new Date().toISOString();
     const codigoExtra = typeof extra?.codigo === 'string' ? extra.codigo.trim().toUpperCase() : '';
     const loginExtra = typeof extra?.login === 'string' ? extra.login.trim().toLowerCase() : '';
@@ -10332,152 +10341,98 @@ async function startServer() {
     let usuarioIdReal =
       local?.usuarioId && ehUuidValido(local.usuarioId) ? local.usuarioId : '';
 
-    if (supabaseAtivo()) {
-      const rowSupa = await buscarRepresentanteFlexivelSupabase({
+    let rowSupa = await buscarRepresentanteFlexivelSupabase({
+      id,
+      codigo: codigoExtra || local?.codigo,
+      login: loginExtra || local?.login,
+      email: local?.email,
+      usuarioId: usuarioIdReal || undefined,
+    });
+
+    if (!rowSupa) {
+      await garantirMigracaoRepresentantesSupabase(true);
+      rowSupa = await buscarRepresentanteFlexivelSupabase({
         id,
         codigo: codigoExtra || local?.codigo,
         login: loginExtra || local?.login,
         email: local?.email,
         usuarioId: usuarioIdReal || undefined,
       });
+    }
 
-      if (!rowSupa && !local) {
-        return { ok: false, statusCode: 404, erro: 'Representante não encontrado no Supabase.' };
-      }
-
-      const dadosBase = rowSupa ? converterRowParaRepresentante(rowSupa) : local!;
-      const codigoReal = (codigoExtra || dadosBase.codigo || '').trim().toUpperCase();
-      const loginReal = (loginExtra || dadosBase.login || rowSupa?.login || '')
-        .trim()
-        .toLowerCase();
-      const emailReal = (dadosBase.email || rowSupa?.email || '').trim().toLowerCase();
-
-      if (rowSupa?.usuario_id && ehUuidValido(String(rowSupa.usuario_id))) {
-        usuarioIdReal = String(rowSupa.usuario_id);
-      }
-
-      // Garante usuário real em `usuarios` com UUID válido (nunca id sintético rep-...)
-      let userSupaExistente = usuarioIdReal
-        ? await buscarUsuarioPorIdSupabase(usuarioIdReal)
-        : null;
-      if (!userSupaExistente && (loginReal || emailReal)) {
-        const buscaLogin = await buscarUsuarioPorLoginOuEmailSupabase(loginReal || emailReal);
-        if (buscaLogin.row) {
-          userSupaExistente = buscaLogin.row;
-          usuarioIdReal = buscaLogin.row.id;
-        }
-      }
-
-      if (!userSupaExistente && statusAprovacao === 'aprovado') {
-        const novoUserUuid = ehUuidValido(usuarioIdReal) ? usuarioIdReal : crypto.randomUUID();
-        const loginGerado =
-          loginReal ||
-          `${dadosBase.nome
-            .normalize('NFD')
-            .replace(/[\u0300-\u036f]/g, '')
-            .replace(/[^a-zA-Z0-9]/g, '')
-            .toLowerCase()
-            .slice(0, 14) || 'rep'}${Math.floor(100 + Math.random() * 900)}`;
-        const emailGerado = emailReal || `${loginGerado}@portal.indaiatuba.local`;
-        const senhaHashUser = rowSupa?.senha
-          ? String(rowSupa.senha).includes(':')
-            ? String(rowSupa.senha)
-            : hashSenha(String(rowSupa.senha))
-          : hashSenha(`${codigoReal || loginGerado}@2026`);
-        const hoje = dataHojeIndaiatuba();
-        const resCriaUser = await salvarUsuarioSupabase({
-          id: novoUserUuid,
-          nome: dadosBase.nome,
-          login: loginGerado,
-          whatsapp: dadosBase.whatsapp,
-          email: emailGerado,
-          senha: senhaHashUser,
-          codigo_indicacao: `REPUSR-${(codigoReal || 'REP').replace(/[^A-Z0-9]/g, '').slice(0, 6)}${Math.floor(10 + Math.random() * 89)}`,
-          saldo: 0,
-          tipo: 'Monetizador',
-          cidade: dadosBase.regiao || 'Indaiatuba',
-          status_aprovacao: 'aprovado',
-          indicados_count: 0,
-          indicacao_bonificada: false,
-          missoes_concluidas_hoje: [],
-          data_missoes: hoje,
-          data_cadastro: dadosBase.criadoEm || agoraIso,
-        });
-        if (resCriaUser.ok && resCriaUser.row) {
-          usuarioIdReal = resCriaUser.row.id;
-          userSupaExistente = resCriaUser.row;
-        }
-      } else if (userSupaExistente) {
-        await atualizarUsuarioSupabaseResultado(userSupaExistente.id, {
-          status_aprovacao: statusAprovacao,
-        });
-      }
-
-      const camposUpdate: Partial<RepresentanteSupabaseRow> = {
-        status: statusAprovacao === 'rejeitado' ? 'recusado' : statusAprovacao,
-        status_aprovacao: statusAprovacao,
-        aprovado: statusAprovacao === 'aprovado',
-        ativo: statusAprovacao === 'aprovado',
-        aprovado_em: statusAprovacao === 'aprovado' ? agoraIso : null,
-        recusado_em: statusAprovacao === 'rejeitado' ? agoraIso : null,
-        motivo_recusa: statusAprovacao === 'rejeitado' ? motivoLimpo : null,
-        ...(usuarioIdReal && ehUuidValido(usuarioIdReal) ? { usuario_id: usuarioIdReal } : {}),
+    if (!rowSupa) {
+      return {
+        ok: false,
+        statusCode: 404,
+        erro: 'Representante não encontrado na tabela representantes do Supabase.',
       };
-
-      const resSupa = await atualizarRepresentanteSupabase(
-        {
-          id: rowSupa?.id ? String(rowSupa.id) : id,
-          codigo: codigoReal,
-          login: loginReal,
-          usuarioId: usuarioIdReal,
-        },
-        camposUpdate
-      );
-
-      if (!resSupa.ok) {
-        return {
-          ok: false,
-          statusCode: 400,
-          erro: resSupa.erro || 'Erro ao atualizar representante no Supabase.',
-        };
-      }
-
-      if ((resSupa.linhas ?? 0) === 0 && !rowSupa && !local) {
-        return { ok: false, statusCode: 404, erro: 'Representante não encontrado no Supabase.' };
-      }
-
-      if (resSupa.row) {
-        const atualizado = converterRowParaRepresentante(resSupa.row);
-        if (local) {
-          Object.assign(local, atualizado);
-        } else {
-          locais.unshift(atualizado);
-          local = atualizado;
-        }
-      }
-    } else if (!local) {
-      return { ok: false, statusCode: 404, erro: 'Representante não encontrado.' };
     }
 
+    const dadosBase = converterRowParaRepresentante(rowSupa);
+    const codigoReal = (codigoExtra || dadosBase.codigo || '').trim().toUpperCase();
+    const loginReal = (loginExtra || dadosBase.login || rowSupa.login || '')
+      .trim()
+      .toLowerCase();
+    const emailReal = (dadosBase.email || rowSupa.email || '').trim().toLowerCase();
+
+    if (rowSupa.usuario_id && ehUuidValido(String(rowSupa.usuario_id))) {
+      usuarioIdReal = String(rowSupa.usuario_id);
+    }
+
+    // Sincroniza usuário vinculado em `usuarios` sem nunca usar id sintético rep-...
+    let userSupaExistente = usuarioIdReal
+      ? await buscarUsuarioPorIdSupabase(usuarioIdReal)
+      : null;
+    if (!userSupaExistente && (loginReal || emailReal)) {
+      const buscaLogin = await buscarUsuarioPorLoginOuEmailSupabase(loginReal || emailReal);
+      if (buscaLogin.row) {
+        userSupaExistente = buscaLogin.row;
+        usuarioIdReal = buscaLogin.row.id;
+      }
+    }
+
+    if (userSupaExistente) {
+      await atualizarUsuarioSupabaseResultado(userSupaExistente.id, {
+        status_aprovacao: statusAprovacao,
+      });
+    }
+
+    const camposUpdate: Partial<RepresentanteSupabaseRow> = {
+      status: statusAprovacao === 'rejeitado' ? 'recusado' : statusAprovacao,
+      status_aprovacao: statusAprovacao,
+      aprovado: statusAprovacao === 'aprovado',
+      ativo: statusAprovacao === 'aprovado',
+      aprovado_em: statusAprovacao === 'aprovado' ? agoraIso : null,
+      recusado_em: statusAprovacao === 'rejeitado' ? agoraIso : null,
+      motivo_recusa: statusAprovacao === 'rejeitado' ? motivoLimpo : null,
+      ...(usuarioIdReal && ehUuidValido(usuarioIdReal) ? { usuario_id: usuarioIdReal } : {}),
+    };
+
+    const resSupa = await atualizarRepresentanteSupabase(
+      {
+        id: rowSupa.id ? String(rowSupa.id) : id,
+        codigo: codigoReal,
+        login: loginReal,
+        usuarioId: usuarioIdReal,
+      },
+      camposUpdate
+    );
+
+    if (!resSupa.ok || (resSupa.linhas ?? 0) === 0 || !resSupa.row) {
+      return {
+        ok: false,
+        statusCode: 400,
+        erro: resSupa.erro || 'Não foi possível atualizar o registro na tabela representantes do Supabase.',
+      };
+    }
+
+    const atualizado = converterRowParaRepresentante(resSupa.row);
     if (local) {
-      local.statusAprovacao = statusAprovacao;
-      local.aprovado = statusAprovacao === 'aprovado';
-      local.ativo = statusAprovacao === 'aprovado';
-      if (statusAprovacao === 'aprovado') {
-        local.aprovadoEm = agoraIso;
-        local.recusadoEm = undefined;
-        local.motivoRecusa = undefined;
-      } else if (statusAprovacao === 'rejeitado') {
-        local.recusadoEm = agoraIso;
-        if (motivoLimpo) local.motivoRecusa = motivoLimpo;
-      } else {
-        local.aprovadoEm = undefined;
-        local.recusadoEm = undefined;
-        local.motivoRecusa = undefined;
-      }
-      if (usuarioIdReal) local.usuarioId = usuarioIdReal;
-      saveDb(dbCache);
+      Object.assign(local, atualizado);
+    } else {
+      locais.unshift(atualizado);
     }
+    saveDb(dbCache);
 
     return { ok: true };
   };
@@ -12164,16 +12119,256 @@ async function startServer() {
     pagaEm: row.paga_em ? String(row.paga_em) : undefined,
   });
 
+  let ultimaMigracaoRepMs = 0;
+  let migracaoRepPromessa: Promise<void> | null = null;
+
+  const gerarCodigoRepUnico = (nome: string, usados: Set<string>, preferido?: string): string => {
+    const prefLimpo = (preferido || '').trim().toUpperCase();
+    if (prefLimpo && prefLimpo.startsWith('REP-') && !usados.has(prefLimpo)) {
+      usados.add(prefLimpo);
+      return prefLimpo;
+    }
+    const prefixo = nome
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^A-Za-z]/g, '')
+      .slice(0, 3)
+      .toUpperCase()
+      .padEnd(3, 'R');
+    for (let i = 0; i < 40; i++) {
+      const cand = `REP-${prefixo}${Math.floor(100 + Math.random() * 900)}`;
+      if (!usados.has(cand)) {
+        usados.add(cand);
+        return cand;
+      }
+    }
+    const fallback = `REP-${prefixo}${String(Date.now()).slice(-4)}`;
+    usados.add(fallback);
+    return fallback;
+  };
+
+  const garantirMigracaoRepresentantesSupabase = async (forcar = false): Promise<void> => {
+    if (!supabaseAtivo()) return;
+    if (!forcar && Date.now() - ultimaMigracaoRepMs < 15000) return;
+    if (migracaoRepPromessa) {
+      await migracaoRepPromessa;
+      return;
+    }
+
+    migracaoRepPromessa = (async () => {
+      try {
+        const [rowsReps, rowsUsuarios, rowsPedidos] = await Promise.all([
+          listarRepresentantesSupabase(),
+          listarUsuariosSupabase(),
+          listarPedidosPlanosSupabase(),
+        ]);
+        if (!Array.isArray(rowsReps) || !Array.isArray(rowsUsuarios)) return;
+
+        const idsUsuariosExist = new Set<string>();
+        const loginsExist = new Set<string>();
+        const emailsExist = new Set<string>();
+        const whatsExist = new Set<string>();
+        const codigosExist = new Set<string>();
+
+        for (const r of rowsReps) {
+          if (r.usuario_id) idsUsuariosExist.add(String(r.usuario_id));
+          if (r.login) loginsExist.add(String(r.login).trim().toLowerCase());
+          if (r.email) emailsExist.add(String(r.email).trim().toLowerCase());
+          const d = normalizarDigitsWhatsapp(String(r.whatsapp || ''));
+          if (d.length >= 8) whatsExist.add(d);
+          if (r.codigo) codigosExist.add(String(r.codigo).trim().toUpperCase());
+        }
+
+        // Códigos REP-XXX referenciados por comércios/pedidos que ainda não possuem dono em representantes
+        const codigosOrfaos = new Set<string>();
+        for (const u of rowsUsuarios) {
+          const rc = String(u.representante_codigo || '').trim().toUpperCase();
+          if (rc.startsWith('REP-') && !codigosExist.has(rc)) codigosOrfaos.add(rc);
+        }
+        if (Array.isArray(rowsPedidos)) {
+          for (const p of rowsPedidos) {
+            const rc = String(p.representante_codigo || '').trim().toUpperCase();
+            if (rc.startsWith('REP-') && !codigosExist.has(rc)) codigosOrfaos.add(rc);
+          }
+        }
+
+        const locaisReps = obterRepresentantesLocal() as Array<
+          RepresentantePerfil & { senhaHash?: string }
+        >;
+
+        // 1) Migra eventuais registros legados que estavam só no cache local (se houver)
+        for (const loc of locaisReps) {
+          const lLogin = (loc.login || '').trim().toLowerCase();
+          const lEmail = (loc.email || '').trim().toLowerCase();
+          const lUid = (loc.usuarioId || '').trim();
+          const lCod = (loc.codigo || '').trim().toUpperCase();
+          const lWhats = normalizarDigitsWhatsapp(loc.whatsapp);
+          if (
+            (lUid && idsUsuariosExist.has(lUid)) ||
+            (lLogin && loginsExist.has(lLogin)) ||
+            (lEmail && emailsExist.has(lEmail)) ||
+            (lCod && codigosExist.has(lCod)) ||
+            (lWhats.length >= 8 && whatsExist.has(lWhats))
+          ) {
+            continue;
+          }
+          const usrRel = rowsUsuarios.find(
+            (u) =>
+              (lUid && u.id === lUid) ||
+              (lLogin && String(u.login || '').trim().toLowerCase() === lLogin) ||
+              (lEmail && String(u.email || '').trim().toLowerCase() === lEmail)
+          );
+          const senhaParaRep = loc.senhaHash || usrRel?.senha || null;
+          if (!lLogin && !lEmail && !senhaParaRep) continue;
+
+          const codigoFinal = gerarCodigoRepUnico(loc.nome || 'Representante', codigosExist, lCod);
+          const statusNorm = loc.statusAprovacao || 'pendente';
+          const resIns = await salvarRepresentanteSupabase({
+            id: ehUuidValido(loc.id) ? loc.id : crypto.randomUUID(),
+            usuario_id: usrRel && ehUuidValido(usrRel.id) ? usrRel.id : ehUuidValido(lUid) ? lUid : null,
+            nome: loc.nome,
+            whatsapp: loc.whatsapp,
+            regiao: loc.regiao || 'Indaiatuba',
+            bairro_cidade: loc.regiao || 'Indaiatuba',
+            chave_pix: loc.chavePix || null,
+            login: lLogin || usrRel?.login || null,
+            email: lEmail || usrRel?.email || null,
+            senha: senhaParaRep,
+            codigo: codigoFinal,
+            status: statusNorm === 'rejeitado' ? 'recusado' : statusNorm,
+            status_aprovacao: statusNorm,
+            ativo: statusNorm === 'aprovado',
+            aprovado: statusNorm === 'aprovado',
+            criado_em: loc.criadoEm || new Date().toISOString(),
+            aprovado_em: statusNorm === 'aprovado' ? (loc.aprovadoEm || new Date().toISOString()) : null,
+            recusado_em: statusNorm === 'rejeitado' ? (loc.recusadoEm || new Date().toISOString()) : null,
+            motivo_recusa: loc.motivoRecusa || null,
+          });
+          if (resIns.ok && resIns.row) {
+            if (resIns.row.usuario_id) idsUsuariosExist.add(String(resIns.row.usuario_id));
+            if (resIns.row.login) loginsExist.add(String(resIns.row.login).toLowerCase());
+            if (resIns.row.email) emailsExist.add(String(resIns.row.email).toLowerCase());
+            if (lWhats.length >= 8) whatsExist.add(lWhats);
+            codigosOrfaos.delete(codigoFinal);
+          }
+        }
+
+        // 2) Migração dos usuários já aprovados (e legados REPUSR-/REP-) em `usuarios` sem registro em `representantes`
+        for (const u of rowsUsuarios) {
+          const uLogin = String(u.login || '').trim().toLowerCase();
+          const uEmail = String(u.email || '').trim().toLowerCase();
+          const uWhats = normalizarDigitsWhatsapp(u.whatsapp);
+          if (
+            idsUsuariosExist.has(u.id) ||
+            (uLogin && loginsExist.has(uLogin)) ||
+            (uEmail && emailsExist.has(uEmail))
+          ) {
+            continue;
+          }
+
+          const codInd = String(u.codigo_indicacao || '').trim().toUpperCase();
+          const tipoLower = String(u.tipo || '').trim().toLowerCase();
+          const nomeLower = String(u.nome || '').trim().toLowerCase();
+          const ehCandidatoExplicito =
+            tipoLower === 'representante' ||
+            codInd.startsWith('REPUSR-') ||
+            codInd.startsWith('REP-') ||
+            codInd.startsWith('IND-REP');
+          const ehLegadoAprovadoRep =
+            tipoLower === 'monetizador' &&
+            u.status_aprovacao === 'aprovado' &&
+            (nomeLower.includes('representante') ||
+              /(^|[^a-z])rep($|[^a-z])|testerep|representante/i.test(uLogin));
+
+          if (!ehCandidatoExplicito && !ehLegadoAprovadoRep) {
+            continue;
+          }
+          if (uWhats.length >= 8 && whatsExist.has(uWhats)) {
+            continue;
+          }
+
+          const prefixoNome = String(u.nome || 'REP')
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .replace(/[^A-Za-z]/g, '')
+            .slice(0, 3)
+            .toUpperCase()
+            .padEnd(3, 'R');
+          const codigoOrfaoMatch = Array.from(codigosOrfaos).find((c) =>
+            c.startsWith(`REP-${prefixoNome}`)
+          );
+          const codigoPreferido = codInd.startsWith('REP-')
+            ? codInd
+            : codigoOrfaoMatch ||
+              (codInd.startsWith('REPUSR-') && codInd.length >= 13
+                ? `REP-${codInd.slice(7, 13)}`
+                : undefined);
+
+          const codigoFinal = gerarCodigoRepUnico(
+            u.nome || 'Representante',
+            codigosExist,
+            codigoPreferido
+          );
+          const st =
+            u.status_aprovacao === 'aprovado'
+              ? 'aprovado'
+              : u.status_aprovacao === 'rejeitado'
+                ? 'rejeitado'
+                : 'pendente';
+
+          const resMigr = await salvarRepresentanteSupabase({
+            id: crypto.randomUUID(),
+            usuario_id: ehUuidValido(u.id) ? u.id : null,
+            nome: u.nome,
+            whatsapp: u.whatsapp,
+            regiao: u.cidade || 'Indaiatuba',
+            bairro_cidade: u.cidade || 'Indaiatuba',
+            chave_pix: null,
+            login: uLogin || null,
+            email: uEmail || null,
+            senha: u.senha || null,
+            codigo: codigoFinal,
+            status: st === 'rejeitado' ? 'recusado' : st,
+            status_aprovacao: st,
+            ativo: st === 'aprovado',
+            aprovado: st === 'aprovado',
+            criado_em: u.data_cadastro || new Date().toISOString(),
+            aprovado_em: st === 'aprovado' ? u.data_cadastro || new Date().toISOString() : null,
+            recusado_em: st === 'rejeitado' ? new Date().toISOString() : null,
+            motivo_recusa: null,
+          });
+          if (resMigr.ok) {
+            idsUsuariosExist.add(u.id);
+            if (uLogin) loginsExist.add(uLogin);
+            if (uEmail) emailsExist.add(uEmail);
+            if (uWhats.length >= 8) whatsExist.add(uWhats);
+            codigosOrfaos.delete(codigoFinal);
+            console.log(`[representantes] Migrado usuário legado ${uLogin || u.nome} -> ${codigoFinal} (${st})`);
+          }
+        }
+        ultimaMigracaoRepMs = Date.now();
+      } catch (err) {
+        console.warn('[representantes] Erro na migração automática:', err);
+      } finally {
+        migracaoRepPromessa = null;
+      }
+    })();
+
+    await migracaoRepPromessa;
+  };
+
   const listarTodosRepresentantesSincronizados = async (): Promise<RepresentantePerfil[]> => {
-    const locais = obterRepresentantesLocal();
-    if (!supabaseAtivo()) return locais;
+    if (!supabaseAtivo()) {
+      return obterRepresentantesLocal();
+    }
+    await garantirMigracaoRepresentantesSupabase();
     const rows = await listarRepresentantesSupabase();
-    if (!rows) return locais;
+    if (!rows) {
+      return [];
+    }
     const remotos = rows.map(converterRowParaRepresentante);
-    const idsRemotos = new Set(remotos.map((r) => r.id));
-    const combinados = [...remotos, ...locais.filter((l) => !idsRemotos.has(l.id))];
-    (dbCache as unknown as { representantes?: RepresentantePerfil[] }).representantes = combinados;
-    return combinados;
+    (dbCache as unknown as { representantes?: RepresentantePerfil[] }).representantes = remotos;
+    return remotos;
   };
 
   const listarTodasComissoesSincronizadas = async (): Promise<ComissaoRepresentante[]> => {
@@ -12464,8 +12659,15 @@ async function startServer() {
 
   app.post('/api/representantes/login', async (req, res) => {
     try {
+      if (!supabaseAtivo()) {
+        return res.status(502).json({
+          erro: 'Supabase não configurado no servidor (SUPABASE_SERVICE_ROLE_KEY ausente).',
+        });
+      }
+
       const { loginOuEmail, login, senha } = req.body ?? {};
-      const identBruto = typeof loginOuEmail === 'string' ? loginOuEmail : typeof login === 'string' ? login : '';
+      const identBruto =
+        typeof loginOuEmail === 'string' ? loginOuEmail : typeof login === 'string' ? login : '';
       const ident = identBruto.trim().toLowerCase();
       const senhaStr = typeof senha === 'string' ? senha : '';
 
@@ -12473,93 +12675,57 @@ async function startServer() {
         return res.status(400).json({ erro: 'Informe seu login ou e-mail e a senha.' });
       }
 
-      let repRowSupa = supabaseAtivo()
-        ? await buscarRepresentanteFlexivelSupabase({ login: ident, email: ident })
-        : null;
-
-      if (!repRowSupa && supabaseAtivo()) {
-        const todosRepsSupa = await listarRepresentantesSupabase();
-        if (Array.isArray(todosRepsSupa)) {
-          repRowSupa =
-            todosRepsSupa.find((r) => {
-              const l = String(r.login || '').trim().toLowerCase();
-              const e = String(r.email || '').trim().toLowerCase();
-              const cod = String(r.codigo || '').trim().toLowerCase();
-              return (l && l === ident) || (e && e === ident) || (cod && cod === ident);
-            }) || null;
+      const buscarNaTabelaRepresentantes = async (): Promise<{
+        row: RepresentanteSupabaseRow | null;
+        erroConsulta?: string;
+      }> => {
+        let achado = await buscarRepresentanteFlexivelSupabase({ login: ident, email: ident });
+        if (achado) return { row: achado };
+        const resLista = await listarRepresentantesSupabaseResultado();
+        if (!Array.isArray(resLista.rows)) {
+          return { row: null, erroConsulta: resLista.erro };
         }
+        achado =
+          resLista.rows.find((r) => {
+            const l = String(r.login || '').trim().toLowerCase();
+            const e = String(r.email || '').trim().toLowerCase();
+            const cod = String(r.codigo || '').trim().toLowerCase();
+            return (l && l === ident) || (e && e === ident) || (cod && cod === ident);
+          }) || null;
+        return { row: achado };
+      };
+
+      let buscaRep = await buscarNaTabelaRepresentantes();
+      if (!buscaRep.row && !buscaRep.erroConsulta) {
+        await garantirMigracaoRepresentantesSupabase(true);
+        buscaRep = await buscarNaTabelaRepresentantes();
       }
 
-      let usuarioFallback = null as UsuarioSupabaseRow | null;
-      if (!repRowSupa && supabaseAtivo()) {
-        const buscaUsr = await buscarUsuarioPorLoginOuEmailSupabase(ident);
-        if (buscaUsr.row) {
-          usuarioFallback = buscaUsr.row;
-          repRowSupa = await buscarRepresentanteFlexivelSupabase({
-            usuarioId: buscaUsr.row.id,
-            login: buscaUsr.row.login || ident,
-            email: buscaUsr.row.email || ident,
-          });
-        }
+      if (buscaRep.erroConsulta) {
+        return res.status(502).json({ erro: buscaRep.erroConsulta });
       }
 
-      const locaisReps = obterRepresentantesLocal() as Array<
-        RepresentantePerfil & { senhaHash?: string }
-      >;
-      const repLocal =
-        locaisReps.find((r) => {
-          const l = (r.login || '').trim().toLowerCase();
-          const e = (r.email || '').trim().toLowerCase();
-          const c = (r.codigo || '').trim().toLowerCase();
-          return (l && l === ident) || (e && e === ident) || (c && c === ident);
-        }) || null;
-
-      if (!repRowSupa && !repLocal) {
+      const repRowSupa = buscaRep.row;
+      if (!repRowSupa) {
         return res.status(401).json({ erro: 'Login, e-mail ou senha incorretos.' });
       }
 
       let senhaConfere = false;
-      const senhaRep = repRowSupa?.senha ? String(repRowSupa.senha) : '';
-      const temSenhaRep = Boolean(senhaRep || repLocal?.senhaHash);
+      const senhaRep = repRowSupa.senha ? String(repRowSupa.senha) : '';
       if (senhaRep) {
         senhaConfere = senhaRep.includes(':')
           ? verificarSenha(senhaStr, senhaRep)
           : senhaRep === senhaStr;
-      }
-
-      if (!senhaConfere && repLocal?.senhaHash) {
-        senhaConfere = repLocal.senhaHash.includes(':')
-          ? verificarSenha(senhaStr, repLocal.senhaHash)
-          : repLocal.senhaHash === senhaStr;
-      }
-
-      if (!senhaConfere && !temSenhaRep) {
-        const usrIdVinculado = String(
-          repRowSupa?.usuario_id || repLocal?.usuarioId || usuarioFallback?.id || ''
-        );
-        if (supabaseAtivo()) {
-          const usrVinculado =
-            usuarioFallback ||
-            (ehUuidValido(usrIdVinculado)
-              ? await buscarUsuarioPorIdSupabase(usrIdVinculado)
-              : null) ||
-            (await buscarUsuarioPorLoginOuEmailSupabase(ident)).row;
-          if (usrVinculado?.senha) {
-            senhaConfere = usrVinculado.senha.includes(':')
-              ? verificarSenha(senhaStr, usrVinculado.senha)
-              : usrVinculado.senha === senhaStr;
-          }
-        }
-        if (!senhaConfere) {
-          const monLocal = obterListaMonetizadores().find(
-            (m) =>
-              (usrIdVinculado && m.id === usrIdVinculado) ||
-              (m.login && m.login.toLowerCase() === ident) ||
-              m.email.toLowerCase() === ident
-          );
-          if (monLocal?.senhaHash && verificarSenha(senhaStr, monLocal.senhaHash)) {
-            senhaConfere = true;
-          }
+      } else {
+        // Fallback para usuário vinculado apenas se a linha em representantes ainda não tiver coluna/valor senha
+        const usrIdVinculado = String(repRowSupa.usuario_id || '');
+        const usrVinculado =
+          (ehUuidValido(usrIdVinculado) ? await buscarUsuarioPorIdSupabase(usrIdVinculado) : null) ||
+          (await buscarUsuarioPorLoginOuEmailSupabase(ident)).row;
+        if (usrVinculado?.senha) {
+          senhaConfere = usrVinculado.senha.includes(':')
+            ? verificarSenha(senhaStr, usrVinculado.senha)
+            : usrVinculado.senha === senhaStr;
         }
       }
 
@@ -12567,12 +12733,7 @@ async function startServer() {
         return res.status(401).json({ erro: 'Login, e-mail ou senha incorretos.' });
       }
 
-      const repPerfil = repRowSupa
-        ? converterRowParaRepresentante(repRowSupa)
-        : ({
-            ...repLocal!,
-            senhaHash: undefined,
-          } as RepresentantePerfil);
+      const repPerfil = converterRowParaRepresentante(repRowSupa);
       const tokenRepresentante = criarTokenRepresentante(
         repPerfil.id,
         repPerfil.codigo,
@@ -12598,17 +12759,23 @@ async function startServer() {
   });
 
   app.post('/api/representantes/solicitar', async (req, res) => {
-    const sessao = extrairSessaoUsuario(req);
+    if (!supabaseAtivo()) {
+      return res.status(502).json({
+        erro: 'Supabase não configurado no servidor (SUPABASE_SERVICE_ROLE_KEY ausente). Não foi possível gravar na tabela representantes.',
+      });
+    }
+
     const { nome, whatsapp, regiao, chavePix, loginOuEmail, senha } = req.body ?? {};
     const nomeLimpo = typeof nome === 'string' ? nome.trim().slice(0, 100) : '';
     const whatsappLimpo = typeof whatsapp === 'string' ? whatsapp.trim().slice(0, 30) : '';
+    const whatsDigits = normalizarDigitsWhatsapp(whatsappLimpo);
     const regiaoLimpa = typeof regiao === 'string' ? regiao.trim().slice(0, 120) : '';
     const pixLimpo = typeof chavePix === 'string' ? chavePix.trim().slice(0, 120) : '';
 
     if (nomeLimpo.length < 2) {
       return res.status(400).json({ erro: 'Informe seu nome completo.' });
     }
-    if (normalizarDigitsWhatsapp(whatsappLimpo).length < 8) {
+    if (whatsDigits.length < 8) {
       return res.status(400).json({ erro: 'Informe um WhatsApp válido com DDD.' });
     }
     if (regiaoLimpa.length < 3) {
@@ -12617,211 +12784,171 @@ async function startServer() {
 
     const loginInformadoStr = typeof loginOuEmail === 'string' ? loginOuEmail.trim() : '';
     const senhaStr = typeof senha === 'string' ? senha : '';
-
-    // Nunca misturar sessão ativa de Comércio/Monetizador quando o cadastro de Representante informa login próprio
-    let usuarioIdFinal = !loginInformadoStr ? (sessao?.usuarioId || '') : '';
-    let loginRepFinal = '';
-    let emailRepFinal = '';
-    let senhaHashRepFinal = '';
-
-    const todosExistentes = await listarTodosRepresentantesSincronizados();
-
-    if (loginInformadoStr || !usuarioIdFinal) {
-      const parsedLogin = normalizarLoginEEmailCadastroPlano(loginInformadoStr);
-      if (!parsedLogin) {
-        return res.status(400).json({
-          erro: 'Informe um login válido (mínimo 3 letras/números sem espaço) ou um e-mail válido.',
-        });
-      }
-      if (senhaStr.length < 4) {
-        return res.status(400).json({
-          erro: 'Informe uma senha com pelo menos 4 caracteres para criar seu acesso.',
-        });
-      }
-
-      const dupRep = todosExistentes.find(
-        (r) =>
-          (r.login && r.login.toLowerCase() === parsedLogin.login.toLowerCase()) ||
-          (r.email && r.email.toLowerCase() === parsedLogin.email.toLowerCase())
-      );
-      if (dupRep) {
-        return res.status(409).json({
-          erro: 'Já existe um representante cadastrado com este login ou e-mail. Use a aba Já sou Representante para entrar.',
-        });
-      }
-
-      if (!usuarioIdFinal) {
-        const dupErro = await verificarLoginOuEmailDuplicadoComercio(parsedLogin);
-        if (dupErro) {
-          return res.status(409).json({ erro: dupErro });
-        }
-
-        const hoje = dataHojeIndaiatuba();
-        const agoraIso = new Date().toISOString();
-        const prefixoInd = nomeLimpo
-          .normalize('NFD')
-          .replace(/[\u0300-\u036f]/g, '')
-          .replace(/[^A-Za-z]/g, '')
-          .slice(0, 3)
-          .toUpperCase()
-          .padEnd(3, 'X');
-        const codigoIndicacao = `REPUSR-${prefixoInd}${Math.floor(100 + Math.random() * 900)}${Math.floor(10 + Math.random() * 89)}`;
-        const senhaHash = hashSenha(senhaStr);
-        const userUuid = crypto.randomUUID();
-
-        const novoUsuario: MonetizadorArmazenado = {
-          id: userUuid,
-          tipo: 'Monetizador',
-          nome: nomeLimpo,
-          login: parsedLogin.login,
-          whatsapp: whatsappLimpo,
-          email: parsedLogin.email,
-          cidade: regiaoLimpa.slice(0, 80) || 'Indaiatuba',
-          codigoIndicacao,
-          indicacaoBonificada: false,
-          saldo: 0,
-          saldoPendente: 0,
-          pontosMes: 0,
-          indicadosCount: 0,
-          missoesConcluidasHoje: [],
-          dataMissoes: hoje,
-          extrato: [],
-          statusAprovacao: 'pendente',
-          criadoEm: agoraIso,
-          senhaHash,
-        };
-
-        const resSupaUsuario = await salvarUsuarioSupabase({
-          id: novoUsuario.id,
-          nome: novoUsuario.nome,
-          login: novoUsuario.login,
-          whatsapp: novoUsuario.whatsapp,
-          email: novoUsuario.email,
-          senha: novoUsuario.senhaHash,
-          codigo_indicacao: novoUsuario.codigoIndicacao,
-          indicado_por: null,
-          saldo: 0,
-          tipo: 'Monetizador',
-          cidade: novoUsuario.cidade,
-          foto: null,
-          status_aprovacao: 'pendente',
-          indicados_count: 0,
-          indicacao_bonificada: false,
-          missoes_concluidas_hoje: [],
-          data_missoes: hoje,
-          data_cadastro: agoraIso,
-        });
-
-        if (!resSupaUsuario.ok) {
-          return res.status(502).json({
-            erro: resSupaUsuario.erro || 'Não foi possível criar sua conta no Supabase.',
-          });
-        }
-
-        if (resSupaUsuario.row?.id) {
-          novoUsuario.id = resSupaUsuario.row.id;
-        }
-
-        const listaMon = obterListaMonetizadores();
-        listaMon.unshift(novoUsuario);
-        saveDb(dbCache);
-
-        usuarioIdFinal = novoUsuario.id;
-        loginRepFinal = parsedLogin.login;
-        emailRepFinal = parsedLogin.email;
-        senhaHashRepFinal = senhaHash;
-      } else {
-        loginRepFinal = parsedLogin.login;
-        emailRepFinal = parsedLogin.email;
-        senhaHashRepFinal = hashSenha(senhaStr);
-      }
-    } else {
-      const rowExist = supabaseAtivo() ? await buscarUsuarioPorIdSupabase(usuarioIdFinal) : null;
-      const monLocal = obterListaMonetizadores().find((m) => m.id === usuarioIdFinal);
-      loginRepFinal = rowExist?.login || monLocal?.login || '';
-      emailRepFinal = rowExist?.email || monLocal?.email || '';
-      senhaHashRepFinal = rowExist?.senha || monLocal?.senhaHash || '';
+    const parsedLogin = normalizarLoginEEmailCadastroPlano(loginInformadoStr);
+    if (!parsedLogin) {
+      return res.status(400).json({
+        erro: 'Informe um login válido (mínimo 3 letras/números sem espaço) ou um e-mail válido.',
+      });
     }
-
-    const jaExiste = todosExistentes.find(
-      (r) =>
-        (usuarioIdFinal && r.usuarioId === usuarioIdFinal) ||
-        (loginRepFinal && (r.login || '').toLowerCase() === loginRepFinal.toLowerCase()) ||
-        (emailRepFinal && (r.email || '').toLowerCase() === emailRepFinal.toLowerCase())
-    );
-    if (jaExiste) {
-      return res.status(409).json({
-        erro:
-          jaExiste.statusAprovacao === 'aprovado'
-            ? 'Você já é um representante aprovado do Portal. Entre na aba Já sou Representante.'
-            : 'Sua solicitação de representante já foi enviada e está aguardando análise do ADM.',
+    if (senhaStr.length < 4) {
+      return res.status(400).json({
+        erro: 'Informe uma senha com pelo menos 4 caracteres para criar seu acesso.',
       });
     }
 
-    const prefixo = nomeLimpo
+    await garantirMigracaoRepresentantesSupabase();
+    const resListaSupa = await listarRepresentantesSupabaseResultado();
+    if (!resListaSupa.rows) {
+      return res.status(502).json({
+        erro:
+          resListaSupa.erro ||
+          'Não foi possível consultar a tabela representantes no Supabase.',
+      });
+    }
+    const rowsSupa = resListaSupa.rows;
+
+    const loginNovoLower = parsedLogin.login.toLowerCase();
+    const emailNovoLower = parsedLogin.email.toLowerCase();
+    const ultimos10Novo = whatsDigits.slice(-10);
+
+    const dupLoginRep = rowsSupa.find(
+      (r) =>
+        (r.login && String(r.login).trim().toLowerCase() === loginNovoLower) ||
+        (r.email && String(r.email).trim().toLowerCase() === emailNovoLower)
+    );
+    if (dupLoginRep) {
+      return res.status(409).json({
+        erro: 'Este login já existe. Entre na aba Já sou Representante.',
+      });
+    }
+
+    const dupWhatsRep = rowsSupa.find((r) => {
+      const d = normalizarDigitsWhatsapp(String(r.whatsapp || ''));
+      if (d.length < 8) return false;
+      if (d === whatsDigits) return true;
+      return d.length >= 10 && whatsDigits.length >= 10 && d.slice(-10) === ultimos10Novo;
+    });
+    if (dupWhatsRep) {
+      return res.status(409).json({
+        erro: 'Este WhatsApp já está cadastrado (login já existe). Entre na aba Já sou Representante.',
+      });
+    }
+
+    const dupErroUsuario = await verificarLoginOuEmailDuplicadoComercio(parsedLogin);
+    if (dupErroUsuario) {
+      return res.status(409).json({
+        erro: 'Este login já existe. Entre na aba Já sou Representante ou escolha outro login.',
+      });
+    }
+
+    const hoje = dataHojeIndaiatuba();
+    const agoraIso = new Date().toISOString();
+    const prefixoInd = nomeLimpo
       .normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '')
       .replace(/[^A-Za-z]/g, '')
       .slice(0, 3)
       .toUpperCase()
-      .padEnd(3, 'R');
-    const codigo = `REP-${prefixo}${Math.floor(100 + Math.random() * 900)}`;
+      .padEnd(3, 'X');
+    const codigoIndicacao = `REPUSR-${prefixoInd}${Math.floor(100 + Math.random() * 900)}${Math.floor(10 + Math.random() * 89)}`;
+    const senhaHash = hashSenha(senhaStr);
+    const userUuid = crypto.randomUUID();
 
+    const novoUsuario: MonetizadorArmazenado = {
+      id: userUuid,
+      tipo: 'Monetizador',
+      nome: nomeLimpo,
+      login: parsedLogin.login,
+      whatsapp: whatsappLimpo,
+      email: parsedLogin.email,
+      cidade: regiaoLimpa.slice(0, 80) || 'Indaiatuba',
+      codigoIndicacao,
+      indicacaoBonificada: false,
+      saldo: 0,
+      saldoPendente: 0,
+      pontosMes: 0,
+      indicadosCount: 0,
+      missoesConcluidasHoje: [],
+      dataMissoes: hoje,
+      extrato: [],
+      statusAprovacao: 'pendente',
+      criadoEm: agoraIso,
+      senhaHash,
+    };
+
+    const resSupaUsuario = await salvarUsuarioSupabase({
+      id: novoUsuario.id,
+      nome: novoUsuario.nome,
+      login: novoUsuario.login,
+      whatsapp: novoUsuario.whatsapp,
+      email: novoUsuario.email,
+      senha: novoUsuario.senhaHash,
+      codigo_indicacao: novoUsuario.codigoIndicacao,
+      indicado_por: null,
+      saldo: 0,
+      tipo: 'Monetizador',
+      cidade: novoUsuario.cidade,
+      foto: null,
+      status_aprovacao: 'pendente',
+      indicados_count: 0,
+      indicacao_bonificada: false,
+      missoes_concluidas_hoje: [],
+      data_missoes: hoje,
+      data_cadastro: agoraIso,
+    });
+
+    if (!resSupaUsuario.ok) {
+      return res.status(502).json({
+        erro: resSupaUsuario.erro || 'Não foi possível criar seu acesso no Supabase.',
+      });
+    }
+
+    const usuarioIdFinal = resSupaUsuario.row?.id || novoUsuario.id;
+    novoUsuario.id = usuarioIdFinal;
+
+    const codigosUsados = new Set(
+      rowsSupa.map((r) => String(r.codigo || '').trim().toUpperCase()).filter(Boolean)
+    );
+    const codigo = gerarCodigoRepUnico(nomeLimpo, codigosUsados);
     const repUuid = crypto.randomUUID();
-    const novoRep: RepresentantePerfil & { senhaHash?: string } = {
+
+    const resRep = await salvarRepresentanteSupabase({
       id: repUuid,
-      usuarioId: usuarioIdFinal,
+      usuario_id: ehUuidValido(usuarioIdFinal) ? usuarioIdFinal : null,
       nome: nomeLimpo,
       whatsapp: whatsappLimpo,
       regiao: regiaoLimpa,
-      chavePix: pixLimpo || undefined,
-      login: loginRepFinal || undefined,
-      email: emailRepFinal || undefined,
+      bairro_cidade: regiaoLimpa,
+      chave_pix: pixLimpo || null,
+      login: parsedLogin.login,
+      email: parsedLogin.email,
+      senha: senhaHash,
       codigo,
-      statusAprovacao: 'pendente',
-      criadoEm: new Date().toISOString(),
+      status: 'pendente',
+      status_aprovacao: 'pendente',
       ativo: false,
       aprovado: false,
-      ...(senhaHashRepFinal ? { senhaHash: senhaHashRepFinal } : {}),
-    };
+      criado_em: agoraIso,
+      aprovado_em: null,
+      recusado_em: null,
+      motivo_recusa: null,
+    });
 
-    if (supabaseAtivo()) {
-      const resRep = await salvarRepresentanteSupabase({
-        id: repUuid,
-        usuario_id: ehUuidValido(usuarioIdFinal) ? usuarioIdFinal : null,
-        nome: novoRep.nome,
-        whatsapp: novoRep.whatsapp,
-        regiao: novoRep.regiao,
-        bairro_cidade: novoRep.regiao,
-        chave_pix: novoRep.chavePix || null,
-        login: loginRepFinal || null,
-        email: emailRepFinal || null,
-        senha: senhaHashRepFinal || null,
-        codigo: novoRep.codigo,
-        status: 'pendente',
-        status_aprovacao: 'pendente',
-        ativo: false,
-        aprovado: false,
-        criado_em: novoRep.criadoEm,
-        aprovado_em: null,
-        recusado_em: null,
-        motivo_recusa: null,
+    if (!resRep.ok || !resRep.row) {
+      // Desfaz usuário recém-criado para não deixar login órfão sem registro em representantes
+      await excluirUsuarioSupabase(usuarioIdFinal).catch(() => {});
+      return res.status(502).json({
+        erro: resRep.erro || 'Não foi possível gravar seu cadastro na tabela representantes do Supabase.',
       });
-      if (!resRep.ok) {
-        return res.status(502).json({
-          erro: resRep.erro || 'Não foi possível salvar seu cadastro de representante no Supabase.',
-        });
-      }
-      if (resRep.row?.id) {
-        novoRep.id = String(resRep.row.id);
-      }
     }
 
+    const listaMon = obterListaMonetizadores();
+    listaMon.unshift(novoUsuario);
+    const repPublico = converterRowParaRepresentante(resRep.row);
     const locais = obterRepresentantesLocal();
-    locais.unshift(novoRep);
+    locais.unshift(repPublico);
     saveDb(dbCache);
 
-    const { senhaHash: _omit, ...repPublico } = novoRep;
     const tokenRepresentante = criarTokenRepresentante(
       repPublico.id,
       repPublico.codigo,
@@ -13982,6 +14109,7 @@ async function startServer() {
       void garantirBucketVideosRubiSupabase().then((res) => {
         console.log('[storage] videos-rubi:', res.ok ? 'OK' : res.erro);
       });
+      void garantirMigracaoRepresentantesSupabase(true).catch(() => {});
     }
   });
 }

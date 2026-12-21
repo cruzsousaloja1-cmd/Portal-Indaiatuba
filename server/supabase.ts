@@ -141,18 +141,22 @@ export function traduzirErroSupabase(mensagem?: string): string {
   }
   if (lower.includes('permission denied')) {
     if (supabaseAdmin) {
-      return 'Permissão negada no banco do Supabase para a tabela usuarios. Execute o arquivo supabase/schema.sql no SQL Editor do Supabase para liberar as permissões de service_role.';
+      if (lower.includes('representantes')) {
+        return `Permissão negada no Supabase para a tabela representantes (${texto}). Execute no SQL Editor do Supabase: GRANT ALL ON TABLE public.representantes TO service_role;`;
+      }
+      return `Permissão negada no banco do Supabase (${texto}). Execute o arquivo supabase/schema.sql no SQL Editor do Supabase para liberar as permissões de service_role.`;
     }
-    return 'Permissão negada no Supabase para a tabela usuarios. Configure SUPABASE_SERVICE_ROLE_KEY nos Segredos e aplique as permissões do schema.sql.';
+    return 'Permissão negada no Supabase. Configure SUPABASE_SERVICE_ROLE_KEY nos Segredos e aplique as permissões do schema.sql.';
   }
   if (lower.includes('duplicate key')) {
-    if (lower.includes('login')) return 'Este login já está cadastrado.';
+    if (lower.includes('login')) return 'Este login já existe.';
     if (lower.includes('whatsapp')) return 'Este WhatsApp já está cadastrado.';
     if (lower.includes('email')) return 'Este e-mail já está cadastrado.';
+    if (lower.includes('codigo')) return 'Este código já está em uso.';
     return 'Já existe um cadastro com esses dados.';
   }
   if (lower.includes('column') && lower.includes('login')) {
-    return 'A coluna login ainda não existe na tabela usuarios do Supabase. Execute o script supabase/schema.sql no SQL Editor.';
+    return 'A coluna login ainda não existe na tabela do Supabase. Execute o script supabase/schema.sql no SQL Editor.';
   }
   if (lower.includes('fetch failed') || lower.includes('network')) {
     return 'Falha de conexão com o Supabase. Verifique a internet e tente novamente.';
@@ -1934,28 +1938,79 @@ function sanitizarPayloadRepresentanteSupabase(
 function extrairColunaAusenteRepresentantes(mensagem?: string): string | null {
   if (!mensagem) return null;
   const match = mensagem.match(
-    /Could not find the '([a-z0-9_]+)' column of 'representantes'/i
+    /Could not find the ['"]([a-z0-9_]+)['"] column/i
   );
   if (match?.[1]) return match[1];
-  const matchPg = mensagem.match(/column "([a-z0-9_]+)" of relation "representantes" does not exist/i);
-  return matchPg?.[1] || null;
+  const matchPg = mensagem.match(
+    /column ["']?([a-z0-9_]+)["']? of relation ["']?(?:public\.)?representantes["']? does not exist/i
+  );
+  if (matchPg?.[1]) return matchPg[1];
+  const matchDot = mensagem.match(
+    /column (?:public\.)?representantes\.([a-z0-9_]+) does not exist/i
+  );
+  return matchDot?.[1] || null;
 }
 
-export async function listarRepresentantesSupabase(): Promise<RepresentanteSupabaseRow[] | null> {
-  if (!supabaseAdmin) return null;
+function escaparPadraoIlike(valor: string): string {
+  return valor.replace(/[\\%_]/g, '\\$&');
+}
+
+export async function listarRepresentantesSupabaseResultado(): Promise<{
+  rows: RepresentanteSupabaseRow[] | null;
+  erro?: string;
+}> {
+  if (!supabaseAdmin) {
+    return {
+      rows: null,
+      erro: 'Supabase sem chave de administração (SUPABASE_SERVICE_ROLE_KEY).',
+    };
+  }
   try {
     const { data, error } = await supabaseAdmin
       .from('representantes')
       .select('*')
       .order('criado_em', { ascending: false });
     if (error) {
+      const msgLower = (error.message || '').toLowerCase();
+      if (msgLower.includes('criado_em') || msgLower.includes('column')) {
+        // Fallback caso criado_em não exista na tabela
+        const fallback = await supabaseAdmin.from('representantes').select('*');
+        if (!fallback.error) {
+          const rows = (fallback.data || []) as RepresentanteSupabaseRow[];
+          rows.sort((a, b) => {
+            const ta =
+              Date.parse(
+                String(
+                  a.criado_em || (a as { created_at?: string }).created_at || a.aprovado_em || ''
+                )
+              ) || 0;
+            const tb =
+              Date.parse(
+                String(
+                  b.criado_em || (b as { created_at?: string }).created_at || b.aprovado_em || ''
+                )
+              ) || 0;
+            return tb - ta;
+          });
+          return { rows };
+        }
+        registrarAvisoSupabase('listarRepresentantes', fallback.error.message);
+        return { rows: null, erro: traduzirErroSupabase(fallback.error.message) };
+      }
       registrarAvisoSupabase('listarRepresentantes', error.message);
-      return null;
+      return { rows: null, erro: traduzirErroSupabase(error.message) };
     }
-    return (data || []) as RepresentanteSupabaseRow[];
-  } catch {
-    return null;
+    return { rows: (data || []) as RepresentanteSupabaseRow[] };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Erro desconhecido';
+    registrarAvisoSupabase('listarRepresentantes', msg);
+    return { rows: null, erro: traduzirErroSupabase(msg) };
   }
+}
+
+export async function listarRepresentantesSupabase(): Promise<RepresentanteSupabaseRow[] | null> {
+  const res = await listarRepresentantesSupabaseResultado();
+  return res.rows;
 }
 
 export async function buscarRepresentanteFlexivelSupabase(params: {
@@ -1983,39 +2038,63 @@ export async function buscarRepresentanteFlexivelSupabase(params: {
     }
 
     if (codigoLimpo) {
-      const { data } = await supabaseAdmin
+      const { data, error } = await supabaseAdmin
         .from('representantes')
         .select('*')
-        .ilike('codigo', codigoLimpo)
+        .ilike('codigo', escaparPadraoIlike(codigoLimpo))
         .maybeSingle();
-      if (data) return data as RepresentanteSupabaseRow;
+      if (
+        !error &&
+        data &&
+        String((data as RepresentanteSupabaseRow).codigo || '')
+          .trim()
+          .toUpperCase() === codigoLimpo
+      ) {
+        return data as RepresentanteSupabaseRow;
+      }
     }
 
     if (loginLimpo) {
       const { data, error } = await supabaseAdmin
         .from('representantes')
         .select('*')
-        .ilike('login', loginLimpo)
+        .ilike('login', escaparPadraoIlike(loginLimpo))
         .maybeSingle();
-      if (!error && data) return data as RepresentanteSupabaseRow;
+      if (
+        !error &&
+        data &&
+        String((data as RepresentanteSupabaseRow).login || '')
+          .trim()
+          .toLowerCase() === loginLimpo
+      ) {
+        return data as RepresentanteSupabaseRow;
+      }
     }
 
     if (emailLimpo) {
       const { data, error } = await supabaseAdmin
         .from('representantes')
         .select('*')
-        .ilike('email', emailLimpo)
+        .ilike('email', escaparPadraoIlike(emailLimpo))
         .maybeSingle();
-      if (!error && data) return data as RepresentanteSupabaseRow;
+      if (
+        !error &&
+        data &&
+        String((data as RepresentanteSupabaseRow).email || '')
+          .trim()
+          .toLowerCase() === emailLimpo
+      ) {
+        return data as RepresentanteSupabaseRow;
+      }
     }
 
     if (ehUuidValido(usuarioIdLimpo)) {
-      const { data } = await supabaseAdmin
+      const { data, error } = await supabaseAdmin
         .from('representantes')
         .select('*')
         .eq('usuario_id', usuarioIdLimpo)
         .maybeSingle();
-      if (data) return data as RepresentanteSupabaseRow;
+      if (!error && data) return data as RepresentanteSupabaseRow;
     }
 
     const todos = await listarRepresentantesSupabase();
@@ -2060,14 +2139,14 @@ export async function salvarRepresentanteSupabase(
   row: RepresentanteSupabaseRow
 ): Promise<{ ok: boolean; row?: RepresentanteSupabaseRow; erro?: string }> {
   if (!supabaseAdmin) {
-    return { ok: false, erro: 'Supabase sem chave de administração.' };
+    return { ok: false, erro: 'Supabase sem chave de administração (SUPABASE_SERVICE_ROLE_KEY).' };
   }
   try {
     const payload = sanitizarPayloadRepresentanteSupabase(row, { permitirId: true });
-    const jaTemIdUuid = typeof payload.id === 'string' && ehUuidValido(payload.id);
+    let usarUpsert = typeof payload.id === 'string' && ehUuidValido(payload.id);
 
-    for (let tentativa = 0; tentativa < 10; tentativa++) {
-      const query = jaTemIdUuid
+    for (let tentativa = 0; tentativa < 25; tentativa++) {
+      const query = usarUpsert
         ? supabaseAdmin.from('representantes').upsert(payload, { onConflict: 'id' }).select().single()
         : supabaseAdmin.from('representantes').insert(payload).select().single();
       const { data, error } = await query;
@@ -2077,27 +2156,42 @@ export async function salvarRepresentanteSupabase(
       }
 
       const msg = error?.message || 'Erro ao salvar representante no Supabase.';
+      const msgLower = msg.toLowerCase();
       const colAusente = extrairColunaAusenteRepresentantes(msg);
       if (colAusente && colAusente in payload) {
         delete payload[colAusente];
         continue;
       }
-      if (msg.toLowerCase().includes('invalid input syntax for type uuid') && 'usuario_id' in payload) {
+      if (
+        usarUpsert &&
+        (msgLower.includes('on conflict') || msgLower.includes('no unique or exclusion constraint'))
+      ) {
+        usarUpsert = false;
+        continue;
+      }
+      if (msgLower.includes('invalid input syntax for type uuid') && 'usuario_id' in payload) {
         delete payload.usuario_id;
         continue;
       }
       if (
-        msg.toLowerCase().includes('representantes_status') &&
+        (msgLower.includes('check constraint') || msgLower.includes('representantes_status')) &&
         payload.status_aprovacao === 'rejeitado'
       ) {
         payload.status_aprovacao = 'recusado';
+        continue;
+      }
+      if (
+        (msgLower.includes('check constraint') || msgLower.includes('representantes_status')) &&
+        payload.status === 'recusado'
+      ) {
+        payload.status = 'rejeitado';
         continue;
       }
 
       registrarAvisoSupabase('salvarRepresentante', msg);
       return { ok: false, erro: traduzirErroSupabase(msg) };
     }
-    return { ok: false, erro: 'Não foi possível salvar o representante no Supabase.' };
+    return { ok: false, erro: 'Não foi possível salvar o representante na tabela representantes do Supabase.' };
   } catch (err) {
     return {
       ok: false,
@@ -2111,7 +2205,7 @@ export async function atualizarRepresentanteSupabase(
   campos: Partial<RepresentanteSupabaseRow>
 ): Promise<{ ok: boolean; linhas?: number; row?: RepresentanteSupabaseRow; erro?: string }> {
   if (!supabaseAdmin) {
-    return { ok: false, linhas: 0, erro: 'Supabase sem chave de administração.' };
+    return { ok: false, linhas: 0, erro: 'Supabase sem chave de administração (SUPABASE_SERVICE_ROLE_KEY).' };
   }
   const filtro = typeof idOuFiltro === 'string' ? { id: idOuFiltro } : idOuFiltro;
   try {
@@ -2128,19 +2222,20 @@ export async function atualizarRepresentanteSupabase(
     const usarIdReal = Boolean(rowReal.id && ehUuidValido(String(rowReal.id)));
     const codigoReal = String(rowReal.codigo || filtro.codigo || '').trim().toUpperCase();
 
-    for (let tentativa = 0; tentativa < 10; tentativa++) {
+    for (let tentativa = 0; tentativa < 25; tentativa++) {
       let query = supabaseAdmin.from('representantes').update(payload);
       if (usarIdReal && rowReal.id) {
         query = query.eq('id', rowReal.id);
       } else if (codigoReal) {
-        query = query.ilike('codigo', codigoReal);
+        query = query.ilike('codigo', escaparPadraoIlike(codigoReal));
       } else if (rowReal.id) {
         query = query.eq('id', rowReal.id);
       }
 
       const { data, error } = await query.select();
       if (!error) {
-        const atualizada = Array.isArray(data) && data.length > 0 ? (data[0] as RepresentanteSupabaseRow) : rowReal;
+        const atualizada =
+          Array.isArray(data) && data.length > 0 ? (data[0] as RepresentanteSupabaseRow) : rowReal;
         return {
           ok: true,
           linhas: Array.isArray(data) ? data.length : 0,
@@ -2149,6 +2244,7 @@ export async function atualizarRepresentanteSupabase(
       }
 
       const msg = error.message || '';
+      const msgLower = msg.toLowerCase();
       const colAusente = extrairColunaAusenteRepresentantes(msg);
       if (colAusente && colAusente in payload) {
         delete payload[colAusente];
@@ -2157,19 +2253,22 @@ export async function atualizarRepresentanteSupabase(
         }
         continue;
       }
-      if (
-        msg.toLowerCase().includes('invalid input syntax for type uuid') &&
-        'usuario_id' in payload
-      ) {
+      if (msgLower.includes('invalid input syntax for type uuid') && 'usuario_id' in payload) {
         delete payload.usuario_id;
         continue;
       }
       if (
-        (msg.toLowerCase().includes('check constraint') ||
-          msg.toLowerCase().includes('status')) &&
+        (msgLower.includes('check constraint') || msgLower.includes('status')) &&
         payload.status_aprovacao === 'rejeitado'
       ) {
         payload.status_aprovacao = 'recusado';
+        continue;
+      }
+      if (
+        (msgLower.includes('check constraint') || msgLower.includes('status')) &&
+        payload.status === 'recusado'
+      ) {
+        payload.status = 'rejeitado';
         continue;
       }
 

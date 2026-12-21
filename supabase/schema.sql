@@ -740,3 +740,21 @@ create policy "ADM gerencia pedidos_planos"
   on public.pedidos_planos for all to service_role using (true) with check (true);
 
 grant select on table public.pedidos_planos to authenticated;
+
+-- Garantir colunas completas em representantes e permissões completas para service_role em todas as tabelas
+alter table public.representantes add column if not exists bairro_cidade text;
+alter table public.representantes add column if not exists login text;
+alter table public.representantes add column if not exists email text;
+alter table public.representantes add column if not exists senha text;
+alter table public.representantes add column if not exists status text default 'pendente';
+alter table public.representantes add column if not exists ativo boolean not null default false;
+alter table public.representantes add column if not exists aprovado boolean not null default false;
+alter table public.representantes add column if not exists recusado_em timestamptz;
+alter table public.representantes add column if not exists motivo_recusa text;
+
+grant usage on schema public to anon, authenticated, service_role;
+grant all on all tables in schema public to service_role;
+grant all on table public.representantes to service_role;
+grant all on table public.comissoes_representantes to service_role;
+grant all on table public.pedidos_planos to service_role;
+
