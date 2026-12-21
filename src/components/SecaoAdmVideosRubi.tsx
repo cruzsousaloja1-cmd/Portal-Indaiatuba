@@ -42,6 +42,7 @@ interface UsoComercioMes {
 
 interface ResumoVideosAdm {
   mesReferencia: string;
+  limiteMensal?: number;
   totalVideos: number;
   totalPublicados: number;
   totalNaoPublicados: number;
@@ -415,8 +416,14 @@ export const SecaoAdmVideosRubi: React.FC<SecaoAdmVideosRubiProps> = ({
                   )}
                 </div>
                 <div className="text-right shrink-0">
-                  <p className="text-sm font-black text-rose-700 tabular-nums">
-                    {uso.videosNoMes} no mês
+                  <p
+                    className={`text-sm font-black tabular-nums ${
+                      uso.videosNoMes >= (resumo.limiteMensal || 30)
+                        ? 'text-red-700'
+                        : 'text-rose-700'
+                    }`}
+                  >
+                    {uso.videosNoMes} de {resumo.limiteMensal || 30} no mês
                   </p>
                   <p className="text-[11px] font-semibold text-slate-500 tabular-nums">
                     {uso.totalVideos} no total

@@ -4018,7 +4018,7 @@ async function startServer() {
         model: 'gemini-4-hydrogen',
         input: prompt,
         system_instruction:
-          'Você é o Dinho, assistente oficial do Portal Comercial de Indaiatuba. Responda sempre em português do Brasil, de forma simpática, objetiva e sem usar nenhuma palavra em inglês. Ajude o usuário a encontrar comércios, promoções, bairros e profissionais cadastrados no catálogo informado. Quando recomendar estabelecimentos do catálogo, inclua os IDs exatos deles em comerciosIds.',
+          'Você é o Dinho, assistente oficial do Portal Comercial de Indaiatuba. Responda sempre em português do Brasil, de forma simpática, objetiva e sem usar nenhuma palavra em inglês. Ajude o usuário a encontrar comércios, promoções, bairros e profissionais cadastrados no catálogo informado. Quando falar sobre os planos do Portal, nunca prometa vídeos ilimitados: informe corretamente que o Plano Rubi inclui até 30 vídeos por mês. Quando recomendar estabelecimentos do catálogo, inclua os IDs exatos deles em comerciosIds.',
         store: false,
         generation_config: { thinking_level: 'low' },
         response_format: {
@@ -4963,6 +4963,20 @@ async function startServer() {
           ativadoEm: status.pedidoAtual?.ativadoEm || comLocal?.criadoEm || new Date().toISOString(),
         };
       }
+      if (status.planoAtivo === 'rubi') {
+        const cota = await obterCotaVideosRubiMes({
+          comercioId: comLocal?.id || status.pedidoAtual?.comercioId,
+          usuarioId: sessao.usuarioId,
+          whatsapp: comLocal?.whatsapp || whatsappUsuario || status.pedidoAtual?.whatsapp || '',
+          nomeComercio: comLocal?.nome || nomeUsuario || status.pedidoAtual?.nomeComercio || '',
+        });
+        return res.json({
+          ...status,
+          videosNoMes: cota.videosNoMes,
+          limiteVideosMes: cota.limiteMensal,
+          dataLiberacaoVideos: cota.dataLiberacao,
+        });
+      }
       return res.json(status);
     } catch (err) {
       return res.status(500).json({
@@ -5738,6 +5752,534 @@ async function startServer() {
     );
   };
 
+  const LIMITE_VIDEOS_RUBI_MES = 30;
+
+  const obterMesAtualSP = (): string =>
+    new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Sao_Paulo',
+      year: 'numeric',
+      month: '2-digit',
+    }).format(new Date());
+
+  const ehDataIsoDoMesSP = (iso?: string | null, mesKey?: string): boolean => {
+    if (!iso) return false;
+    const dt = new Date(iso);
+    if (Number.isNaN(dt.getTime())) return false;
+    const chave = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Sao_Paulo',
+      year: 'numeric',
+      month: '2-digit',
+    }).format(dt);
+    return chave === (mesKey || obterMesAtualSP());
+  };
+
+  const calcularDataLiberacaoProximoMes = (mesKey: string): string => {
+    const [anoStr, mesStr] = mesKey.split('-');
+    const ano = Number(anoStr) || new Date().getUTCFullYear();
+    const mes = Number(mesStr) || new Date().getUTCMonth() + 1;
+    const proxMes = mes >= 12 ? 1 : mes + 1;
+    const proxAno = mes >= 12 ? ano + 1 : ano;
+    return `01/${String(proxMes).padStart(2, '0')}/${proxAno}`;
+  };
+
+  const coletarIdsVideosMesComercio = (params: {
+    comercioId?: string;
+    usuarioId?: string;
+    whatsapp?: string;
+    nomeComercio?: string;
+    mesKey: string;
+    pedidos: PedidoPlano[];
+    publicacoes: Publicacao[];
+  }): { ids: Set<string>; historico: Array<{ id: string; criadoEm: string }> } => {
+    const ids = new Set<string>();
+    const historicoMap = new Map<string, string>();
+    const dig = normalizarDigitsWhatsapp(params.whatsapp || '');
+    const nomeL = (params.nomeComercio || '').trim().toLowerCase();
+
+    const bateComercio = (alvo: {
+      comercioId?: string;
+      usuarioId?: string;
+      whatsapp?: string;
+      nome?: string;
+    }): boolean => {
+      if (params.comercioId && (alvo.comercioId === params.comercioId || alvo.usuarioId === params.comercioId)) {
+        return true;
+      }
+      if (params.usuarioId && (alvo.usuarioId === params.usuarioId || alvo.comercioId === params.usuarioId)) {
+        return true;
+      }
+      if (dig.length >= 8 && normalizarDigitsWhatsapp(alvo.whatsapp) === dig) {
+        return true;
+      }
+      if (nomeL && (alvo.nome || '').trim().toLowerCase() === nomeL) {
+        return true;
+      }
+      return false;
+    };
+
+    const registrarId = (idRaw?: string | null, criadoEm?: string | null) => {
+      const id = String(idRaw || '').trim();
+      const data = String(criadoEm || '').trim();
+      if (!id || !data) return;
+      if (ehDataIsoDoMesSP(data, params.mesKey)) {
+        ids.add(id);
+        if (!historicoMap.has(id)) historicoMap.set(id, data);
+      }
+    };
+
+    for (const ped of params.pedidos) {
+      if (
+        !bateComercio({
+          comercioId: ped.comercioId,
+          usuarioId: ped.usuarioId,
+          whatsapp: ped.whatsapp,
+          nome: ped.nomeComercio,
+        })
+      ) {
+        continue;
+      }
+      const vid = ped.videoGerado;
+      if (!vid) continue;
+      if (Array.isArray(vid.historicoVideosMes)) {
+        for (const h of vid.historicoVideosMes) {
+          registrarId(h?.id, h?.criadoEm);
+        }
+      }
+      registrarId(vid.id || `ped-vid-${ped.id}`, vid.criadoEm || vid.publicadoEm || ped.atualizadoEm);
+    }
+
+    for (const pub of params.publicacoes) {
+      if (pub.tipo !== 'video' && pub.midiaTipo !== 'video') continue;
+      if (
+        !bateComercio({
+          comercioId: pub.comercioId,
+          usuarioId: pub.usuarioId,
+          whatsapp: pub.whatsapp,
+          nome: pub.autorNome,
+        })
+      ) {
+        continue;
+      }
+      registrarId(pub.id, pub.criadoEm);
+    }
+
+    const historico = Array.from(historicoMap.entries())
+      .map(([id, criadoEm]) => ({ id, criadoEm }))
+      .sort((a, b) => (Date.parse(b.criadoEm) || 0) - (Date.parse(a.criadoEm) || 0))
+      .slice(0, 100);
+
+    return { ids, historico };
+  };
+
+  const obterCotaVideosRubiMes = async (params: {
+    comercioId?: string;
+    usuarioId?: string;
+    whatsapp?: string;
+    nomeComercio?: string;
+  }) => {
+    const mesKey = obterMesAtualSP();
+    const [pedidos, publicacoes] = await Promise.all([
+      listarTodosPedidosPlanosSincronizados(),
+      supabaseAtivo() ? listarPublicacoesSupabase() : Promise.resolve(dbCache.publicacoes),
+    ]);
+    const coleta = coletarIdsVideosMesComercio({
+      comercioId: params.comercioId,
+      usuarioId: params.usuarioId,
+      whatsapp: params.whatsapp,
+      nomeComercio: params.nomeComercio,
+      mesKey,
+      pedidos,
+      publicacoes: publicacoes || [],
+    });
+    return {
+      mesKey,
+      videosNoMes: coleta.ids.size,
+      limiteMensal: LIMITE_VIDEOS_RUBI_MES,
+      dataLiberacao: calcularDataLiberacaoProximoMes(mesKey),
+      historico: coleta.historico,
+    };
+  };
+
+  interface JobVideoRubiPayload {
+    sessaoUsuarioId?: string;
+    comercioIdBody?: string;
+    pedidoPlanoIdBody?: string;
+    comercioNome: string;
+    whatsapp: string;
+    titulo: string;
+    preco: string;
+    texto: string;
+    logoFoto?: string;
+    trilhaSolicitada: TrilhaVideoRubi;
+    querVoz: boolean;
+  }
+
+  interface JobVideoRubiEstado {
+    jobId: string;
+    status: 'na_fila' | 'gerando' | 'concluido' | 'erro';
+    etapa: string;
+    payload: JobVideoRubiPayload;
+    criadoEmMs: number;
+    atualizadoEmMs: number;
+    resultado?: Record<string, unknown>;
+    erro?: string;
+    codigoStatus?: number;
+    resolveSync?: Array<{
+      resolve: (val: Record<string, unknown>) => void;
+      reject: (err: Error & { codigoStatus?: number }) => void;
+    }>;
+  }
+
+  const jobsVideosRubi = new Map<string, JobVideoRubiEstado>();
+  const filaVideosRubi: string[] = [];
+  let jobVideoRubiAtivoId: string | null = null;
+  let processandoVideoRubi = false;
+
+  const limparJobsVideosRubiAntigos = () => {
+    const limiteMs = Date.now() - 10 * 60 * 1000;
+    for (const [id, job] of jobsVideosRubi.entries()) {
+      if (
+        (job.status === 'concluido' || job.status === 'erro') &&
+        job.atualizadoEmMs < limiteMs
+      ) {
+        jobsVideosRubi.delete(id);
+      }
+    }
+  };
+
+  const obterPosicaoFilaVideoRubi = (jobId: string): { posicaoFila: number; totalFila: number } => {
+    const idx = filaVideosRubi.indexOf(jobId);
+    const totalFila = filaVideosRubi.length + (jobVideoRubiAtivoId ? 1 : 0);
+    if (jobVideoRubiAtivoId === jobId) {
+      return { posicaoFila: 0, totalFila };
+    }
+    if (idx >= 0) {
+      return { posicaoFila: idx + (jobVideoRubiAtivoId ? 2 : 1), totalFila };
+    }
+    return { posicaoFila: 0, totalFila };
+  };
+
+  const executarGeracaoVideoRubiCore = async (
+    job: JobVideoRubiEstado
+  ): Promise<Record<string, unknown>> => {
+    if (!ffmpegPath) {
+      const err = new Error('Codificador de vídeo MP4 indisponível no servidor.') as Error & {
+        codigoStatus?: number;
+      };
+      err.codigoStatus = 500;
+      throw err;
+    }
+
+    const {
+      sessaoUsuarioId,
+      comercioIdBody,
+      pedidoPlanoIdBody,
+      comercioNome,
+      whatsapp,
+      titulo,
+      preco,
+      texto,
+      logoFoto,
+      trilhaSolicitada,
+      querVoz,
+    } = job.payload;
+
+    // Revalida limite mensal imediatamente antes de renderizar (evita ultrapassar se enfileirar 2x em 29/30)
+    const cotaAntes = await obterCotaVideosRubiMes({
+      comercioId: comercioIdBody,
+      usuarioId: sessaoUsuarioId,
+      whatsapp,
+      nomeComercio: comercioNome,
+    });
+    if (cotaAntes.videosNoMes >= cotaAntes.limiteMensal) {
+      const err = new Error(
+        `Você atingiu o limite de ${cotaAntes.limiteMensal} vídeos neste mês. Novo limite libera em ${cotaAntes.dataLiberacao}. Anúncios e catálogos continuam liberados.`
+      ) as Error & { codigoStatus?: number };
+      err.codigoStatus = 429;
+      throw err;
+    }
+
+    let vozAudioBuffer: Buffer | null = null;
+    let vozExtensao: 'wav' | 'mp3' | 'ogg' = 'mp3';
+    let avisoVoz: string | undefined;
+    let trilhaEfetiva: TrilhaVideoRubi = trilhaSolicitada;
+
+    if (querVoz) {
+      job.etapa = 'Gerando trilha sonora e voz...';
+      job.atualizadoEmMs = Date.now();
+      try {
+        const voz = await obterAudioVozRubiServidor(titulo);
+        vozAudioBuffer = voz.buffer;
+        vozExtensao = voz.extensao;
+      } catch (errVoz) {
+        const motivo =
+          errVoz instanceof Error && errVoz.message
+            ? errVoz.message
+            : 'Falha ao gerar a narração em português.';
+        if (trilhaEfetiva === 'sem_audio') {
+          trilhaEfetiva = 'animada';
+          avisoVoz = `${motivo} O vídeo foi entregue com a trilha Animada para não ficar mudo.`;
+        } else {
+          avisoVoz = `${motivo} O vídeo foi gerado com a trilha instrumental e os efeitos sonoros.`;
+        }
+      }
+    } else {
+      job.etapa = 'Gerando trilha sonora...';
+      job.atualizadoEmMs = Date.now();
+    }
+
+    job.etapa = 'Animando e montando vídeo MP4...';
+    job.atualizadoEmMs = Date.now();
+
+    const render = await gerarVideoRubiNoServidor({
+      ffmpegPath,
+      comercioNome,
+      logoFoto,
+      titulo,
+      preco,
+      texto,
+      whatsapp,
+      trilhaAudio: trilhaEfetiva,
+      vozAudioBuffer,
+      vozExtensao,
+      duracaoSegundos: 10,
+    });
+
+    job.etapa = 'Salvando vídeo pronto...';
+    job.atualizadoEmMs = Date.now();
+
+    const cacheInfo = registrarVideoRubiCache(render.mp4Buffer, 'mp4', comercioNome);
+    const videoUrl = `data:video/mp4;base64,${render.mp4Buffer.toString('base64')}`;
+
+    const { pedidoAlvo, userMatch, comercioIdPublico } = await localizarOuCriarPedidoRubiComercio({
+      sessaoUsuarioId,
+      comercioIdBody,
+      pedidoPlanoIdBody,
+      comercioNome,
+      whatsapp,
+    });
+
+    const agoraIso = new Date().toISOString();
+    const novoVideoId = `vid-rubi-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`;
+    const historicoAtual = cotaAntes.historico.filter((h) => h.id !== novoVideoId);
+    const historicoAtualizado = [{ id: novoVideoId, criadoEm: agoraIso }, ...historicoAtual].slice(
+      0,
+      100
+    );
+    const videosNoMesAtualizado = Math.max(cotaAntes.videosNoMes + 1, historicoAtualizado.filter((h) => ehDataIsoDoMesSP(h.criadoEm, cotaAntes.mesKey)).length);
+
+    const videoGerado: VideoRubiGerado = {
+      id: novoVideoId,
+      comercioNome,
+      whatsapp: whatsapp || pedidoAlvo.whatsapp || '',
+      titulo,
+      preco,
+      texto,
+      logoFoto,
+      posterUrl: render.posterDataUrl,
+      videoUrl,
+      mimeType: 'video/mp4',
+      extensao: 'mp4',
+      duracaoSegundos: Math.round(render.duracaoSegundos || 10),
+      largura: render.largura,
+      altura: render.altura,
+      trilhaAudio: trilhaEfetiva,
+      comVoz: Boolean(vozAudioBuffer),
+      imagemConfirmada: render.imagemConfirmada,
+      temAudioConfirmado: render.temAudioConfirmado,
+      ...(avisoVoz ? { avisoVoz } : {}),
+      downloadUrl: cacheInfo.downloadUrl,
+      streamUrl: cacheInfo.streamUrl,
+      nomeArquivoDownload: cacheInfo.nomeArquivo,
+      historicoVideosMes: historicoAtualizado,
+      criadoEm: agoraIso,
+      pedidoPlanoId: pedidoAlvo.id,
+    };
+
+    let salvoNoSupabase = false;
+    let avisoSalvamento = '';
+    if (supabaseAtivo()) {
+      const resDireto = await atualizarPedidoPlanoSupabase(pedidoAlvo.id, {
+        video_gerado: videoGerado as unknown as Record<string, unknown>,
+        atualizado_em: agoraIso,
+      });
+      if (resDireto.ok) {
+        salvoNoSupabase = true;
+      } else {
+        const anuncioExistente =
+          pedidoAlvo.anuncioGerado && typeof pedidoAlvo.anuncioGerado === 'object'
+            ? { ...pedidoAlvo.anuncioGerado }
+            : {
+                titulo: videoGerado.titulo,
+                texto: videoGerado.texto,
+                precoPromocao: videoGerado.preco,
+                chamadaWhatsapp: `Chame ${comercioNome} no WhatsApp`,
+                comercioNome,
+                categoria: 'Comércios',
+                whatsapp: videoGerado.whatsapp,
+                plano: 'rubi' as const,
+                bannerEmpresas: '',
+                bannerStatus: '',
+                geradoEm: agoraIso,
+                pedidoPlanoId: pedidoAlvo.id,
+              };
+        const resFallback = await atualizarPedidoPlanoSupabase(pedidoAlvo.id, {
+          anuncio_gerado: {
+            ...anuncioExistente,
+            videoRubi: videoGerado,
+          } as unknown as Record<string, unknown>,
+          atualizado_em: agoraIso,
+        });
+        if (resFallback.ok) {
+          salvoNoSupabase = true;
+        } else {
+          avisoSalvamento =
+            resDireto.erro ||
+            resFallback.erro ||
+            'Vídeo pronto para prévia e download, mas não foi possível salvar no painel agora.';
+        }
+      }
+    }
+
+    const reg = dbCache as unknown as { pedidosPlanos?: PedidoPlano[] };
+    if (!Array.isArray(reg.pedidosPlanos)) reg.pedidosPlanos = [];
+    const localPed = reg.pedidosPlanos.find((p) => p.id === pedidoAlvo.id);
+    if (localPed) {
+      localPed.videoGerado = videoGerado;
+      localPed.atualizadoEm = agoraIso;
+    }
+
+    const comerciosAtualizados = await listarComerciosAprovadosSupabase();
+    if (comerciosAtualizados.length > 0) {
+      dbCache.comercios = comerciosAtualizados;
+    }
+    const comLocal = dbCache.comercios.find(
+      (c) =>
+        c.id === comercioIdPublico ||
+        (userMatch?.id && c.id === userMatch.id) ||
+        c.nome.trim().toLowerCase() === comercioNome.toLowerCase()
+    );
+    if (comLocal) {
+      comLocal.videoRubi = videoGerado;
+    }
+    saveDb(dbCache);
+
+    return {
+      ok: true,
+      salvoNoSupabase,
+      ...(avisoSalvamento ? { avisoSalvamento } : {}),
+      ...(avisoVoz ? { avisoVoz } : {}),
+      videoGerado,
+      maxVolumeDb: render.maxVolumeDb,
+      comercioId: comercioIdPublico,
+      pedidoId: pedidoAlvo.id,
+      videosNoMes: videosNoMesAtualizado,
+      limiteMensal: cotaAntes.limiteMensal,
+      dataLiberacao: cotaAntes.dataLiberacao,
+      comercios: dbCache.comercios,
+    };
+  };
+
+  const processarProximoFilaVideosRubi = () => {
+    if (processandoVideoRubi) return;
+    limparJobsVideosRubiAntigos();
+    const proximoId = filaVideosRubi.shift();
+    if (!proximoId) return;
+    const job = jobsVideosRubi.get(proximoId);
+    if (!job) {
+      processarProximoFilaVideosRubi();
+      return;
+    }
+
+    processandoVideoRubi = true;
+    jobVideoRubiAtivoId = job.jobId;
+    job.status = 'gerando';
+    job.etapa = 'Iniciando geração do vídeo...';
+    job.atualizadoEmMs = Date.now();
+
+    void executarGeracaoVideoRubiCore(job)
+      .then((resultado) => {
+        job.status = 'concluido';
+        job.etapa = 'Vídeo MP4 pronto!';
+        job.resultado = resultado;
+        job.atualizadoEmMs = Date.now();
+        if (job.resolveSync) {
+          for (const waiter of job.resolveSync) waiter.resolve(resultado);
+          job.resolveSync = undefined;
+        }
+      })
+      .catch((err: unknown) => {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : 'Não foi possível gerar o vídeo MP4 no servidor.';
+        const codigo =
+          err && typeof err === 'object' && 'codigoStatus' in err
+            ? Number((err as { codigoStatus?: number }).codigoStatus) || 500
+            : 500;
+        job.status = 'erro';
+        job.erro = msg;
+        job.codigoStatus = codigo;
+        job.atualizadoEmMs = Date.now();
+        if (job.resolveSync) {
+          const e = new Error(msg) as Error & { codigoStatus?: number };
+          e.codigoStatus = codigo;
+          for (const waiter of job.resolveSync) waiter.reject(e);
+          job.resolveSync = undefined;
+        }
+      })
+      .finally(() => {
+        processandoVideoRubi = false;
+        jobVideoRubiAtivoId = null;
+        processarProximoFilaVideosRubi();
+      });
+  };
+
+  app.get('/api/planos/gerar-video-rubi/status/:jobId', (req, res) => {
+    limparJobsVideosRubiAntigos();
+    const jobId = String(req.params.jobId || '').trim();
+    const job = jobsVideosRubi.get(jobId);
+    if (!job) {
+      return res.status(404).json({
+        erro: 'Pedido de vídeo não encontrado ou expirado. Tente gerar novamente.',
+      });
+    }
+    const { posicaoFila, totalFila } = obterPosicaoFilaVideoRubi(jobId);
+    if (job.status === 'na_fila') {
+      return res.json({
+        ok: true,
+        status: 'na_fila',
+        posicaoFila,
+        totalFila,
+        etapa: `Você é o ${posicaoFila}º da fila, aguarde, seu vídeo começa sozinho.`,
+      });
+    }
+    if (job.status === 'gerando') {
+      return res.json({
+        ok: true,
+        status: 'gerando',
+        posicaoFila: 0,
+        totalFila,
+        etapa: job.etapa,
+      });
+    }
+    if (job.status === 'concluido') {
+      return res.json({
+        ok: true,
+        status: 'concluido',
+        posicaoFila: 0,
+        totalFila,
+        resultado: job.resultado,
+      });
+    }
+    return res.json({
+      ok: false,
+      status: 'erro',
+      codigoStatus: job.codigoStatus || 500,
+      erro: job.erro || 'Não foi possível gerar o vídeo MP4 no servidor.',
+    });
+  });
+
   app.post('/api/planos/gerar-video-rubi', async (req, res) => {
     try {
       if (!ffmpegPath) {
@@ -5767,6 +6309,7 @@ async function startServer() {
           ? body.trilhaAudio
           : 'animada';
       const querVoz = Boolean(body.lerTextoComVoz);
+      const modoFila = Boolean(body.modoFila);
 
       if (!comercioNome || !titulo || !preco || !whatsapp) {
         return res.status(400).json({
@@ -5774,164 +6317,77 @@ async function startServer() {
         });
       }
 
-      let vozAudioBuffer: Buffer | null = null;
-      let vozExtensao: 'wav' | 'mp3' | 'ogg' = 'mp3';
-      let avisoVoz: string | undefined;
-      let trilhaEfetiva: TrilhaVideoRubi = trilhaSolicitada;
-
-      if (querVoz) {
-        try {
-          const voz = await obterAudioVozRubiServidor(titulo);
-          vozAudioBuffer = voz.buffer;
-          vozExtensao = voz.extensao;
-        } catch (errVoz) {
-          const motivo =
-            errVoz instanceof Error && errVoz.message
-              ? errVoz.message
-              : 'Falha ao gerar a narração em português.';
-          if (trilhaEfetiva === 'sem_audio') {
-            trilhaEfetiva = 'animada';
-            avisoVoz = `${motivo} O vídeo foi entregue com a trilha Animada para não ficar mudo.`;
-          } else {
-            avisoVoz = `${motivo} O vídeo foi gerado com a trilha instrumental e os efeitos sonoros.`;
-          }
-        }
+      const cota = await obterCotaVideosRubiMes({
+        comercioId: String(body.comercioId || '').trim() || undefined,
+        usuarioId: sessao?.usuarioId,
+        whatsapp,
+        nomeComercio: comercioNome,
+      });
+      if (cota.videosNoMes >= cota.limiteMensal) {
+        return res.status(429).json({
+          erro: `Você atingiu o limite de ${cota.limiteMensal} vídeos neste mês. Novo limite libera em ${cota.dataLiberacao}. Anúncios e catálogos continuam liberados.`,
+          videosNoMes: cota.videosNoMes,
+          limiteMensal: cota.limiteMensal,
+          dataLiberacao: cota.dataLiberacao,
+        });
       }
 
-      const render = await gerarVideoRubiNoServidor({
-        ffmpegPath,
-        comercioNome,
-        logoFoto,
-        titulo,
-        preco,
-        texto,
-        whatsapp,
-        trilhaAudio: trilhaEfetiva,
-        vozAudioBuffer,
-        vozExtensao,
-        duracaoSegundos: 10,
-      });
-
-      const cacheInfo = registrarVideoRubiCache(render.mp4Buffer, 'mp4', comercioNome);
-      const videoUrl = `data:video/mp4;base64,${render.mp4Buffer.toString('base64')}`;
-
-      const { pedidoAlvo, userMatch, comercioIdPublico } = await localizarOuCriarPedidoRubiComercio({
-        sessaoUsuarioId: sessao?.usuarioId,
-        comercioIdBody: String(body.comercioId || '').trim(),
-        pedidoPlanoIdBody: String(body.pedidoPlanoId || '').trim(),
-        comercioNome,
-        whatsapp,
-      });
-
-      const agoraIso = new Date().toISOString();
-      const videoGerado: VideoRubiGerado = {
-        id: `vid-rubi-${Date.now()}`,
-        comercioNome,
-        whatsapp: whatsapp || pedidoAlvo.whatsapp || '',
-        titulo,
-        preco,
-        texto,
-        logoFoto,
-        posterUrl: render.posterDataUrl,
-        videoUrl,
-        mimeType: 'video/mp4',
-        extensao: 'mp4',
-        duracaoSegundos: Math.round(render.duracaoSegundos || 10),
-        largura: render.largura,
-        altura: render.altura,
-        trilhaAudio: trilhaEfetiva,
-        comVoz: Boolean(vozAudioBuffer),
-        imagemConfirmada: render.imagemConfirmada,
-        temAudioConfirmado: render.temAudioConfirmado,
-        ...(avisoVoz ? { avisoVoz } : {}),
-        downloadUrl: cacheInfo.downloadUrl,
-        streamUrl: cacheInfo.streamUrl,
-        nomeArquivoDownload: cacheInfo.nomeArquivo,
-        criadoEm: agoraIso,
-        pedidoPlanoId: pedidoAlvo.id,
+      const jobId = `job-vid-${Date.now()}-${crypto.randomBytes(6).toString('hex')}`;
+      const job: JobVideoRubiEstado = {
+        jobId,
+        status: 'na_fila',
+        etapa: 'Aguardando vez na fila...',
+        payload: {
+          sessaoUsuarioId: sessao?.usuarioId,
+          comercioIdBody: String(body.comercioId || '').trim() || undefined,
+          pedidoPlanoIdBody: String(body.pedidoPlanoId || '').trim() || undefined,
+          comercioNome,
+          whatsapp,
+          titulo,
+          preco,
+          texto,
+          logoFoto,
+          trilhaSolicitada,
+          querVoz,
+        },
+        criadoEmMs: Date.now(),
+        atualizadoEmMs: Date.now(),
       };
 
-      let salvoNoSupabase = false;
-      let avisoSalvamento = '';
-      if (supabaseAtivo()) {
-        const resDireto = await atualizarPedidoPlanoSupabase(pedidoAlvo.id, {
-          video_gerado: videoGerado as unknown as Record<string, unknown>,
-          atualizado_em: agoraIso,
+      jobsVideosRubi.set(jobId, job);
+      filaVideosRubi.push(jobId);
+
+      if (modoFila) {
+        const estavaOcupado = processandoVideoRubi || Boolean(jobVideoRubiAtivoId);
+        const { posicaoFila, totalFila } = obterPosicaoFilaVideoRubi(jobId);
+        processarProximoFilaVideosRubi();
+        const posAtual = estavaOcupado
+          ? obterPosicaoFilaVideoRubi(jobId)
+          : { posicaoFila: 0, totalFila: Math.max(1, totalFila) };
+        return res.status(202).json({
+          ok: true,
+          jobId,
+          status: estavaOcupado && posAtual.posicaoFila > 0 ? 'na_fila' : 'gerando',
+          posicaoFila: estavaOcupado ? Math.max(1, posAtual.posicaoFila || posicaoFila) : 0,
+          totalFila: posAtual.totalFila,
+          videosNoMes: cota.videosNoMes,
+          limiteMensal: cota.limiteMensal,
+          dataLiberacao: cota.dataLiberacao,
         });
-        if (resDireto.ok) {
-          salvoNoSupabase = true;
-        } else {
-          const anuncioExistente =
-            pedidoAlvo.anuncioGerado && typeof pedidoAlvo.anuncioGerado === 'object'
-              ? { ...pedidoAlvo.anuncioGerado }
-              : {
-                  titulo: videoGerado.titulo,
-                  texto: videoGerado.texto,
-                  precoPromocao: videoGerado.preco,
-                  chamadaWhatsapp: `Chame ${comercioNome} no WhatsApp`,
-                  comercioNome,
-                  categoria: 'Comércios',
-                  whatsapp: videoGerado.whatsapp,
-                  plano: 'rubi' as const,
-                  bannerEmpresas: '',
-                  bannerStatus: '',
-                  geradoEm: agoraIso,
-                  pedidoPlanoId: pedidoAlvo.id,
-                };
-          const resFallback = await atualizarPedidoPlanoSupabase(pedidoAlvo.id, {
-            anuncio_gerado: {
-              ...anuncioExistente,
-              videoRubi: videoGerado,
-            } as unknown as Record<string, unknown>,
-            atualizado_em: agoraIso,
-          });
-          if (resFallback.ok) {
-            salvoNoSupabase = true;
-          } else {
-            avisoSalvamento =
-              resDireto.erro ||
-              resFallback.erro ||
-              'Vídeo pronto para prévia e download, mas não foi possível salvar no painel agora.';
-          }
-        }
       }
 
-      const reg = dbCache as unknown as { pedidosPlanos?: PedidoPlano[] };
-      if (!Array.isArray(reg.pedidosPlanos)) reg.pedidosPlanos = [];
-      const localPed = reg.pedidosPlanos.find((p) => p.id === pedidoAlvo.id);
-      if (localPed) {
-        localPed.videoGerado = videoGerado;
-        localPed.atualizadoEm = agoraIso;
-      }
-
-      const comerciosAtualizados = await listarComerciosAprovadosSupabase();
-      if (comerciosAtualizados.length > 0) {
-        dbCache.comercios = comerciosAtualizados;
-      }
-      const comLocal = dbCache.comercios.find(
-        (c) =>
-          c.id === comercioIdPublico ||
-          (userMatch?.id && c.id === userMatch.id) ||
-          c.nome.trim().toLowerCase() === comercioNome.toLowerCase()
-      );
-      if (comLocal) {
-        comLocal.videoRubi = videoGerado;
-      }
-      saveDb(dbCache);
-
-      return res.json({
-        ok: true,
-        salvoNoSupabase,
-        ...(avisoSalvamento ? { avisoSalvamento } : {}),
-        ...(avisoVoz ? { avisoVoz } : {}),
-        videoGerado,
-        maxVolumeDb: render.maxVolumeDb,
-        comercioId: comercioIdPublico,
-        pedidoId: pedidoAlvo.id,
-        comercios: dbCache.comercios,
+      const resultado = await new Promise<Record<string, unknown>>((resolve, reject) => {
+        job.resolveSync = [{ resolve, reject }];
+        processarProximoFilaVideosRubi();
       });
+
+      return res.json(resultado);
     } catch (err) {
-      return res.status(500).json({
+      const codigo =
+        err && typeof err === 'object' && 'codigoStatus' in err
+          ? Number((err as { codigoStatus?: number }).codigoStatus) || 500
+          : 500;
+      return res.status(codigo).json({
         erro:
           err instanceof Error
             ? err.message
@@ -10139,38 +10595,73 @@ async function startServer() {
           comercioId: string;
           comercioNome: string;
           whatsapp: string;
-          videosNoMes: number;
-          totalVideos: number;
+          idsNoMes: Set<string>;
+          idsTotal: Set<string>;
         }
       >();
-      let totalMesAtual = 0;
+
+      const chaveUnicaComercio = (whatsapp: string, comercioId: string, comercioNome: string) => {
+        const dig = normalizarDigitsWhatsapp(whatsapp);
+        return dig.length >= 8
+          ? `w:${dig}`
+          : comercioId
+            ? `id:${comercioId}`
+            : `n:${comercioNome.trim().toLowerCase()}`;
+      };
+
+      const obterOuCriarUso = (comercioId: string, comercioNome: string, whatsapp: string) => {
+        const chave = chaveUnicaComercio(whatsapp, comercioId, comercioNome);
+        let atual = usoPorComercio.get(chave);
+        if (!atual) {
+          atual = {
+            comercioId,
+            comercioNome,
+            whatsapp,
+            idsNoMes: new Set<string>(),
+            idsTotal: new Set<string>(),
+          };
+          usoPorComercio.set(chave, atual);
+        }
+        return atual;
+      };
 
       for (const it of itens) {
-        const dig = normalizarDigitsWhatsapp(it.whatsapp);
-        const chaveCom =
-          dig.length >= 8
-            ? `w:${dig}`
-            : it.comercioId
-              ? `id:${it.comercioId}`
-              : `n:${it.comercioNome.trim().toLowerCase()}`;
-        const atual = usoPorComercio.get(chaveCom) || {
-          comercioId: it.comercioId,
-          comercioNome: it.comercioNome,
-          whatsapp: it.whatsapp,
-          videosNoMes: 0,
-          totalVideos: 0,
-        };
-        atual.totalVideos += 1;
+        const atual = obterOuCriarUso(it.comercioId, it.comercioNome, it.whatsapp);
+        const idUnico = it.videoId || it.publicacaoId || it.id;
+        atual.idsTotal.add(idUnico);
         if (ehDoMesAtual(it.dataIso)) {
-          atual.videosNoMes += 1;
-          totalMesAtual += 1;
+          atual.idsNoMes.add(idUnico);
         }
-        usoPorComercio.set(chaveCom, atual);
       }
 
-      const usoPorComercioMes = Array.from(usoPorComercio.values()).sort(
-        (a, b) => b.videosNoMes - a.videosNoMes || b.totalVideos - a.totalVideos
-      );
+      for (const ped of todosPedidos) {
+        const hist = ped.videoGerado?.historicoVideosMes;
+        if (!Array.isArray(hist) || hist.length === 0) continue;
+        const atual = obterOuCriarUso(
+          ped.comercioId || ped.usuarioId || ped.id,
+          ped.videoGerado?.comercioNome || ped.nomeComercio || 'Comércio',
+          ped.videoGerado?.whatsapp || ped.whatsapp || ''
+        );
+        for (const h of hist) {
+          if (!h?.id || !h?.criadoEm) continue;
+          atual.idsTotal.add(h.id);
+          if (ehDoMesAtual(h.criadoEm)) {
+            atual.idsNoMes.add(h.id);
+          }
+        }
+      }
+
+      const usoPorComercioMes = Array.from(usoPorComercio.values())
+        .map((u) => ({
+          comercioId: u.comercioId,
+          comercioNome: u.comercioNome,
+          whatsapp: u.whatsapp,
+          videosNoMes: u.idsNoMes.size,
+          totalVideos: u.idsTotal.size,
+        }))
+        .sort((a, b) => b.videosNoMes - a.videosNoMes || b.totalVideos - a.totalVideos);
+
+      const totalMesAtual = usoPorComercioMes.reduce((acc, u) => acc + u.videosNoMes, 0);
 
       const totalInvalidos = itens.filter(
         (v) => v.invalido || !v.temLinkPermanente
@@ -10186,6 +10677,7 @@ async function startServer() {
         videos: itens,
         resumo: {
           mesReferencia: mesAtualKey,
+          limiteMensal: LIMITE_VIDEOS_RUBI_MES,
           totalVideos: itens.length,
           totalPublicados,
           totalNaoPublicados,

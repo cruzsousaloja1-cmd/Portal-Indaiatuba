@@ -460,7 +460,7 @@ export const MaterialRepresentante: React.FC<MaterialRepresentanteProps> = ({
       beneficios: [
         'Todos os benefícios do Plano Ouro garantidos por 1 ano inteiro',
         'Prioridade máxima no banner principal, Cupom do Dia e Sorteio Relâmpago',
-        'Publicações ilimitadas de ofertas, promoções e vídeos no Portal',
+        'Publicações de ofertas, promoções e até 30 vídeos por mês no Portal',
         'Selo de Comércio Verificado em Indaiatuba no card da empresa',
         'Direito a solicitar materiais de divulgação com Criador Local (conforme disponibilidade)',
       ],

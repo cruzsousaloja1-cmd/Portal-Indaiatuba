@@ -104,7 +104,7 @@ const PLANOS: PlanoInfo[] = [
     beneficios: [
       'Todos os benefícios do Plano Ouro garantidos durante 1 ano inteiro',
       'Prioridade máxima no Cupom do Dia, Sorteio Relâmpago e recomendações do Dinho',
-      'Publicações ilimitadas de anúncios, promoções e vídeos curtos em tela cheia',
+      'Publicações de anúncios, promoções e até 30 vídeos curtos por mês em tela cheia',
       'Selo de Comércio Verificado em Indaiatuba para atrair mais clientes',
       'Monetização acelerada por visualizações e suporte prioritário no Portal',
     ],
@@ -275,9 +275,21 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
   const [vidPreviewTocando, setVidPreviewTocando] = useState(false);
   const vidPreviewRef = useRef<HTMLVideoElement | null>(null);
   const [vidGerando, setVidGerando] = useState(false);
+  const [vidPosicaoFila, setVidPosicaoFila] = useState(0);
   const [vidProgresso, setVidProgresso] = useState(0);
   const [vidEtapa, setVidEtapa] = useState('Animando vídeo...');
   const [vidErro, setVidErro] = useState('');
+  const [vidCotaLocal, setVidCotaLocal] = useState<{
+    videosNoMes: number;
+    limiteMensal: number;
+    dataLiberacao: string;
+  } | null>(null);
+
+  const limiteVideosMes = vidCotaLocal?.limiteMensal ?? meuPlano?.limiteVideosMes ?? 30;
+  const videosEsteMes = vidCotaLocal?.videosNoMes ?? meuPlano?.videosNoMes ?? 0;
+  const dataLiberacaoVideos =
+    vidCotaLocal?.dataLiberacao ?? meuPlano?.dataLiberacaoVideos ?? '';
+  const atingiuLimiteVideos = videosEsteMes >= limiteVideosMes;
   const [vidResultado, setVidResultado] = useState<VideoRubiGerado | null>(
     () => meuPlano?.videoGerado || comercioDaConta?.videoRubi || null
   );
@@ -826,7 +838,17 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
       return;
     }
 
+    if (atingiuLimiteVideos) {
+      setVidErro(
+        `Você atingiu o limite de ${limiteVideosMes} vídeos neste mês.${
+          dataLiberacaoVideos ? ` Novo limite libera em ${dataLiberacaoVideos}.` : ''
+        } Anúncios e catálogos continuam liberados.`
+      );
+      return;
+    }
+
     setVidGerando(true);
+    setVidPosicaoFila(0);
     setVidProgresso(6);
     setVidEtapa('Enviando dados ao servidor...');
     setVidErro('');
@@ -851,7 +873,18 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
         tokenUsuario,
         onProgresso: (pct) => setVidProgresso(pct),
         onEtapa: (etapa) => setVidEtapa(etapa),
+        onFilaStatus: ({ status, posicaoFila }) => {
+          setVidPosicaoFila(status === 'na_fila' ? Math.max(1, posicaoFila) : 0);
+        },
       });
+
+      if (typeof res.videosNoMes === 'number') {
+        setVidCotaLocal({
+          videosNoMes: res.videosNoMes,
+          limiteMensal: res.limiteMensal || 30,
+          dataLiberacao: res.dataLiberacao || dataLiberacaoVideos,
+        });
+      }
 
       const salvo = res.videoGerado;
       setVidResultado(salvo);
@@ -883,6 +916,7 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
           : 'Não foi possível gerar o arquivo de vídeo MP4 no servidor.'
       );
     } finally {
+      setVidPosicaoFila(0);
       setVidGerando(false);
     }
   };
@@ -1348,7 +1382,7 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                     <Gem className="w-6 h-6 text-amber-300" />
                   </div>
                   <div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <p className="text-lg sm:text-xl font-black text-slate-950">
                         Central Rubi · Recursos Exclusivos
                       </p>
@@ -1360,6 +1394,15 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                       Toque em qualquer botão abaixo para criar materiais ou gerenciar seus vídeos:
                     </p>
                   </div>
+                </div>
+                <div
+                  className={`px-3.5 py-2 rounded-xl border-2 text-sm font-black tabular-nums ${
+                    atingiuLimiteVideos
+                      ? 'bg-red-50 border-red-400 text-red-900'
+                      : 'bg-rose-50 border-rose-300 text-rose-950'
+                  }`}
+                >
+                  Vídeos este mês: {videosEsteMes} de {limiteVideosMes}
                 </div>
               </div>
 
@@ -2291,10 +2334,47 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                       </label>
                     </div>
 
+                    <div
+                      className={`rounded-xl border-2 p-3 flex flex-wrap items-center justify-between gap-2 ${
+                        atingiuLimiteVideos
+                          ? 'bg-red-50 border-red-300 text-red-950'
+                          : 'bg-rose-50 border-rose-200 text-rose-950'
+                      }`}
+                    >
+                      <p className="text-xs sm:text-sm font-black tabular-nums">
+                        Vídeos este mês: {videosEsteMes} de {limiteVideosMes}
+                      </p>
+                      {atingiuLimiteVideos ? (
+                        <p className="text-xs font-bold text-red-800">
+                          Limite atingido!{' '}
+                          {dataLiberacaoVideos
+                            ? `Libera em ${dataLiberacaoVideos}.`
+                            : 'Renova no próximo mês.'}{' '}
+                          Anúncios e catálogos seguem liberados.
+                        </p>
+                      ) : (
+                        <p className="text-[11px] font-semibold text-rose-800">
+                          Um vídeo por vez na fila · erros não descontam do limite
+                        </p>
+                      )}
+                    </div>
+
+                    {vidGerando && vidPosicaoFila > 0 && (
+                      <div
+                        role="status"
+                        className="rounded-xl bg-amber-50 border-2 border-amber-400 p-3.5 flex items-center gap-2.5 text-amber-950"
+                      >
+                        <Loader2 className="w-5 h-5 animate-spin text-amber-700 shrink-0" />
+                        <p className="text-sm font-black">
+                          Você é o {vidPosicaoFila}º da fila, aguarde, seu vídeo começa sozinho.
+                        </p>
+                      </div>
+                    )}
+
                     <button
                       type="submit"
-                      disabled={vidGerando}
-                      className="w-full min-h-[50px] px-4 rounded-xl bg-rose-700 hover:bg-rose-800 text-white text-base font-black inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-70"
+                      disabled={vidGerando || atingiuLimiteVideos}
+                      className="w-full min-h-[50px] px-4 rounded-xl bg-rose-700 hover:bg-rose-800 text-white text-base font-black inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
                     >
                       {vidGerando ? (
                         <Loader2 className="w-5 h-5 animate-spin shrink-0" />
@@ -2302,9 +2382,15 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                         <Film className="w-5 h-5 shrink-0" />
                       )}
                       <span>
-                        {vidGerando
-                          ? `${vidEtapa} (${vidProgresso}%)`
-                          : 'Gerar Vídeo Vertical 10s'}
+                        {atingiuLimiteVideos
+                          ? `Limite de ${limiteVideosMes} vídeos atingido${
+                              dataLiberacaoVideos ? ` (libera em ${dataLiberacaoVideos})` : ''
+                            }`
+                          : vidGerando
+                            ? vidPosicaoFila > 0
+                              ? `Você é o ${vidPosicaoFila}º da fila, aguarde...`
+                              : `${vidEtapa} (${vidProgresso}%)`
+                            : 'Gerar Vídeo Vertical 10s'}
                       </span>
                     </button>
                   </form>

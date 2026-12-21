@@ -495,6 +495,7 @@ export interface VideoRubiGerado {
   publicadoEm?: string;
   videoInvalido?: boolean;
   avisoVideoInvalido?: string;
+  historicoVideosMes?: Array<{ id: string; criadoEm: string }>;
   criadoEm: string;
   pedidoPlanoId?: string;
 }
@@ -526,6 +527,9 @@ export interface MeuPlanoStatus {
   planoAtivo: 'ouro' | 'rubi' | null;
   catalogo: CatalogoItem[];
   videoGerado?: VideoRubiGerado | null;
+  videosNoMes?: number;
+  limiteVideosMes?: number;
+  dataLiberacaoVideos?: string;
 }
 
 export interface PagamentoMonetizador {

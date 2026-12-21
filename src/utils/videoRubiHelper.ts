@@ -441,6 +441,9 @@ export interface ResultadoGeracaoVideoRubiServidor {
   comercios?: Comercio[];
   comercioId?: string;
   pedidoId?: string;
+  videosNoMes?: number;
+  limiteMensal?: number;
+  dataLiberacao?: string;
 }
 
 export async function gerarVideoRubiServidorApi(params: {
@@ -457,40 +460,58 @@ export async function gerarVideoRubiServidorApi(params: {
   tokenUsuario?: string;
   onEtapa?: (etapa: string) => void;
   onProgresso?: (pct: number) => void;
+  onFilaStatus?: (info: { status: 'na_fila' | 'gerando'; posicaoFila: number; totalFila: number }) => void;
 }): Promise<ResultadoGeracaoVideoRubiServidor> {
-  const controller = new AbortController();
-  const timerTimeout = window.setTimeout(() => controller.abort(), 60_000);
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    'X-Requested-With': 'XMLHttpRequest',
+  };
+  if (params.tokenUsuario) {
+    headers.Authorization = `Bearer ${params.tokenUsuario}`;
+  }
 
-  const etapas = [
-    { ms: 0, pct: 10, texto: 'Enviando dados ao servidor...' },
-    { ms: 2000, pct: 28, texto: params.lerTextoComVoz ? 'Gerando trilha sonora e voz...' : 'Gerando trilha sonora...' },
-    { ms: 5000, pct: 52, texto: 'Animando cenas verticais 540x960...' },
-    { ms: 10000, pct: 74, texto: 'Montando MP4 com áudio embutido...' },
-    { ms: 16000, pct: 86, texto: 'Conferindo imagem, duração e som...' },
-    { ms: 24000, pct: 93, texto: 'Finalizando arquivo para download...' },
-  ];
-  const timersEtapas = etapas.map((et) =>
-    window.setTimeout(() => {
-      params.onEtapa?.(et.texto);
-      params.onProgresso?.(et.pct);
-    }, et.ms)
-  );
+  const finalizarComPayload = (payload: {
+    salvoNoSupabase?: boolean;
+    avisoSalvamento?: string;
+    avisoVoz?: string;
+    videoGerado?: VideoRubiGerado;
+    comercios?: Comercio[];
+    comercioId?: string;
+    pedidoId?: string;
+    videosNoMes?: number;
+    limiteMensal?: number;
+    dataLiberacao?: string;
+  }): ResultadoGeracaoVideoRubiServidor => {
+    if (!payload.videoGerado) {
+      throw new Error('Não foi possível gerar o vídeo MP4 no servidor.');
+    }
+    params.onFilaStatus?.({ status: 'gerando', posicaoFila: 0, totalFila: 0 });
+    params.onEtapa?.('Vídeo MP4 pronto!');
+    params.onProgresso?.(100);
+    return {
+      videoGerado: payload.videoGerado,
+      salvoNoSupabase: Boolean(payload.salvoNoSupabase),
+      avisoSalvamento: payload.avisoSalvamento,
+      avisoVoz: payload.avisoVoz,
+      comercios: payload.comercios,
+      comercioId: payload.comercioId,
+      pedidoId: payload.pedidoId,
+      videosNoMes: payload.videosNoMes,
+      limiteMensal: payload.limiteMensal,
+      dataLiberacao: payload.dataLiberacao,
+    };
+  };
 
   try {
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-      'X-Requested-With': 'XMLHttpRequest',
-    };
-    if (params.tokenUsuario) {
-      headers.Authorization = `Bearer ${params.tokenUsuario}`;
-    }
+    params.onEtapa?.('Enviando pedido ao servidor...');
+    params.onProgresso?.(8);
 
     const resp = await fetch('/api/planos/gerar-video-rubi', {
       method: 'POST',
       credentials: 'include',
       headers,
-      signal: controller.signal,
       body: JSON.stringify({
+        modoFila: true,
         comercioNome: params.comercioNome,
         logoFoto: params.logoFoto || undefined,
         titulo: params.titulo,
@@ -506,6 +527,10 @@ export async function gerarVideoRubiServidorApi(params: {
 
     const payload = (await resp.json().catch(() => ({}))) as {
       ok?: boolean;
+      jobId?: string;
+      status?: 'na_fila' | 'gerando' | 'concluido' | 'erro';
+      posicaoFila?: number;
+      totalFila?: number;
       erro?: string;
       salvoNoSupabase?: boolean;
       avisoSalvamento?: string;
@@ -514,38 +539,119 @@ export async function gerarVideoRubiServidorApi(params: {
       comercios?: Comercio[];
       comercioId?: string;
       pedidoId?: string;
+      videosNoMes?: number;
+      limiteMensal?: number;
+      dataLiberacao?: string;
     };
 
-    if (!resp.ok || !payload.videoGerado) {
+    if (!resp.ok) {
       throw new Error(
         payload.erro || 'Não foi possível gerar o vídeo MP4 no servidor.'
       );
     }
 
-    params.onEtapa?.('Vídeo MP4 pronto!');
-    params.onProgresso?.(100);
-
-    return {
-      videoGerado: payload.videoGerado,
-      salvoNoSupabase: Boolean(payload.salvoNoSupabase),
-      avisoSalvamento: payload.avisoSalvamento,
-      avisoVoz: payload.avisoVoz,
-      comercios: payload.comercios,
-      comercioId: payload.comercioId,
-      pedidoId: payload.pedidoId,
-    };
-  } catch (err) {
-    if (err instanceof DOMException && err.name === 'AbortError') {
-      throw new Error(
-        'Tempo limite de 60 segundos excedido ao gerar o vídeo no servidor. Tente novamente.'
-      );
+    if (payload.videoGerado) {
+      return finalizarComPayload(payload);
     }
+
+    if (!payload.jobId) {
+      throw new Error('O servidor não retornou o identificador do vídeo na fila.');
+    }
+
+    const inicioEspera = Date.now();
+    const limiteEsperaMs = 10 * 60 * 1000;
+    let progressoGerando = 18;
+
+    if (payload.status === 'na_fila' && (payload.posicaoFila || 0) > 0) {
+      const pos = payload.posicaoFila || 1;
+      params.onFilaStatus?.({
+        status: 'na_fila',
+        posicaoFila: pos,
+        totalFila: payload.totalFila || pos,
+      });
+      params.onEtapa?.(`Você é o ${pos}º da fila, aguarde, seu vídeo começa sozinho.`);
+      params.onProgresso?.(10);
+    } else {
+      params.onFilaStatus?.({
+        status: 'gerando',
+        posicaoFila: 0,
+        totalFila: payload.totalFila || 1,
+      });
+      params.onEtapa?.('Iniciando geração do vídeo...');
+      params.onProgresso?.(18);
+    }
+
+    while (Date.now() - inicioEspera < limiteEsperaMs) {
+      await new Promise((r) => window.setTimeout(r, 1500));
+
+      const respStatus = await fetch(
+        `/api/planos/gerar-video-rubi/status/${encodeURIComponent(payload.jobId)}`,
+        {
+          credentials: 'include',
+          headers: params.tokenUsuario
+            ? { Authorization: `Bearer ${params.tokenUsuario}` }
+            : undefined,
+        }
+      );
+
+      const st = (await respStatus.json().catch(() => ({}))) as {
+        ok?: boolean;
+        status?: 'na_fila' | 'gerando' | 'concluido' | 'erro';
+        posicaoFila?: number;
+        totalFila?: number;
+        etapa?: string;
+        erro?: string;
+        resultado?: Parameters<typeof finalizarComPayload>[0];
+      };
+
+      if (!respStatus.ok && respStatus.status !== 200) {
+        throw new Error(
+          st.erro || 'Erro ao acompanhar seu pedido na fila de vídeo.'
+        );
+      }
+
+      if (st.status === 'na_fila') {
+        const pos = Math.max(1, st.posicaoFila || 1);
+        params.onFilaStatus?.({
+          status: 'na_fila',
+          posicaoFila: pos,
+          totalFila: st.totalFila || pos,
+        });
+        params.onEtapa?.(`Você é o ${pos}º da fila, aguarde, seu vídeo começa sozinho.`);
+        params.onProgresso?.(10);
+        continue;
+      }
+
+      if (st.status === 'gerando') {
+        progressoGerando = Math.min(93, progressoGerando + 8);
+        params.onFilaStatus?.({
+          status: 'gerando',
+          posicaoFila: 0,
+          totalFila: st.totalFila || 1,
+        });
+        params.onEtapa?.(st.etapa || 'Montando vídeo MP4 com áudio...');
+        params.onProgresso?.(progressoGerando);
+        continue;
+      }
+
+      if (st.status === 'concluido' && st.resultado) {
+        return finalizarComPayload(st.resultado);
+      }
+
+      if (st.status === 'erro') {
+        throw new Error(
+          st.erro || 'Não foi possível gerar o vídeo MP4 no servidor.'
+        );
+      }
+    }
+
+    throw new Error(
+      'A espera na fila excedeu o tempo máximo. Tente novamente em instantes.'
+    );
+  } catch (err) {
     throw err instanceof Error
       ? err
       : new Error('Erro ao comunicar com o servidor para gerar o vídeo MP4.');
-  } finally {
-    window.clearTimeout(timerTimeout);
-    timersEtapas.forEach((t) => window.clearTimeout(t));
   }
 }
 
