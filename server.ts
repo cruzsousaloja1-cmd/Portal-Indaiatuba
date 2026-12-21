@@ -9436,40 +9436,66 @@ async function startServer() {
       const usuariosSupa = supabaseAtivo() ? await listarUsuariosSupabase() : null;
       const listaUsuarios = Array.isArray(usuariosSupa) ? usuariosSupa : [];
 
-      const usuarioExistentePorId =
+      const ehContaComercio = (u: UsuarioSupabaseRow) =>
+        u.tipo === 'Comercio' || u.tipo === 'Colunista';
+
+      const usuarioRefPorId =
         (comIdLimpo ? listaUsuarios.find((u) => u.id === comIdLimpo) : undefined) ||
         (pedidoAlvo?.comercioId
           ? listaUsuarios.find((u) => u.id === pedidoAlvo.comercioId)
           : undefined) ||
         (pedidoAlvo?.usuarioId
           ? listaUsuarios.find((u) => u.id === pedidoAlvo.usuarioId)
+          : undefined) ||
+        null;
+
+      const monetizadorVinculado =
+        (usuarioRefPorId && usuarioRefPorId.tipo === 'Monetizador' ? usuarioRefPorId : null) ||
+        (pedidoAlvo?.usuarioId
+          ? listaUsuarios.find(
+              (u) => u.id === pedidoAlvo.usuarioId && u.tipo === 'Monetizador'
+            ) || null
+          : null) ||
+        (digitosWhats.length >= 8
+          ? listaUsuarios.find(
+              (u) =>
+                u.tipo === 'Monetizador' &&
+                normalizarDigitsWhatsapp(u.whatsapp) === digitosWhats
+            ) || null
+          : null);
+
+      const usuarioComercioPorId =
+        (comIdLimpo ? listaUsuarios.find((u) => u.id === comIdLimpo && ehContaComercio(u)) : undefined) ||
+        (pedidoAlvo?.comercioId
+          ? listaUsuarios.find((u) => u.id === pedidoAlvo.comercioId && ehContaComercio(u))
+          : undefined) ||
+        (pedidoAlvo?.usuarioId
+          ? listaUsuarios.find((u) => u.id === pedidoAlvo.usuarioId && ehContaComercio(u))
           : undefined);
 
       const usuarioComercioPorWhats =
         digitosWhats.length >= 8
           ? listaUsuarios.find(
-              (u) =>
-                (u.tipo === 'Comercio' || u.tipo === 'Colunista') &&
-                normalizarDigitsWhatsapp(u.whatsapp) === digitosWhats
+              (u) => ehContaComercio(u) && normalizarDigitsWhatsapp(u.whatsapp) === digitosWhats
             )
           : undefined;
 
       const usuarioComercioPorNome = nomeLower
         ? listaUsuarios.find(
-            (u) =>
-              (u.tipo === 'Comercio' || u.tipo === 'Colunista') &&
-              (u.nome || '').trim().toLowerCase() === nomeLower
+            (u) => ehContaComercio(u) && (u.nome || '').trim().toLowerCase() === nomeLower
           )
         : undefined;
 
-      const usuarioAlvo =
-        usuarioExistentePorId || usuarioComercioPorWhats || usuarioComercioPorNome || null;
+      const usuarioComercioPorLogin = listaUsuarios.find(
+        (u) => ehContaComercio(u) && u.login && u.login.trim().toLowerCase() === loginLimpo
+      );
 
-      if (usuarioAlvo && usuarioAlvo.tipo === 'Monetizador') {
-        return res.status(409).json({
-          erro: `Este registro está vinculado à conta Monetizador (${usuarioAlvo.nome}). Ajuste o comércio antes de criar acesso de Comércio.`,
-        });
-      }
+      const usuarioAlvo =
+        usuarioComercioPorId ||
+        usuarioComercioPorWhats ||
+        usuarioComercioPorNome ||
+        usuarioComercioPorLogin ||
+        null;
 
       const comLocal =
         dbCache.comercios.find(
@@ -9481,18 +9507,39 @@ async function startServer() {
             (nomeLower && c.nome.trim().toLowerCase() === nomeLower)
         ) || null;
 
+      const comLocalNaoMonetizador =
+        comLocal &&
+        !(monetizadorVinculado && comLocal.id === monetizadorVinculado.id) &&
+        !listaUsuarios.some((u) => u.id === comLocal.id && u.tipo === 'Monetizador')
+          ? comLocal
+          : null;
+
       const listaComAuth = obterListaComerciosAuth();
       const authLocalExistente =
         (usuarioAlvo ? listaComAuth.find((a) => a.id === usuarioAlvo.id) : undefined) ||
-        (comLocal ? listaComAuth.find((a) => a.id === comLocal.id) : undefined) ||
-        (comIdLimpo ? listaComAuth.find((a) => a.id === comIdLimpo) : undefined) ||
+        (comLocalNaoMonetizador
+          ? listaComAuth.find((a) => a.id === comLocalNaoMonetizador.id)
+          : undefined) ||
+        (comIdLimpo &&
+        !(monetizadorVinculado && comIdLimpo === monetizadorVinculado.id)
+          ? listaComAuth.find((a) => a.id === comIdLimpo)
+          : undefined) ||
         null;
+
+      const idEhDeMonetizador = (id?: string) =>
+        Boolean(
+          id &&
+            ((monetizadorVinculado && id === monetizadorVinculado.id) ||
+              listaUsuarios.some((u) => u.id === id && u.tipo === 'Monetizador'))
+        );
 
       const targetId =
         usuarioAlvo?.id ||
         authLocalExistente?.id ||
-        comLocal?.id ||
-        (comIdLimpo && !comIdLimpo.startsWith('pedido-') ? comIdLimpo : '') ||
+        comLocalNaoMonetizador?.id ||
+        (comIdLimpo && !comIdLimpo.startsWith('pedido-') && !idEhDeMonetizador(comIdLimpo)
+          ? comIdLimpo
+          : '') ||
         `com-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`;
 
       const loginEmUsoSupa = listaUsuarios.find(
@@ -9530,6 +9577,9 @@ async function startServer() {
       const emailPadrao = `${loginLimpo}@comercio.portalindaiatuba.local`;
       const agoraIso = new Date().toISOString();
 
+      const whatsComercioFinal =
+        whatsFinal || comLocal?.whatsapp || monetizadorVinculado?.whatsapp || '';
+
       if (supabaseAtivo()) {
         if (usuarioAlvo) {
           const patch: Partial<UsuarioSupabaseRow> = {
@@ -9547,14 +9597,6 @@ async function startServer() {
             });
           }
         } else {
-          const conflitoWhats =
-            digitosWhats.length >= 8
-              ? listaUsuarios.find((u) => normalizarDigitsWhatsapp(u.whatsapp) === digitosWhats)
-              : undefined;
-          const whatsParaSalvar = conflitoWhats
-            ? ''
-            : whatsFinal || comLocal?.whatsapp || '';
-
           let emailParaSalvar = emailPadrao;
           if (listaUsuarios.some((u) => (u.email || '').trim().toLowerCase() === emailParaSalvar)) {
             emailParaSalvar = `${loginLimpo}-${Date.now().toString(36)}@comercio.portalindaiatuba.local`;
@@ -9573,12 +9615,16 @@ async function startServer() {
             id: targetId,
             nome: nomeFinal || comLocal?.nome || loginLimpo,
             login: loginLimpo,
-            whatsapp: whatsParaSalvar || comLocal?.whatsapp || '',
+            whatsapp: whatsComercioFinal,
             email: emailParaSalvar,
             senha: senhaHash,
             codigo_indicacao: codigoIndicacao,
+            indicado_por: monetizadorVinculado?.indicado_por || null,
             representante_codigo:
-              pedidoAlvo?.representanteCodigo || comLocal?.representanteCodigo || null,
+              pedidoAlvo?.representanteCodigo ||
+              comLocal?.representanteCodigo ||
+              monetizadorVinculado?.representante_codigo ||
+              null,
             saldo: 0,
             tipo: 'Comercio',
             cidade: 'Indaiatuba',
@@ -9602,7 +9648,14 @@ async function startServer() {
             data_cadastro: comLocal?.criadoEm || pedidoAlvo?.criadoEm || agoraIso,
           };
 
-          const resSave = await salvarUsuarioSupabase(novaLinha);
+          let resSave = await salvarUsuarioSupabase(novaLinha);
+          if (
+            !resSave.ok &&
+            resSave.erro &&
+            resSave.erro.toLowerCase().includes('whatsapp')
+          ) {
+            resSave = await salvarUsuarioSupabase({ ...novaLinha, whatsapp: '' });
+          }
           if (!resSave.ok) {
             return res.status(502).json({
               erro: resSave.erro || 'Não foi possível criar o acesso do comércio no Supabase.',
@@ -9612,9 +9665,9 @@ async function startServer() {
       }
 
       const comRegistroExistente =
-        dbCache.comercios.find((c) => c.id === targetId) || comLocal || null;
+        dbCache.comercios.find((c) => c.id === targetId) || null;
       const planoElevado = escolherMaiorPlano(
-        comRegistroExistente?.planoDestaque,
+        comRegistroExistente?.planoDestaque || comLocal?.planoDestaque,
         planoNorm ||
           (pedidoAlvo && ehTextoPlanoRubi(pedidoAlvo.planoTipo || pedidoAlvo.plano)
             ? 'rubi'
@@ -9625,19 +9678,20 @@ async function startServer() {
       let comRegistroFinal: Comercio;
       if (!comRegistroExistente) {
         comRegistroFinal = {
+          ...(comLocal ? { ...comLocal } : {}),
           id: targetId,
-          nome: nomeFinal || loginLimpo,
-          whatsapp: whatsFinal,
-          categoria: 'Lojas',
-          endereco: 'Indaiatuba - SP',
-          bairro: 'Centro',
-          descricao: '',
-          foto: '',
-          lat: -23.0905,
-          lng: -47.213,
+          nome: nomeFinal || comLocal?.nome || loginLimpo,
+          whatsapp: whatsComercioFinal,
+          categoria: comLocal?.categoria || 'Lojas',
+          endereco: comLocal?.endereco || 'Indaiatuba - SP',
+          bairro: comLocal?.bairro || 'Centro',
+          descricao: comLocal?.descricao || '',
+          foto: comLocal?.foto || '',
+          lat: typeof comLocal?.lat === 'number' ? comLocal.lat : -23.0905,
+          lng: typeof comLocal?.lng === 'number' ? comLocal.lng : -47.213,
           ...(planoElevado ? { planoDestaque: planoElevado } : {}),
           statusAprovacao: 'aprovado',
-          criadoEm: pedidoAlvo?.criadoEm || agoraIso,
+          criadoEm: comLocal?.criadoEm || pedidoAlvo?.criadoEm || agoraIso,
         };
         dbCache.comercios.unshift(comRegistroFinal);
       } else {
@@ -9690,21 +9744,35 @@ async function startServer() {
       for (const ped of todosPedidos) {
         const batePedidoId = Boolean(pedidoAlvo && ped.id === pedidoAlvo.id);
         const bateComercioId = Boolean(ped.comercioId === targetId || ped.usuarioId === targetId);
+        const bateMonId = Boolean(
+          monetizadorVinculado &&
+            (ped.usuarioId === monetizadorVinculado.id ||
+              ped.comercioId === monetizadorVinculado.id) &&
+            (batePedidoId ||
+              (digitosWhats.length >= 8 && normalizarDigitsWhatsapp(ped.whatsapp) === digitosWhats) ||
+              (nomeLower && ped.nomeComercio.trim().toLowerCase() === nomeLower))
+        );
         const bateWhats =
           digitosWhats.length >= 8 && normalizarDigitsWhatsapp(ped.whatsapp) === digitosWhats;
         const bateNome = Boolean(nomeLower && ped.nomeComercio.trim().toLowerCase() === nomeLower);
-        if (batePedidoId || bateComercioId || bateWhats || bateNome) {
+        if (batePedidoId || bateComercioId || bateMonId || bateWhats || bateNome) {
           idsPedidosParaVincular.add(ped.id);
+          const usuarioIdPreservado =
+            (ped.usuarioId && idEhDeMonetizador(ped.usuarioId) ? ped.usuarioId : '') ||
+            (monetizadorVinculado ? monetizadorVinculado.id : '') ||
+            ped.usuarioId ||
+            targetId;
+
           const pedLocal = regPedidos.pedidosPlanos.find((p) => p.id === ped.id);
           if (pedLocal) {
             pedLocal.comercioId = targetId;
-            pedLocal.usuarioId = targetId;
+            pedLocal.usuarioId = usuarioIdPreservado;
             pedLocal.atualizadoEm = agoraIso;
           }
           if (supabaseAtivo()) {
             await atualizarPedidoPlanoSupabase(ped.id, {
               comercio_id: targetId,
-              usuario_id: targetId,
+              usuario_id: usuarioIdPreservado,
               atualizado_em: agoraIso,
             });
           }
@@ -9717,6 +9785,7 @@ async function startServer() {
         ok: true,
         login: loginLimpo,
         comercioId: targetId,
+        monetizadorPreservado: Boolean(monetizadorVinculado),
         pedidosVinculados: idsPedidosParaVincular.size,
         resumo: await montarResumoAdm(),
       });
