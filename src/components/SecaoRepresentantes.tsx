@@ -96,12 +96,8 @@ const SecaoCadastroEInformacoesRepresentante: React.FC<
           whatsapp: whatsapp.trim(),
           regiao: regiao.trim(),
           chavePix: chavePix.trim(),
-          ...(tokenUsuario
-            ? {}
-            : {
-                loginOuEmail: loginOuEmail.trim(),
-                senha,
-              }),
+          ...(loginOuEmail.trim() ? { loginOuEmail: loginOuEmail.trim() } : {}),
+          ...(senha ? { senha } : {}),
         }),
       });
       const payload = (await resp
@@ -232,11 +228,11 @@ const SecaoCadastroEInformacoesRepresentante: React.FC<
         </div>
       </section>
 
-      {/* Formulário Quero ser Representante */}
+      {/* Formulário Cadastro de Representante v2 */}
       <section className="rounded-2xl bg-white border border-slate-200 p-5 shadow-sm space-y-4">
         <form onSubmit={enviarSolicitacao} className="space-y-4">
           <div>
-            <h3 className="text-xl font-black text-slate-950">Quero ser Representante</h3>
+            <h3 className="text-xl font-black text-slate-950">Cadastro de Representante v2</h3>
             <p className="text-sm text-slate-600">
               Preencha seus dados abaixo. Seu cadastro entra como pendente até o ADM aprovar.
             </p>
@@ -305,38 +301,36 @@ const SecaoCadastroEInformacoesRepresentante: React.FC<
             </div>
           </div>
 
-          {!tokenUsuario && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-              <div>
-                <label className="block text-sm font-bold text-slate-800 mb-1">
-                  Login ou e-mail *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={loginOuEmail}
-                  onChange={(e) => setLoginOuEmail(e.target.value)}
-                  placeholder="Escolha seu login ou informe seu e-mail"
-                  className="w-full min-h-[48px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
-                />
-              </div>
-
-              <div>
-                <label className="block text-sm font-bold text-slate-800 mb-1">
-                  Senha *
-                </label>
-                <input
-                  type="password"
-                  required
-                  minLength={4}
-                  value={senha}
-                  onChange={(e) => setSenha(e.target.value)}
-                  placeholder="Mínimo 4 caracteres"
-                  className="w-full min-h-[48px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
-                />
-              </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div>
+              <label className="block text-sm font-bold text-slate-800 mb-1">
+                {tokenUsuario ? 'Login ou e-mail' : 'Login ou e-mail *'}
+              </label>
+              <input
+                type="text"
+                required={!tokenUsuario}
+                value={loginOuEmail}
+                onChange={(e) => setLoginOuEmail(e.target.value)}
+                placeholder="Escolha seu login ou informe seu e-mail"
+                className="w-full min-h-[48px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
+              />
             </div>
-          )}
+
+            <div>
+              <label className="block text-sm font-bold text-slate-800 mb-1">
+                {tokenUsuario ? 'Senha' : 'Senha *'}
+              </label>
+              <input
+                type="password"
+                required={!tokenUsuario}
+                minLength={!tokenUsuario ? 4 : undefined}
+                value={senha}
+                onChange={(e) => setSenha(e.target.value)}
+                placeholder="Mínimo 4 caracteres"
+                className="w-full min-h-[48px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
+              />
+            </div>
+          </div>
 
           <button
             type="submit"
