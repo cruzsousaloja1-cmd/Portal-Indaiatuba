@@ -7847,6 +7847,36 @@ async function startServer() {
 
       const planoNome = String(plano || 'PLANO OURO').trim().slice(0, 40);
       const planoTipo = identificarPlanoTipo(planoNome);
+
+      if (sessao?.usuarioId) {
+        const comAtivoCheck = dbCache.comercios.find((c) => c.id === sessao.usuarioId);
+        const statusAtualPedido = await obterMeuPlanoUsuario({
+          usuarioId: sessao.usuarioId,
+          whatsapp: String(whatsapp),
+          nomeComercio: String(nomeComercio),
+        });
+        const planoComercioLocal =
+          comAtivoCheck?.planoDestaque === 'rubi' || comAtivoCheck?.planoDestaque === 'ouro'
+            ? comAtivoCheck.planoDestaque
+            : undefined;
+        const planoAtivoExistente = escolherMaiorPlano(
+          statusAtualPedido.planoAtivo || undefined,
+          planoComercioLocal
+        );
+        if (
+          planoAtivoExistente === 'rubi' ||
+          (planoAtivoExistente === 'ouro' && planoTipo === 'ouro')
+        ) {
+          return res.status(409).json({
+            erro:
+              planoAtivoExistente === 'rubi'
+                ? 'Seu Plano Rubi já está ativo. Não é necessário criar novo pedido nem pagar novamente.'
+                : 'Seu Plano Ouro já está ativo. Não é necessário criar novo pedido nem pagar novamente.',
+            planoAtivo: planoAtivoExistente,
+          });
+        }
+      }
+
       const agoraIso = new Date().toISOString();
 
       const pedido: PedidoPlano = {

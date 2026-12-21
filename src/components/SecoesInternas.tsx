@@ -1732,9 +1732,13 @@ export const TelaAnuncio: React.FC<{
     precoPromocao: string;
   } | null;
   planoAtivo?: 'ouro' | 'rubi' | null;
+  verificandoPlano?: boolean;
+  pedidoPlanoStatus?: string | null;
   catalogoInicial?: CatalogoItem[];
   tokenUsuario?: string;
   onCatalogoSalvo?: (itens: CatalogoItem[]) => void;
+  onIrPlanos?: () => void;
+  onIrEntrarComercio?: () => void;
   onVoltar: () => void;
   onPublicarAnuncio: (dados: {
     modoPublicacao: 'publicacao' | 'comercio';
@@ -1763,29 +1767,33 @@ export const TelaAnuncio: React.FC<{
   publicacaoEditando,
   rascunhoInicial,
   planoAtivo,
+  verificandoPlano = false,
+  pedidoPlanoStatus = null,
   catalogoInicial = [],
   tokenUsuario = '',
   onCatalogoSalvo,
+  onIrPlanos,
+  onIrEntrarComercio,
   onVoltar,
   onPublicarAnuncio,
   onSalvarEdicao,
 }) => {
+  const ehSessaoComercio = usuarioLogado.tipo !== 'Monetizador';
+  const temPlanoAtivo = ehSessaoComercio && (planoAtivo === 'ouro' || planoAtivo === 'rubi');
   const modoEdicao = Boolean(publicacaoEditando);
   const abrirEmComercio =
     !modoEdicao &&
-    (Boolean(planoAtivo) ||
-      usuarioLogado.tipo === 'Comercio' ||
-      usuarioLogado.tipo === 'Colunista' ||
-      Boolean(rascunhoInicial));
+    ehSessaoComercio &&
+    (Boolean(planoAtivo) || Boolean(rascunhoInicial));
   const [aba, setAba] = useState<'publicacao' | 'comercio'>(
     abrirEmComercio ? 'comercio' : 'publicacao'
   );
 
   useEffect(() => {
-    if (!modoEdicao && planoAtivo) {
+    if (!modoEdicao && temPlanoAtivo) {
       setAba('comercio');
     }
-  }, [modoEdicao, planoAtivo]);
+  }, [modoEdicao, temPlanoAtivo]);
 
   // Campos da aba Publicação (pré-preenchidos quando editando uma publicação existente)
   const [pubTitulo, setPubTitulo] = useState(publicacaoEditando?.titulo || '');
@@ -1903,6 +1911,10 @@ export const TelaAnuncio: React.FC<{
 
   const enviarAnuncioComercio = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!ehSessaoComercio || !temPlanoAtivo) {
+      setErro('É necessário entrar como Comércio com plano ativo confirmado pelo ADM para criar anúncio.');
+      return;
+    }
     if (!comNome.trim() || !comWhatsapp.trim() || !comTitulo.trim() || !comDescricao.trim()) {
       setErro('Preencha nome do comércio, WhatsApp, título e descrição.');
       return;
@@ -2122,6 +2134,84 @@ export const TelaAnuncio: React.FC<{
                 : 'Publicar'}
             </button>
           </form>
+        ) : !ehSessaoComercio ? (
+          <div className="bg-white border-2 border-slate-300 rounded-3xl p-6 shadow-sm space-y-4 text-center">
+            <div className="w-12 h-12 rounded-2xl bg-slate-900 text-amber-300 flex items-center justify-center mx-auto">
+              <Lock className="w-6 h-6" />
+            </div>
+            <div className="space-y-1">
+              <h3 className="text-lg sm:text-xl font-black text-slate-950">
+                Acesso exclusivo para Comércio com plano ativo
+              </h3>
+              <p className="text-sm sm:text-base text-slate-700 font-medium">
+                Entre como Comércio ou faça cadastro e assine um plano para liberar a criação de anúncio.
+              </p>
+            </div>
+            <div className="flex flex-col sm:flex-row gap-3 justify-center">
+              {onIrEntrarComercio && (
+                <button
+                  type="button"
+                  onClick={onIrEntrarComercio}
+                  className="min-h-[48px] px-5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm sm:text-base font-black inline-flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <Store className="w-5 h-5 text-amber-300" />
+                  <span>Entrar como Comércio</span>
+                </button>
+              )}
+              {onIrPlanos && (
+                <button
+                  type="button"
+                  onClick={onIrPlanos}
+                  className="min-h-[48px] px-5 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 text-sm sm:text-base font-black inline-flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <Crown className="w-5 h-5" />
+                  <span>Fazer cadastro e assinar plano</span>
+                </button>
+              )}
+            </div>
+          </div>
+        ) : verificandoPlano && !temPlanoAtivo ? (
+          <div className="bg-white border-2 border-slate-200 rounded-3xl p-8 shadow-sm text-center space-y-2">
+            <Clock className="w-7 h-7 text-amber-600 mx-auto" />
+            <p className="text-base font-black text-slate-950">
+              Verificando seu plano ativo...
+            </p>
+          </div>
+        ) : !temPlanoAtivo ? (
+          <div className="bg-white border-2 border-amber-400 rounded-3xl p-6 shadow-sm space-y-4 text-center">
+            <div className="w-12 h-12 rounded-2xl bg-amber-100 text-amber-800 flex items-center justify-center mx-auto">
+              {pedidoPlanoStatus === 'aguardando_pagamento' ||
+              pedidoPlanoStatus === 'pendente' ? (
+                <Clock className="w-6 h-6" />
+              ) : (
+                <Lock className="w-6 h-6" />
+              )}
+            </div>
+            <div className="space-y-1">
+              <h3 className="text-lg sm:text-xl font-black text-slate-950">
+                {pedidoPlanoStatus === 'aguardando_pagamento' ||
+                pedidoPlanoStatus === 'pendente'
+                  ? 'Plano aguardando confirmação do ADM'
+                  : 'Assine um plano para criar anúncio'}
+              </h3>
+              <p className="text-sm sm:text-base text-slate-700 font-medium">
+                {pedidoPlanoStatus === 'aguardando_pagamento' ||
+                pedidoPlanoStatus === 'pendente'
+                  ? 'Pedido registrado, pague e aguarde confirmação do ADM para liberar a criação.'
+                  : 'Sua conta de Comércio ainda não possui plano ativo (ou o plano venceu). Assine o Plano Ouro ou Rubi e aguarde a confirmação do ADM para liberar a criação.'}
+              </p>
+            </div>
+            {onIrPlanos && (
+              <button
+                type="button"
+                onClick={onIrPlanos}
+                className="min-h-[48px] px-6 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm sm:text-base font-black inline-flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Gem className="w-5 h-5 text-amber-300" />
+                <span>Ver planos e status</span>
+              </button>
+            )}
+          </div>
         ) : (
           <form
             onSubmit={enviarAnuncioComercio}

@@ -554,11 +554,15 @@ export default function App() {
     };
   }, [contaAtiva?.id, tokenUsuario]);
 
+  const [verificandoMeuPlano, setVerificandoMeuPlano] = useState(false);
+
   const carregarMeuPlano = useCallback(async () => {
     if (!tokenUsuario) {
       setMeuPlano(null);
+      setVerificandoMeuPlano(false);
       return;
     }
+    setVerificandoMeuPlano(true);
     try {
       const resp = await fetch('/api/planos/meu', {
         credentials: 'include',
@@ -569,6 +573,8 @@ export default function App() {
       setMeuPlano(payload);
     } catch {
       // ignora falha momentânea
+    } finally {
+      setVerificandoMeuPlano(false);
     }
   }, [tokenUsuario]);
 
@@ -1565,13 +1571,9 @@ export default function App() {
   };
 
   const abrirCriarVideoRubiDireto = useCallback(() => {
-    if (meuPlano?.planoAtivo !== 'rubi') {
-      abrirSecao('planos');
-      return;
-    }
     setAbaInicialRubiModal({ aba: 'video', nonce: Date.now() });
     abrirSecao('planos');
-  }, [meuPlano?.planoAtivo]);
+  }, []);
 
   const cadastrarMonetizador = useCallback(
     async (formDados: {
@@ -2906,6 +2908,7 @@ export default function App() {
             abaInicialRubi={abaInicialRubiModal}
             onVoltar={() => abrirSecao('inicio')}
             onIrEntrar={() => abrirSecao('cadastro_escolha')}
+            onMeuPlanoAtualizado={(status) => setMeuPlano(status)}
             onLogin={entrarUsuario}
             onPedidoCriado={() => {
               void carregarMeuPlano();
@@ -3129,11 +3132,15 @@ export default function App() {
               publicacaoEditando={publicacaoEditando}
               rascunhoInicial={rascunhoAnuncioIA}
               planoAtivo={meuPlano?.planoAtivo || null}
+              verificandoPlano={verificandoMeuPlano}
+              pedidoPlanoStatus={meuPlano?.pedidoAtual?.status || null}
               catalogoInicial={meuPlano?.catalogo || []}
               tokenUsuario={tokenUsuario}
               onCatalogoSalvo={(itens: CatalogoItem[]) => {
                 setMeuPlano((prev) => (prev ? { ...prev, catalogo: itens } : prev));
               }}
+              onIrPlanos={() => abrirSecao('planos')}
+              onIrEntrarComercio={() => abrirSecao('cadastro')}
               onVoltar={() => {
                 setPublicacaoEditando(null);
                 setRascunhoAnuncioIA(null);

@@ -14,6 +14,7 @@ import {
   Film,
   Gem,
   Loader2,
+  Lock,
   Megaphone,
   Mic,
   Music,
@@ -151,6 +152,7 @@ interface SecaoPlanosProps {
   abaInicialRubi?: { aba: AbaModalRubi; nonce: number } | null;
   onIrEmpresas?: () => void;
   onIrEntrar?: () => void;
+  onMeuPlanoAtualizado?: (status: MeuPlanoStatus) => void;
   onLogin?: (dados: { loginOuEmail: string; senha: string }) => Promise<void>;
   onIrCriarAnuncio: (rascunho?: {
     titulo: string;
@@ -183,6 +185,7 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
   abaInicialRubi,
   onIrEmpresas,
   onIrEntrar,
+  onMeuPlanoAtualizado,
   onLogin,
   onIrCriarAnuncio,
 }) => {
@@ -470,22 +473,136 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
   const [pagErro, setPagErro] = useState('');
   const [pixCopiado, setPixCopiado] = useState(false);
 
-  const abrirModalIAComPlano = (plano: PlanoInfo, abaInicial: AbaModalRubi = 'anuncio') => {
-    if (
-      plano.id === 'rubi' &&
-      (abaInicial === 'video' || abaInicial === 'catalogo' || abaInicial === 'meus_videos') &&
-      meuPlano?.planoAtivo !== 'rubi'
-    ) {
+  const [verificandoAcessoPlano, setVerificandoAcessoPlano] = useState(false);
+  const [planoVerificadoSessao, setPlanoVerificadoSessao] = useState<'ouro' | 'rubi' | null>(null);
+  const [modalEscolhaAcesso, setModalEscolhaAcesso] = useState<{
+    titulo: string;
+    descricao: string;
+  } | null>(null);
+  const [modalBloqueioPlano, setModalBloqueioPlano] = useState<{
+    tipo: 'exclusivo_rubi' | 'sem_plano' | 'pendente' | 'ja_ativo' | 'erro';
+    titulo: string;
+    mensagem: string;
+    planoAtivoAtual?: 'ouro' | 'rubi' | null;
+  } | null>(null);
+
+  const ehComercioSessao = Boolean(
+    tokenUsuario && contaAtiva && contaAtiva.tipo !== 'Monetizador'
+  );
+
+  const planoAtivoEfetivo: 'ouro' | 'rubi' | null =
+    planoVerificadoSessao || meuPlano?.planoAtivo || null;
+
+  useEffect(() => {
+    setPlanoVerificadoSessao(meuPlano?.planoAtivo || null);
+  }, [meuPlano?.planoAtivo, contaAtiva?.id, tokenUsuario]);
+
+  const rolarParaPlanos = () => {
+    const el = document.getElementById('planos-assinatura-lista');
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
+
+  const verificarPlanoServidor = async (): Promise<MeuPlanoStatus | null> => {
+    if (!tokenUsuario) return null;
+    try {
+      const resp = await fetch('/api/planos/meu', {
+        credentials: 'include',
+        headers: { Authorization: `Bearer ${tokenUsuario}` },
+      });
+      if (!resp.ok) {
+        return meuPlano || null;
+      }
+      const payload = (await resp.json()) as MeuPlanoStatus;
+      setPlanoVerificadoSessao(payload?.planoAtivo || null);
+      onMeuPlanoAtualizado?.(payload);
+      return payload;
+    } catch {
+      return meuPlano || null;
+    }
+  };
+
+  const abrirModalIAComPlano = async (plano: PlanoInfo, abaInicial: AbaModalRubi = 'anuncio') => {
+    // 1. Não logado como Comércio: nunca abre formulário nem Pix direto
+    if (!ehComercioSessao) {
       setModalIAPlano(null);
-      setPagamentoAberto({ plano, forma: 'pix' });
+      setPagamentoAberto(null);
+      setModalBloqueioPlano(null);
+      setModalEscolhaAcesso({
+        titulo:
+          abaInicial === 'video'
+            ? 'Entrar ou assinar para Criar Vídeo'
+            : abaInicial === 'catalogo'
+            ? 'Entrar ou assinar para Criar Catálogo'
+            : 'Entrar ou assinar para Criar Anúncio',
+        descricao:
+          'A criação de anúncios, vídeos e catálogos é liberada somente após entrar como Comércio ou fazer cadastro e assinar um plano com pagamento confirmado pelo ADM.',
+      });
       return;
     }
 
-    const nomeInicial = nomeComercioLogado;
-    const whatsInicial = whatsappComercioLogado;
+    // 2. Verifica login e plano ativo diretamente no Supabase antes de abrir qualquer formulário ou Pix
+    setModalEscolhaAcesso(null);
+    setModalBloqueioPlano(null);
+    setPagamentoAberto(null);
+    setVerificandoAcessoPlano(true);
+    let statusServidor: MeuPlanoStatus | null = null;
+    try {
+      statusServidor = await verificarPlanoServidor();
+    } finally {
+      setVerificandoAcessoPlano(false);
+    }
 
-    setModalIAPlano(plano);
-    setAbaModalRubi(plano.id === 'rubi' ? abaInicial : 'anuncio');
+    const planoAtivo = statusServidor?.planoAtivo || null;
+    const rubiPlano = planosExibidos.find((p) => p.id === 'rubi') || PLANOS[1];
+    const ouroPlano = planosExibidos.find((p) => p.id === 'ouro') || PLANOS[0];
+
+    // 3. Sem plano ativo, pendente ou vencido: nunca abre formulário
+    if (!planoAtivo) {
+      setModalIAPlano(null);
+      const statusPedido = (statusServidor?.pedidoAtual?.status || '').toLowerCase();
+      if (statusPedido === 'aguardando_pagamento' || statusPedido === 'pendente') {
+        setModalBloqueioPlano({
+          tipo: 'pendente',
+          titulo: 'Plano aguardando confirmação do ADM',
+          mensagem:
+            'Pedido registrado, pague e aguarde confirmação do ADM para liberar a criação.',
+        });
+      } else {
+        setModalBloqueioPlano({
+          tipo: 'sem_plano',
+          titulo: 'Assine um plano para liberar a criação',
+          mensagem:
+            'Sua conta de Comércio ainda não possui plano ativo (ou o plano venceu). Assine o Plano Ouro ou Rubi e aguarde a confirmação do ADM para liberar a criação.',
+        });
+      }
+      return;
+    }
+
+    // 4. Ouro ativo: libera SOMENTE Criar Anúncio; Vídeo e Catálogo ficam bloqueados como exclusivo Rubi
+    if (
+      planoAtivo === 'ouro' &&
+      (abaInicial === 'video' || abaInicial === 'catalogo' || abaInicial === 'meus_videos')
+    ) {
+      setModalIAPlano(null);
+      setModalBloqueioPlano({
+        tipo: 'exclusivo_rubi',
+        titulo: 'Bloqueado — exclusivo Rubi',
+        mensagem:
+          'Seu Plano Ouro ativo libera Criar Anúncio. Criar Vídeo, Criar Catálogo e Meus Vídeos são exclusivos do Plano Rubi ativo.',
+        planoAtivoAtual: 'ouro',
+      });
+      return;
+    }
+
+    // 5. Plano ativo confirmado: nunca abre Pix, abre direto o formulário do plano dele
+    const planoDestino = planoAtivo === 'rubi' ? rubiPlano : ouroPlano;
+    const nomeInicial = nomeComercioLogado || statusServidor?.pedidoAtual?.nomeComercio || '';
+    const whatsInicial = whatsappComercioLogado || statusServidor?.pedidoAtual?.whatsapp || '';
+
+    setModalIAPlano(planoDestino);
+    setAbaModalRubi(planoAtivo === 'rubi' ? abaInicial : 'anuncio');
     setIaComercio((atual) => atual || nomeInicial);
     setIaWhatsapp((atual) => atual || whatsInicial);
     setIaErro('');
@@ -496,7 +613,7 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
     setIaResultado(null);
     setIaFormatoPreview('status');
 
-    if (plano.id === 'rubi') {
+    if (planoAtivo === 'rubi') {
       setVidComercio((atual) => atual || nomeInicial);
       setVidWhatsapp((atual) => atual || whatsInicial);
       setVidLogoFoto((atual) => atual || fotoComercioLogado);
@@ -507,8 +624,12 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
       setCatWhatsapp((atual) => atual || whatsInicial);
       setCatErro('');
       setCatSucessoMsg('');
-      if (!catEditadoLocalmente && catalogoServidor.length > 0 && catItens.length === 0) {
-        setCatItens(catalogoServidor);
+      const catalogoAtual =
+        Array.isArray(statusServidor?.catalogo) && statusServidor.catalogo.length > 0
+          ? statusServidor.catalogo
+          : catalogoServidor;
+      if (!catEditadoLocalmente && catalogoAtual.length > 0 && catItens.length === 0) {
+        setCatItens(catalogoAtual);
       }
     }
   };
@@ -517,15 +638,7 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
     if (!abaInicialRubi) return;
     const rubiPlano =
       planosExibidos.find((p) => p.id === 'rubi') || PLANOS[1];
-
-    if (meuPlano?.planoAtivo !== 'rubi') {
-      // Bloqueio para quem não tem Rubi ativo: exibe a tela do Plano Rubi para assinar
-      setModalIAPlano(null);
-      setPagamentoAberto({ plano: rubiPlano, forma: 'pix' });
-      return;
-    }
-
-    abrirModalIAComPlano(rubiPlano, abaInicialRubi.aba);
+    void abrirModalIAComPlano(rubiPlano, abaInicialRubi.aba);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [abaInicialRubi?.nonce]);
 
@@ -817,11 +930,21 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
 
   const gerarESalvarVideoRubi = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (meuPlano?.planoAtivo !== 'rubi') {
-      setVidErro('O Criar Vídeo Rubi é exclusivo para assinantes do Plano Rubi ativo.');
+    if (planoAtivoEfetivo !== 'rubi') {
+      setVidErro('Bloqueado — exclusivo Rubi. Ative o Plano Rubi para criar vídeos.');
       setModalIAPlano(null);
-      const rubiPlano = planosExibidos.find((p) => p.id === 'rubi') || PLANOS[1];
-      setPagamentoAberto({ plano: rubiPlano, forma: 'pix' });
+      setModalBloqueioPlano({
+        tipo: planoAtivoEfetivo === 'ouro' ? 'exclusivo_rubi' : 'sem_plano',
+        titulo:
+          planoAtivoEfetivo === 'ouro'
+            ? 'Bloqueado — exclusivo Rubi'
+            : 'Plano Rubi ativo necessário',
+        mensagem:
+          planoAtivoEfetivo === 'ouro'
+            ? 'Seu Plano Ouro ativo libera Criar Anúncio. Criar Vídeo é exclusivo do Plano Rubi ativo.'
+            : 'A criação de vídeo é liberada somente após entrar como Comércio com Plano Rubi ativo confirmado pelo ADM.',
+        planoAtivoAtual: planoAtivoEfetivo,
+      });
       return;
     }
 
@@ -1294,7 +1417,30 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
     }
   };
 
-  const abrirPagamento = (plano: PlanoInfo, forma: FormaPagamento) => {
+  const abrirPagamento = async (plano: PlanoInfo, forma: FormaPagamento) => {
+    if (ehComercioSessao) {
+      setVerificandoAcessoPlano(true);
+      let statusServidor: MeuPlanoStatus | null = null;
+      try {
+        statusServidor = await verificarPlanoServidor();
+      } finally {
+        setVerificandoAcessoPlano(false);
+      }
+      const ativo = statusServidor?.planoAtivo || null;
+      if (ativo === 'rubi' || (ativo === 'ouro' && plano.id === 'ouro')) {
+        setPagamentoAberto(null);
+        setModalBloqueioPlano({
+          tipo: 'ja_ativo',
+          titulo: ativo === 'rubi' ? 'Plano Rubi já está ativo' : 'Plano Ouro já está ativo',
+          mensagem:
+            ativo === 'rubi'
+              ? 'Seu comércio já possui o Plano Rubi ativo. Não é necessário pagar novamente nem gerar novo pedido — use direto Criar Anúncio, Criar Vídeo ou Criar Catálogo.'
+              : 'Seu comércio já possui o Plano Ouro ativo. Não é necessário pagar novamente nem gerar novo pedido — use direto Criar Anúncio.',
+          planoAtivoAtual: ativo,
+        });
+        return;
+      }
+    }
     setPagamentoAberto({ plano, forma });
     setPagNomeComercio((atual) => atual || contaAtiva?.nome || '');
     setPagWhatsapp((atual) => atual || contaAtiva?.whatsapp || '');
@@ -1592,7 +1738,10 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
           />
         )}
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-5 items-stretch">
+        <div
+          id="planos-assinatura-lista"
+          className="grid grid-cols-1 md:grid-cols-2 gap-5 items-stretch"
+        >
           {(planosExibidos.length > 0 ? planosExibidos : PLANOS).map((plano) => {
             const ehRubi = plano.id === 'rubi';
             return (
@@ -1756,7 +1905,10 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
       </div>
 
       {/* Modal Criar Anúncio / Vídeo Rubi / Catálogo Rubi */}
-      {modalIAPlano && (
+      {modalIAPlano &&
+        ehComercioSessao &&
+        (planoAtivoEfetivo === 'rubi' ||
+          (planoAtivoEfetivo === 'ouro' && abaModalRubi === 'anuncio')) && (
         <div
           className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4"
           onClick={() => {
@@ -1798,7 +1950,7 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
               </button>
             </div>
 
-            {modalIAPlano.id === 'rubi' && (
+            {modalIAPlano.id === 'rubi' && planoAtivoEfetivo === 'rubi' && (
               <div className="px-3 sm:px-5 pt-3 pb-2 bg-rose-50 border-b border-rose-200 grid grid-cols-2 sm:grid-cols-4 gap-2 shrink-0">
                 {/* 1. Criar Vídeo */}
                 <button
@@ -3086,29 +3238,21 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
               )}
 
               {pagConfirmado ? (
-                <div className="rounded-2xl bg-emerald-50 border-2 border-emerald-600 p-4 space-y-3">
-                  <div className="flex items-center gap-2 text-emerald-950 font-black text-base">
-                    <CheckCircle2 className="w-6 h-6 text-emerald-700 shrink-0" />
-                    <span>Pedido do {pagamentoAberto.plano.nome} registrado com sucesso!</span>
+                <div className="rounded-2xl bg-amber-50 border-2 border-amber-500 p-4 space-y-3">
+                  <div className="flex items-center gap-2 text-slate-950 font-black text-base">
+                    <Clock className="w-6 h-6 text-amber-700 shrink-0" />
+                    <span>Pedido registrado para {pagNomeComercio} ({pagamentoAberto.plano.nome})</span>
                   </div>
-                  <p className="text-sm sm:text-base text-slate-800">
-                    Você já pode criar seu anúncio agora. A ativação do plano é confirmada pelo ADM do Portal.
+                  <p className="text-sm sm:text-base font-bold text-slate-900">
+                    Pedido registrado, pague e aguarde confirmação do ADM para liberar a criação.
                   </p>
-                  <div className="flex flex-col gap-2.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPagamentoAberto(null);
-                        onIrCriarAnuncio();
-                      }}
-                      className="w-full min-h-[46px] px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm sm:text-base font-extrabold cursor-pointer"
-                    >
-                      Criar Anúncio Agora
-                    </button>
-                    <p className="text-xs sm:text-sm font-semibold text-slate-600 text-center">
-                      Pedido registrado para {pagNomeComercio} ({pagamentoAberto.plano.nome}). A aprovação é feita pelo ADM do Portal.
-                    </p>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setPagamentoAberto(null)}
+                    className="w-full min-h-[46px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm sm:text-base font-extrabold cursor-pointer"
+                  >
+                    Entendi, fechar
+                  </button>
                 </div>
               ) : (
                 <form onSubmit={confirmarPedidoPlano} className="space-y-3">
@@ -3144,6 +3288,231 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
           </div>
         </div>
       )}
+      {/* Sobreposição enquanto verifica login e plano ativo no Supabase */}
+      {verificandoAcessoPlano && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl px-6 py-5 flex items-center gap-3">
+            <Loader2 className="w-6 h-6 text-rose-700 animate-spin shrink-0" />
+            <p className="text-sm sm:text-base font-black text-slate-950">
+              Verificando seu plano ativo...
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Escolha de Acesso (não logado como Comércio) */}
+      {modalEscolhaAcesso && (
+        <div
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setModalEscolhaAcesso(null)}
+        >
+          <div
+            className="w-full max-w-md bg-white rounded-3xl p-6 shadow-2xl border border-slate-200 space-y-5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <div className="w-11 h-11 rounded-2xl bg-slate-900 text-amber-300 flex items-center justify-center shrink-0">
+                  <Lock className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-lg font-black text-slate-950">
+                    {modalEscolhaAcesso.titulo}
+                  </h3>
+                  <p className="text-sm text-slate-700 font-medium mt-1">
+                    {modalEscolhaAcesso.descricao}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setModalEscolhaAcesso(null)}
+                aria-label="Fechar"
+                className="w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center cursor-pointer shrink-0"
+              >
+                <X className="w-5 h-5 text-slate-800" />
+              </button>
+            </div>
+
+            <div className="flex flex-col gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setModalEscolhaAcesso(null);
+                  setLoginComercioInput('');
+                  setSenhaComercioInput('');
+                  setLoginComercioErro('');
+                  setModalLoginComercioAberto(true);
+                }}
+                className="w-full min-h-[50px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm sm:text-base font-black inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
+              >
+                <Store className="w-5 h-5 text-amber-300 shrink-0" />
+                <span>Entrar como Comércio</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setModalEscolhaAcesso(null);
+                  rolarParaPlanos();
+                }}
+                className="w-full min-h-[50px] px-4 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 text-sm sm:text-base font-black inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
+              >
+                <Crown className="w-5 h-5 shrink-0" />
+                <span>Fazer cadastro e assinar plano</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Bloqueio por Plano (exclusivo Rubi / sem plano / pendente / plano já ativo) */}
+      {modalBloqueioPlano && (
+        <div
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setModalBloqueioPlano(null)}
+        >
+          <div
+            className="w-full max-w-md bg-white rounded-3xl p-6 shadow-2xl border border-slate-200 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <div
+                  className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 ${
+                    modalBloqueioPlano.tipo === 'ja_ativo'
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : modalBloqueioPlano.tipo === 'exclusivo_rubi'
+                      ? 'bg-rose-100 text-rose-800'
+                      : 'bg-amber-100 text-amber-800'
+                  }`}
+                >
+                  {modalBloqueioPlano.tipo === 'ja_ativo' ? (
+                    <CheckCircle2 className="w-6 h-6" />
+                  ) : modalBloqueioPlano.tipo === 'pendente' ? (
+                    <Clock className="w-6 h-6" />
+                  ) : (
+                    <Lock className="w-5 h-5" />
+                  )}
+                </div>
+                <div>
+                  <h3 className="text-lg font-black text-slate-950">
+                    {modalBloqueioPlano.titulo}
+                  </h3>
+                  <p className="text-sm text-slate-700 font-medium mt-1">
+                    {modalBloqueioPlano.mensagem}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setModalBloqueioPlano(null)}
+                aria-label="Fechar"
+                className="w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center cursor-pointer shrink-0"
+              >
+                <X className="w-5 h-5 text-slate-800" />
+              </button>
+            </div>
+
+            {modalBloqueioPlano.tipo === 'ja_ativo' &&
+              modalBloqueioPlano.planoAtivoAtual === 'rubi' && (
+                <div className="grid grid-cols-1 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setModalBloqueioPlano(null);
+                      const rubiPlano = planosExibidos.find((p) => p.id === 'rubi') || PLANOS[1];
+                      void abrirModalIAComPlano(rubiPlano, 'anuncio');
+                    }}
+                    className="w-full min-h-[46px] px-4 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 text-sm font-black inline-flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <Sparkles className="w-4 h-4" />
+                    <span>Criar Anúncio</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setModalBloqueioPlano(null);
+                      const rubiPlano = planosExibidos.find((p) => p.id === 'rubi') || PLANOS[1];
+                      void abrirModalIAComPlano(rubiPlano, 'video');
+                    }}
+                    className="w-full min-h-[46px] px-4 rounded-xl bg-rose-700 hover:bg-rose-800 text-white text-sm font-black inline-flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <Film className="w-4 h-4" />
+                    <span>Criar Vídeo</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setModalBloqueioPlano(null);
+                      const rubiPlano = planosExibidos.find((p) => p.id === 'rubi') || PLANOS[1];
+                      void abrirModalIAComPlano(rubiPlano, 'catalogo');
+                    }}
+                    className="w-full min-h-[46px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-black inline-flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <BookOpen className="w-4 h-4" />
+                    <span>Criar Catálogo</span>
+                  </button>
+                </div>
+              )}
+
+            {modalBloqueioPlano.tipo === 'ja_ativo' &&
+              modalBloqueioPlano.planoAtivoAtual === 'ouro' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setModalBloqueioPlano(null);
+                    const ouroPlano = planosExibidos.find((p) => p.id === 'ouro') || PLANOS[0];
+                    void abrirModalIAComPlano(ouroPlano, 'anuncio');
+                  }}
+                  className="w-full min-h-[46px] px-4 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 text-sm font-black inline-flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <Sparkles className="w-4 h-4" />
+                  <span>Criar Anúncio</span>
+                </button>
+              )}
+
+            {(modalBloqueioPlano.tipo === 'exclusivo_rubi' ||
+              modalBloqueioPlano.tipo === 'sem_plano') && (
+              <div className="flex flex-col gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setModalBloqueioPlano(null);
+                    rolarParaPlanos();
+                  }}
+                  className="w-full min-h-[46px] px-4 rounded-xl bg-rose-700 hover:bg-rose-800 text-white text-sm font-black inline-flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <Gem className="w-4 h-4 text-amber-300" />
+                  <span>
+                    {modalBloqueioPlano.tipo === 'exclusivo_rubi'
+                      ? 'Conhecer Plano Rubi'
+                      : 'Ver planos e assinar'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setModalBloqueioPlano(null)}
+                  className="w-full min-h-[44px] px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-900 text-sm font-bold cursor-pointer"
+                >
+                  Fechar
+                </button>
+              </div>
+            )}
+
+            {modalBloqueioPlano.tipo === 'pendente' && (
+              <button
+                type="button"
+                onClick={() => setModalBloqueioPlano(null)}
+                className="w-full min-h-[46px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-black cursor-pointer"
+              >
+                Entendi, aguardar confirmação
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Modal Login de Comércio Direto */}
       {modalLoginComercioAberto && (
         <div
