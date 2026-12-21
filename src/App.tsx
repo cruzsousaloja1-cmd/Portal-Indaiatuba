@@ -2727,24 +2727,7 @@ export default function App() {
 
         {(secaoAtiva === 'painel_representante' || secaoAtiva === 'seja_representante') && (
           <SecaoPainelRepresentante
-            tokenUsuario={tokenUsuario}
-            nomeInicial={contaAtiva?.nome || ''}
-            whatsappInicial={contaAtiva?.whatsapp || ''}
             onVoltar={() => abrirSecao('inicio')}
-            onContaCriadaAutenticada={({ tokenUsuario: novoToken, monetizador: novoMon }) => {
-              reqMeuPlanoRef.current += 1;
-              setMeuPlano(null);
-              setVerificandoMeuPlano(false);
-              setPublicacaoEditando(null);
-              setRascunhoAnuncioIA(null);
-              setAbaInicialRubiModal(null);
-              setAbrirCadastroPlanoModal(null);
-              setChavePublicacoes((n) => n + 1);
-              setComercioLogado(null);
-              setMensagemSucessoConta('');
-              setTokenUsuario(novoToken);
-              setMonetizador(novoMon);
-            }}
           />
         )}
 

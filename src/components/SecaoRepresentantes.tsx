@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   ArrowLeft,
   BadgeDollarSign,
@@ -10,21 +10,46 @@ import {
   Handshake,
   Link2,
   Lock,
+  LogIn,
+  LogOut,
   MessageCircle,
+  RefreshCw,
   Send,
   Smartphone,
   Store,
+  UserCheck,
   XCircle,
 } from 'lucide-react';
 import {
   VALORES_COMISSAO_REPRESENTANTE,
   formatarMoedaBRL,
   montarLinkRepresentantePublico,
-  type MonetizadorPerfil,
   type RepresentantePerfil,
   type ResumoPainelRepresentante,
 } from '../types';
 import { MaterialRepresentante } from './MaterialRepresentante';
+
+const CHAVE_TOKEN_REPRESENTANTE = 'portal_indaiatuba_rep_token_v1';
+
+function lerTokenRepresentanteLocal(): string {
+  try {
+    return (localStorage.getItem(CHAVE_TOKEN_REPRESENTANTE) || '').trim();
+  } catch {
+    return '';
+  }
+}
+
+function salvarTokenRepresentanteLocal(token: string) {
+  try {
+    if (token) {
+      localStorage.setItem(CHAVE_TOKEN_REPRESENTANTE, token);
+    } else {
+      localStorage.removeItem(CHAVE_TOKEN_REPRESENTANTE);
+    }
+  } catch {
+    // ignora falha de armazenamento local
+  }
+}
 
 function formatarDataHoraBr(iso?: string): string {
   if (!iso) return '-';
@@ -44,23 +69,22 @@ function formatarDataHoraBr(iso?: string): string {
   }
 }
 
-interface RespostaSolicitacaoRepresentante {
+interface RespostaAutenticacaoRepresentante {
+  tokenRepresentante?: string;
   representante?: RepresentantePerfil;
-  tokenUsuario?: string;
-  monetizador?: MonetizadorPerfil;
+  resumo?: ResumoPainelRepresentante;
   erro?: string;
 }
 
 interface SecaoCadastroEInformacoesRepresentanteProps {
-  tokenUsuario: string;
   nomeInicial: string;
   whatsappInicial: string;
-  onSolicitacaoEnviada: (payload: RespostaSolicitacaoRepresentante) => void;
+  onSolicitacaoEnviada: (payload: RespostaAutenticacaoRepresentante) => void;
 }
 
 const SecaoCadastroEInformacoesRepresentante: React.FC<
   SecaoCadastroEInformacoesRepresentanteProps
-> = ({ tokenUsuario, nomeInicial, whatsappInicial, onSolicitacaoEnviada }) => {
+> = ({ nomeInicial, whatsappInicial, onSolicitacaoEnviada }) => {
   const [nome, setNome] = useState(nomeInicial || '');
   const [whatsapp, setWhatsapp] = useState(whatsappInicial || '');
   const [regiao, setRegiao] = useState('');
@@ -80,29 +104,24 @@ const SecaoCadastroEInformacoesRepresentante: React.FC<
     setErro('');
     setEnviando(true);
     try {
-      const headers: Record<string, string> = {
-        'Content-Type': 'application/json',
-        'X-Requested-With': 'XMLHttpRequest',
-      };
-      if (tokenUsuario) {
-        headers.Authorization = `Bearer ${tokenUsuario}`;
-      }
       const resp = await fetch('/api/representantes/solicitar', {
         method: 'POST',
-        credentials: 'include',
-        headers,
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+        },
         body: JSON.stringify({
           nome: nome.trim(),
           whatsapp: whatsapp.trim(),
           regiao: regiao.trim(),
           chavePix: chavePix.trim(),
-          ...(loginOuEmail.trim() ? { loginOuEmail: loginOuEmail.trim() } : {}),
-          ...(senha ? { senha } : {}),
+          loginOuEmail: loginOuEmail.trim(),
+          senha,
         }),
       });
       const payload = (await resp
         .json()
-        .catch(() => ({}))) as RespostaSolicitacaoRepresentante;
+        .catch(() => ({}))) as RespostaAutenticacaoRepresentante;
       if (!resp.ok || !payload.representante) {
         setErro(payload.erro || 'Não foi possível enviar seu cadastro agora.');
         return;
@@ -304,11 +323,11 @@ const SecaoCadastroEInformacoesRepresentante: React.FC<
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <div>
               <label className="block text-sm font-bold text-slate-800 mb-1">
-                {tokenUsuario ? 'Login ou e-mail' : 'Login ou e-mail *'}
+                Login ou e-mail *
               </label>
               <input
                 type="text"
-                required={!tokenUsuario}
+                required
                 value={loginOuEmail}
                 onChange={(e) => setLoginOuEmail(e.target.value)}
                 placeholder="Escolha seu login ou informe seu e-mail"
@@ -317,13 +336,11 @@ const SecaoCadastroEInformacoesRepresentante: React.FC<
             </div>
 
             <div>
-              <label className="block text-sm font-bold text-slate-800 mb-1">
-                {tokenUsuario ? 'Senha' : 'Senha *'}
-              </label>
+              <label className="block text-sm font-bold text-slate-800 mb-1">Senha *</label>
               <input
                 type="password"
-                required={!tokenUsuario}
-                minLength={!tokenUsuario ? 4 : undefined}
+                required
+                minLength={4}
                 value={senha}
                 onChange={(e) => setSenha(e.target.value)}
                 placeholder="Mínimo 4 caracteres"
@@ -347,31 +364,35 @@ const SecaoCadastroEInformacoesRepresentante: React.FC<
 };
 
 interface SecaoPainelRepresentanteProps {
-  tokenUsuario: string;
   nomeInicial?: string;
   whatsappInicial?: string;
   onVoltar: () => void;
-  onContaCriadaAutenticada?: (dados: {
-    tokenUsuario: string;
-    monetizador: MonetizadorPerfil;
-  }) => void;
 }
 
 export const SecaoPainelRepresentante: React.FC<SecaoPainelRepresentanteProps> = ({
-  tokenUsuario,
   nomeInicial = '',
   whatsappInicial = '',
   onVoltar,
-  onContaCriadaAutenticada,
 }) => {
+  const [tokenRepresentante, setTokenRepresentante] = useState<string>(() =>
+    lerTokenRepresentanteLocal()
+  );
+  const [abaDeslogado, setAbaDeslogado] = useState<'quero_ser' | 'ja_sou'>('quero_ser');
+  const [loginEntrar, setLoginEntrar] = useState('');
+  const [senhaEntrar, setSenhaEntrar] = useState('');
+  const [entrando, setEntrando] = useState(false);
+  const [erroEntrar, setErroEntrar] = useState('');
+
   const [resumo, setResumo] = useState<ResumoPainelRepresentante | null>(null);
   const [repRecemEnviado, setRepRecemEnviado] = useState<RepresentantePerfil | null>(null);
-  const [carregando, setCarregando] = useState(Boolean(tokenUsuario));
+  const [carregando, setCarregando] = useState<boolean>(() =>
+    Boolean(lerTokenRepresentanteLocal())
+  );
   const [copiadoId, setCopiadoId] = useState('');
-  const tokenAnteriorRef = useRef(tokenUsuario);
 
-  const carregar = useCallback(async () => {
-    if (!tokenUsuario) {
+  const carregar = useCallback(async (tokenOverride?: string) => {
+    const tokenAtual = (tokenOverride ?? tokenRepresentante).trim();
+    if (!tokenAtual) {
       setResumo(null);
       setCarregando(false);
       return;
@@ -379,27 +400,105 @@ export const SecaoPainelRepresentante: React.FC<SecaoPainelRepresentanteProps> =
     setCarregando(true);
     try {
       const resp = await fetch('/api/representantes/meu', {
-        headers: { Authorization: `Bearer ${tokenUsuario}` },
+        headers: {
+          Authorization: `Bearer ${tokenAtual}`,
+          'X-Representante-Token': tokenAtual,
+        },
       });
-      if (resp.ok) {
-        setResumo((await resp.json()) as ResumoPainelRepresentante);
-      } else {
+      if (resp.status === 401) {
+        salvarTokenRepresentanteLocal('');
+        setTokenRepresentante('');
         setResumo(null);
+        setRepRecemEnviado(null);
+        return;
+      }
+      if (resp.ok) {
+        const dados = (await resp.json()) as ResumoPainelRepresentante;
+        setResumo(dados);
+        if (dados.representante) {
+          setRepRecemEnviado(dados.representante);
+        }
       }
     } catch {
-      // ignora erro temporário
+      // mantém estado atual em erro temporário de rede
     } finally {
       setCarregando(false);
     }
-  }, [tokenUsuario]);
+  }, [tokenRepresentante]);
 
   useEffect(() => {
-    if (tokenAnteriorRef.current && !tokenUsuario) {
-      setRepRecemEnviado(null);
+    if (tokenRepresentante) {
+      void carregar(tokenRepresentante);
+    } else {
+      setCarregando(false);
     }
-    tokenAnteriorRef.current = tokenUsuario;
-    void carregar();
-  }, [tokenUsuario, carregar]);
+  }, [tokenRepresentante, carregar]);
+
+  const entrarNoPainel = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErroEntrar('');
+    if (!loginEntrar.trim() || !senhaEntrar) {
+      setErroEntrar('Informe seu login ou e-mail e a senha.');
+      return;
+    }
+    setEntrando(true);
+    try {
+      const resp = await fetch('/api/representantes/login', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+        },
+        body: JSON.stringify({
+          loginOuEmail: loginEntrar.trim(),
+          senha: senhaEntrar,
+        }),
+      });
+      const payload = (await resp
+        .json()
+        .catch(() => ({}))) as RespostaAutenticacaoRepresentante;
+      if (!resp.ok || !payload.tokenRepresentante || !payload.representante) {
+        setErroEntrar(payload.erro || 'Login, e-mail ou senha incorretos.');
+        return;
+      }
+
+      salvarTokenRepresentanteLocal(payload.tokenRepresentante);
+      setTokenRepresentante(payload.tokenRepresentante);
+      setRepRecemEnviado(payload.representante);
+      if (payload.resumo) {
+        setResumo(payload.resumo);
+      }
+      setLoginEntrar('');
+      setSenhaEntrar('');
+    } catch {
+      setErroEntrar('Falha de conexão ao entrar. Tente novamente.');
+    } finally {
+      setEntrando(false);
+    }
+  };
+
+  const sairDoRepresentante = async () => {
+    const tokenAtual = tokenRepresentante;
+    salvarTokenRepresentanteLocal('');
+    setTokenRepresentante('');
+    setResumo(null);
+    setRepRecemEnviado(null);
+    setErroEntrar('');
+    setAbaDeslogado('ja_sou');
+    if (tokenAtual) {
+      try {
+        await fetch('/api/representantes/logout', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${tokenAtual}`,
+            'X-Representante-Token': tokenAtual,
+          },
+        });
+      } catch {
+        // ignora falha de rede ao sair
+      }
+    }
+  };
 
   const copiar = async (texto: string, chave: string) => {
     try {
@@ -433,14 +532,28 @@ export const SecaoPainelRepresentante: React.FC<SecaoPainelRepresentanteProps> =
           <span>Voltar</span>
         </button>
 
-        {tokenUsuario && (
-          <button
-            type="button"
-            onClick={() => void carregar()}
-            className="min-h-[40px] px-3.5 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-900 text-xs sm:text-sm font-bold cursor-pointer"
-          >
-            Atualizar números
-          </button>
+        {rep && (
+          <div className="flex flex-wrap items-center gap-2">
+            {tokenRepresentante && (
+              <button
+                type="button"
+                disabled={carregando}
+                onClick={() => void carregar()}
+                className="min-h-[40px] px-3.5 rounded-xl bg-slate-200 hover:bg-slate-300 disabled:opacity-60 text-slate-900 text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <RefreshCw className={`w-4 h-4 ${carregando ? 'animate-spin' : ''}`} />
+                <span>Atualizar</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => void sairDoRepresentante()}
+              className="min-h-[40px] px-3.5 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-300 text-rose-800 text-xs sm:text-sm font-black inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <LogOut className="w-4 h-4" />
+              <span>Sair do Representante</span>
+            </button>
+          </div>
         )}
       </div>
 
@@ -458,47 +571,195 @@ export const SecaoPainelRepresentante: React.FC<SecaoPainelRepresentanteProps> =
           Carregando Painel do Representante...
         </div>
       ) : !rep ? (
-        <SecaoCadastroEInformacoesRepresentante
-          tokenUsuario={tokenUsuario}
-          nomeInicial={nomeInicial}
-          whatsappInicial={whatsappInicial}
-          onSolicitacaoEnviada={(payload) => {
-            if (payload.representante) {
-              setRepRecemEnviado(payload.representante);
-            }
-            if (payload.tokenUsuario && payload.monetizador && onContaCriadaAutenticada) {
-              onContaCriadaAutenticada({
-                tokenUsuario: payload.tokenUsuario,
-                monetizador: payload.monetizador,
-              });
-            } else {
-              void carregar();
-            }
-          }}
-        />
+        <div className="space-y-5">
+          {/* Duas abas no topo da página antes do formulário */}
+          <div
+            role="tablist"
+            aria-label="Acesso de Representante"
+            className="grid grid-cols-2 gap-2 bg-slate-200/80 p-1.5 rounded-2xl"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={abaDeslogado === 'quero_ser'}
+              onClick={() => {
+                setAbaDeslogado('quero_ser');
+                setErroEntrar('');
+              }}
+              className={`min-h-[48px] px-3 py-2.5 rounded-xl text-sm sm:text-base font-black transition-all cursor-pointer ${
+                abaDeslogado === 'quero_ser'
+                  ? 'bg-white text-slate-950 shadow-sm'
+                  : 'text-slate-700 hover:text-slate-950'
+              }`}
+            >
+              Quero ser Representante
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={abaDeslogado === 'ja_sou'}
+              onClick={() => setAbaDeslogado('ja_sou')}
+              className={`min-h-[48px] px-3 py-2.5 rounded-xl text-sm sm:text-base font-black transition-all cursor-pointer ${
+                abaDeslogado === 'ja_sou'
+                  ? 'bg-[#123366] text-white shadow-sm'
+                  : 'text-slate-700 hover:text-slate-950'
+              }`}
+            >
+              Já sou Representante
+            </button>
+          </div>
+
+          {abaDeslogado === 'ja_sou' ? (
+            <section className="max-w-md mx-auto rounded-2xl bg-white border-2 border-slate-200 p-5 sm:p-6 shadow-sm space-y-4">
+              <div className="space-y-1">
+                <h2 className="text-xl font-black text-slate-950">
+                  Entrar no Painel do Representante
+                </h2>
+                <p className="text-sm text-slate-600">
+                  Informe o login ou e-mail e a senha cadastrados no seu pedido de representante.
+                </p>
+              </div>
+
+              {erroEntrar && (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-300 text-rose-900 text-sm font-bold">
+                  {erroEntrar}
+                </div>
+              )}
+
+              <form onSubmit={entrarNoPainel} className="space-y-4">
+                <div>
+                  <label className="block text-sm font-bold text-slate-800 mb-1">
+                    Login ou e-mail *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={loginEntrar}
+                    onChange={(e) => {
+                      setLoginEntrar(e.target.value);
+                      if (erroEntrar) setErroEntrar('');
+                    }}
+                    placeholder="Seu login ou e-mail"
+                    className="w-full min-h-[48px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-bold text-slate-800 mb-1">
+                    Senha *
+                  </label>
+                  <input
+                    type="password"
+                    required
+                    value={senhaEntrar}
+                    onChange={(e) => {
+                      setSenhaEntrar(e.target.value);
+                      if (erroEntrar) setErroEntrar('');
+                    }}
+                    placeholder="Sua senha"
+                    className="w-full min-h-[48px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={entrando}
+                  className="w-full min-h-[50px] rounded-xl bg-[#123366] hover:bg-[#0d264c] disabled:opacity-60 text-white text-base font-black inline-flex items-center justify-center gap-2 cursor-pointer shadow-sm"
+                >
+                  <LogIn className="w-4 h-4" />
+                  <span>{entrando ? 'Entrando...' : 'Entrar no Painel'}</span>
+                </button>
+              </form>
+            </section>
+          ) : (
+            <SecaoCadastroEInformacoesRepresentante
+              nomeInicial={nomeInicial}
+              whatsappInicial={whatsappInicial}
+              onSolicitacaoEnviada={(payload) => {
+                if (payload.tokenRepresentante) {
+                  salvarTokenRepresentanteLocal(payload.tokenRepresentante);
+                  setTokenRepresentante(payload.tokenRepresentante);
+                }
+                if (payload.representante) {
+                  setRepRecemEnviado(payload.representante);
+                }
+                if (payload.resumo) {
+                  setResumo(payload.resumo);
+                }
+              }}
+            />
+          )}
+        </div>
       ) : rep.statusAprovacao === 'pendente' ? (
-        <div className="rounded-2xl bg-amber-50 border-2 border-amber-300 p-6 text-center space-y-2.5">
+        <div className="rounded-2xl bg-amber-50 border-2 border-amber-300 p-6 text-center space-y-3">
           <Clock className="w-10 h-10 text-amber-600 mx-auto" />
-          <h2 className="text-xl font-black text-slate-950">
-            Cadastro enviado, aguardando aprovação do ADM
-          </h2>
+          <div className="space-y-1">
+            <p className="text-sm font-black text-amber-900">
+              {rep.nome} · Código {rep.codigo}
+            </p>
+            <h2 className="text-xl font-black text-slate-950">
+              Cadastro pendente de aprovação do ADM
+            </h2>
+          </div>
           <p className="text-sm text-slate-700 max-w-lg mx-auto">
-            Seu cadastro para atuar em <strong>{rep.regiao}</strong> foi recebido. Enquanto aguarda
-            análise do ADM, você fica <strong>sem link de venda e sem comissão</strong>.
+            Seu cadastro para atuar em <strong>{rep.regiao}</strong> está em análise pelo ADM.
+            Enquanto aguarda aprovação, você fica <strong>sem link de venda e sem comissão</strong>.
           </p>
+          <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+            {tokenRepresentante && (
+              <button
+                type="button"
+                disabled={carregando}
+                onClick={() => void carregar()}
+                className="min-h-[42px] px-4 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-sm font-black inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <RefreshCw className={`w-4 h-4 ${carregando ? 'animate-spin' : ''}`} />
+                <span>Verificar aprovação</span>
+              </button>
+            )}
+          </div>
         </div>
       ) : rep.statusAprovacao === 'rejeitado' ? (
-        <div className="rounded-2xl bg-rose-50 border border-rose-300 p-6 text-center space-y-2">
-          <XCircle className="w-9 h-9 text-rose-600 mx-auto" />
-          <h2 className="text-xl font-black text-rose-950">
-            Cadastro não aprovado no momento
-          </h2>
-          <p className="text-sm text-rose-800">
-            Sem link de venda e sem comissão liberada. Entre em contato com a administração do Portal para mais detalhes.
+        <div className="rounded-2xl bg-rose-50 border-2 border-rose-300 p-6 text-center space-y-3">
+          <XCircle className="w-10 h-10 text-rose-600 mx-auto" />
+          <div className="space-y-1">
+            <p className="text-sm font-black text-rose-800">
+              {rep.nome} · Código {rep.codigo}
+            </p>
+            <h2 className="text-xl font-black text-rose-950">
+              Cadastro recusado
+            </h2>
+          </div>
+          <p className="text-sm text-rose-900 max-w-lg mx-auto">
+            Seu cadastro de representante não foi aprovado no momento (sem link de venda e sem
+            comissão liberada). <strong>Fale com o ADM no WhatsApp do Portal</strong> para mais informações.
           </p>
+          {rep.motivoRecusa && (
+            <p className="text-xs font-bold text-rose-800 bg-white/80 border border-rose-200 rounded-xl px-3 py-2 max-w-md mx-auto">
+              Motivo: {rep.motivoRecusa}
+            </p>
+          )}
         </div>
       ) : (
         <>
+          {/* Identificação do representante aprovado */}
+          <div className="rounded-2xl bg-emerald-50 border-2 border-emerald-400 p-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-11 h-11 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                <UserCheck className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-xs font-black uppercase tracking-wide text-emerald-800">
+                  Representante aprovado
+                </p>
+                <p className="text-lg font-black text-slate-950 truncate">{rep.nome}</p>
+              </div>
+            </div>
+            <span className="px-3 py-1.5 rounded-xl bg-[#123366] text-white text-sm font-black font-mono tracking-wide">
+              Código: {rep.codigo}
+            </span>
+          </div>
+
           {/* Resumo financeiro (SOMENTE do representante logado) */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             <div className="rounded-2xl bg-white border border-amber-300 p-4 shadow-sm">
@@ -550,7 +811,11 @@ export const SecaoPainelRepresentante: React.FC<SecaoPainelRepresentanteProps> =
                 onClick={() => void copiar(link, 'link')}
                 className="min-h-[46px] px-4 rounded-xl bg-white hover:bg-slate-100 text-slate-950 text-sm font-black inline-flex items-center gap-1.5 cursor-pointer"
               >
-                {copiadoId === 'link' ? <Check className="w-4 h-4 text-emerald-700" /> : <Copy className="w-4 h-4" />}
+                {copiadoId === 'link' ? (
+                  <Check className="w-4 h-4 text-emerald-700" />
+                ) : (
+                  <Copy className="w-4 h-4" />
+                )}
                 <span>{copiadoId === 'link' ? 'Link copiado!' : 'Copiar link'}</span>
               </button>
 
@@ -578,7 +843,7 @@ export const SecaoPainelRepresentante: React.FC<SecaoPainelRepresentanteProps> =
             <div className="flex items-center gap-2">
               <Store className="w-5 h-5 text-emerald-700" />
               <h2 className="text-lg font-black text-slate-950">
-                Comércios cadastrados por mim ({resumo?.comerciosCadastrados.length || 0})
+                Clientes indicados ({resumo?.comerciosCadastrados.length || 0})
               </h2>
             </div>
 
@@ -606,7 +871,7 @@ export const SecaoPainelRepresentante: React.FC<SecaoPainelRepresentanteProps> =
                         </span>
                       ) : (
                         <span className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 border border-slate-200 text-xs font-bold">
-                          Aguardando plano
+                          Aguardando pagamento no ADM
                         </span>
                       )}
                     </div>
@@ -618,7 +883,9 @@ export const SecaoPainelRepresentante: React.FC<SecaoPainelRepresentanteProps> =
 
           {/* Histórico de comissões */}
           <section className="rounded-2xl bg-white border border-slate-200 p-5 space-y-3 shadow-sm">
-            <h2 className="text-lg font-black text-slate-950">Histórico de comissões</h2>
+            <h2 className="text-lg font-black text-slate-950">
+              Comissões (30% 1ª venda e 10% renovações)
+            </h2>
             {!resumo?.comissoes.length ? (
               <p className="text-sm text-slate-600 py-3">
                 As comissões são liberadas automaticamente assim que o ADM confirmar o pagamento de um plano Ouro ou Rubi.
