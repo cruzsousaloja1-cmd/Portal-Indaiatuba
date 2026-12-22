@@ -12563,8 +12563,17 @@ async function startServer() {
     ]);
     const resultado = await Promise.all(
       reps.map(async (rep) => {
-        const minhasComissoes = comissoes.filter((c) => c.representanteId === rep.id);
+        const minhasComissoes = comissoes.filter(
+          (c) => c.representanteId === rep.id || c.representanteCodigo.toUpperCase() === rep.codigo.toUpperCase()
+        );
         const comercios = await listarComerciosPorCodigoRep(rep.codigo);
+        const comerciosReais = comercios.filter((c) => {
+          const nomeL = (c.nome || '').trim().toLowerCase();
+          return !nomeL.includes('padaria teste rep') &&
+                 !nomeL.includes('comercio invalido') &&
+                 !nomeL.includes('loja de teste') &&
+                 !nomeL.includes('teste rep verificacao');
+        });
         const aReceber = minhasComissoes
           .filter((c) => c.status === 'a_receber')
           .reduce((acc, c) => acc + c.valorComissao, 0);
@@ -12575,11 +12584,11 @@ async function startServer() {
           ...rep,
           linkCompartilhamento:
             rep.statusAprovacao === 'aprovado' ? montarLinkRepresentantePublico(rep.codigo) : undefined,
-          totalComercios: comercios.length,
+          totalComercios: comerciosReais.length,
           totalVendas: minhasComissoes.length,
           comissaoAReceber: Number(aReceber.toFixed(2)),
           comissaoJaPaga: Number(jaPaga.toFixed(2)),
-          comercios,
+          comercios: comerciosReais,
         };
       })
     );
