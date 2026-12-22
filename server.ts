@@ -102,6 +102,7 @@ import {
   salvarTarefaDivulgacaoSupabase,
   supabaseAtivo,
   uploadVideoRubiStorageSupabase,
+  zerarTodosCadastrosSupabase,
   type BonusComercioSupabaseRow,
   type ComissaoRepresentanteSupabaseRow,
   type CriadorLocalSupabaseRow,
@@ -1620,15 +1621,24 @@ async function startServer() {
     return false;
   };
 
+  const obterUltimoResetCadastrosEm = (): number => {
+    const reg = dbCache as unknown as { ultimoResetCadastrosEm?: number };
+    return typeof reg.ultimoResetCadastrosEm === 'number' && Number.isFinite(reg.ultimoResetCadastrosEm)
+      ? reg.ultimoResetCadastrosEm
+      : 0;
+  };
+
   const criarTokenUsuario = (
     usuarioId: string,
     tipo: 'Monetizador' | 'Comercio' | 'Colunista'
   ): string => {
+    const agora = Date.now();
     const payload = Buffer.from(
       JSON.stringify({
         uid: usuarioId,
         tipo,
-        exp: Date.now() + 30 * 24 * 60 * 60 * 1000,
+        iat: agora,
+        exp: agora + 30 * 24 * 60 * 60 * 1000,
       })
     ).toString('base64url');
     const sig = crypto
@@ -1658,6 +1668,7 @@ async function startServer() {
       const decoded = JSON.parse(Buffer.from(payload, 'base64url').toString('utf-8')) as {
         uid?: string;
         tipo?: 'Monetizador' | 'Comercio' | 'Colunista';
+        iat?: number;
         exp?: number;
       };
       if (
@@ -1668,6 +1679,14 @@ async function startServer() {
         typeof decoded.exp === 'number' &&
         decoded.exp > Date.now()
       ) {
+        const emitidoEm =
+          typeof decoded.iat === 'number'
+            ? decoded.iat
+            : decoded.exp - 30 * 24 * 60 * 60 * 1000;
+        const resetEm = obterUltimoResetCadastrosEm();
+        if (resetEm > 0 && emitidoEm <= resetEm) {
+          return null;
+        }
         return { usuarioId: decoded.uid, tipo: decoded.tipo };
       }
       return null;
@@ -1725,6 +1744,7 @@ async function startServer() {
         rid: repId,
         cod: codigo.trim().toUpperCase(),
         ...(usuarioId ? { uid: usuarioId } : {}),
+        iat: agora,
         exp,
       })
     ).toString('base64url');
@@ -1785,6 +1805,7 @@ async function startServer() {
         rid?: string;
         cod?: string;
         uid?: string;
+        iat?: number;
         exp?: number;
       };
       if (
@@ -1794,6 +1815,14 @@ async function startServer() {
         typeof decoded.exp === 'number' &&
         decoded.exp > Date.now()
       ) {
+        const emitidoEm =
+          typeof decoded.iat === 'number'
+            ? decoded.iat
+            : decoded.exp - 30 * 24 * 60 * 60 * 1000;
+        const resetEm = obterUltimoResetCadastrosEm();
+        if (resetEm > 0 && emitidoEm <= resetEm) {
+          return null;
+        }
         return {
           repId: decoded.rid,
           codigo: decoded.cod,
@@ -13493,6 +13522,173 @@ async function startServer() {
       });
     }
     return res.json(await montarResumoAdm());
+  });
+
+  app.post('/api/adm/zerar-cadastros', exigirAdmin, async (req, res) => {
+    try {
+      const confirmacao = String(req.body?.confirmacao || '').trim();
+      if (confirmacao !== 'ZERAR') {
+        return res.status(400).json({
+          erro: 'Confirmação inválida. Digite exatamente ZERAR para apagar os cadastros.',
+        });
+      }
+
+      const reg = dbCache as unknown as {
+        monetizadores?: MonetizadorArmazenado[];
+        comerciosUsuarios?: ComercioAuthArmazenado[];
+        comerciosAuth?: Array<{ id: string }>;
+        pedidosPlanos?: PedidoPlano[];
+        pagamentosMonetizadores?: PagamentoMonetizador[];
+        saquesPix?: PedidoSaquePix[];
+        servicos?: ServicoAutonomo[];
+        representantes?: RepresentantePerfil[];
+        comissoesRepresentantes?: ComissaoRepresentante[];
+        criadoresLocais?: CriadorLocalPerfil[];
+        pedidosCriadores?: PedidoCriadorLocal[];
+        enviosTarefas?: EnvioTarefaUsuario[];
+        bonusComercio?: BonusComercioRegistro[];
+        comentariosBloqueados?: ComentarioBloqueadoLocal[];
+        visualizadoresPorPub?: Record<string, string[]>;
+        autoresVisitantesPorPub?: Record<string, string>;
+        controleBloqueioComentarios?: Record<string, RegistroBloqueioComentario>;
+        sessoesUsuarios?: SessaoPersistenteUsuario[];
+        sessoesRepresentantes?: SessaoPersistenteRepresentante[];
+        fundoMonetizacao?: FundoMonetizacaoArmazenado;
+        ultimoResetCadastrosEm?: number;
+      };
+
+      const contagemLocalAntes = {
+        comercios: Array.isArray(dbCache.comercios) ? dbCache.comercios.length : 0,
+        monetizadores: Array.isArray(reg.monetizadores) ? reg.monetizadores.length : 0,
+        colunistas: Array.isArray(reg.comerciosUsuarios)
+          ? reg.comerciosUsuarios.filter((c) => c.tipo === 'Colunista').length
+          : 0,
+        representantes: Array.isArray(reg.representantes) ? reg.representantes.length : 0,
+        pedidosPlanos: Array.isArray(reg.pedidosPlanos) ? reg.pedidosPlanos.length : 0,
+        comissoesRepresentantes: Array.isArray(reg.comissoesRepresentantes)
+          ? reg.comissoesRepresentantes.length
+          : 0,
+        publicacoes: Array.isArray(dbCache.publicacoes) ? dbCache.publicacoes.length : 0,
+        servicos: Array.isArray(reg.servicos) ? reg.servicos.length : 0,
+        indicacoes: 0,
+        bonusComercio: Array.isArray(reg.bonusComercio) ? reg.bonusComercio.length : 0,
+        criadoresLocais: Array.isArray(reg.criadoresLocais) ? reg.criadoresLocais.length : 0,
+        pedidosCriadores: Array.isArray(reg.pedidosCriadores) ? reg.pedidosCriadores.length : 0,
+        enviosTarefas: Array.isArray(reg.enviosTarefas) ? reg.enviosTarefas.length : 0,
+        comentariosBloqueados: Array.isArray(reg.comentariosBloqueados)
+          ? reg.comentariosBloqueados.length
+          : 0,
+        cuponsResgates: Array.isArray(dbCache.cupomResgates) ? dbCache.cupomResgates.length : 0,
+        sorteiosParticipacoes: Array.isArray(dbCache.sorteioRelampago?.participantesIds)
+          ? dbCache.sorteioRelampago!.participantesIds.length
+          : 0,
+      };
+
+      let apagados = contagemLocalAntes;
+
+      if (supabaseAtivo()) {
+        const resSupa = await zerarTodosCadastrosSupabase();
+        if (!resSupa.ok) {
+          return res.status(502).json({
+            erro: resSupa.erro || 'Não foi possível zerar todas as tabelas no Supabase.',
+            falhas: resSupa.falhas,
+          });
+        }
+        apagados = {
+          comercios: Math.max(resSupa.apagados.comercios, 0),
+          monetizadores: Math.max(resSupa.apagados.monetizadores, 0),
+          colunistas: Math.max(resSupa.apagados.colunistas, 0),
+          representantes: Math.max(resSupa.apagados.representantes, 0),
+          pedidosPlanos: Math.max(resSupa.apagados.pedidosPlanos, 0),
+          comissoesRepresentantes: Math.max(resSupa.apagados.comissoesRepresentantes, 0),
+          publicacoes: Math.max(resSupa.apagados.publicacoes, 0),
+          servicos: Math.max(resSupa.apagados.servicos, 0),
+          indicacoes: Math.max(resSupa.apagados.indicacoes, 0),
+          bonusComercio: Math.max(resSupa.apagados.bonusComercio, 0),
+          criadoresLocais: Math.max(resSupa.apagados.criadoresLocais, 0),
+          pedidosCriadores: Math.max(resSupa.apagados.pedidosCriadores, 0),
+          enviosTarefas: Math.max(resSupa.apagados.enviosTarefas, 0),
+          comentariosBloqueados: Math.max(resSupa.apagados.comentariosBloqueados, 0),
+          cuponsResgates: Math.max(resSupa.apagados.cuponsResgates, 0),
+          sorteiosParticipacoes: Math.max(resSupa.apagados.sorteiosParticipacoes, 0),
+        };
+      }
+
+      // Limpar todo o estado de cadastros/sessões em memória/arquivo local, preservando planosConfig e configurações do Portal
+      dbCache.comercios = [];
+      dbCache.publicacoes = [];
+      dbCache.tempoReal = [];
+      dbCache.tempoRealIA = [];
+      dbCache.cupomResgates = [];
+      if (dbCache.sorteioRelampago) {
+        dbCache.sorteioRelampago = {
+          ...dbCache.sorteioRelampago,
+          participantesIds: [],
+          totalParticipantes: 0,
+          ganhadorCodigo: undefined,
+          sorteadoEm: undefined,
+        };
+      }
+
+      reg.monetizadores = [];
+      reg.comerciosUsuarios = [];
+      reg.comerciosAuth = [];
+      reg.pedidosPlanos = [];
+      reg.pagamentosMonetizadores = [];
+      reg.saquesPix = [];
+      reg.servicos = [];
+      reg.representantes = [];
+      reg.comissoesRepresentantes = [];
+      reg.criadoresLocais = [];
+      reg.pedidosCriadores = [];
+      reg.enviosTarefas = [];
+      reg.bonusComercio = [];
+      reg.comentariosBloqueados = [];
+      reg.visualizadoresPorPub = {};
+      reg.autoresVisitantesPorPub = {};
+      reg.controleBloqueioComentarios = {};
+      reg.sessoesUsuarios = [];
+      reg.sessoesRepresentantes = [];
+      reg.ultimoResetCadastrosEm = Date.now();
+      if (reg.fundoMonetizacao) {
+        reg.fundoMonetizacao = {
+          ...reg.fundoMonetizacao,
+          receitaPlanosMes: 0,
+          ultimoFechamentoEm: undefined,
+          ultimoValorDistribuido: 0,
+          ultimoTotalPontos: 0,
+          atualizadoEm: new Date().toISOString(),
+        };
+      }
+
+      ultimaMigracaoRepMs = 0;
+      ultimaReconciliacaoComissoesMs = 0;
+      invalidarCacheReconciliacaoPontos();
+      saveDb(dbCache);
+      limparCookieSessao(req, res);
+
+      const resumoAtualizado = await montarResumoAdm();
+      return res.json({
+        ok: true,
+        mensagem:
+          'Todos os cadastros, pedidos, comissões, pontos, saldos e publicações foram zerados. Configurações do Portal e conta ADM preservadas.',
+        apagados,
+        resumo: resumoAtualizado,
+      });
+    } catch (err) {
+      return res.status(500).json({
+        erro:
+          err instanceof Error
+            ? `Erro inesperado ao zerar cadastros: ${err.message}`
+            : 'Erro inesperado ao zerar cadastros.',
+        falhas: [
+          {
+            tabela: 'servidor',
+            erro: err instanceof Error ? err.message : 'Erro desconhecido',
+          },
+        ],
+      });
+    }
   });
 
   // =========================================================================

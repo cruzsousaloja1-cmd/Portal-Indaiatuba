@@ -120,13 +120,15 @@ type AbaAdm =
   | 'planos'
   | 'videos_rubi'
   | 'cupom_sorteio'
-  | 'comentarios_bloqueados';
+  | 'comentarios_bloqueados'
+  | 'zerar_cadastros';
 
 interface SecaoAdmProps {
   tokenAdm: string;
   onTokenChange: (novoToken: string) => void;
   onVoltar: () => void;
   onPortalAtualizado: () => void;
+  onCadastrosZerados?: () => void;
 }
 
 function rotuloStatusAprovacao(status?: 'pendente' | 'aprovado' | 'rejeitado'): string {
@@ -348,6 +350,7 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
   onTokenChange,
   onVoltar,
   onPortalAtualizado,
+  onCadastrosZerados,
 }) => {
   const [codigo, setCodigo] = useState('');
   const [entrando, setEntrando] = useState(false);
@@ -427,6 +430,19 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
     | null
   >(null);
   const [processandoComissaoAdm, setProcessandoComissaoAdm] = useState(false);
+
+  const [modalZerarAberto, setModalZerarAberto] = useState(false);
+  const [textoConfirmacaoZerar, setTextoConfirmacaoZerar] = useState('');
+  const [zerandoCadastros, setZerandoCadastros] = useState(false);
+  const [erroZerarCadastros, setErroZerarCadastros] = useState('');
+  const [falhasZerarCadastros, setFalhasZerarCadastros] = useState<
+    Array<{ tabela: string; erro: string }>
+  >([]);
+  const [resultadoZerarCadastros, setResultadoZerarCadastros] = useState<{
+    mensagem: string;
+    apagados: Record<string, number>;
+    realizadoEm: string;
+  } | null>(null);
 
   const sincronizarCamposConfig = useCallback((dados: ResumoAdm) => {
     setPlanosEdit(dados.planosConfig || []);
@@ -802,6 +818,120 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
       setConfirmacaoPedidoPlano(null);
     } finally {
       setProcessandoPedidoId(null);
+    }
+  };
+
+  const executarZerarCadastros = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!tokenAdm || zerandoCadastros) return;
+    const digitado = textoConfirmacaoZerar.trim();
+    if (digitado !== 'ZERAR') {
+      setErroZerarCadastros('Digite exatamente ZERAR (em letras maiúsculas) para confirmar.');
+      return;
+    }
+
+    setZerandoCadastros(true);
+    setErroZerarCadastros('');
+    setFalhasZerarCadastros([]);
+    setResultadoZerarCadastros(null);
+    setMensagemAcao('');
+    setErroAcao('');
+
+    try {
+      const resp = await fetch('/api/adm/zerar-cadastros', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${tokenAdm}`,
+        },
+        body: JSON.stringify({ confirmacao: digitado }),
+      });
+
+      if (resp.status === 401) {
+        setModalZerarAberto(false);
+        setTextoConfirmacaoZerar('');
+        setErroLogin('Sessão ADM expirada. Digite o código ADM novamente.');
+        onTokenChange('');
+        return;
+      }
+
+      const payload = (await resp.json().catch(() => ({}))) as {
+        ok?: boolean;
+        mensagem?: string;
+        apagados?: Record<string, number>;
+        resumo?: ResumoAdm;
+        erro?: string;
+        falhas?: Array<{ tabela?: string; erro?: string }>;
+      };
+
+      if (!resp.ok || !payload.ok) {
+        const falhasLimpa = Array.isArray(payload.falhas)
+          ? payload.falhas.map((f) => ({
+              tabela: String(f?.tabela || 'tabela'),
+              erro: String(f?.erro || 'Erro desconhecido'),
+            }))
+          : [];
+        const msgErro =
+          payload.erro || 'Não foi possível zerar os cadastros no Supabase. Nada foi confirmado.';
+        setErroZerarCadastros(msgErro);
+        setFalhasZerarCadastros(falhasLimpa);
+        setErroAcao(msgErro);
+        setModalZerarAberto(false);
+        setTextoConfirmacaoZerar('');
+        return;
+      }
+
+      if (payload.resumo) {
+        setResumo(payload.resumo);
+        sincronizarCamposConfig(payload.resumo);
+      } else {
+        void carregarResumo(tokenAdm);
+      }
+
+      setDatasAprovacaoLocal({});
+      setRepDetalheId(null);
+      setFiltroUsuariosTabela('todos');
+      setBuscaUsuario('');
+      setConfirmacaoExcluirCadastro(null);
+      setConfirmacaoPagamentoComissao(null);
+      setConfirmacaoPedidoPlano(null);
+
+      try {
+        localStorage.removeItem('portal_indaiatuba_rep_token_v1');
+        localStorage.removeItem('portal_indaiatuba_monetizador_v1');
+        localStorage.removeItem('portal_indaiatuba_dados_v1');
+        localStorage.removeItem('portal_indaiatuba_cupom_hoje_v1');
+        localStorage.removeItem('portal_indaiatuba_sorteio_hoje_v1');
+      } catch {
+        // ignora erro de armazenamento local
+      }
+
+      onCadastrosZerados?.();
+      onPortalAtualizado();
+
+      const msgSucesso =
+        payload.mensagem ||
+        'Todos os cadastros, pedidos, comissões, pontos e publicações foram zerados no Supabase.';
+      setResultadoZerarCadastros({
+        mensagem: msgSucesso,
+        apagados: payload.apagados && typeof payload.apagados === 'object' ? payload.apagados : {},
+        realizadoEm: new Date().toLocaleString('pt-BR'),
+      });
+      setMensagemAcao(msgSucesso);
+      setModalZerarAberto(false);
+      setTextoConfirmacaoZerar('');
+    } catch (err) {
+      const msgConexao =
+        err instanceof Error
+          ? `Falha de conexão ao zerar cadastros: ${err.message}`
+          : 'Falha de conexão ao zerar cadastros no Supabase.';
+      setErroZerarCadastros(msgConexao);
+      setFalhasZerarCadastros([{ tabela: 'conexao', erro: msgConexao }]);
+      setErroAcao(msgConexao);
+      setModalZerarAberto(false);
+      setTextoConfirmacaoZerar('');
+    } finally {
+      setZerandoCadastros(false);
     }
   };
 
@@ -1465,6 +1595,10 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
           : ''
       }`,
     },
+    {
+      id: 'zerar_cadastros',
+      rotulo: 'Ferramenta Zerar Cadastros',
+    },
   ];
 
   return (
@@ -1528,9 +1662,13 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                 setErroAcao('');
               }}
               className={`min-h-[44px] px-3.5 py-2 rounded-xl text-sm font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
-                abaAtiva === aba.id
-                  ? 'bg-slate-900 text-white'
-                  : 'bg-slate-100 hover:bg-slate-200 text-slate-800'
+                aba.id === 'zerar_cadastros'
+                  ? abaAtiva === aba.id
+                    ? 'bg-red-700 text-white'
+                    : 'bg-red-50 hover:bg-red-100 text-red-800 border border-red-200'
+                  : abaAtiva === aba.id
+                    ? 'bg-slate-900 text-white'
+                    : 'bg-slate-100 hover:bg-slate-200 text-slate-800'
               }`}
             >
               {aba.rotulo}
@@ -1544,7 +1682,9 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
               <p className="text-base font-black text-red-900">
                 {abaAtiva === 'representantes'
                   ? 'Erro ao carregar representantes'
-                  : 'Erro ao carregar Painel ADM'}
+                  : abaAtiva === 'zerar_cadastros'
+                    ? 'Erro ao carregar Ferramenta Zerar Cadastros'
+                    : 'Erro ao carregar Painel ADM'}
               </p>
               <p className="text-sm font-medium text-slate-600">{erroAcao}</p>
               <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
@@ -1575,7 +1715,9 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
             tituloErro={
               abaAtiva === 'representantes'
                 ? 'Erro ao carregar representantes'
-                : 'Erro ao carregar esta seção do ADM'
+                : abaAtiva === 'zerar_cadastros'
+                  ? 'Erro ao carregar Ferramenta Zerar Cadastros'
+                  : 'Erro ao carregar esta seção do ADM'
             }
             onTentarDeNovo={() => void carregarResumo(tokenAdm)}
             onVoltar={() => setAbaAtiva('visitas')}
@@ -3793,6 +3935,244 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                 onPortalAtualizado={onPortalAtualizado}
               />
             )}
+
+            {abaAtiva === 'zerar_cadastros' && (() => {
+              const listaComercios = Array.isArray(resumo?.comercios) ? resumo.comercios : [];
+              const listaMonetizadores = Array.isArray(resumo?.monetizadores)
+                ? resumo.monetizadores
+                : [];
+              const listaRepresentantes = Array.isArray(resumo?.representantes)
+                ? resumo.representantes
+                : [];
+              const listaPedidosPlanos = Array.isArray(resumo?.pedidosPlanos)
+                ? resumo.pedidosPlanos
+                : [];
+              const listaComissoes = Array.isArray(resumo?.comissoesRepresentantes)
+                ? resumo.comissoesRepresentantes
+                : [];
+              const totalComissoesAtual = listaComissoes.reduce(
+                (acc, c) => acc + numeroSeguroAdm(c?.valorComissao),
+                0
+              );
+
+              const itensResumoApagados = resultadoZerarCadastros
+                ? [
+                    {
+                      rotulo: 'Comércios',
+                      qtd: numeroSeguroAdm(resultadoZerarCadastros.apagados?.comercios),
+                    },
+                    {
+                      rotulo: 'Monetizadores',
+                      qtd: numeroSeguroAdm(resultadoZerarCadastros.apagados?.monetizadores),
+                    },
+                    {
+                      rotulo: 'Colunistas',
+                      qtd: numeroSeguroAdm(resultadoZerarCadastros.apagados?.colunistas),
+                    },
+                    {
+                      rotulo: 'Representantes',
+                      qtd: numeroSeguroAdm(resultadoZerarCadastros.apagados?.representantes),
+                    },
+                    {
+                      rotulo: 'Pedidos Ouro e Rubi',
+                      qtd: numeroSeguroAdm(resultadoZerarCadastros.apagados?.pedidosPlanos),
+                    },
+                    {
+                      rotulo: 'Comissões de representantes',
+                      qtd: numeroSeguroAdm(
+                        resultadoZerarCadastros.apagados?.comissoesRepresentantes
+                      ),
+                    },
+                    {
+                      rotulo: 'Publicações',
+                      qtd: numeroSeguroAdm(resultadoZerarCadastros.apagados?.publicacoes),
+                    },
+                    {
+                      rotulo: 'Serviços',
+                      qtd: numeroSeguroAdm(resultadoZerarCadastros.apagados?.servicos),
+                    },
+                    {
+                      rotulo: 'Indicações',
+                      qtd: numeroSeguroAdm(resultadoZerarCadastros.apagados?.indicacoes),
+                    },
+                    {
+                      rotulo: 'Bônus / Criadores / Tarefas / Cupons / Sorteios',
+                      qtd:
+                        numeroSeguroAdm(resultadoZerarCadastros.apagados?.bonusComercio) +
+                        numeroSeguroAdm(resultadoZerarCadastros.apagados?.criadoresLocais) +
+                        numeroSeguroAdm(resultadoZerarCadastros.apagados?.pedidosCriadores) +
+                        numeroSeguroAdm(resultadoZerarCadastros.apagados?.enviosTarefas) +
+                        numeroSeguroAdm(resultadoZerarCadastros.apagados?.cuponsResgates) +
+                        numeroSeguroAdm(resultadoZerarCadastros.apagados?.sorteiosParticipacoes),
+                    },
+                  ]
+                : [];
+
+              return (
+                <section className="space-y-5">
+                  <div className="bg-white border-2 border-red-200 rounded-2xl p-5 sm:p-6 space-y-5 shadow-sm">
+                    <div className="flex items-start gap-3">
+                      <div className="w-11 h-11 rounded-2xl bg-red-100 text-red-700 flex items-center justify-center shrink-0">
+                        <ShieldAlert className="w-6 h-6" />
+                      </div>
+                      <div className="space-y-1">
+                        <h2 className="text-lg sm:text-xl font-black text-slate-950">
+                          Ferramenta Zerar Cadastros
+                        </h2>
+                        <p className="text-sm text-slate-700 font-medium">
+                          Remove no Supabase todos os cadastros de teste ou produção para recomeçar
+                          do zero, liberando os mesmos e-mails, logins e números de WhatsApp.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <div className="p-4 rounded-xl bg-red-50 border border-red-200 space-y-2">
+                        <p className="text-sm font-black text-red-950">
+                          O que será apagado no Supabase:
+                        </p>
+                        <ul className="text-xs sm:text-sm text-red-900 space-y-1 font-medium list-disc pl-4">
+                          <li>Todos os cadastros de Comércio, Monetizador, Colunista e Representante</li>
+                          <li>Pedidos de planos Ouro e Rubi e comissões de representantes</li>
+                          <li>Pontos, saldos de monetização, indicações e bônus</li>
+                          <li>Publicações, serviços, participações de cupons e sorteios desses usuários</li>
+                          <li>Sessões ativas salvas de Comércio, Monetizador e Representante</li>
+                        </ul>
+                      </div>
+
+                      <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 space-y-2">
+                        <p className="text-sm font-black text-emerald-950">
+                          O que será preservado:
+                        </p>
+                        <ul className="text-xs sm:text-sm text-emerald-900 space-y-1 font-medium list-disc pl-4">
+                          <li>Conta ADM e seu acesso atual ao Painel ADM</li>
+                          <li>Configurações do Portal, categorias e estrutura</li>
+                          <li>Planos Ouro e Rubi, preços configurados e Pix do Portal</li>
+                          <li>Percentual do fundo de monetização e tarefas configuradas pelo ADM</li>
+                        </ul>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+                      <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                        <p className="text-xs font-bold text-slate-600">Pendentes</p>
+                        <p className="text-lg font-black text-slate-950">{pendentesCount}</p>
+                      </div>
+                      <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                        <p className="text-xs font-bold text-slate-600">Comércios + Monetizadores</p>
+                        <p className="text-lg font-black text-slate-950">
+                          {listaComercios.length + listaMonetizadores.length}
+                        </p>
+                      </div>
+                      <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                        <p className="text-xs font-bold text-slate-600">Representantes</p>
+                        <p className="text-lg font-black text-slate-950">
+                          {listaRepresentantes.length}
+                        </p>
+                      </div>
+                      <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                        <p className="text-xs font-bold text-slate-600">Pedidos Ouro/Rubi</p>
+                        <p className="text-lg font-black text-slate-950">
+                          {listaPedidosPlanos.length}
+                        </p>
+                      </div>
+                      <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 col-span-2 sm:col-span-1">
+                        <p className="text-xs font-bold text-slate-600">Comissões</p>
+                        <p className="text-lg font-black text-slate-950">
+                          {formatarMoedaBRL(totalComissoesAtual)}
+                        </p>
+                      </div>
+                    </div>
+
+                    {erroZerarCadastros && (
+                      <div
+                        role="alert"
+                        className="p-4 rounded-xl bg-red-50 border-2 border-red-300 space-y-2"
+                      >
+                        <p className="text-sm font-black text-red-950">
+                          Erro real ao zerar no Supabase (nenhum falso sucesso foi gravado):
+                        </p>
+                        <p className="text-sm font-bold text-red-900">{erroZerarCadastros}</p>
+                        {falhasZerarCadastros.length > 0 && (
+                          <ul className="space-y-1 pt-1">
+                            {falhasZerarCadastros.map((f, idx) => (
+                              <li
+                                key={`${f.tabela}-${idx}`}
+                                className="text-xs sm:text-sm font-mono bg-white border border-red-200 rounded-lg px-3 py-1.5 text-red-950"
+                              >
+                                <strong>Tabela {f.tabela}:</strong> {f.erro}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    )}
+
+                    {resultadoZerarCadastros && (
+                      <div
+                        role="status"
+                        className="p-4 rounded-xl bg-emerald-50 border-2 border-emerald-300 space-y-3"
+                      >
+                        <div className="flex items-start gap-2">
+                          <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
+                          <div>
+                            <p className="text-sm sm:text-base font-black text-emerald-950">
+                              {resultadoZerarCadastros.mensagem}
+                            </p>
+                            <p className="text-xs font-semibold text-emerald-800">
+                              Concluído em {resultadoZerarCadastros.realizadoEm} · Sessões antigas
+                              de Comércio, Monetizador e Representante encerradas.
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                          {itensResumoApagados.map((item) => (
+                            <div
+                              key={item.rotulo}
+                              className="bg-white border border-emerald-200 rounded-xl p-2.5"
+                            >
+                              <p className="text-[11px] font-bold text-slate-600">{item.rotulo}</p>
+                              <p className="text-base font-black text-emerald-900">
+                                {item.qtd} apagado{item.qtd === 1 ? '' : 's'}
+                              </p>
+                            </div>
+                          ))}
+                        </div>
+
+                        <div className="text-xs sm:text-sm font-bold text-emerald-950 bg-white border border-emerald-200 rounded-xl px-3.5 py-2.5">
+                          Estado atual: Pendentes {pendentesCount} · Aprovados somente ADM ·
+                          Representantes {listaRepresentantes.length} · Pedidos{' '}
+                          {listaPedidosPlanos.length} · Comissões{' '}
+                          {formatarMoedaBRL(totalComissoesAtual)}
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="pt-1 flex flex-wrap items-center justify-between gap-3">
+                      <p className="text-xs text-slate-600 font-semibold">
+                        Ao clicar, será exigida a digitação da palavra <strong>ZERAR</strong> antes
+                        de executar.
+                      </p>
+                      <button
+                        type="button"
+                        disabled={zerandoCadastros}
+                        onClick={() => {
+                          setErroZerarCadastros('');
+                          setFalhasZerarCadastros([]);
+                          setTextoConfirmacaoZerar('');
+                          setModalZerarAberto(true);
+                        }}
+                        className="min-h-[48px] px-5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-sm sm:text-base font-black inline-flex items-center gap-2 cursor-pointer disabled:opacity-60 shadow-sm"
+                      >
+                        <Trash2 className="w-5 h-5 shrink-0" />
+                        <span>Zerar todos os cadastros</span>
+                      </button>
+                    </div>
+                  </div>
+                </section>
+              );
+            })()}
           </TabErrorBoundaryAdm>
         )}
       </div>
@@ -4152,6 +4532,103 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                 Cancelar
               </button>
             </div>
+          </div>
+        </div>
+      )}
+      {modalZerarAberto && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="titulo-modal-zerar-cadastros"
+          onClick={() => {
+            if (!zerandoCadastros) setModalZerarAberto(false);
+          }}
+        >
+          <div
+            className="w-full max-w-md bg-white rounded-2xl border-2 border-red-200 shadow-2xl p-6 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-2.5">
+                <div className="w-10 h-10 rounded-xl bg-red-100 text-red-700 flex items-center justify-center shrink-0">
+                  <ShieldAlert className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3
+                    id="titulo-modal-zerar-cadastros"
+                    className="text-lg font-black text-slate-950"
+                  >
+                    Confirmar limpeza total
+                  </h3>
+                  <p className="text-xs sm:text-sm text-slate-600 font-medium">
+                    Esta ação apaga permanentemente todos os cadastros, pedidos, comissões, pontos
+                    e publicações no Supabase.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={zerandoCadastros}
+                onClick={() => setModalZerarAberto(false)}
+                aria-label="Fechar janela"
+                className="p-2 rounded-xl text-slate-500 hover:text-slate-900 hover:bg-slate-100 cursor-pointer disabled:opacity-50"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={executarZerarCadastros} className="space-y-4">
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="campo-confirmacao-zerar-adm"
+                  className="block text-sm font-bold text-slate-900"
+                >
+                  Digite <span className="font-mono font-black text-red-700">ZERAR</span> para
+                  confirmar:
+                </label>
+                <input
+                  id="campo-confirmacao-zerar-adm"
+                  type="text"
+                  autoComplete="off"
+                  autoFocus
+                  value={textoConfirmacaoZerar}
+                  onChange={(e) => {
+                    setTextoConfirmacaoZerar(e.target.value);
+                    if (erroZerarCadastros) setErroZerarCadastros('');
+                  }}
+                  placeholder="ZERAR"
+                  className="w-full min-h-[48px] px-3.5 rounded-xl border-2 border-slate-300 text-slate-950 text-base font-mono font-black tracking-wider focus:outline-none focus:border-red-600"
+                />
+              </div>
+
+              {erroZerarCadastros && (
+                <div
+                  role="alert"
+                  className="p-3 rounded-xl bg-red-50 border border-red-300 text-red-900 text-sm font-bold"
+                >
+                  {erroZerarCadastros}
+                </div>
+              )}
+
+              <div className="flex flex-wrap gap-2 pt-1">
+                <button
+                  type="submit"
+                  disabled={zerandoCadastros || textoConfirmacaoZerar.trim() !== 'ZERAR'}
+                  className="flex-1 min-h-[48px] px-4 rounded-xl bg-red-600 hover:bg-red-700 text-white text-sm font-black cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  {zerandoCadastros ? 'Apagando no Supabase...' : 'Confirmar e zerar tudo'}
+                </button>
+                <button
+                  type="button"
+                  disabled={zerandoCadastros}
+                  onClick={() => setModalZerarAberto(false)}
+                  className="min-h-[48px] px-4 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-900 text-sm font-bold cursor-pointer disabled:opacity-50"
+                >
+                  Cancelar
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

@@ -3126,6 +3126,24 @@ export default function App() {
               void carregarDadosPortal();
               void carregarMeuPlano();
             }}
+            onCadastrosZerados={() => {
+              sairConta();
+              try {
+                localStorage.removeItem(CHAVE_CACHE_PORTAL);
+                localStorage.removeItem(CHAVE_CUPOM_RESGATE);
+                localStorage.removeItem(CHAVE_SORTEIO_PARTICIPACAO);
+                localStorage.removeItem(CHAVE_MONETIZADOR);
+                localStorage.removeItem('portal_indaiatuba_rep_token_v1');
+              } catch {
+                // ignora
+              }
+              setDados(structuredClone(DADOS_INICIAIS));
+              setTopGanhadores([]);
+              setCodigoCupomHoje('');
+              setParticipandoSorteio(false);
+              setChavePublicacoes((n) => n + 1);
+              void carregarDadosPortal();
+            }}
           />
         )}
 

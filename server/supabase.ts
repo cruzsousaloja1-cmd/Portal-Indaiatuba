@@ -2761,3 +2761,270 @@ export async function atualizarPedidoPlanoSupabase(
 
 export const excluirPedidoPlanoSupabase = (id: string) =>
   excluirTabelaGenericaSupabase('pedidos_planos', id);
+
+export interface ResultadoZerarCadastrosSupabase {
+  ok: boolean;
+  erro?: string;
+  falhas: Array<{ tabela: string; erro: string }>;
+  apagados: {
+    comercios: number;
+    monetizadores: number;
+    colunistas: number;
+    representantes: number;
+    pedidosPlanos: number;
+    comissoesRepresentantes: number;
+    publicacoes: number;
+    servicos: number;
+    indicacoes: number;
+    bonusComercio: number;
+    criadoresLocais: number;
+    pedidosCriadores: number;
+    enviosTarefas: number;
+    comentariosBloqueados: number;
+    cuponsResgates: number;
+    sorteiosParticipacoes: number;
+  };
+}
+
+export async function zerarTodosCadastrosSupabase(): Promise<ResultadoZerarCadastrosSupabase> {
+  const apagados = {
+    comercios: 0,
+    monetizadores: 0,
+    colunistas: 0,
+    representantes: 0,
+    pedidosPlanos: 0,
+    comissoesRepresentantes: 0,
+    publicacoes: 0,
+    servicos: 0,
+    indicacoes: 0,
+    bonusComercio: 0,
+    criadoresLocais: 0,
+    pedidosCriadores: 0,
+    enviosTarefas: 0,
+    comentariosBloqueados: 0,
+    cuponsResgates: 0,
+    sorteiosParticipacoes: 0,
+  };
+  const falhas: Array<{ tabela: string; erro: string }> = [];
+
+  if (!supabaseAdmin) {
+    return {
+      ok: false,
+      erro: 'Supabase sem chave de administração (SUPABASE_SERVICE_ROLE_KEY).',
+      falhas: [{ tabela: 'supabase', erro: 'SUPABASE_SERVICE_ROLE_KEY não configurada.' }],
+      apagados,
+    };
+  }
+
+  const apagarPorFiltro = async (
+    tabela: string,
+    opcoes?: { coluna?: string; valor?: string; valoresIn?: string[] }
+  ): Promise<{ ok: boolean; count: number }> => {
+    let totalApagado = 0;
+    try {
+      for (let rodada = 0; rodada < 100; rodada++) {
+        let sel = supabaseAdmin!.from(tabela).select('id').limit(500);
+        if (opcoes?.coluna && opcoes?.valor !== undefined) {
+          sel = sel.eq(opcoes.coluna, opcoes.valor);
+        } else if (opcoes?.coluna && Array.isArray(opcoes.valoresIn)) {
+          sel = sel.in(opcoes.coluna, opcoes.valoresIn);
+        }
+        const { data, error: selErr } = await sel;
+        if (selErr) {
+          falhas.push({ tabela, erro: selErr.message });
+          return { ok: false, count: totalApagado };
+        }
+        const ids = (data || [])
+          .map((r: { id?: unknown }) => (r?.id !== undefined && r?.id !== null ? String(r.id) : ''))
+          .filter(Boolean);
+        if (ids.length === 0) {
+          return { ok: true, count: totalApagado };
+        }
+
+        for (let i = 0; i < ids.length; i += 100) {
+          const chunk = ids.slice(i, i + 100);
+          const { error: delErr } = await supabaseAdmin!.from(tabela).delete().in('id', chunk);
+          if (delErr) {
+            falhas.push({ tabela, erro: delErr.message });
+            return { ok: false, count: totalApagado };
+          }
+          totalApagado += chunk.length;
+        }
+      }
+
+      let check = supabaseAdmin!.from(tabela).select('id', { count: 'exact', head: true });
+      if (opcoes?.coluna && opcoes?.valor !== undefined) {
+        check = check.eq(opcoes.coluna, opcoes.valor);
+      } else if (opcoes?.coluna && Array.isArray(opcoes.valoresIn)) {
+        check = check.in(opcoes.coluna, opcoes.valoresIn);
+      }
+      const { count, error: checkErr } = await check;
+      if (checkErr) {
+        falhas.push({ tabela, erro: checkErr.message });
+        return { ok: false, count: totalApagado };
+      }
+      if ((count || 0) > 0) {
+        falhas.push({
+          tabela,
+          erro: `Ainda restaram ${count} registro(s) na tabela ${tabela} após exclusão.`,
+        });
+        return { ok: false, count: totalApagado };
+      }
+      return { ok: true, count: totalApagado };
+    } catch (err) {
+      falhas.push({
+        tabela,
+        erro: err instanceof Error ? err.message : 'Erro inesperado ao limpar tabela.',
+      });
+      return { ok: false, count: totalApagado };
+    }
+  };
+
+  // 1) Tabelas filhas / dependentes primeiro
+  apagados.comissoesRepresentantes = (await apagarPorFiltro('comissoes_representantes')).count;
+  apagados.bonusComercio = (await apagarPorFiltro('bonus_comercio')).count;
+  apagados.indicacoes = (await apagarPorFiltro('indicacoes')).count;
+  apagados.enviosTarefas = (await apagarPorFiltro('envios_tarefas')).count;
+  apagados.pedidosCriadores = (await apagarPorFiltro('pedidos_criadores')).count;
+  apagados.criadoresLocais = (await apagarPorFiltro('criadores_locais')).count;
+  apagados.pedidosPlanos = (await apagarPorFiltro('pedidos_planos')).count;
+  apagados.representantes = (await apagarPorFiltro('representantes')).count;
+  apagados.servicos = (await apagarPorFiltro('servicos')).count;
+  apagados.comentariosBloqueados = (await apagarPorFiltro('comentarios_bloqueados')).count;
+  apagados.cuponsResgates = (
+    await apagarPorFiltro('cupons', { coluna: 'tipo_registro', valor: 'resgate' })
+  ).count;
+  apagados.sorteiosParticipacoes = (
+    await apagarPorFiltro('sorteios', { coluna: 'tipo_registro', valor: 'participacao' })
+  ).count;
+  apagados.publicacoes = (await apagarPorFiltro('publicacoes')).count;
+
+  // 2) Zerar receita/pontos acumulados do mês em fundo_monetizacao preservando percentual_fundo
+  try {
+    const { data: fundos, error: fundoSelErr } = await supabaseAdmin
+      .from('fundo_monetizacao')
+      .select('id');
+    if (fundoSelErr) {
+      falhas.push({ tabela: 'fundo_monetizacao', erro: fundoSelErr.message });
+    } else if (Array.isArray(fundos) && fundos.length > 0) {
+      const { error: fundoUpErr } = await supabaseAdmin
+        .from('fundo_monetizacao')
+        .update({
+          receita_planos_mes: 0,
+          ultimo_fechamento_em: null,
+          ultimo_valor_distribuido: 0,
+          ultimo_total_pontos: 0,
+          atualizado_em: new Date().toISOString(),
+        })
+        .in(
+          'id',
+          fundos.map((f: { id: string }) => f.id)
+        );
+      if (fundoUpErr) {
+        falhas.push({ tabela: 'fundo_monetizacao', erro: fundoUpErr.message });
+      }
+    }
+  } catch (err) {
+    falhas.push({
+      tabela: 'fundo_monetizacao',
+      erro: err instanceof Error ? err.message : 'Erro ao zerar fundo_monetizacao.',
+    });
+  }
+
+  // 3) Apagar todos os Comércios, Colunistas e Monetizadores de public.usuarios (e auth.users vinculados, se houver)
+  try {
+    const authIdsParaLimpar: string[] = [];
+    for (let rodada = 0; rodada < 100; rodada++) {
+      const { data: usuariosRows, error: usrSelErr } = await supabaseAdmin
+        .from('usuarios')
+        .select('id, tipo, auth_user_id')
+        .in('tipo', ['Comercio', 'Colunista', 'Monetizador'])
+        .limit(500);
+      if (usrSelErr) {
+        falhas.push({ tabela: 'usuarios', erro: usrSelErr.message });
+        break;
+      }
+      const lista = (usuariosRows || []) as Array<{
+        id?: string;
+        tipo?: string;
+        auth_user_id?: string | null;
+      }>;
+      if (lista.length === 0) break;
+
+      const idsBatch: string[] = [];
+      for (const u of lista) {
+        if (!u.id) continue;
+        idsBatch.push(String(u.id));
+        if (u.tipo === 'Comercio') apagados.comercios += 1;
+        else if (u.tipo === 'Colunista') apagados.colunistas += 1;
+        else if (u.tipo === 'Monetizador') apagados.monetizadores += 1;
+        if (u.auth_user_id) authIdsParaLimpar.push(String(u.auth_user_id));
+      }
+
+      if (idsBatch.length === 0) break;
+      let erroDelUsuarios = false;
+      for (let i = 0; i < idsBatch.length; i += 100) {
+        const chunk = idsBatch.slice(i, i + 100);
+        const { error: usrDelErr } = await supabaseAdmin
+          .from('usuarios')
+          .delete()
+          .in('id', chunk);
+        if (usrDelErr) {
+          falhas.push({ tabela: 'usuarios', erro: usrDelErr.message });
+          erroDelUsuarios = true;
+          break;
+        }
+      }
+      if (erroDelUsuarios) break;
+    }
+
+    const { count: restantesUsr, error: checkUsrErr } = await supabaseAdmin
+      .from('usuarios')
+      .select('id', { count: 'exact', head: true })
+      .in('tipo', ['Comercio', 'Colunista', 'Monetizador']);
+    if (checkUsrErr) {
+      falhas.push({ tabela: 'usuarios', erro: checkUsrErr.message });
+    } else if ((restantesUsr || 0) > 0) {
+      falhas.push({
+        tabela: 'usuarios',
+        erro: `Ainda restaram ${restantesUsr} cadastro(s) na tabela usuarios.`,
+      });
+    }
+
+    for (const authUid of Array.from(new Set(authIdsParaLimpar))) {
+      try {
+        const { error: authErr } = await supabaseAdmin.auth.admin.deleteUser(authUid);
+        if (authErr && !authErr.message.toLowerCase().includes('not found')) {
+          falhas.push({ tabela: 'auth.users', erro: authErr.message });
+        }
+      } catch (err) {
+        falhas.push({
+          tabela: 'auth.users',
+          erro: err instanceof Error ? err.message : 'Erro ao remover usuário de autenticação.',
+        });
+      }
+    }
+  } catch (err) {
+    falhas.push({
+      tabela: 'usuarios',
+      erro: err instanceof Error ? err.message : 'Erro inesperado ao apagar usuarios.',
+    });
+  }
+
+  if (falhas.length > 0) {
+    const resumoErros = falhas.map((f) => `${f.tabela}: ${f.erro}`).join(' | ');
+    return {
+      ok: false,
+      erro: `Falha ao zerar cadastros no Supabase (${resumoErros})`,
+      falhas,
+      apagados,
+    };
+  }
+
+  return {
+    ok: true,
+    falhas: [],
+    apagados,
+  };
+}
+
