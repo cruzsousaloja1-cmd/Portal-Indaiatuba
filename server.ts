@@ -217,6 +217,121 @@ function ensureDb(): PortalData {
       };
       alterou = true;
     }
+    const nomeEhTesteResidual = (valor?: unknown): boolean => {
+      const txt = String(valor || '').trim().toLowerCase();
+      if (!txt) return false;
+      return (
+        txt.includes('comercio invalido') ||
+        txt.includes('comércio inválido') ||
+        txt.includes('padaria teste rep') ||
+        txt.includes('teste rep verificacao') ||
+        txt.includes('teste rep verificação') ||
+        txt.includes('loja de teste')
+      );
+    };
+    const idsPubsResiduais = new Set([
+      'pub-1',
+      'pub-2',
+      'pub-3',
+      'pub-4',
+      'pub-col-1',
+      'pub-col-2',
+      'pub-voz-1',
+      'pub-voz-2',
+      'pub-1797624698232',
+    ]);
+    const loginsTesteResiduais = [
+      'testerep1797872436844',
+      'testecominv1797893685967',
+      'testecom1797893679887',
+    ];
+    const parsedExt = parsed as PortalData & {
+      monetizadores?: Array<{ id?: string; nome?: string; login?: string; email?: string }>;
+      comerciosUsuarios?: Array<{ id?: string; login?: string; email?: string }>;
+      pedidosPlanos?: Array<{ id?: string; nomeComercio?: string; comercioId?: string; usuarioId?: string }>;
+      visualizadoresPorPub?: Record<string, string[]>;
+      sessoesUsuarios?: Array<{ usuarioId?: string }>;
+    };
+    const idsUsuariosTesteRemovidos = new Set<string>();
+    const comFiltrados = parsed.comercios.filter((c) => {
+      if (nomeEhTesteResidual(c?.nome)) {
+        if (c?.id) idsUsuariosTesteRemovidos.add(c.id);
+        return false;
+      }
+      return true;
+    });
+    if (comFiltrados.length !== parsed.comercios.length) {
+      parsed.comercios = comFiltrados;
+      alterou = true;
+    }
+    const pubsFiltradas = parsed.publicacoes.filter(
+      (p) => !idsPubsResiduais.has(String(p?.id || '')) && !nomeEhTesteResidual(p?.autorNome)
+    );
+    if (pubsFiltradas.length !== parsed.publicacoes.length) {
+      parsed.publicacoes = pubsFiltradas;
+      alterou = true;
+    }
+    if (Array.isArray(parsedExt.monetizadores)) {
+      const monFiltrados = parsedExt.monetizadores.filter((m) => {
+        const ehTeste =
+          nomeEhTesteResidual(m?.nome) ||
+          loginsTesteResiduais.includes(String(m?.login || '').toLowerCase());
+        if (ehTeste) {
+          if (m?.id) idsUsuariosTesteRemovidos.add(m.id);
+          return false;
+        }
+        return true;
+      });
+      if (monFiltrados.length !== parsedExt.monetizadores.length) {
+        parsedExt.monetizadores = monFiltrados;
+        alterou = true;
+      }
+    }
+    if (Array.isArray(parsedExt.comerciosUsuarios)) {
+      const comUsrFiltrados = parsedExt.comerciosUsuarios.filter((u) => {
+        const ehTeste =
+          idsUsuariosTesteRemovidos.has(String(u?.id || '')) ||
+          loginsTesteResiduais.includes(String(u?.login || '').toLowerCase());
+        if (ehTeste) {
+          if (u?.id) idsUsuariosTesteRemovidos.add(u.id);
+          return false;
+        }
+        return true;
+      });
+      if (comUsrFiltrados.length !== parsedExt.comerciosUsuarios.length) {
+        parsedExt.comerciosUsuarios = comUsrFiltrados;
+        alterou = true;
+      }
+    }
+    if (Array.isArray(parsedExt.pedidosPlanos)) {
+      const pedFiltrados = parsedExt.pedidosPlanos.filter(
+        (p) =>
+          !nomeEhTesteResidual(p?.nomeComercio) &&
+          !idsUsuariosTesteRemovidos.has(String(p?.comercioId || '')) &&
+          !idsUsuariosTesteRemovidos.has(String(p?.usuarioId || ''))
+      );
+      if (pedFiltrados.length !== parsedExt.pedidosPlanos.length) {
+        parsedExt.pedidosPlanos = pedFiltrados;
+        alterou = true;
+      }
+    }
+    if (Array.isArray(parsedExt.sessoesUsuarios) && idsUsuariosTesteRemovidos.size > 0) {
+      const sessFiltradas = parsedExt.sessoesUsuarios.filter(
+        (s) => !idsUsuariosTesteRemovidos.has(String(s?.usuarioId || ''))
+      );
+      if (sessFiltradas.length !== parsedExt.sessoesUsuarios.length) {
+        parsedExt.sessoesUsuarios = sessFiltradas;
+        alterou = true;
+      }
+    }
+    if (parsedExt.visualizadoresPorPub && typeof parsedExt.visualizadoresPorPub === 'object') {
+      for (const idPub of idsPubsResiduais) {
+        if (idPub in parsedExt.visualizadoresPorPub) {
+          delete parsedExt.visualizadoresPorPub[idPub];
+          alterou = true;
+        }
+      }
+    }
     if (alterou) {
       fs.writeFileSync(DB_FILE, JSON.stringify(parsed, null, 2), 'utf-8');
     }
@@ -2702,15 +2817,10 @@ async function startServer() {
     const locais = obterListaServicosLocal();
     if (!supabaseAtivo()) return locais;
     const remotosRows = await listarServicosSupabase();
-    if (!remotosRows) return locais;
+    if (!Array.isArray(remotosRows)) return locais;
     const remotos = remotosRows.map(converterRowParaServico);
-    const idsRemotos = new Set(remotos.map((s) => s.id));
-    const combinados = [
-      ...remotos,
-      ...locais.filter((l) => !idsRemotos.has(l.id)),
-    ];
-    (dbCache as unknown as { servicos?: ServicoAutonomo[] }).servicos = combinados;
-    return combinados;
+    (dbCache as unknown as { servicos?: ServicoAutonomo[] }).servicos = remotos;
+    return remotos;
   };
 
   const urlFotoSegura = (valor: unknown): string | undefined => {
@@ -5198,16 +5308,14 @@ async function startServer() {
       return [...locais].sort((a, b) => (Date.parse(b.criadoEm) || 0) - (Date.parse(a.criadoEm) || 0));
     }
     const remotosRows = await listarPedidosPlanosSupabase();
-    if (!remotosRows) {
+    if (!Array.isArray(remotosRows)) {
       return [...locais].sort((a, b) => (Date.parse(b.criadoEm) || 0) - (Date.parse(a.criadoEm) || 0));
     }
-    const remotos = remotosRows.map(converterRowParaPedidoPlano);
-    const idsRemotos = new Set(remotos.map((p) => p.id));
-    const combinados = [...remotos, ...locais.filter((l) => !idsRemotos.has(l.id))].sort(
-      (a, b) => (Date.parse(b.criadoEm) || 0) - (Date.parse(a.criadoEm) || 0)
-    );
-    (dbCache as unknown as { pedidosPlanos?: PedidoPlano[] }).pedidosPlanos = combinados.slice(0, 200);
-    return combinados;
+    const ordenados = remotosRows
+      .map(converterRowParaPedidoPlano)
+      .sort((a, b) => (Date.parse(b.criadoEm) || 0) - (Date.parse(a.criadoEm) || 0));
+    (dbCache as unknown as { pedidosPlanos?: PedidoPlano[] }).pedidosPlanos = ordenados.slice(0, 200);
+    return ordenados;
   };
 
   const obterMeuPlanoUsuario = async (params: {
@@ -9890,12 +9998,14 @@ async function startServer() {
     let indicacoesSupabase: Awaited<ReturnType<typeof listarIndicacoesSupabase>> = null;
     let usuariosSupaLista: UsuarioSupabaseRow[] = [];
 
+    let usuariosSupaSincronizados = false;
     if (supabaseAtivo()) {
       const [usuariosSupa, comerciosAprovadosSupa] = await Promise.all([
         listarUsuariosSupabase(),
         listarComerciosAprovadosSupabase(),
       ]);
-      if (Array.isArray(usuariosSupa) && usuariosSupa.length > 0) {
+      if (Array.isArray(usuariosSupa)) {
+        usuariosSupaSincronizados = true;
         usuariosSupaLista = usuariosSupa;
         const hoje = dataHojeIndaiatuba();
         const supaCom = usuariosSupa
@@ -9913,14 +10023,25 @@ async function startServer() {
 
         const idsComSupa = new Set(supaCom.map((c) => c.id));
         const idsMonSupa = new Set(supaMon.map((m) => m.id));
-        comerciosAdm = [...supaCom, ...comerciosAdm.filter((c) => !idsComSupa.has(c.id))];
-        monetizadoresAdm = [
-          ...supaMon.map((m) => {
-            const local = obterListaMonetizadores().find((lm) => lm.id === m.id);
-            return local ? sanitizarMonetizador(hidratarMonetizadorLocal({ ...local, ...m, senhaHash: local.senhaHash })) : m;
-          }),
-          ...monetizadoresAdm.filter((m) => !idsMonSupa.has(m.id)),
-        ];
+        const locaisMon = obterListaMonetizadores();
+        comerciosAdm = supaCom;
+        monetizadoresAdm = supaMon.map((m) => {
+          const local = locaisMon.find((lm) => lm.id === m.id);
+          return local
+            ? sanitizarMonetizador(hidratarMonetizadorLocal({ ...local, ...m, senhaHash: local.senhaHash }))
+            : m;
+        });
+
+        // Podar do cache local usuários que já não existem no Supabase para não reaparecerem
+        const regCache = dbCache as unknown as {
+          monetizadores?: MonetizadorArmazenado[];
+          comerciosUsuarios?: ComercioAuthArmazenado[];
+        };
+        dbCache.comercios = dbCache.comercios.filter((c) => idsComSupa.has(c.id));
+        regCache.monetizadores = locaisMon.filter((m) => idsMonSupa.has(m.id));
+        if (Array.isArray(regCache.comerciosUsuarios)) {
+          regCache.comerciosUsuarios = regCache.comerciosUsuarios.filter((u) => idsComSupa.has(u.id));
+        }
       }
       if (Array.isArray(comerciosAprovadosSupa) && comerciosAprovadosSupa.length > 0) {
         const mapaAdm = new Map<string, Comercio>();
@@ -9967,17 +10088,19 @@ async function startServer() {
         temSenha: Boolean(u.senha && u.senha.includes(':')),
       });
     }
-    for (const cAuth of obterListaComerciosAuth()) {
-      if (idsCredenciaisVistos.has(cAuth.id)) continue;
-      const comLocal = dbCache.comercios.find((c) => c.id === cAuth.id);
-      contasComercioCredenciais.push({
-        id: cAuth.id,
-        login: (cAuth.login || '').trim() || undefined,
-        email: (cAuth.email || '').trim() || undefined,
-        whatsapp: comLocal?.whatsapp || undefined,
-        nome: comLocal?.nome || undefined,
-        temSenha: Boolean(cAuth.senhaHash && cAuth.senhaHash.includes(':')),
-      });
+    if (!usuariosSupaSincronizados) {
+      for (const cAuth of obterListaComerciosAuth()) {
+        if (idsCredenciaisVistos.has(cAuth.id)) continue;
+        const comLocal = dbCache.comercios.find((c) => c.id === cAuth.id);
+        contasComercioCredenciais.push({
+          id: cAuth.id,
+          login: (cAuth.login || '').trim() || undefined,
+          email: (cAuth.email || '').trim() || undefined,
+          whatsapp: comLocal?.whatsapp || undefined,
+          nome: comLocal?.nome || undefined,
+          temSenha: Boolean(cAuth.senhaHash && cAuth.senhaHash.includes(':')),
+        });
+      }
     }
     const buscarCredencialComercio = (params: {
       id?: string;
@@ -10647,7 +10770,10 @@ async function startServer() {
             return res.status(400).json({ erro: resDel.erro || 'Erro ao excluir representante.' });
           }
         }
-        const reg = dbCache as unknown as { representantes?: RepresentantePerfil[] };
+        const reg = dbCache as unknown as {
+          representantes?: RepresentantePerfil[];
+          sessoesRepresentantes?: SessaoPersistenteRepresentante[];
+        };
         if (Array.isArray(reg.representantes)) {
           const codUpper = codigo.trim().toUpperCase();
           const loginLower = login.trim().toLowerCase();
@@ -10657,8 +10783,14 @@ async function startServer() {
             if (loginLower && (r.login || '').toLowerCase() === loginLower) return false;
             return true;
           });
-          saveDb(dbCache);
         }
+        if (Array.isArray(reg.sessoesRepresentantes)) {
+          const codUpper = codigo.trim().toUpperCase();
+          reg.sessoesRepresentantes = reg.sessoesRepresentantes.filter(
+            (s) => s.repId !== id && (!codUpper || s.codigo.toUpperCase() !== codUpper)
+          );
+        }
+        saveDb(dbCache);
         return res.json(await montarResumoAdm());
       }
 
@@ -10669,11 +10801,35 @@ async function startServer() {
             return res.status(400).json({ erro: resDel.erro || 'Erro ao excluir comércio.' });
           }
         }
+        const reg = dbCache as unknown as {
+          comerciosAuth?: Array<{ id: string }>;
+          comerciosUsuarios?: ComercioAuthArmazenado[];
+          pedidosPlanos?: PedidoPlano[];
+          sessoesUsuarios?: SessaoPersistenteUsuario[];
+          servicos?: ServicoAutonomo[];
+        };
         dbCache.comercios = dbCache.comercios.filter((c) => c.id !== id);
-        if (Array.isArray((dbCache as unknown as { comerciosAuth?: Array<{ id: string }> }).comerciosAuth)) {
-          const reg = dbCache as unknown as { comerciosAuth: Array<{ id: string }> };
+        dbCache.publicacoes = dbCache.publicacoes.filter(
+          (p) => p.usuarioId !== id && p.comercioId !== id
+        );
+        if (Array.isArray(reg.comerciosAuth)) {
           reg.comerciosAuth = reg.comerciosAuth.filter((u) => u.id !== id);
         }
+        if (Array.isArray(reg.comerciosUsuarios)) {
+          reg.comerciosUsuarios = reg.comerciosUsuarios.filter((u) => u.id !== id);
+        }
+        if (Array.isArray(reg.pedidosPlanos)) {
+          reg.pedidosPlanos = reg.pedidosPlanos.filter(
+            (p) => p.id !== id && p.comercioId !== id && p.usuarioId !== id
+          );
+        }
+        if (Array.isArray(reg.sessoesUsuarios)) {
+          reg.sessoesUsuarios = reg.sessoesUsuarios.filter((s) => s.usuarioId !== id);
+        }
+        if (Array.isArray(reg.servicos)) {
+          reg.servicos = reg.servicos.filter((s) => s.usuarioId !== id);
+        }
+        invalidarCacheReconciliacaoPontos();
         saveDb(dbCache);
         return res.json(await montarResumoAdm());
       }
@@ -10685,9 +10841,27 @@ async function startServer() {
             return res.status(400).json({ erro: resDel.erro || 'Erro ao excluir monetizador.' });
           }
         }
+        const reg = dbCache as unknown as {
+          monetizadores?: MonetizadorArmazenado[];
+          pedidosPlanos?: PedidoPlano[];
+          sessoesUsuarios?: SessaoPersistenteUsuario[];
+          servicos?: ServicoAutonomo[];
+        };
         const lista = obterListaMonetizadores();
-        const filtrada = lista.filter((m) => m.id !== id);
-        (dbCache as unknown as { monetizadores?: MonetizadorArmazenado[] }).monetizadores = filtrada;
+        reg.monetizadores = lista.filter((m) => m.id !== id);
+        dbCache.publicacoes = dbCache.publicacoes.filter((p) => p.usuarioId !== id);
+        if (Array.isArray(reg.pedidosPlanos)) {
+          reg.pedidosPlanos = reg.pedidosPlanos.filter(
+            (p) => p.id !== id && p.comercioId !== id && p.usuarioId !== id
+          );
+        }
+        if (Array.isArray(reg.sessoesUsuarios)) {
+          reg.sessoesUsuarios = reg.sessoesUsuarios.filter((s) => s.usuarioId !== id);
+        }
+        if (Array.isArray(reg.servicos)) {
+          reg.servicos = reg.servicos.filter((s) => s.usuarioId !== id);
+        }
+        invalidarCacheReconciliacaoPontos();
         saveDb(dbCache);
         return res.json(await montarResumoAdm());
       }

@@ -6,6 +6,7 @@ import {
   Gem,
   Handshake,
   Home,
+  LogOut,
   Megaphone,
   Menu,
   Search,
@@ -266,7 +267,20 @@ export default function App() {
       'pub-col-2',
       'pub-voz-1',
       'pub-voz-2',
+      'pub-1797624698232',
     ]);
+    const ehNomeTesteCache = (nome?: string): boolean => {
+      const n = String(nome || '').trim().toLowerCase();
+      if (!n) return false;
+      return (
+        n.includes('comercio invalido') ||
+        n.includes('comércio inválido') ||
+        n.includes('padaria teste rep') ||
+        n.includes('teste rep verificacao') ||
+        n.includes('teste rep verificação') ||
+        n.includes('loja de teste')
+      );
+    };
     try {
       const salvo = localStorage.getItem(CHAVE_CACHE_PORTAL);
       if (salvo) {
@@ -274,8 +288,12 @@ export default function App() {
         if (Array.isArray(parsed.comercios) && Array.isArray(parsed.publicacoes)) {
           return {
             ...parsed,
-            comercios: parsed.comercios.filter((c) => !idsComerciosFake.has(c.id)),
-            publicacoes: parsed.publicacoes.filter((p) => !idsPubsFake.has(p.id)),
+            comercios: parsed.comercios.filter(
+              (c) => !idsComerciosFake.has(c.id) && !ehNomeTesteCache(c.nome)
+            ),
+            publicacoes: parsed.publicacoes.filter(
+              (p) => !idsPubsFake.has(p.id) && !ehNomeTesteCache(p.autorNome)
+            ),
             tempoReal: [],
             tempoRealIA: [],
             servicos: Array.isArray(parsed.servicos) ? parsed.servicos : [],
@@ -377,6 +395,14 @@ export default function App() {
   const [topGanhadores, setTopGanhadores] = useState<TopGanhadorItem[]>([]);
   const [tokenUsuario, setTokenUsuario] = useState<string>('');
   const [tokenAdm, setTokenAdm] = useState<string>('');
+  const [temSessaoRepresentante, setTemSessaoRepresentante] = useState<boolean>(() => {
+    try {
+      return Boolean((localStorage.getItem('portal_indaiatuba_rep_token_v1') || '').trim());
+    } catch {
+      return false;
+    }
+  });
+  const [repPainelNonce, setRepPainelNonce] = useState(0);
   const [mensagemSucessoConta, setMensagemSucessoConta] = useState<string>('');
   const [avisoFeed, setAvisoFeed] = useState<string>('');
   const [avisoEmpresas, setAvisoEmpresas] = useState<string>('');
@@ -1715,6 +1741,46 @@ export default function App() {
     });
   }, []);
 
+  const sairContaVoltarInicio = useCallback(() => {
+    sairConta();
+    setMenuTresPontosAberto(false);
+    setSecaoAtiva('inicio');
+    setCategoriaFaixaAtiva('inicio');
+  }, [sairConta]);
+
+  const sairRepresentante = useCallback(() => {
+    let tokenRep = '';
+    try {
+      tokenRep = (localStorage.getItem('portal_indaiatuba_rep_token_v1') || '').trim();
+      localStorage.removeItem('portal_indaiatuba_rep_token_v1');
+    } catch {
+      // ignora
+    }
+    setTemSessaoRepresentante(false);
+    setRepPainelNonce((n) => n + 1);
+    if (tokenRep) {
+      fetch('/api/representantes/logout', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${tokenRep}`,
+          'X-Representante-Token': tokenRep,
+        },
+      }).catch(() => {
+        // ignora
+      });
+    }
+    setMenuTresPontosAberto(false);
+    setSecaoAtiva('inicio');
+    setCategoriaFaixaAtiva('inicio');
+  }, []);
+
+  const sairAdm = useCallback(() => {
+    setTokenAdm('');
+    setMenuTresPontosAberto(false);
+    setSecaoAtiva('inicio');
+    setCategoriaFaixaAtiva('inicio');
+  }, []);
+
   const editarCadastroUsuario = useCallback(
     async (form: {
       nome: string;
@@ -2174,7 +2240,16 @@ export default function App() {
 
             <button
               type="button"
-              onClick={() => setMenuTresPontosAberto((v) => !v)}
+              onClick={() => {
+                try {
+                  setTemSessaoRepresentante(
+                    Boolean((localStorage.getItem('portal_indaiatuba_rep_token_v1') || '').trim())
+                  );
+                } catch {
+                  // ignora
+                }
+                setMenuTresPontosAberto((v) => !v);
+              }}
               className="w-10 h-10 rounded-xl hover:bg-slate-100 text-slate-900 flex items-center justify-center cursor-pointer shrink-0 transition-colors"
               aria-label="Menu de seções"
               aria-expanded={menuTresPontosAberto}
@@ -2188,7 +2263,7 @@ export default function App() {
                   className="fixed inset-0 z-40"
                   onClick={() => setMenuTresPontosAberto(false)}
                 />
-                <div className="absolute right-0 top-12 z-50 w-56 bg-white border border-slate-200 rounded-2xl shadow-xl py-1.5">
+                <div className="absolute right-0 top-12 z-50 w-60 max-h-[82vh] overflow-y-auto bg-white border border-slate-200 rounded-2xl shadow-xl py-1.5">
                   <button
                     type="button"
                     onClick={() => {
@@ -2279,6 +2354,52 @@ export default function App() {
                   >
                     <span>ADM</span>
                   </button>
+                  {(usuarioLogado || temSessaoRepresentante || Boolean(tokenAdm)) && (
+                    <div className="border-t border-slate-200 mt-1 pt-1 bg-rose-50/50">
+                      {usuarioLogado && Boolean(monetizador) && (
+                        <button
+                          type="button"
+                          onClick={sairContaVoltarInicio}
+                          className="w-full px-4 py-2.5 text-left text-sm font-black text-rose-700 hover:bg-rose-100 flex items-center gap-2.5 cursor-pointer"
+                        >
+                          <LogOut className="w-4 h-4 shrink-0" />
+                          <span>Sair (Monetizador)</span>
+                        </button>
+                      )}
+                      {usuarioLogado && !monetizador && Boolean(comercioLogado) && (
+                        <button
+                          type="button"
+                          onClick={sairContaVoltarInicio}
+                          className="w-full px-4 py-2.5 text-left text-sm font-black text-rose-700 hover:bg-rose-100 flex items-center gap-2.5 cursor-pointer"
+                        >
+                          <LogOut className="w-4 h-4 shrink-0" />
+                          <span>
+                            Sair ({comercioLogado?.tipo === 'Colunista' ? 'Colunista' : 'Comércio'})
+                          </span>
+                        </button>
+                      )}
+                      {temSessaoRepresentante && (
+                        <button
+                          type="button"
+                          onClick={sairRepresentante}
+                          className="w-full px-4 py-2.5 text-left text-sm font-black text-rose-700 hover:bg-rose-100 flex items-center gap-2.5 cursor-pointer"
+                        >
+                          <LogOut className="w-4 h-4 shrink-0" />
+                          <span>Sair (Representante)</span>
+                        </button>
+                      )}
+                      {Boolean(tokenAdm) && (
+                        <button
+                          type="button"
+                          onClick={sairAdm}
+                          className="w-full px-4 py-2.5 text-left text-sm font-black text-rose-700 hover:bg-rose-100 flex items-center gap-2.5 cursor-pointer"
+                        >
+                          <LogOut className="w-4 h-4 shrink-0" />
+                          <span>Sair (ADM)</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
               </>
             )}
@@ -2719,7 +2840,10 @@ export default function App() {
 
         {(secaoAtiva === 'painel_representante' || secaoAtiva === 'seja_representante') && (
           <SecaoPainelRepresentante
+            key={repPainelNonce}
             onVoltar={() => abrirSecao('inicio')}
+            onSair={sairRepresentante}
+            onSessaoChange={setTemSessaoRepresentante}
           />
         )}
 
@@ -2826,7 +2950,7 @@ export default function App() {
             onMeusGanhos={() => abrirSecao('meus_ganhos')}
             onTarefasPontos={() => abrirSecao('tarefas_pontos')}
             mensagemSucessoConta={mensagemSucessoConta}
-            onSairConta={sairConta}
+            onSairConta={sairContaVoltarInicio}
             tokenUsuario={tokenUsuario}
             chavePublicacoes={chavePublicacoes}
             onEditarPublicacao={iniciarEdicaoPublicacao}
@@ -2891,10 +3015,7 @@ export default function App() {
             onIndicarAgora={() => abrirSecao('monetizar')}
             onIrEntrar={() => abrirSecao('cadastro_escolha')}
             onSacarPix={sacarViaPix}
-            onSairConta={() => {
-              sairConta();
-              abrirSecao('inicio');
-            }}
+            onSairConta={sairContaVoltarInicio}
           />
         )}
 
@@ -3048,7 +3169,7 @@ export default function App() {
             onMeusGanhos={() => abrirSecao('meus_ganhos')}
             onTarefasPontos={() => abrirSecao('tarefas_pontos')}
             mensagemSucessoConta={mensagemSucessoConta}
-            onSairConta={sairConta}
+            onSairConta={sairContaVoltarInicio}
             tokenUsuario={tokenUsuario}
             chavePublicacoes={chavePublicacoes}
             onEditarPublicacao={iniciarEdicaoPublicacao}
@@ -3119,9 +3240,11 @@ export default function App() {
 
         {secaoAtiva === 'adm' && (
           <SecaoAdm
+            key={tokenAdm ? 'adm-logado' : 'adm-deslogado'}
             tokenAdm={tokenAdm}
             onTokenChange={setTokenAdm}
             onVoltar={() => abrirSecao('inicio')}
+            onSairAdm={sairAdm}
             onPortalAtualizado={() => {
               void carregarDadosPortal();
               void carregarMeuPlano();
@@ -3137,6 +3260,8 @@ export default function App() {
               } catch {
                 // ignora
               }
+              setTemSessaoRepresentante(false);
+              setRepPainelNonce((n) => n + 1);
               setDados(structuredClone(DADOS_INICIAIS));
               setTopGanhadores([]);
               setCodigoCupomHoje('');

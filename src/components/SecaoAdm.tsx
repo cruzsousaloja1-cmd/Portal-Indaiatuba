@@ -127,6 +127,7 @@ interface SecaoAdmProps {
   tokenAdm: string;
   onTokenChange: (novoToken: string) => void;
   onVoltar: () => void;
+  onSairAdm?: () => void;
   onPortalAtualizado: () => void;
   onCadastrosZerados?: () => void;
 }
@@ -349,6 +350,7 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
   tokenAdm,
   onTokenChange,
   onVoltar,
+  onSairAdm,
   onPortalAtualizado,
   onCadastrosZerados,
 }) => {
@@ -1644,7 +1646,7 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => onTokenChange('')}
+              onClick={() => (onSairAdm ? onSairAdm() : onTokenChange(''))}
               className="min-h-[44px] px-3.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer"
             >
               <LogOut className="w-4 h-4" />
@@ -4214,6 +4216,17 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
             })()}
           </TabErrorBoundaryAdm>
         )}
+
+        <div className="pt-2">
+          <button
+            type="button"
+            onClick={() => (onSairAdm ? onSairAdm() : onTokenChange(''))}
+            className="w-full min-h-[50px] px-4 py-3 rounded-2xl bg-rose-50 hover:bg-rose-100 border-2 border-rose-200 text-rose-800 text-base font-black inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
+          >
+            <LogOut className="w-5 h-5 shrink-0" />
+            <span>Sair</span>
+          </button>
+        </div>
       </div>
 
       {modalAcessoAlvo && (

@@ -582,11 +582,78 @@ export async function excluirUsuarioSupabase(
   const limpo = String(id || '').trim();
   if (!limpo) return { ok: false, erro: 'ID de usuário inválido.' };
   try {
+    let authUserId = '';
+    try {
+      const { data: usuarioAtual } = await supabaseAdmin
+        .from('usuarios')
+        .select('id,auth_user_id')
+        .eq('id', limpo)
+        .maybeSingle();
+      if (usuarioAtual && typeof (usuarioAtual as { auth_user_id?: string | null }).auth_user_id === 'string') {
+        authUserId = String((usuarioAtual as { auth_user_id?: string | null }).auth_user_id || '').trim();
+      }
+    } catch {
+      // ignora se coluna auth_user_id não existir
+    }
+
+    const limparRelacionados = async (
+      tabela: string,
+      colunas: string[],
+      ignorarTabelaInexistente = false
+    ): Promise<string | null> => {
+      for (const coluna of colunas) {
+        const { error: errRel } = await supabaseAdmin!.from(tabela).delete().eq(coluna, limpo);
+        if (errRel) {
+          if (ignorarTabelaInexistente && ehErroTabelaInexistenteSupabase(errRel)) {
+            return null;
+          }
+          if (String(errRel.message || '').toLowerCase().includes('column')) {
+            continue;
+          }
+          return traduzirErroSupabase(errRel.message);
+        }
+      }
+      return null;
+    };
+
+    const errPedidos = await limparRelacionados('pedidos_planos', ['comercio_id', 'usuario_id', 'id'], false);
+    if (errPedidos) {
+      registrarAvisoSupabase('excluirUsuario:pedidos_planos', errPedidos);
+      return { ok: false, erro: errPedidos };
+    }
+
+    const errPubs = await limparRelacionados('publicacoes', ['usuario_id', 'comercio_id'], false);
+    if (errPubs) {
+      registrarAvisoSupabase('excluirUsuario:publicacoes', errPubs);
+      return { ok: false, erro: errPubs };
+    }
+
+    await limparRelacionados('servicos', ['usuario_id'], true);
+    await limparRelacionados('indicacoes', ['indicador_id', 'indicado_id'], true);
+
     const { error } = await supabaseAdmin.from('usuarios').delete().eq('id', limpo);
     if (error) {
       registrarAvisoSupabase('excluirUsuario', error.message);
       return { ok: false, erro: traduzirErroSupabase(error.message) };
     }
+
+    const { data: restante } = await supabaseAdmin
+      .from('usuarios')
+      .select('id')
+      .eq('id', limpo)
+      .maybeSingle();
+    if (restante) {
+      return { ok: false, erro: 'O cadastro não pôde ser removido do Supabase.' };
+    }
+
+    if (authUserId) {
+      try {
+        await supabaseAdmin.auth.admin.deleteUser(authUserId);
+      } catch {
+        // ignora se usuário Auth já tiver sido removido
+      }
+    }
+
     return { ok: true };
   } catch (err) {
     return {

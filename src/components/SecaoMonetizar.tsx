@@ -1120,6 +1120,17 @@ export const SecaoMonetizar: React.FC<SecaoMonetizarProps> = ({
                 onIrPostar={onIrPostar}
               />
             )}
+
+            <div className="pt-2">
+              <button
+                type="button"
+                onClick={onSairConta}
+                className="w-full min-h-[50px] px-4 py-3 rounded-2xl bg-rose-50 hover:bg-rose-100 border-2 border-rose-200 text-rose-800 text-base font-black inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
+              >
+                <LogOut className="w-5 h-5 shrink-0" />
+                <span>Sair</span>
+              </button>
+            </div>
           </div>
         )}
 
