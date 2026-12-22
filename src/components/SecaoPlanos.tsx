@@ -90,6 +90,7 @@ const PLANOS: PlanoInfo[] = [
     valorPix: 'R$299,40',
     beneficios: [
       'Cadastro completo na vitrine oficial do Portal Comercial de Indaiatuba',
+      'Criação de banner e imagem com IA para seus anúncios',
       'Destaque no carrossel de Histórias e nos Achados de Indaiatuba',
       'Participação no Cupom do Dia e visibilidade nas buscas do Dinho',
       'Botão direto para o seu WhatsApp em todos os anúncios e publicações',
@@ -104,6 +105,7 @@ const PLANOS: PlanoInfo[] = [
     valorPix: 'R$598,80',
     beneficios: [
       'Todos os benefícios do Plano Ouro garantidos durante 1 ano inteiro',
+      'Banner e imagem com IA, vídeos com IA e catálogo completo',
       'Prioridade máxima no Cupom do Dia, Sorteio Relâmpago e recomendações do Dinho',
       'Publicações de anúncios, promoções e até 30 vídeos curtos por mês em tela cheia',
       'Selo de Comércio Verificado em Indaiatuba para atrair mais clientes',
@@ -290,6 +292,8 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
 
   const limiteVideosMes = vidCotaLocal?.limiteMensal ?? meuPlano?.limiteVideosMes ?? 30;
   const videosEsteMes = vidCotaLocal?.videosNoMes ?? meuPlano?.videosNoMes ?? 0;
+  const limiteBannersMes = meuPlano?.limiteBannersMes ?? (meuPlano?.planoAtivo === 'rubi' ? 30 : 10);
+  const bannersEsteMes = meuPlano?.bannersNoMes ?? 0;
   const dataLiberacaoVideos =
     vidCotaLocal?.dataLiberacao ?? meuPlano?.dataLiberacaoVideos ?? '';
   const atingiuLimiteVideos = videosEsteMes >= limiteVideosMes;
@@ -2234,7 +2238,7 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                         <span>Seu plano atual · Ativo</span>
                       </span>
                       <span className="text-xs font-black text-rose-800 tabular-nums">
-                        Vídeos este mês: {videosEsteMes} de {limiteVideosMes}
+                        Vídeos: {videosEsteMes} de {limiteVideosMes} · Banners IA: {bannersEsteMes} de {limiteBannersMes}
                       </span>
                     </div>
                   )}
@@ -2247,10 +2251,13 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                     </div>
                   )}
                   {ehComercioSessao && planoAtivoEfetivo === 'ouro' && !ehRubi && (
-                    <div className="rounded-xl bg-amber-50 border-2 border-amber-500 px-3.5 py-2 flex items-center gap-1.5">
-                      <CheckCircle2 className="w-4 h-4 text-amber-700 shrink-0" />
-                      <span className="text-xs sm:text-sm font-black text-slate-950">
-                        Seu plano atual · Ativo
+                    <div className="rounded-xl bg-amber-50 border-2 border-amber-500 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs sm:text-sm font-black text-slate-950 inline-flex items-center gap-1.5">
+                        <CheckCircle2 className="w-4 h-4 text-amber-700 shrink-0" />
+                        <span>Seu plano atual · Ativo</span>
+                      </span>
+                      <span className="text-xs font-black text-amber-900 tabular-nums">
+                        Banners com IA: {bannersEsteMes} de {limiteBannersMes}
                       </span>
                     </div>
                   )}

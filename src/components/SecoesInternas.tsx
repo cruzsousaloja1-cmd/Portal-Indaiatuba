@@ -4,6 +4,7 @@ import {
   BookOpen,
   Briefcase,
   Camera,
+  Check,
   CheckCircle2,
   Clock,
   Coins,
@@ -17,7 +18,9 @@ import {
   Pencil,
   Phone,
   Plus,
+  RefreshCw,
   Search,
+  Sparkles,
   Store,
   Trash2,
   User,
@@ -49,6 +52,7 @@ import { PainelArquivosRubi } from './PainelArquivosRubi';
 import { PlanoCriativoStudio } from './PlanoCriativoStudio';
 import { PublicacaoCard } from './PublicacaoCard';
 import { TextoComLinks } from './TextoComLinks';
+import { desenharBannerComercioIA } from '../utils/bannerAnuncioHelper';
 
 interface BarraVoltarProps {
   titulo: string;
@@ -1310,6 +1314,8 @@ export const TelaCadastro: React.FC<{
               }
               const videosMes = Number(meuPlano.videosNoMes ?? 0);
               const limiteMes = Number(meuPlano.limiteVideosMes ?? 30);
+              const bannersMes = Number(meuPlano.bannersNoMes ?? 0);
+              const limiteBanners = Number(meuPlano.limiteBannersMes ?? (ehRubiAtivo ? 30 : 10));
               return (
                 <div
                   className={`p-4 rounded-2xl bg-white border-2 space-y-3.5 shadow-xs ${
@@ -1353,9 +1359,13 @@ export const TelaCadastro: React.FC<{
                             ? 'Validade: 12 meses a partir da ativação'
                             : 'Validade: 6 meses a partir da ativação'}
                         </p>
-                        {ehRubiAtivo && (
+                        {ehRubiAtivo ? (
                           <p className="text-xs sm:text-sm font-black text-rose-800 tabular-nums">
-                            Vídeos este mês: {videosMes} de {limiteMes}
+                            Vídeos: {videosMes} de {limiteMes} · Banners IA: {bannersMes} de {limiteBanners}
+                          </p>
+                        ) : (
+                          <p className="text-xs sm:text-sm font-black text-amber-800 tabular-nums">
+                            Banners IA: {bannersMes} de {limiteBanners} no mês
                           </p>
                         )}
                       </div>
@@ -1983,6 +1993,178 @@ export const TelaAnuncio: React.FC<{
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState('');
 
+  const limiteBannersMesPadrao = planoAtivo === 'rubi' ? 30 : 10;
+  const [bannersRestantes, setBannersRestantes] = useState<number>(limiteBannersMesPadrao);
+  const [limiteBannersMes, setLimiteBannersMes] = useState<number>(limiteBannersMesPadrao);
+  const [bannersNoMes, setBannersNoMes] = useState<number>(0);
+  const [gerandoBannerIA, setGerandoBannerIA] = useState(false);
+  const [modalBannerAberto, setModalBannerAberto] = useState(false);
+  const [bannerPreviewUrl, setBannerPreviewUrl] = useState('');
+  const [variacaoBanner, setVariacaoBanner] = useState(1);
+  const [fotoOriginalEnviada, setFotoOriginalEnviada] = useState<string>('');
+
+  useEffect(() => {
+    if (temPlanoAtivo && tokenUsuario) {
+      void (async () => {
+        try {
+          const resp = await fetch('/api/planos/cota-banners', {
+            headers: {
+              'X-Requested-With': 'XMLHttpRequest',
+              Authorization: `Bearer ${tokenUsuario}`,
+            },
+          });
+          if (resp.ok) {
+            const data = (await resp.json().catch(() => ({}))) as {
+              bannersRestantes?: number;
+              limiteMensal?: number;
+              bannersNoMes?: number;
+            };
+            if (typeof data.bannersRestantes === 'number') {
+              setBannersRestantes(data.bannersRestantes);
+              setLimiteBannersMes(data.limiteMensal || limiteBannersMesPadrao);
+              setBannersNoMes(data.bannersNoMes || 0);
+            }
+          }
+        } catch {
+          // silêncio em offline
+        }
+      })();
+    }
+  }, [temPlanoAtivo, tokenUsuario, limiteBannersMesPadrao]);
+
+  const gerarBannerComIA = async (proximaVariacao?: number) => {
+    if (!temPlanoAtivo) {
+      setErro('Gerar banner com IA é exclusivo para Plano Ouro ou Rubi ativo confirmado pelo ADM.');
+      return;
+    }
+
+    if (bannersRestantes <= 0) {
+      setErro(
+        `Você atingiu o limite de ${limiteBannersMes} banners com IA este mês (${
+          planoAtivo === 'rubi' ? 'Plano Rubi: 30/mês' : 'Plano Ouro: 10/mês'
+        }). Você pode continuar publicando seus anúncios usando sua própria foto!`
+      );
+      return;
+    }
+
+    const nomeCom = comNome.trim() || usuarioLogado.nome;
+    const titCom = comTitulo.trim();
+    const descCom = comDescricao.trim();
+
+    if (!nomeCom && !titCom && !descCom) {
+      setErro('Preencha ao menos o nome do comércio, título e descrição para a IA criar seu banner.');
+      return;
+    }
+
+    setGerandoBannerIA(true);
+    setErro('');
+
+    const variacaoAlvo = typeof proximaVariacao === 'number' ? proximaVariacao : variacaoBanner;
+
+    try {
+      const fotoLogoAlvo =
+        comMidiaTipo === 'foto' && comMidiaUrl && comMidiaUrl.startsWith('data:image/')
+          ? comMidiaUrl
+          : fotoOriginalEnviada || undefined;
+
+      const resp = await fetch('/api/planos/gerar-banner-ia', {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+          ...(tokenUsuario ? { Authorization: `Bearer ${tokenUsuario}` } : {}),
+        },
+        body: JSON.stringify({
+          comercioNome: nomeCom,
+          categoria: comCategoria || undefined,
+          titulo: titCom || undefined,
+          descricao: descCom || undefined,
+          preco: comPreco.trim() || undefined,
+          whatsapp: comWhatsapp.trim() || usuarioLogado.whatsapp || undefined,
+          fotoLogo: fotoLogoAlvo,
+          plano: planoAtivo,
+          variacao: variacaoAlvo,
+        }),
+      });
+
+      const data = (await resp.json().catch(() => ({}))) as {
+        erro?: string;
+        comercioNome?: string;
+        categoria?: string;
+        titulo?: string;
+        subtitulo?: string;
+        precoDestaque?: string;
+        chamadaWhatsapp?: string;
+        whatsapp?: string;
+        selo?: string;
+        bannersRestantes?: number;
+        limiteMensal?: number;
+        bannersNoMes?: number;
+      };
+
+      if (!resp.ok) {
+        throw new Error(data.erro || 'Não foi possível gerar o banner com IA.');
+      }
+
+      if (typeof data.bannersRestantes === 'number') {
+        setBannersRestantes(data.bannersRestantes);
+        setBannersNoMes(data.bannersNoMes || 0);
+        setLimiteBannersMes(data.limiteMensal || limiteBannersMes);
+      } else {
+        setBannersRestantes((ant) => Math.max(0, ant - 1));
+      }
+
+      const dataUrlBanner = await desenharBannerComercioIA({
+        comercioNome: data.comercioNome || nomeCom,
+        categoria: data.categoria || comCategoria || 'Comércios',
+        titulo: data.titulo || titCom || 'Oferta Especial!',
+        subtitulo: data.subtitulo || descCom || 'Venha conferir nossas ofertas em Indaiatuba.',
+        precoPromocao: data.precoDestaque || comPreco.trim() || undefined,
+        chamadaWhatsapp: data.chamadaWhatsapp || 'Chame no WhatsApp agora mesmo!',
+        whatsapp: data.whatsapp || comWhatsapp.trim() || usuarioLogado.whatsapp || '',
+        plano: planoAtivo || 'ouro',
+        fotoLogo: fotoLogoAlvo,
+        selo: data.selo,
+        variacao: variacaoAlvo,
+      });
+
+      if (!dataUrlBanner) {
+        throw new Error('Falha ao renderizar a imagem do banner.');
+      }
+
+      setBannerPreviewUrl(dataUrlBanner);
+      setVariacaoBanner(variacaoAlvo);
+      setModalBannerAberto(true);
+    } catch (err) {
+      setErro(
+        err instanceof Error
+          ? err.message
+          : 'Erro ao gerar banner com IA. Seus dados continuam preenchidos no formulário.'
+      );
+    } finally {
+      setGerandoBannerIA(false);
+    }
+  };
+
+  const aoUsarBanner = () => {
+    if (!fotoOriginalEnviada && comMidiaTipo === 'foto' && comMidiaUrl) {
+      setFotoOriginalEnviada(comMidiaUrl);
+    }
+    setComMidiaTipo('foto');
+    setComMidiaUrl(bannerPreviewUrl);
+    setModalBannerAberto(false);
+  };
+
+  const aoGerarOutro = () => {
+    const proxima = variacaoBanner + 1;
+    void gerarBannerComIA(proxima);
+  };
+
+  const aoCancelarBanner = () => {
+    setModalBannerAberto(false);
+  };
+
   const ehArquivoVideoSelecionado = (arq: File): boolean =>
     arq.type.startsWith('video/') ||
     /\.(mp4|mov|webm|m4v|avi|mkv|3gp|ogv)$/i.test(arq.name || '');
@@ -2034,6 +2216,7 @@ export const TelaAnuncio: React.FC<{
         const url = await lerImagemComprimida(arq);
         setComMidiaTipo('foto');
         setComMidiaUrl(url);
+        setFotoOriginalEnviada(url);
       }
       setErro('');
     } catch (err) {
@@ -2565,9 +2748,123 @@ export const TelaAnuncio: React.FC<{
                     <Trash2 className="w-4 h-4" />
                     <span>Remover {comMidiaTipo === 'video' ? 'vídeo' : 'foto'}</span>
                   </button>
+                  {fotoOriginalEnviada && comMidiaUrl !== fotoOriginalEnviada && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setComMidiaTipo('foto');
+                        setComMidiaUrl(fotoOriginalEnviada);
+                      }}
+                      className="min-h-[44px] px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <span>Voltar para foto original</span>
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {/* Botão Gerar banner com IA (abaixo de Adicionar Foto) */}
+              {temPlanoAtivo ? (
+                <div className="space-y-1.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => void gerarBannerComIA()}
+                    disabled={gerandoBannerIA}
+                    className="w-full min-h-[54px] px-4 py-3 rounded-2xl bg-gradient-to-r from-amber-400 via-amber-500 to-amber-400 hover:from-amber-500 hover:to-amber-500 text-slate-950 font-black text-sm sm:text-base flex items-center justify-between gap-2 shadow-xs cursor-pointer disabled:opacity-60 transition-all border border-amber-600/30"
+                  >
+                    <div className="flex items-center gap-2">
+                      <Sparkles className="w-5 h-5 text-slate-950 shrink-0" />
+                      <span>{gerandoBannerIA ? 'Criando banner com IA...' : 'Gerar banner com IA'}</span>
+                    </div>
+                    <span className="text-xs font-black px-2.5 py-1 rounded-full bg-slate-950/15 text-slate-950 tabular-nums">
+                      Restam {bannersRestantes} este mês
+                    </span>
+                  </button>
+                  <p className="text-xs text-slate-600 px-1 font-medium">
+                    Cria um banner profissional com o nome da sua empresa, oferta e sua logo/foto preservada.
+                  </p>
+                </div>
+              ) : (
+                <div className="w-full min-h-[50px] px-4 py-2.5 rounded-2xl bg-slate-100 border border-slate-300 text-slate-600 text-xs sm:text-sm font-extrabold flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Lock className="w-4 h-4 text-amber-700 shrink-0" />
+                    <span>Gerar banner com IA · Exclusivo Plano Ouro ou Rubi</span>
+                  </div>
+                  <span className="text-[11px] font-bold text-slate-500">
+                    Assine um plano
+                  </span>
                 </div>
               )}
             </div>
+
+            {/* Modal de Prévia do Banner Gerado com IA */}
+            {modalBannerAberto && bannerPreviewUrl && (
+              <div
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="titulo-modal-banner"
+                className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
+              >
+                <div className="bg-white rounded-3xl max-w-xl w-full p-4 sm:p-6 space-y-4 shadow-2xl border-2 border-amber-400 my-auto animate-in fade-in zoom-in-95 duration-150">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <Sparkles className="w-5 h-5 text-amber-600 shrink-0" />
+                        <h3 id="titulo-modal-banner" className="text-lg sm:text-xl font-black text-slate-950">
+                          Prévia do Banner com IA
+                        </h3>
+                      </div>
+                      <p className="text-xs sm:text-sm text-slate-600 font-semibold mt-0.5">
+                        {comNome || usuarioLogado.nome} · {planoAtivo === 'rubi' ? 'Plano Rubi' : 'Plano Ouro'}
+                      </p>
+                    </div>
+                    <span className="text-xs font-black px-2.5 py-1 rounded-full bg-amber-100 text-amber-900 shrink-0 tabular-nums">
+                      Restam {bannersRestantes} este mês
+                    </span>
+                  </div>
+
+                  {/* Imagem do banner renderizada */}
+                  <div className="rounded-2xl overflow-hidden border border-slate-300 bg-slate-900 shadow-inner flex items-center justify-center">
+                    <img
+                      src={bannerPreviewUrl}
+                      alt="Prévia do Banner gerado com IA"
+                      className="w-full max-h-[380px] object-contain rounded-2xl"
+                    />
+                  </div>
+
+                  {/* 3 Botões de Ação Exigidos: Usar este banner, Gerar outro e Cancelar */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
+                    <button
+                      type="button"
+                      onClick={aoUsarBanner}
+                      className="min-h-[48px] px-3.5 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm sm:text-base font-black inline-flex items-center justify-center gap-1.5 shadow-sm cursor-pointer transition-colors"
+                    >
+                      <Check className="w-4 h-4 shrink-0" />
+                      <span>Usar este banner</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={aoGerarOutro}
+                      disabled={gerandoBannerIA}
+                      className="min-h-[48px] px-3.5 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 text-sm sm:text-base font-black inline-flex items-center justify-center gap-1.5 shadow-sm cursor-pointer disabled:opacity-60 transition-colors"
+                    >
+                      <RefreshCw className={`w-4 h-4 shrink-0 ${gerandoBannerIA ? 'animate-spin' : ''}`} />
+                      <span>{gerandoBannerIA ? 'Gerando...' : 'Gerar outro'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={aoCancelarBanner}
+                      className="min-h-[48px] px-3.5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm sm:text-base font-bold inline-flex items-center justify-center gap-1 cursor-pointer transition-colors"
+                    >
+                      <X className="w-4 h-4 shrink-0" />
+                      <span>Cancelar</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
 
             <div>
               <label className="block text-base font-extrabold text-slate-900 mb-1.5">

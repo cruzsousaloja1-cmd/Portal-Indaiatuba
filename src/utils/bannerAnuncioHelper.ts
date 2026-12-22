@@ -353,6 +353,248 @@ function desenharBannerStatusWhatsapp(params: ParamsBannerAnuncioPortal): string
   return canvas.toDataURL('image/jpeg', 0.9);
 }
 
+export interface ParamsBannerIA {
+  comercioNome: string;
+  categoria?: string;
+  titulo: string;
+  subtitulo?: string;
+  precoPromocao?: string;
+  chamadaWhatsapp?: string;
+  whatsapp?: string;
+  plano: 'ouro' | 'rubi';
+  fotoLogo?: string;
+  selo?: string;
+  variacao?: number;
+}
+
+export async function desenharBannerComercioIA(params: ParamsBannerIA): Promise<string> {
+  const largura = 1200;
+  const altura = 675;
+  const canvas = document.createElement('canvas');
+  canvas.width = largura;
+  canvas.height = altura;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return '';
+
+  const ehRubi = params.plano === 'rubi';
+  const v = Math.max(1, Number(params.variacao || 1));
+  const modoVariacao = ((v - 1) % 3) + 1; // 1, 2 ou 3
+
+  // 1. Fundo com gradientes e variações profissionais
+  const grad = ctx.createLinearGradient(0, 0, largura, altura);
+  if (ehRubi) {
+    if (modoVariacao === 1) {
+      grad.addColorStop(0, '#3b0714');
+      grad.addColorStop(0.45, '#881337');
+      grad.addColorStop(1, '#be123c');
+    } else if (modoVariacao === 2) {
+      grad.addColorStop(0, '#4c0519');
+      grad.addColorStop(0.55, '#9f1239');
+      grad.addColorStop(1, '#e11d48');
+    } else {
+      grad.addColorStop(0, '#1c0309');
+      grad.addColorStop(0.5, '#7f1d1d');
+      grad.addColorStop(1, '#b45309');
+    }
+  } else {
+    if (modoVariacao === 1) {
+      grad.addColorStop(0, '#0a192f');
+      grad.addColorStop(0.45, '#064e3b');
+      grad.addColorStop(1, '#047857');
+    } else if (modoVariacao === 2) {
+      grad.addColorStop(0, '#0f172a');
+      grad.addColorStop(0.55, '#065f46');
+      grad.addColorStop(1, '#0d9488');
+    } else {
+      grad.addColorStop(0, '#06201b');
+      grad.addColorStop(0.5, '#0f3a2c');
+      grad.addColorStop(1, '#b45309');
+    }
+  }
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, largura, altura);
+
+  // Efeitos de luz no fundo
+  ctx.fillStyle = ehRubi ? 'rgba(251, 191, 36, 0.12)' : 'rgba(250, 204, 21, 0.14)';
+  ctx.beginPath();
+  ctx.arc(largura - 80, 100, 220, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.06)';
+  ctx.beginPath();
+  ctx.arc(90, altura - 50, 180, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Moldura dourada ou rubi elegante
+  ctx.strokeStyle = ehRubi ? 'rgba(253, 224, 71, 0.65)' : 'rgba(250, 204, 21, 0.75)';
+  ctx.lineWidth = 5;
+  desenharRetanguloArredondado(ctx, 16, 16, largura - 32, altura - 32, 28);
+  ctx.stroke();
+
+  // Selo do Plano no topo esquerdo
+  const seloTexto =
+    params.selo || (ehRubi ? 'PLANO RUBI · DESTAQUE' : 'PLANO OURO · DESTAQUE');
+  ctx.font = '900 20px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  const largSelo = Math.min(440, ctx.measureText(seloTexto).width + 48);
+  ctx.fillStyle = ehRubi ? '#fde047' : '#facc15';
+  desenharRetanguloArredondado(ctx, 48, 42, largSelo, 44, 22);
+  ctx.fill();
+  ctx.fillStyle = '#0f172a';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(seloTexto, 72, 64);
+
+  // Categoria no topo direito
+  const catTexto = (params.categoria || 'Comércios').toUpperCase();
+  ctx.font = '800 18px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  const largCat = Math.min(360, ctx.measureText(catTexto).width + 42);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.2)';
+  desenharRetanguloArredondado(ctx, largura - 48 - largCat, 42, largCat, 44, 22);
+  ctx.fill();
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText(catTexto, largura - 48 - largCat + 21, 64);
+
+  // Carrega logo/foto enviada pelo usuário, se houver
+  let imgLogo: HTMLImageElement | null = null;
+  if (params.fotoLogo && params.fotoLogo.startsWith('data:image/')) {
+    imgLogo = await new Promise<HTMLImageElement | null>((resolve) => {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => resolve(img);
+      img.onerror = () => resolve(null);
+      img.src = params.fotoLogo || '';
+    });
+  }
+
+  const temFoto = Boolean(imgLogo);
+  const larguraTexto = temFoto ? 700 : largura - 110;
+
+  // Nome do Comércio ("nome certo", destaque máximo)
+  ctx.fillStyle = '#ffffff';
+  ctx.textBaseline = 'top';
+  ctx.font = '900 48px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  const linhasNome = quebrarLinhas(ctx, params.comercioNome || 'Seu Comércio', larguraTexto, 1);
+  ctx.fillText(linhasNome[0] || params.comercioNome, 48, 110);
+
+  // Card branco com título e descrição da oferta
+  const cardY = 178;
+  const cardAltura = 356;
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.96)';
+  desenharRetanguloArredondado(ctx, 48, cardY, larguraTexto, cardAltura, 24);
+  ctx.fill();
+
+  // Tag de Promoção / Preço
+  const promoTexto = (params.precoPromocao || 'OFERTA ESPECIAL').trim();
+  ctx.font = '900 24px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  const largPromo = Math.min(larguraTexto - 64, ctx.measureText(promoTexto).width + 44);
+  ctx.fillStyle = ehRubi ? '#be123c' : '#065f46';
+  desenharRetanguloArredondado(ctx, 72, cardY + 24, largPromo, 46, 14);
+  ctx.fill();
+  ctx.fillStyle = '#ffffff';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(promoTexto, 94, cardY + 47);
+
+  // Título do Anúncio (legível em português)
+  ctx.fillStyle = '#0f172a';
+  ctx.textBaseline = 'top';
+  ctx.font = '900 36px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  const linhasTitulo = quebrarLinhas(ctx, params.titulo || 'Promoção Exclusiva!', larguraTexto - 48, 2);
+  linhasTitulo.forEach((l, idx) => {
+    ctx.fillText(l, 72, cardY + 88 + idx * 44);
+  });
+
+  // Descrição / Subtítulo da oferta
+  const ySub = cardY + 88 + Math.max(1, linhasTitulo.length) * 44 + 14;
+  ctx.fillStyle = '#334155';
+  ctx.font = '600 24px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  const linhasSub = quebrarLinhas(
+    ctx,
+    params.subtitulo || 'Venha conferir nossas novidades e ofertas especiais em Indaiatuba.',
+    larguraTexto - 48,
+    3
+  );
+  linhasSub.forEach((l, idx) => {
+    ctx.fillText(l, 72, ySub + idx * 34);
+  });
+
+  // Se tiver foto/logo enviada pelo comércio, desenha com destaque preservado no lado direito ("sem trocar logo")
+  if (imgLogo) {
+    const fotoX = 780;
+    const fotoY = 120;
+    const fotoW = 370;
+    const fotoH = 414;
+
+    // Fundo do quadro da foto com moldura
+    ctx.fillStyle = '#ffffff';
+    desenharRetanguloArredondado(ctx, fotoX, fotoY, fotoW, fotoH, 24);
+    ctx.fill();
+    ctx.strokeStyle = ehRubi ? '#fde047' : '#facc15';
+    ctx.lineWidth = 4;
+    ctx.stroke();
+
+    // Clip arredondado para a imagem
+    ctx.save();
+    desenharRetanguloArredondado(ctx, fotoX + 6, fotoY + 6, fotoW - 12, fotoH - 12, 18);
+    ctx.clip();
+
+    // Desenha mantendo proporção (cover)
+    const nw = imgLogo.naturalWidth || imgLogo.width || 1;
+    const nh = imgLogo.naturalHeight || imgLogo.height || 1;
+    const scale = Math.max((fotoW - 12) / nw, (fotoH - 12) / nh);
+    const sw = nw * scale;
+    const sh = nh * scale;
+    const sx = fotoX + 6 + (fotoW - 12 - sw) / 2;
+    const sy = fotoY + 6 + (fotoH - 12 - sh) / 2;
+    ctx.drawImage(imgLogo, sx, sy, sw, sh);
+    ctx.restore();
+
+    // Selo discreto sobre a foto
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+    desenharRetanguloArredondado(ctx, fotoX + 16, fotoY + fotoH - 46, fotoW - 32, 34, 12);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '800 15px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'center';
+    ctx.fillText('FOTO REAL · ' + (params.comercioNome || 'COMÉRCIO').slice(0, 24).toUpperCase(), fotoX + fotoW / 2, fotoY + fotoH - 29);
+    ctx.textAlign = 'left';
+  }
+
+  // Rodapé: Botão WhatsApp
+  const whatsFormatado = formatarWhatsappExibicao(params.whatsapp || '');
+  const textoBtn = `WhatsApp: ${whatsFormatado}`;
+  ctx.font = '900 24px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  const largBtn = Math.min(540, Math.max(320, ctx.measureText(textoBtn).width + 70));
+  ctx.fillStyle = '#16a34a';
+  desenharRetanguloArredondado(ctx, 48, 556, largBtn, 72, 18);
+  ctx.fill();
+
+  // Ícone WhatsApp
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.arc(84, 592, 18, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#16a34a';
+  ctx.font = '900 20px system-ui, sans-serif';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('W', 74, 593);
+
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '900 24px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  ctx.fillText(textoBtn, 114, 593);
+
+  // Rodapé direito: Portal Comercial de Indaiatuba
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '800 20px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  ctx.textAlign = 'right';
+  ctx.fillText('Portal Comercial de Indaiatuba', largura - 48, 578);
+  ctx.fillStyle = ehRubi ? '#fde047' : '#fef08a';
+  ctx.font = '700 17px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  ctx.fillText(params.chamadaWhatsapp || 'Chame no WhatsApp e aproveite!', largura - 48, 608);
+  ctx.textAlign = 'left';
+
+  return canvas.toDataURL('image/jpeg', 0.92);
+}
+
 export function gerarBannersAnuncioPortal(params: ParamsBannerAnuncioPortal): {
   bannerEmpresas: string;
   bannerStatus: string;
@@ -389,3 +631,4 @@ export function dataUrlParaFile(dataUrl: string, nomeArquivo: string): File | nu
     return null;
   }
 }
+

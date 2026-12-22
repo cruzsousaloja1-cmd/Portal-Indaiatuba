@@ -442,6 +442,7 @@ export const MaterialRepresentante: React.FC<MaterialRepresentanteProps> = ({
       borda: 'border-amber-400',
       beneficios: [
         'Cadastro completo na vitrine oficial do Portal Comercial de Indaiatuba',
+        'Criação de banner e imagem com IA para seus anúncios',
         'Destaque no carrossel de Empresas em Destaque da página inicial',
         'Participação no Cupom do Dia e visibilidade nas buscas do portal',
         'Botão direto para o WhatsApp da loja sem comissão sobre vendas',
@@ -459,6 +460,7 @@ export const MaterialRepresentante: React.FC<MaterialRepresentanteProps> = ({
       borda: 'border-[#123366]',
       beneficios: [
         'Todos os benefícios do Plano Ouro garantidos por 1 ano inteiro',
+        'Banner e imagem com IA, vídeos com IA e catálogo completo',
         'Prioridade máxima no banner principal, Cupom do Dia e Sorteio Relâmpago',
         'Publicações de ofertas, promoções e até 30 vídeos por mês no Portal',
         'Selo de Comércio Verificado em Indaiatuba no card da empresa',

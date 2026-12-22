@@ -536,6 +536,9 @@ export interface MeuPlanoStatus {
   videosNoMes?: number;
   limiteVideosMes?: number;
   dataLiberacaoVideos?: string;
+  bannersNoMes?: number;
+  limiteBannersMes?: number;
+  bannersRestantes?: number;
 }
 
 export interface PagamentoMonetizador {

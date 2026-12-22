@@ -141,6 +141,7 @@ import {
   type FundoMonetizacaoConfig,
   type HabilidadeCriador,
   type IndicadoResumo,
+  type MeuPlanoStatus,
   type MonetizadorPerfil,
   type MovimentoSaldo,
   type OrigemExtrato,
@@ -5348,12 +5349,7 @@ async function startServer() {
     usuarioId?: string;
     whatsapp?: string;
     nomeComercio?: string;
-  }): Promise<{
-    pedidoAtual: PedidoPlano | null;
-    planoAtivo: 'ouro' | 'rubi' | null;
-    catalogo: CatalogoItem[];
-    videoGerado: VideoRubiGerado | null;
-  }> => {
+  }): Promise<MeuPlanoStatus> => {
     const todos = await listarTodosPedidosPlanosSincronizados();
     const uid = (params.usuarioId || '').trim();
     const whatsDigitos = normalizarDigitsWhatsapp(params.whatsapp || '');
@@ -5431,7 +5427,78 @@ async function startServer() {
     };
   };
 
-  app.get('/api/planos/meu', async (req, res) => {
+  const LIMITE_BANNERS_OURO_MES = 10;
+  const LIMITE_BANNERS_RUBI_MES = 30;
+
+  interface RegistroBannerGerado {
+    id: string;
+    usuarioId?: string;
+    comercioId?: string;
+    whatsapp?: string;
+    nomeComercio?: string;
+    plano: 'ouro' | 'rubi';
+    criadoEm: string;
+  }
+
+  const obterHistoricoBanners = (): RegistroBannerGerado[] => {
+    const reg = dbCache as unknown as { historicoBannersMes?: RegistroBannerGerado[] };
+    if (!Array.isArray(reg.historicoBannersMes)) {
+      reg.historicoBannersMes = [];
+    }
+    return reg.historicoBannersMes;
+  };
+
+  const salvarHistoricoBanner = (item: RegistroBannerGerado) => {
+    const historico = obterHistoricoBanners();
+    historico.unshift(item);
+    if (historico.length > 500) {
+      historico.length = 500;
+    }
+    saveDb(dbCache);
+  };
+
+  const obterCotaBannersMes = (params: {
+    comercioId?: string;
+    usuarioId?: string;
+    whatsapp?: string;
+    nomeComercio?: string;
+    planoAtivo: 'ouro' | 'rubi';
+  }) => {
+    const mesKey = mesAtualIndaiatuba();
+    const limiteMensal =
+      params.planoAtivo === 'rubi' ? LIMITE_BANNERS_RUBI_MES : LIMITE_BANNERS_OURO_MES;
+    const historico = obterHistoricoBanners();
+    const digitos = normalizarDigitsWhatsapp(params.whatsapp || '');
+    const nomeLower = (params.nomeComercio || '').trim().toLowerCase();
+
+    const bannersNoMes = historico.filter((h) => {
+      if (!h.criadoEm || !h.criadoEm.startsWith(mesKey)) return false;
+      if (params.usuarioId && h.usuarioId === params.usuarioId) return true;
+      if (
+        params.comercioId &&
+        (h.comercioId === params.comercioId || h.usuarioId === params.comercioId)
+      ) {
+        return true;
+      }
+      if (digitos && digitos.length >= 8 && normalizarDigitsWhatsapp(h.whatsapp || '') === digitos) {
+        return true;
+      }
+      if (nomeLower && (h.nomeComercio || '').trim().toLowerCase() === nomeLower) {
+        return true;
+      }
+      return false;
+    }).length;
+
+    const bannersRestantes = Math.max(0, limiteMensal - bannersNoMes);
+    return {
+      mesKey,
+      bannersNoMes,
+      limiteMensal,
+      bannersRestantes,
+    };
+  };
+
+  app.get(['/api/planos/meu', '/api/planos/meu-plano'], async (req, res) => {
     try {
       res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
       const sessao = extrairSessaoUsuario(req);
@@ -5543,6 +5610,19 @@ async function startServer() {
           criadoEm: comLocal?.criadoEm || status.pedidoAtual?.criadoEm || new Date().toISOString(),
           ativadoEm: status.pedidoAtual?.ativadoEm || comLocal?.criadoEm || new Date().toISOString(),
         };
+      }
+
+      if (status.planoAtivo) {
+        const cotaBanners = obterCotaBannersMes({
+          comercioId: sessao.usuarioId,
+          usuarioId: sessao.usuarioId,
+          whatsapp: comLocal?.whatsapp || whatsappUsuario,
+          nomeComercio: comLocal?.nome || nomeUsuario,
+          planoAtivo: status.planoAtivo,
+        });
+        status.bannersNoMes = cotaBanners.bannersNoMes;
+        status.limiteBannersMes = cotaBanners.limiteMensal;
+        status.bannersRestantes = cotaBanners.bannersRestantes;
       }
 
       if (status.planoAtivo === 'rubi') {
@@ -8388,6 +8468,250 @@ async function startServer() {
     } catch (err) {
       return res.status(500).json({
         erro: err instanceof Error ? err.message : 'Erro ao gerar criativo com IA.',
+      });
+    }
+  });
+
+  app.get('/api/planos/cota-banners', async (req, res) => {
+    try {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+      const sessao = extrairSessaoUsuario(req);
+      if (!sessao?.usuarioId) {
+        return res.status(401).json({ erro: 'Faça login para consultar a cota de banners.' });
+      }
+      let whatsappUsuario = '';
+      let nomeUsuario = '';
+      const comLocal = dbCache.comercios.find((c) => c.id === sessao.usuarioId);
+      const monLocal = obterListaMonetizadores().find((m) => m.id === sessao.usuarioId);
+      whatsappUsuario = comLocal?.whatsapp || monLocal?.whatsapp || '';
+      nomeUsuario = comLocal?.nome || monLocal?.nome || '';
+      if (!whatsappUsuario && supabaseAtivo()) {
+        const uSupa = await buscarUsuarioPorIdSupabase(sessao.usuarioId);
+        whatsappUsuario = uSupa?.whatsapp || whatsappUsuario;
+        nomeUsuario = uSupa?.nome || nomeUsuario;
+      }
+      const meuPlano = await obterMeuPlanoUsuario({
+        usuarioId: sessao.usuarioId,
+        whatsapp: whatsappUsuario,
+      });
+      if (!meuPlano.planoAtivo) {
+        return res.status(403).json({
+          erro: 'Recurso exclusivo para Plano Ouro ou Rubi ativo.',
+          bannersNoMes: 0,
+          limiteMensal: 10,
+          bannersRestantes: 0,
+        });
+      }
+      const cota = obterCotaBannersMes({
+        comercioId: sessao.usuarioId,
+        usuarioId: sessao.usuarioId,
+        whatsapp: whatsappUsuario,
+        nomeComercio: nomeUsuario,
+        planoAtivo: meuPlano.planoAtivo,
+      });
+      return res.json({
+        plano: meuPlano.planoAtivo,
+        ...cota,
+      });
+    } catch (err) {
+      return res.status(500).json({
+        erro: err instanceof Error ? err.message : 'Erro ao consultar cota de banners.',
+      });
+    }
+  });
+
+  app.post('/api/planos/gerar-banner-ia', async (req, res) => {
+    try {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+      const sessao = extrairSessaoUsuario(req);
+      if (!sessao?.usuarioId) {
+        return res.status(401).json({ erro: 'Faça login para gerar banner com IA.' });
+      }
+
+      const {
+        comercioNome,
+        categoria,
+        titulo,
+        descricao,
+        preco,
+        whatsapp,
+        fotoLogo,
+        variacao,
+      } = req.body ?? {};
+
+      let whatsappUsuario = '';
+      let nomeUsuario = '';
+      const comLocal = dbCache.comercios.find((c) => c.id === sessao.usuarioId);
+      const monLocal = obterListaMonetizadores().find((m) => m.id === sessao.usuarioId);
+      whatsappUsuario = comLocal?.whatsapp || monLocal?.whatsapp || '';
+      nomeUsuario = comLocal?.nome || monLocal?.nome || '';
+      if (!whatsappUsuario && supabaseAtivo()) {
+        const uSupa = await buscarUsuarioPorIdSupabase(sessao.usuarioId);
+        whatsappUsuario = uSupa?.whatsapp || whatsappUsuario;
+        nomeUsuario = uSupa?.nome || nomeUsuario;
+      }
+      const meuPlano = await obterMeuPlanoUsuario({
+        usuarioId: sessao.usuarioId,
+        whatsapp: whatsappUsuario,
+      });
+
+      if (!meuPlano.planoAtivo) {
+        return res.status(403).json({
+          erro: 'Gerar banner com IA é exclusivo para contas com Plano Ouro ou Rubi ativo confirmado pelo ADM.',
+        });
+      }
+
+      const cota = obterCotaBannersMes({
+        comercioId: sessao.usuarioId,
+        usuarioId: sessao.usuarioId,
+        whatsapp: whatsappUsuario,
+        nomeComercio: nomeUsuario,
+        planoAtivo: meuPlano.planoAtivo,
+      });
+
+      if (cota.bannersRestantes <= 0) {
+        return res.status(403).json({
+          erro: `Você atingiu o limite de ${cota.limiteMensal} banners com IA este mês (${
+            meuPlano.planoAtivo === 'rubi' ? 'Plano Rubi: 30/mês' : 'Plano Ouro: 10/mês'
+          }). Continue criando seus anúncios usando sua própria foto!`,
+          bannersNoMes: cota.bannersNoMes,
+          limiteMensal: cota.limiteMensal,
+          bannersRestantes: 0,
+        });
+      }
+
+      const nomeFinal = String(comercioNome || comLocal?.nome || nomeUsuario || 'Seu Comércio')
+        .trim()
+        .slice(0, 80);
+      const catFinal = String(categoria || comLocal?.categoria || 'Comércios')
+        .trim()
+        .slice(0, 60);
+      const tituloFinal = String(titulo || 'Oferta Especial em Indaiatuba')
+        .trim()
+        .slice(0, 100);
+      const descFinal = String(descricao || 'Aproveite hoje mesmo no Portal Comercial de Indaiatuba.')
+        .trim()
+        .slice(0, 300);
+      const precoFinal = String(preco || '').trim().slice(0, 40);
+      const whatsFinal = String(whatsapp || comLocal?.whatsapp || whatsappUsuario || '').trim();
+
+      const fallbackCreative = () => ({
+        tituloBanner: tituloFinal.slice(0, 45),
+        subtituloBanner: descFinal.slice(0, 80),
+        destaqueOferta: precoFinal ? `Apenas ${precoFinal}` : 'Oferta Especial',
+        chamadaWhatsapp: 'Chame no WhatsApp agora mesmo!',
+        selo:
+          meuPlano.planoAtivo === 'rubi'
+            ? 'PLANO RUBI · DESTAQUE INDAIATUBA'
+            : 'PLANO OURO · DESTAQUE INDAIATUBA',
+        estiloVisual: Number(variacao || 1) % 2 === 0 ? 'vibrante' : 'elegante',
+      });
+
+      let creative = fallbackCreative();
+
+      if (aiClient) {
+        try {
+          const interaction = await aiClient.interactions.create({
+            model: 'gemini-4-hydrogen',
+            input: `Você é um diretor de arte e redator publicitário de Indaiatuba.
+Gere frases curtas, impactantes e legíveis em português do Brasil para o banner comercial do estabelecimento "${nomeFinal}" (Categoria: ${catFinal}).
+Dados da oferta:
+- Título original: "${tituloFinal}"
+- Descrição: "${descFinal}"
+- Preço ou Promoção: "${precoFinal || 'a combinar'}"
+- Plano: ${meuPlano.planoAtivo === 'rubi' ? 'Plano Rubi (exclusivo e de alto padrão)' : 'Plano Ouro (destaque)'}
+- Variação visual: #${variacao || 1}
+
+Regras:
+1. Responda APENAS em JSON válido.
+2. Frases curtas, diretas, 100% em português brasileiro correto.
+3. NUNCA altere o nome do comércio "${nomeFinal}".
+4. Textos chamativos para atrair clientes locais em Indaiatuba.`,
+            system_instruction:
+              'Você é designer publicitário especialista em anúncios locais em Indaiatuba. Responda exclusivamente em JSON válido sem marcações markdown extras.',
+            store: false,
+            generation_config: { thinking_level: 'low' },
+            response_format: {
+              type: 'text',
+              mime_type: 'application/json',
+              schema: {
+                type: 'object',
+                properties: {
+                  tituloBanner: { type: 'string', description: 'Título curto de alto impacto, máx 42 caracteres' },
+                  subtituloBanner: { type: 'string', description: 'Subtítulo persuasivo, máx 80 caracteres' },
+                  destaqueOferta: { type: 'string', description: 'Destaque promocional ou preço formatado, máx 30 caracteres' },
+                  chamadaWhatsapp: { type: 'string', description: 'Chamada para ação no WhatsApp, máx 40 caracteres' },
+                  selo: { type: 'string', description: 'Selo oficial de destaque' },
+                  estiloVisual: { type: 'string', description: 'Estilo: elegante, vibrante, promocional ou moderno' },
+                },
+                required: ['tituloBanner', 'subtituloBanner', 'destaqueOferta', 'chamadaWhatsapp', 'selo'],
+              },
+            },
+          });
+
+          const rawText = interaction.output_text?.trim() || '{}';
+          const parsed = JSON.parse(rawText) as {
+            tituloBanner?: string;
+            subtituloBanner?: string;
+            destaqueOferta?: string;
+            chamadaWhatsapp?: string;
+            selo?: string;
+            estiloVisual?: string;
+          };
+
+          creative = {
+            tituloBanner: parsed.tituloBanner?.trim().slice(0, 50) || creative.tituloBanner,
+            subtituloBanner: parsed.subtituloBanner?.trim().slice(0, 90) || creative.subtituloBanner,
+            destaqueOferta: parsed.destaqueOferta?.trim().slice(0, 35) || creative.destaqueOferta,
+            chamadaWhatsapp: parsed.chamadaWhatsapp?.trim().slice(0, 45) || creative.chamadaWhatsapp,
+            selo: parsed.selo?.trim().slice(0, 40) || creative.selo,
+            estiloVisual: parsed.estiloVisual?.trim() || creative.estiloVisual,
+          };
+        } catch {
+          // Mantém fallback limpo em caso de lentidão ou indisponibilidade
+        }
+      }
+
+      // Registra o uso da cota de banner deste mês
+      salvarHistoricoBanner({
+        id: `ban-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        usuarioId: sessao.usuarioId,
+        comercioId: sessao.usuarioId,
+        whatsapp: whatsFinal,
+        nomeComercio: nomeFinal,
+        plano: meuPlano.planoAtivo,
+        criadoEm: new Date().toISOString(),
+      });
+
+      const cotaAtualizada = obterCotaBannersMes({
+        comercioId: sessao.usuarioId,
+        usuarioId: sessao.usuarioId,
+        whatsapp: whatsappUsuario,
+        nomeComercio: nomeUsuario,
+        planoAtivo: meuPlano.planoAtivo,
+      });
+
+      return res.json({
+        sucesso: true,
+        comercioNome: nomeFinal,
+        categoria: catFinal,
+        titulo: creative.tituloBanner,
+        subtitulo: creative.subtituloBanner,
+        precoDestaque: precoFinal || creative.destaqueOferta,
+        chamadaWhatsapp: creative.chamadaWhatsapp,
+        selo: creative.selo,
+        estiloVisual: creative.estiloVisual,
+        whatsapp: whatsFinal,
+        fotoLogo: fotoLogo || undefined,
+        variacao: Number(variacao || 1),
+        plano: meuPlano.planoAtivo,
+        bannersNoMes: cotaAtualizada.bannersNoMes,
+        limiteMensal: cotaAtualizada.limiteMensal,
+        bannersRestantes: cotaAtualizada.bannersRestantes,
+      });
+    } catch (err) {
+      return res.status(500).json({
+        erro: err instanceof Error ? err.message : 'Erro ao gerar banner com IA.',
       });
     }
   });
@@ -13852,6 +14176,7 @@ async function startServer() {
       reg.enviosTarefas = [];
       reg.bonusComercio = [];
       reg.comentariosBloqueados = [];
+      (reg as unknown as { historicoBannersMes?: unknown[] }).historicoBannersMes = [];
       reg.visualizadoresPorPub = {};
       reg.autoresVisitantesPorPub = {};
       reg.controleBloqueioComentarios = {};
