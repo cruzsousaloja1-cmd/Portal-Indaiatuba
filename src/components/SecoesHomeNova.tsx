@@ -914,13 +914,61 @@ export const CarrosselComerciosHome: React.FC<CarrosselComerciosHomeProps> = ({
   const moveuRef = useRef(false);
   const [errosFoto, setErrosFoto] = useState<Record<string, boolean>>({});
 
-  const usandoConvites = itens.length === 0;
+  const itensUnicos = useMemo(() => {
+    const mapa = new Map<string, Comercio>();
+    const obterChaves = (c: Comercio): string[] => {
+      const chaves: string[] = [];
+      if (c.id) chaves.push(`id:${c.id}`);
+      const dig = (c.whatsapp || '').replace(/\D/g, '');
+      if (dig.length >= 8) chaves.push(`w:${dig.length > 11 && dig.startsWith('55') ? dig.slice(2) : dig}`);
+      const nomeL = (c.nome || '').trim().toLowerCase();
+      if (nomeL) chaves.push(`n:${nomeL}`);
+      return chaves;
+    };
+    const indiceChave = new Map<string, string>();
+    for (const c of itens) {
+      if (!c) continue;
+      const chaves = obterChaves(c);
+      let chaveExistente: string | undefined;
+      for (const ch of chaves) {
+        if (indiceChave.has(ch)) {
+          chaveExistente = indiceChave.get(ch);
+          break;
+        }
+      }
+      if (chaveExistente && mapa.has(chaveExistente)) {
+        const atual = mapa.get(chaveExistente)!;
+        const tsAtual = Date.parse(atual.criadoEm || '') || 0;
+        const tsNovo = Date.parse(c.criadoEm || '') || 0;
+        const maisRecente = tsNovo >= tsAtual ? c : atual;
+        const outro = tsNovo >= tsAtual ? atual : c;
+        mapa.set(chaveExistente, {
+          ...outro,
+          ...maisRecente,
+          foto: maisRecente.foto || outro.foto,
+          planoDestaque:
+            maisRecente.planoDestaque === 'rubi' || outro.planoDestaque === 'rubi'
+              ? 'rubi'
+              : maisRecente.planoDestaque || outro.planoDestaque,
+        });
+        for (const ch of chaves) indiceChave.set(ch, chaveExistente);
+      } else {
+        const chavePrincipal = c.id || chaves[0] || `idx:${mapa.size}`;
+        mapa.set(chavePrincipal, c);
+        for (const ch of chaves) indiceChave.set(ch, chavePrincipal);
+      }
+    }
+    return Array.from(mapa.values());
+  }, [itens]);
+
+  const usandoConvites = itensUnicos.length === 0;
+  const ativarLoop = !usandoConvites && itensUnicos.length >= 4;
 
   const itensLoop = useMemo(() => {
-    if (itens.length === 0) return [];
-    const base = itens.length === 1 ? [itens[0], itens[0]] : itens;
-    return [...base, ...base, ...base];
-  }, [itens]);
+    if (itensUnicos.length === 0) return [];
+    if (itensUnicos.length < 4) return itensUnicos;
+    return [...itensUnicos, ...itensUnicos, ...itensUnicos];
+  }, [itensUnicos]);
 
   const convitesLoop = useMemo(
     () => [
@@ -946,6 +994,13 @@ export const CarrosselComerciosHome: React.FC<CarrosselComerciosHomeProps> = ({
 
   // Movimento contínuo suave para a esquerda sem pulo ao voltar ao início
   useEffect(() => {
+    if (!usandoConvites && !ativarLoop) {
+      if (containerRef.current) {
+        containerRef.current.scrollLeft = 0;
+        posRef.current = 0;
+      }
+      return;
+    }
     if (
       typeof window !== 'undefined' &&
       window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
@@ -1001,7 +1056,7 @@ export const CarrosselComerciosHome: React.FC<CarrosselComerciosHomeProps> = ({
       window.removeEventListener('scroll', aoRolarPagina);
       window.clearTimeout(timerRolagem);
     };
-  }, [usandoConvites, itensLoop.length, velocidadePxSeg]);
+  }, [usandoConvites, ativarLoop, itensLoop.length, velocidadePxSeg]);
 
   const isServico = tipo === 'servicos';
 
@@ -1121,18 +1176,28 @@ export const CarrosselComerciosHome: React.FC<CarrosselComerciosHomeProps> = ({
               key={`${tipo}-${item.id}-${idx}`}
               className="w-[74vw] max-w-[290px] sm:w-[270px] shrink-0 rounded-2xl bg-white border border-slate-200/90 shadow-sm overflow-hidden flex flex-col justify-between"
             >
-              <div className="relative aspect-[16/10] w-full bg-slate-100 overflow-hidden shrink-0">
+              <div className="relative aspect-[16/10] w-full bg-slate-900 overflow-hidden shrink-0">
                 {temFoto ? (
-                  <img
-                    src={item.foto}
-                    alt={item.nome}
-                    draggable={false}
-                    referrerPolicy="no-referrer"
-                    onError={() =>
-                      setErrosFoto((prev) => ({ ...prev, [chaveErro]: true }))
-                    }
-                    className="w-full h-full object-cover"
-                  />
+                  <>
+                    <img
+                      src={item.foto}
+                      alt=""
+                      aria-hidden="true"
+                      draggable={false}
+                      referrerPolicy="no-referrer"
+                      className="absolute inset-0 w-full h-full object-cover scale-110 blur-md opacity-45 pointer-events-none"
+                    />
+                    <img
+                      src={item.foto}
+                      alt={item.nome}
+                      draggable={false}
+                      referrerPolicy="no-referrer"
+                      onError={() =>
+                        setErrosFoto((prev) => ({ ...prev, [chaveErro]: true }))
+                      }
+                      className="relative z-10 w-full h-full object-contain"
+                    />
+                  </>
                 ) : (
                   <div
                     className={`w-full h-full flex items-center justify-center ${

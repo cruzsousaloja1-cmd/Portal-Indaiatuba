@@ -2037,10 +2037,97 @@ export default function App() {
       'Barbearias',
       'Salões de Beleza',
     ]);
+
+    const normDig = (w?: string) => {
+      const d = (w || '').replace(/\D/g, '');
+      return d.length > 11 && d.startsWith('55') ? d.slice(2) : d;
+    };
+    const ehFotoBanner = (url?: string) =>
+      Boolean(url && (url.startsWith('data:image/') || url.startsWith('http://') || url.startsWith('https://') || url.startsWith('/')));
+
+    // Indexa a foto/banner mais recente publicada por comércio (anuncio/comercio)
+    const fotoMaisRecentePorChave = new Map<string, { url: string; ts: number }>();
+    for (const pub of dados.publicacoes || []) {
+      if (pub.tipo !== 'anuncio' && pub.tipo !== 'comercio') continue;
+      if (pub.midiaTipo !== 'foto' || !ehFotoBanner(pub.midiaUrl)) continue;
+      const ts = Date.parse(pub.criadoEm || '') || 0;
+      const dig = normDig(pub.whatsapp);
+      const nomeL = (pub.autorNome || '').trim().toLowerCase();
+      const chaves = [
+        pub.comercioId ? `id:${pub.comercioId}` : '',
+        pub.usuarioId ? `id:${pub.usuarioId}` : '',
+        dig.length >= 8 ? `w:${dig}` : '',
+        nomeL ? `n:${nomeL}` : '',
+      ].filter(Boolean);
+      for (const ch of chaves) {
+        const atual = fotoMaisRecentePorChave.get(ch);
+        if (!atual || ts >= atual.ts) {
+          fotoMaisRecentePorChave.set(ch, { url: pub.midiaUrl!, ts });
+        }
+      }
+    }
+
     const todos = dados.comercios || [];
-    const empresas = todos.filter((c) => !categoriasServicos.has(c.categoria));
-    return empresas.length > 0 ? empresas : todos;
-  }, [dados.comercios]);
+    const mapa = new Map<string, Comercio>();
+    const indice = new Map<string, string>();
+
+    for (const c of todos) {
+      if (!c) continue;
+      const dig = normDig(c.whatsapp);
+      const nomeL = (c.nome || '').trim().toLowerCase();
+      const chaves = [
+        c.id ? `id:${c.id}` : '',
+        dig.length >= 8 ? `w:${dig}` : '',
+        nomeL ? `n:${nomeL}` : '',
+      ].filter(Boolean);
+
+      let fotoPubMaisNova: { url: string; ts: number } | undefined;
+      for (const ch of chaves) {
+        const cand = fotoMaisRecentePorChave.get(ch);
+        if (cand && (!fotoPubMaisNova || cand.ts > fotoPubMaisNova.ts)) {
+          fotoPubMaisNova = cand;
+        }
+      }
+      const tsCom = Date.parse(c.criadoEm || '') || 0;
+      const fotoEfetiva =
+        fotoPubMaisNova && (!ehFotoBanner(c.foto) || fotoPubMaisNova.ts >= tsCom)
+          ? fotoPubMaisNova.url
+          : c.foto;
+      const itemAtualizado: Comercio = fotoEfetiva ? { ...c, foto: fotoEfetiva } : c;
+
+      let keyExistente: string | undefined;
+      for (const ch of chaves) {
+        if (indice.has(ch)) {
+          keyExistente = indice.get(ch);
+          break;
+        }
+      }
+      if (keyExistente && mapa.has(keyExistente)) {
+        const atual = mapa.get(keyExistente)!;
+        const tsAtual = Date.parse(atual.criadoEm || '') || 0;
+        const maisNovo = tsCom >= tsAtual ? itemAtualizado : atual;
+        const outro = tsCom >= tsAtual ? atual : itemAtualizado;
+        mapa.set(keyExistente, {
+          ...outro,
+          ...maisNovo,
+          foto: maisNovo.foto || outro.foto,
+          planoDestaque:
+            maisNovo.planoDestaque === 'rubi' || outro.planoDestaque === 'rubi'
+              ? 'rubi'
+              : maisNovo.planoDestaque || outro.planoDestaque,
+        });
+        for (const ch of chaves) indice.set(ch, keyExistente);
+      } else {
+        const keyPrincipal = c.id || chaves[0] || `com:${mapa.size}`;
+        mapa.set(keyPrincipal, itemAtualizado);
+        for (const ch of chaves) indice.set(ch, keyPrincipal);
+      }
+    }
+
+    const unicos = Array.from(mapa.values());
+    const empresas = unicos.filter((c) => !categoriasServicos.has(c.categoria));
+    return empresas.length > 0 ? empresas : unicos;
+  }, [dados.comercios, dados.publicacoes]);
 
   const servicosAprovados = useMemo(
     () => ordenarServicosPublicos(dados.servicos || []),
@@ -2485,14 +2572,23 @@ export default function App() {
                         key={comercio.id}
                         className="rounded-2xl bg-white border border-slate-200 shadow-sm overflow-hidden flex flex-col justify-between"
                       >
-                        <div className="relative aspect-[16/10] w-full bg-slate-100 overflow-hidden">
+                        <div className="relative aspect-[16/10] w-full bg-slate-900 overflow-hidden">
                           {comercio.foto ? (
-                            <img
-                              src={comercio.foto}
-                              alt={comercio.nome}
-                              referrerPolicy="no-referrer"
-                              className="w-full h-full object-cover"
-                            />
+                            <>
+                              <img
+                                src={comercio.foto}
+                                alt=""
+                                aria-hidden="true"
+                                referrerPolicy="no-referrer"
+                                className="absolute inset-0 w-full h-full object-cover scale-110 blur-md opacity-45 pointer-events-none"
+                              />
+                              <img
+                                src={comercio.foto}
+                                alt={comercio.nome}
+                                referrerPolicy="no-referrer"
+                                className="relative z-10 w-full h-full object-contain"
+                              />
+                            </>
                           ) : (
                             <div className="w-full h-full bg-gradient-to-br from-emerald-800 to-teal-700 flex items-center justify-center text-amber-200">
                               <Store className="w-9 h-9" />

@@ -2308,10 +2308,12 @@ async function startServer() {
       }
     }
 
-    const pubsComerciais = (publicacoesRows || []).filter(
-      (p) => p.tipo === 'anuncio' || p.tipo === 'comercio'
-    );
+    const pubsComerciais = (publicacoesRows || [])
+      .filter((p) => p.tipo === 'anuncio' || p.tipo === 'comercio')
+      .slice()
+      .sort((a, b) => (Date.parse(b.criadoEm || '') || 0) - (Date.parse(a.criadoEm || '') || 0));
     const pubPorChave = new Map<string, Publicacao>();
+    const pubFotoPorChave = new Map<string, Publicacao>();
     for (const p of pubsComerciais) {
       if (p.comercioId && !pubPorChave.has(`id:${p.comercioId}`)) {
         pubPorChave.set(`id:${p.comercioId}`, p);
@@ -2326,6 +2328,21 @@ async function startServer() {
       const nomeLower = (p.autorNome || '').trim().toLowerCase();
       if (nomeLower && !pubPorChave.has(`n:${nomeLower}`)) {
         pubPorChave.set(`n:${nomeLower}`, p);
+      }
+
+      if (p.midiaTipo === 'foto' && ehImagemValidaCard(p.midiaUrl)) {
+        if (p.comercioId && !pubFotoPorChave.has(`id:${p.comercioId}`)) {
+          pubFotoPorChave.set(`id:${p.comercioId}`, p);
+        }
+        if (p.usuarioId && !pubFotoPorChave.has(`id:${p.usuarioId}`)) {
+          pubFotoPorChave.set(`id:${p.usuarioId}`, p);
+        }
+        if (dig.length >= 8 && !pubFotoPorChave.has(`w:${dig}`)) {
+          pubFotoPorChave.set(`w:${dig}`, p);
+        }
+        if (nomeLower && !pubFotoPorChave.has(`n:${nomeLower}`)) {
+          pubFotoPorChave.set(`n:${nomeLower}`, p);
+        }
       }
     }
 
@@ -2554,16 +2571,22 @@ async function startServer() {
           pubPorChave.get(`id:${u.id}`) ||
           (dig.length >= 8 ? pubPorChave.get(`w:${dig}`) : undefined) ||
           (nomeLower ? pubPorChave.get(`n:${nomeLower}`) : undefined);
+        const pubFoto =
+          pubFotoPorChave.get(`id:${u.id}`) ||
+          (dig.length >= 8 ? pubFotoPorChave.get(`w:${dig}`) : undefined) ||
+          (nomeLower ? pubFotoPorChave.get(`n:${nomeLower}`) : undefined);
         const catMatch = buscarCatalogoChaves(chaves);
         const vidMatch = buscarMelhorVideoChaves(chaves);
         const com = converterRowParaComercio(u);
-        const fotoCadastrada = ehImagemValidaCard(u.foto)
-          ? u.foto!
-          : ehImagemValidaCard(com.foto)
-            ? com.foto
-            : ehImagemValidaCard(pub?.midiaUrl)
-              ? pub!.midiaUrl!
-              : '';
+        const fotoCadastrada = ehImagemValidaCard(pubFoto?.midiaUrl)
+          ? pubFoto!.midiaUrl!
+          : ehImagemValidaCard(u.foto)
+            ? u.foto!
+            : ehImagemValidaCard(com.foto)
+              ? com.foto
+              : ehImagemValidaCard(pub?.midiaUrl)
+                ? pub!.midiaUrl!
+                : '';
         const planoFinalUsuario = escolherMaiorPlano(com.planoDestaque, planoAtivo);
         mapaComercios.set(com.id, {
           ...com,
@@ -2643,7 +2666,14 @@ async function startServer() {
           existente.planoDestaque,
           escolherMaiorPlano(planoTipo, melhorPlanoChaves)
         );
+        const pubFotoExist =
+          pubFotoPorChave.get(`id:${idAlvo}`) ||
+          (usuarioMatch?.id ? pubFotoPorChave.get(`id:${usuarioMatch.id}`) : undefined) ||
+          (ped.usuario_id ? pubFotoPorChave.get(`id:${ped.usuario_id}`) : undefined) ||
+          (dig.length >= 8 ? pubFotoPorChave.get(`w:${dig}`) : undefined) ||
+          (nomePedidoLower ? pubFotoPorChave.get(`n:${nomePedidoLower}`) : undefined);
         const fotoFinalExistente =
+          (ehImagemValidaCard(pubFotoExist?.midiaUrl) ? pubFotoExist!.midiaUrl! : '') ||
           fotoUsuarioValida ||
           (ehImagemValidaCard(vidFinal?.logoFoto) ? vidFinal!.logoFoto! : '') ||
           (ehImagemValidaCard(pubMatch?.midiaUrl) ? pubMatch!.midiaUrl! : '') ||
@@ -2706,8 +2736,15 @@ async function startServer() {
           pubMatch?.precoPromocao ||
           usuarioMatch?.anuncio_preco ||
           undefined;
-        // Prioriza a logo cadastrada do comércio (Comercio.foto), logo enviada no vídeo ou foto do anúncio; nunca foto pessoal de Monetizador
+        const pubFotoNova =
+          pubFotoPorChave.get(`id:${idAlvo}`) ||
+          (usuarioMatch?.id ? pubFotoPorChave.get(`id:${usuarioMatch.id}`) : undefined) ||
+          (ped.usuario_id ? pubFotoPorChave.get(`id:${ped.usuario_id}`) : undefined) ||
+          (dig.length >= 8 ? pubFotoPorChave.get(`w:${dig}`) : undefined) ||
+          (nomePedidoLower ? pubFotoPorChave.get(`n:${nomePedidoLower}`) : undefined);
+        // Prioriza banner/foto mais recente do anúncio; depois logo cadastrada do comércio (nunca foto pessoal de Monetizador)
         const fotoFinal =
+          (ehImagemValidaCard(pubFotoNova?.midiaUrl) ? pubFotoNova!.midiaUrl! : '') ||
           fotoUsuarioValida ||
           (ehImagemValidaCard(vidFinal?.logoFoto) ? vidFinal!.logoFoto! : '') ||
           (ehImagemValidaCard(pubMatch?.midiaUrl) ? pubMatch!.midiaUrl! : '') ||
@@ -3844,8 +3881,9 @@ async function startServer() {
           anuncioPreco: nova.precoPromocao || dbCache.comercios[idx].anuncioPreco,
           foto:
             nova.midiaTipo === 'foto' && nova.midiaUrl
-              ? dbCache.comercios[idx].foto || nova.midiaUrl
+              ? nova.midiaUrl
               : dbCache.comercios[idx].foto,
+          criadoEm: nova.criadoEm,
         };
       }
       if (supabaseAtivo()) {
@@ -3855,7 +3893,7 @@ async function startServer() {
           anuncio_preco: nova.precoPromocao || null,
           ...(nova.categoria ? { categoria: nova.categoria } : {}),
         };
-        if (nova.midiaTipo === 'foto' && nova.midiaUrl && !fotoAutorResolvida) {
+        if (nova.midiaTipo === 'foto' && nova.midiaUrl && sessaoPub.tipo !== 'Monetizador') {
           patchUsuario.foto = nova.midiaUrl;
         }
         await atualizarUsuarioSupabaseResultado(sessaoPub.usuarioId, patchUsuario);
@@ -4733,6 +4771,85 @@ async function startServer() {
     }
   });
 
+  const escaparRegexBanner = (s: string): string =>
+    s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+  const formatarWhatsappBannerBR = (raw: string): string => {
+    let dig = String(raw || '').replace(/\D/g, '');
+    if ((dig.length === 12 || dig.length === 13) && dig.startsWith('55')) {
+      dig = dig.slice(2);
+    }
+    if (dig.length === 11) {
+      return `(${dig.slice(0, 2)}) ${dig.slice(2, 7)}-${dig.slice(7)}`;
+    }
+    if (dig.length === 10) {
+      return `(${dig.slice(0, 2)}) ${dig.slice(2, 6)}-${dig.slice(6)}`;
+    }
+    return '';
+  };
+
+  const sanitizarTextoBannerAnuncio = (params: {
+    nome: string;
+    categoria: string;
+    titulo: string;
+    texto: string;
+    whatsapp: string;
+  }) => {
+    const nomeLimpo = String(params.nome || '').trim();
+    const catLimpa = String(params.categoria || '').trim();
+    const whatsFmt = formatarWhatsappBannerBR(params.whatsapp);
+
+    let titulo = String(params.titulo || '').trim();
+    let texto = String(params.texto || '').trim();
+
+    if (nomeLimpo) {
+      const rxNome = escaparRegexBanner(nomeLimpo);
+      // Remove prefixo do nome do comércio no título (ex.: "RACE MOBILIDADE: Oferta...")
+      titulo = titulo
+        .replace(new RegExp(`^${rxNome}\\s*[:\\-–—|·]?\\s*`, 'i'), '')
+        .replace(new RegExp(`\\s*[:\\-–—|·]?\\s*${rxNome}$`, 'i'), '')
+        .trim();
+      // Remove repetições do nome do comércio na descrição
+      texto = texto
+        .replace(new RegExp(`\\s+(?:na|no|da|do|com\\s+a|com\\s+o|em)\\s+${rxNome}(?=[\\s.,!?:;]|$)`, 'gi'), '')
+        .replace(new RegExp(`^${rxNome}\\s*[:\\-–—,]?\\s*`, 'i'), '')
+        .replace(new RegExp(rxNome, 'gi'), '')
+        .trim();
+    }
+
+    if (catLimpa) {
+      const rxCat = escaparRegexBanner(catLimpa);
+      titulo = titulo.replace(new RegExp(`\\s*\\(\\s*${rxCat}\\s*\\)`, 'gi'), '').trim();
+      texto = texto.replace(new RegExp(`\\s*\\(\\s*${rxCat}\\s*\\)`, 'gi'), '').trim();
+    }
+
+    // Limpa espaços duplos e pontuações soltas
+    titulo = titulo
+      .replace(/\s{2,}/g, ' ')
+      .replace(/^[:\-–—·,.\s]+|[:\-–—·,\s]+$/g, '')
+      .trim();
+    texto = texto
+      .replace(/\b(?:55)?\d{10,11}\b/g, (m) => formatarWhatsappBannerBR(m) || m)
+      .replace(/\s+([.,!?;:])/g, '$1')
+      .replace(/:\s*\./g, '.')
+      .replace(/\s{2,}/g, ' ')
+      .replace(/^[:\-–—·,.\s]+/, '')
+      .trim();
+
+    if (!titulo) {
+      titulo = catLimpa ? `Destaque em ${catLimpa}` : 'Oferta em Indaiatuba';
+    }
+    if (/^oferta\s+especial\s+em\s+/i.test(titulo) && texto.length > 0 && texto.length <= 54) {
+      titulo = texto.replace(/\.$/, '');
+    }
+
+    const chamadaWhatsapp = whatsFmt
+      ? `Chamar no WhatsApp ${whatsFmt}`
+      : 'Chamar no WhatsApp';
+
+    return { titulo, texto, chamadaWhatsapp, whatsFmt };
+  };
+
   app.post('/api/planos/criar-com-ia', async (req, res) => {
     const {
       comercioNome,
@@ -4748,21 +4865,28 @@ async function startServer() {
     const catTxt = String(categoria || 'Comércios').trim().slice(0, 60);
     const precoInformado = String(precoPromocao || '').trim().slice(0, 45);
     const whatsTxt = String(whatsapp || '').trim().slice(0, 30);
+    const whatsFmt = formatarWhatsappBannerBR(whatsTxt);
     const planoTipo = identificarPlanoTipo(String(plano || 'ouro'));
 
     const matchPreco = ofertaTxt.match(/(R\$\s*\d+(?:[.,]\d{1,2})?|\d+\s*%(\s*off|\s*de\s*desconto)?)/i);
     const precoExtraido = precoInformado || (matchPreco ? matchPreco[0].toUpperCase() : 'Condição Especial');
 
-    const modeloPortal = () => ({
-      titulo: `${nome}: ${ofertaTxt.length <= 42 ? ofertaTxt : `Oferta Especial em ${catTxt}`}`.slice(
-        0,
-        85
-      ),
-      precoPromocao: precoExtraido,
-      texto: `Aproveite hoje em Indaiatuba na ${nome} (${catTxt}): ${ofertaTxt}. Garanta atendimento rápido direto pelo nosso WhatsApp!`,
-      chamadaWhatsapp: `Chame ${nome} no WhatsApp${whatsTxt ? ` (${whatsTxt})` : ''} agora mesmo e aproveite!`,
-      planoTipo,
-    });
+    const modeloPortal = () => {
+      const limpo = sanitizarTextoBannerAnuncio({
+        nome,
+        categoria: catTxt,
+        titulo: ofertaTxt.length <= 48 ? ofertaTxt : `Novidades em ${catTxt}`,
+        texto: `${ofertaTxt.replace(/\.$/, '')}. Atendimento rápido e direto em Indaiatuba!`,
+        whatsapp: whatsTxt,
+      });
+      return {
+        titulo: limpo.titulo.slice(0, 80),
+        precoPromocao: precoExtraido,
+        texto: limpo.texto,
+        chamadaWhatsapp: limpo.chamadaWhatsapp,
+        planoTipo,
+      };
+    };
 
     if (Boolean(forcarModeloPortal) || !aiClient) {
       return res.json({
@@ -4778,9 +4902,13 @@ async function startServer() {
         model: 'gemini-4-hydrogen',
         input: `Crie um anúncio vendedor 100% em português do Brasil para o comércio "${nome}" (categoria: ${catTxt}, plano: ${
           planoTipo === 'rubi' ? 'PLANO RUBI' : 'PLANO OURO'
-        }, WhatsApp: ${whatsTxt || 'em aberto'}) em Indaiatuba. Oferta informada: "${ofertaTxt}". Preço/promoção: "${precoExtraido}".`,
+        }, WhatsApp: ${whatsFmt || 'em aberto'}) em Indaiatuba. Oferta informada: "${ofertaTxt}". Preço/promoção: "${precoExtraido}".
+Regras obrigatórias:
+- titulo: curto, descrevendo APENAS o que está sendo anunciado (ex.: "Corridas e entregas em Indaiatuba"). PROIBIDO colocar o nome do comércio "${nome}" ou a categoria entre parênteses no título.
+- texto: 1 ou 2 frases curtas e diretas em português. PROIBIDO repetir o nome do comércio "${nome}" e PROIBIDO escrever "(${catTxt})".
+- chamadaWhatsapp: exatamente "Chamar no WhatsApp${whatsFmt ? ` ${whatsFmt}` : ''}". Nunca escreva o número sem formatação.`,
         system_instruction:
-          'Você é redator comercial em Indaiatuba. Responda apenas em JSON válido 100% em português do Brasil, sem palavras em inglês, com título curto de alto impacto, preçoPromocao claro, texto vendedor de 2 frases e chamadaWhatsapp direta.',
+          'Você é redator comercial em Indaiatuba. Responda apenas em JSON válido 100% em português do Brasil, sem palavras em inglês, sem repetir o nome do comércio no título, na descrição ou na chamada, e sem colocar categoria entre parênteses.',
         store: false,
         generation_config: { thinking_level: 'low' },
         response_format: {
@@ -4816,11 +4944,18 @@ async function startServer() {
         chamadaWhatsapp?: string;
       };
       const base = modeloPortal();
-      return res.json({
+      const limpo = sanitizarTextoBannerAnuncio({
+        nome,
+        categoria: catTxt,
         titulo: parsed.titulo?.trim() || base.titulo,
-        precoPromocao: parsed.precoPromocao?.trim() || base.precoPromocao,
         texto: parsed.texto?.trim() || base.texto,
-        chamadaWhatsapp: parsed.chamadaWhatsapp?.trim() || base.chamadaWhatsapp,
+        whatsapp: whatsTxt,
+      });
+      return res.json({
+        titulo: limpo.titulo.slice(0, 80),
+        precoPromocao: parsed.precoPromocao?.trim() || base.precoPromocao,
+        texto: limpo.texto || base.texto,
+        chamadaWhatsapp: limpo.chamadaWhatsapp,
         planoTipo,
         usouModeloPortal: false,
       });
@@ -8367,30 +8502,44 @@ async function startServer() {
         .slice(0, 60);
       const precoTxt = String(preco || '').trim().slice(0, 40);
 
-      const fallback = () => ({
-        titulo: `${nome}: Oferta Especial!`.slice(0, 60),
-        subtitulo: ofertaTxt.slice(0, 110),
-        precoDestaque: precoTxt || 'Condição Especial Hoje',
-        chamada: 'Chame agora no WhatsApp',
-        selo: meuPlano.planoAtivo === 'rubi' ? 'PLANO RUBI · INDAIATUBA' : 'DESTAQUE INDAIATUBA',
-        cenas: [
-          {
-            titulo: nome,
-            texto: ofertaTxt.slice(0, 90),
-            destaque: catTxt,
-          },
-          {
-            titulo: precoTxt || 'Oferta Imperdível',
-            texto: `Qualidade e atendimento rápido em Indaiatuba.`,
-            destaque: 'Só por tempo limitado',
-          },
-          {
-            titulo: 'Fale com a gente!',
-            texto: `Chame ${nome} no WhatsApp agora mesmo.`,
-            destaque: 'Portal Comercial de Indaiatuba',
-          },
-        ],
-      });
+      const whatsFmtCriativo = formatarWhatsappBannerBR(comLocal?.whatsapp || whatsappUsuario || '');
+      const chamadaCriativoLimpa = whatsFmtCriativo
+        ? `Chamar no WhatsApp ${whatsFmtCriativo}`
+        : 'Chamar no WhatsApp';
+
+      const fallback = () => {
+        const limpo = sanitizarTextoBannerAnuncio({
+          nome,
+          categoria: catTxt,
+          titulo: ofertaTxt.length <= 48 ? ofertaTxt : `Novidades em ${catTxt}`,
+          texto: ofertaTxt.slice(0, 110),
+          whatsapp: comLocal?.whatsapp || whatsappUsuario || '',
+        });
+        return {
+          titulo: limpo.titulo.slice(0, 60),
+          subtitulo: limpo.texto.slice(0, 110),
+          precoDestaque: precoTxt || 'Condição Especial Hoje',
+          chamada: chamadaCriativoLimpa,
+          selo: meuPlano.planoAtivo === 'rubi' ? 'PLANO RUBI · INDAIATUBA' : 'DESTAQUE INDAIATUBA',
+          cenas: [
+            {
+              titulo: nome,
+              texto: limpo.texto.slice(0, 90),
+              destaque: catTxt,
+            },
+            {
+              titulo: precoTxt || 'Oferta Imperdível',
+              texto: 'Qualidade e atendimento rápido em Indaiatuba.',
+              destaque: 'Só por tempo limitado',
+            },
+            {
+              titulo: 'Fale com a gente!',
+              texto: chamadaCriativoLimpa,
+              destaque: 'Portal Comercial de Indaiatuba',
+            },
+          ],
+        };
+      };
 
       if (!aiClient) {
         return res.json(fallback());
@@ -8405,9 +8554,10 @@ async function startServer() {
               : tipoCriativo === 'imagem'
                 ? 'card promocional quadrado'
                 : 'banner promocional largo'
-          } 100% em português do Brasil para o comércio "${nome}" (categoria: ${catTxt}, oferta: "${ofertaTxt}", preço: "${precoTxt || 'a combinar'}") em Indaiatuba.`,
+          } 100% em português do Brasil para o comércio "${nome}" (categoria: ${catTxt}, oferta: "${ofertaTxt}", preço: "${precoTxt || 'a combinar'}") em Indaiatuba.
+Regras: NÃO repita o nome do comércio "${nome}" no título, no subtítulo ou na chamada. NÃO coloque "(${catTxt})" entre parênteses. A chamada deve ser exatamente "${chamadaCriativoLimpa}".`,
           system_instruction:
-            'Você é designer e redator publicitário em Indaiatuba. Responda apenas em JSON válido, 100% em português do Brasil, com frases curtas e fortes para arte gráfica.',
+            'Você é designer e redator publicitário em Indaiatuba. Responda apenas em JSON válido, 100% em português do Brasil, com frases curtas e fortes para arte gráfica, sem repetir o nome do comércio nem a categoria entre parênteses.',
           store: false,
           generation_config: { thinking_level: 'low' },
           response_format: {
@@ -8447,17 +8597,27 @@ async function startServer() {
           cenas?: Array<{ titulo?: string; texto?: string; destaque?: string }>;
         };
         const base = fallback();
-        return res.json({
+        const limpo = sanitizarTextoBannerAnuncio({
+          nome,
+          categoria: catTxt,
           titulo: parsed.titulo?.trim() || base.titulo,
-          subtitulo: parsed.subtitulo?.trim() || base.subtitulo,
+          texto: parsed.subtitulo?.trim() || base.subtitulo,
+          whatsapp: comLocal?.whatsapp || whatsappUsuario || '',
+        });
+        return res.json({
+          titulo: limpo.titulo.slice(0, 60),
+          subtitulo: limpo.texto.slice(0, 110) || base.subtitulo,
           precoDestaque: parsed.precoDestaque?.trim() || base.precoDestaque,
-          chamada: parsed.chamada?.trim() || base.chamada,
+          chamada: chamadaCriativoLimpa,
           selo: parsed.selo?.trim() || base.selo,
           cenas:
             Array.isArray(parsed.cenas) && parsed.cenas.length >= 3
               ? parsed.cenas.slice(0, 3).map((c, idx) => ({
                   titulo: c.titulo?.trim() || base.cenas[idx].titulo,
-                  texto: c.texto?.trim() || base.cenas[idx].texto,
+                  texto:
+                    idx === 2
+                      ? chamadaCriativoLimpa
+                      : c.texto?.trim() || base.cenas[idx].texto,
                   destaque: c.destaque?.trim() || base.cenas[idx].destaque,
                 }))
               : base.cenas,
@@ -8595,17 +8755,27 @@ async function startServer() {
       const precoFinal = String(preco || '').trim().slice(0, 40);
       const whatsFinal = String(whatsapp || comLocal?.whatsapp || whatsappUsuario || '').trim();
 
-      const fallbackCreative = () => ({
-        tituloBanner: tituloFinal.slice(0, 45),
-        subtituloBanner: descFinal.slice(0, 80),
-        destaqueOferta: precoFinal ? `Apenas ${precoFinal}` : 'Oferta Especial',
-        chamadaWhatsapp: 'Chame no WhatsApp agora mesmo!',
-        selo:
-          meuPlano.planoAtivo === 'rubi'
-            ? 'PLANO RUBI · DESTAQUE INDAIATUBA'
-            : 'PLANO OURO · DESTAQUE INDAIATUBA',
-        estiloVisual: Number(variacao || 1) % 2 === 0 ? 'vibrante' : 'elegante',
-      });
+      const whatsFmtBanner = formatarWhatsappBannerBR(whatsFinal);
+      const fallbackCreative = () => {
+        const limpo = sanitizarTextoBannerAnuncio({
+          nome: nomeFinal,
+          categoria: catFinal,
+          titulo: tituloFinal,
+          texto: descFinal,
+          whatsapp: whatsFinal,
+        });
+        return {
+          tituloBanner: limpo.titulo.slice(0, 48),
+          subtituloBanner: limpo.texto.slice(0, 90),
+          destaqueOferta: precoFinal ? `Apenas ${precoFinal}` : 'Oferta Especial',
+          chamadaWhatsapp: limpo.chamadaWhatsapp,
+          selo:
+            meuPlano.planoAtivo === 'rubi'
+              ? 'PLANO RUBI · DESTAQUE INDAIATUBA'
+              : 'PLANO OURO · DESTAQUE INDAIATUBA',
+          estiloVisual: Number(variacao || 1) % 2 === 0 ? 'vibrante' : 'elegante',
+        };
+      };
 
       let creative = fallbackCreative();
 
@@ -8622,13 +8792,14 @@ Dados da oferta:
 - Plano: ${meuPlano.planoAtivo === 'rubi' ? 'Plano Rubi (exclusivo e de alto padrão)' : 'Plano Ouro (destaque)'}
 - Variação visual: #${variacao || 1}
 
-Regras:
+Regras obrigatórias:
 1. Responda APENAS em JSON válido.
 2. Frases curtas, diretas, 100% em português brasileiro correto.
-3. NUNCA altere o nome do comércio "${nomeFinal}".
-4. Textos chamativos para atrair clientes locais em Indaiatuba.`,
+3. NUNCA repita o nome do comércio "${nomeFinal}" no tituloBanner, subtituloBanner ou chamadaWhatsapp (o nome já aparece no topo do banner).
+4. NUNCA coloque a categoria entre parênteses como "(${catFinal})".
+5. chamadaWhatsapp deve ser exatamente "Chamar no WhatsApp${whatsFmtBanner ? ` ${whatsFmtBanner}` : ''}". Nunca escreva número sem formatação.`,
             system_instruction:
-              'Você é designer publicitário especialista em anúncios locais em Indaiatuba. Responda exclusivamente em JSON válido sem marcações markdown extras.',
+              'Você é designer publicitário especialista em anúncios locais em Indaiatuba. Responda exclusivamente em JSON válido sem marcações markdown extras, sem repetir o nome do comércio nos textos internos e sem categoria entre parênteses.',
             store: false,
             generation_config: { thinking_level: 'low' },
             response_format: {
@@ -8637,10 +8808,10 @@ Regras:
               schema: {
                 type: 'object',
                 properties: {
-                  tituloBanner: { type: 'string', description: 'Título curto de alto impacto, máx 42 caracteres' },
-                  subtituloBanner: { type: 'string', description: 'Subtítulo persuasivo, máx 80 caracteres' },
+                  tituloBanner: { type: 'string', description: 'Título curto do que anuncia, sem nome da loja, máx 44 caracteres' },
+                  subtituloBanner: { type: 'string', description: '1 ou 2 frases curtas sem repetir nome da loja nem categoria entre parênteses, máx 90 caracteres' },
                   destaqueOferta: { type: 'string', description: 'Destaque promocional ou preço formatado, máx 30 caracteres' },
-                  chamadaWhatsapp: { type: 'string', description: 'Chamada para ação no WhatsApp, máx 40 caracteres' },
+                  chamadaWhatsapp: { type: 'string', description: 'Exatamente Chamar no WhatsApp com número formatado' },
                   selo: { type: 'string', description: 'Selo oficial de destaque' },
                   estiloVisual: { type: 'string', description: 'Estilo: elegante, vibrante, promocional ou moderno' },
                 },
@@ -8659,11 +8830,19 @@ Regras:
             estiloVisual?: string;
           };
 
+          const limpo = sanitizarTextoBannerAnuncio({
+            nome: nomeFinal,
+            categoria: catFinal,
+            titulo: parsed.tituloBanner?.trim() || creative.tituloBanner,
+            texto: parsed.subtituloBanner?.trim() || creative.subtituloBanner,
+            whatsapp: whatsFinal,
+          });
+
           creative = {
-            tituloBanner: parsed.tituloBanner?.trim().slice(0, 50) || creative.tituloBanner,
-            subtituloBanner: parsed.subtituloBanner?.trim().slice(0, 90) || creative.subtituloBanner,
+            tituloBanner: limpo.titulo.slice(0, 50) || creative.tituloBanner,
+            subtituloBanner: limpo.texto.slice(0, 95) || creative.subtituloBanner,
             destaqueOferta: parsed.destaqueOferta?.trim().slice(0, 35) || creative.destaqueOferta,
-            chamadaWhatsapp: parsed.chamadaWhatsapp?.trim().slice(0, 45) || creative.chamadaWhatsapp,
+            chamadaWhatsapp: limpo.chamadaWhatsapp,
             selo: parsed.selo?.trim().slice(0, 40) || creative.selo,
             estiloVisual: parsed.estiloVisual?.trim() || creative.estiloVisual,
           };

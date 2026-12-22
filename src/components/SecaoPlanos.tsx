@@ -52,6 +52,7 @@ import {
 import {
   baixarDataUrlImagem,
   dataUrlParaFile,
+  formatarWhatsappExibicao,
   gerarBannersAnuncioPortal,
 } from '../utils/bannerAnuncioHelper';
 import {
@@ -1082,16 +1083,19 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
         );
       }
 
+      const whatsDig = whatsappLimpo.replace(/\D/g, '');
+      const whatsFormatado = whatsDig.length >= 10 ? formatarWhatsappExibicao(whatsappLimpo) : '';
       const tituloFinal =
-        payload.titulo?.trim() || `${comercioLimpo}: Promoção Especial em ${iaCategoria}!`;
+        payload.titulo?.trim() ||
+        (ofertaLimpa.length <= 52 ? ofertaLimpa : `${iaCategoria} em Indaiatuba`);
       const precoFinal =
         payload.precoPromocao?.trim() || iaPrecoPromocao.trim() || 'Oferta Especial';
       const textoFinal =
         payload.texto?.trim() ||
-        `Aproveite hoje em Indaiatuba na ${comercioLimpo}: ${ofertaLimpa}. Atendimento rápido pelo WhatsApp!`;
-      const chamadaFinal =
-        payload.chamadaWhatsapp?.trim() ||
-        `Chame ${comercioLimpo} no WhatsApp${whatsappLimpo ? ` (${whatsappLimpo})` : ''} e garanta o seu!`;
+        `${ofertaLimpa}. Atendimento rápido e direto em Indaiatuba!`;
+      const chamadaFinal = whatsFormatado
+        ? `Chamar no WhatsApp ${whatsFormatado}`
+        : payload.chamadaWhatsapp?.trim() || 'Chamar no WhatsApp';
 
       const banners = gerarBannersAnuncioPortal({
         comercioNome: comercioLimpo,

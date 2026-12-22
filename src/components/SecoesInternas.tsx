@@ -349,14 +349,23 @@ export const SecaoComercios: React.FC<{
                 key={comercio.id}
                 className="bg-white border border-slate-200 rounded-2xl shadow-md hover:shadow-xl transition-shadow overflow-hidden flex flex-col"
               >
-                <div className="relative h-56 sm:h-64 w-full bg-slate-100 overflow-hidden">
+                <div className="relative h-56 sm:h-64 w-full bg-slate-900 overflow-hidden">
                   {comercio.foto ? (
-                    <img
-                      src={comercio.foto}
-                      alt={comercio.nome}
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover"
-                    />
+                    <>
+                      <img
+                        src={comercio.foto}
+                        alt=""
+                        aria-hidden="true"
+                        referrerPolicy="no-referrer"
+                        className="absolute inset-0 w-full h-full object-cover scale-110 blur-md opacity-45 pointer-events-none"
+                      />
+                      <img
+                        src={comercio.foto}
+                        alt={comercio.nome}
+                        referrerPolicy="no-referrer"
+                        className="relative z-10 w-full h-full object-contain"
+                      />
+                    </>
                   ) : (
                     <div className="w-full h-full bg-gradient-to-br from-emerald-900 to-slate-800 flex flex-col items-center justify-center text-white p-4">
                       <Store className="w-8 h-8 text-amber-400 mb-1.5" />
@@ -2958,14 +2967,23 @@ export const ModalAnuncio: React.FC<{
         className="w-full max-w-lg bg-white rounded-3xl overflow-hidden shadow-2xl border border-slate-200 max-h-[92vh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="relative h-56 bg-slate-100">
+        <div className="relative h-56 bg-slate-900 overflow-hidden">
           {comercio.foto ? (
-            <img
-              src={comercio.foto}
-              alt={comercio.nome}
-              referrerPolicy="no-referrer"
-              className="w-full h-full object-cover"
-            />
+            <>
+              <img
+                src={comercio.foto}
+                alt=""
+                aria-hidden="true"
+                referrerPolicy="no-referrer"
+                className="absolute inset-0 w-full h-full object-cover scale-110 blur-md opacity-45 pointer-events-none"
+              />
+              <img
+                src={comercio.foto}
+                alt={comercio.nome}
+                referrerPolicy="no-referrer"
+                className="relative z-10 w-full h-full object-contain"
+              />
+            </>
           ) : (
             <div className="w-full h-full bg-gradient-to-br from-emerald-900 to-slate-900 flex flex-col items-center justify-center text-white">
               <Store className="w-10 h-10 text-amber-400 mb-2" />

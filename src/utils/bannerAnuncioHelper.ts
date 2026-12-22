@@ -64,8 +64,11 @@ function quebrarLinhas(
   return linhas;
 }
 
-function formatarWhatsappExibicao(whatsapp: string): string {
-  const digitos = whatsapp.replace(/\D/g, '');
+export function formatarWhatsappExibicao(whatsapp: string): string {
+  let digitos = (whatsapp || '').replace(/\D/g, '');
+  if ((digitos.length === 12 || digitos.length === 13) && digitos.startsWith('55')) {
+    digitos = digitos.slice(2);
+  }
   if (digitos.length === 11) {
     return `(${digitos.slice(0, 2)}) ${digitos.slice(2, 7)}-${digitos.slice(7)}`;
   }
@@ -73,6 +76,16 @@ function formatarWhatsappExibicao(whatsapp: string): string {
     return `(${digitos.slice(0, 2)}) ${digitos.slice(2, 6)}-${digitos.slice(6)}`;
   }
   return whatsapp.trim() || 'WhatsApp do Comércio';
+}
+
+function limparChamadaWhatsapp(chamada: string | undefined, whatsapp: string): string {
+  const digitos = (whatsapp || '').replace(/\D/g, '');
+  const whatsFormatado = digitos.length >= 10 ? formatarWhatsappExibicao(whatsapp) : '';
+  if (whatsFormatado) {
+    return `Chamar no WhatsApp ${whatsFormatado}`;
+  }
+  const limpo = (chamada || '').replace(/\b(?:55)?\d{10,11}\b/g, '').replace(/\s{2,}/g, ' ').trim();
+  return limpo || 'Chamar no WhatsApp';
 }
 
 function desenharBannerEmpresas(params: ParamsBannerAnuncioPortal): string {
@@ -209,7 +222,7 @@ function desenharBannerEmpresas(params: ParamsBannerAnuncioPortal): string {
   ctx.fillText('Portal Comercial de Indaiatuba', largura - 56, 622);
   ctx.fillStyle = ehRubi ? '#FDE047' : '#FEF08A';
   ctx.font = '700 19px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-  ctx.fillText(params.chamadaWhatsapp || 'Clique e fale direto com a loja!', largura - 56, 654);
+  ctx.fillText(limparChamadaWhatsapp(params.chamadaWhatsapp, params.whatsapp), largura - 56, 654);
   ctx.textAlign = 'left';
 
   return canvas.toDataURL('image/jpeg', 0.9);
@@ -324,7 +337,7 @@ function desenharBannerStatusWhatsapp(params: ParamsBannerAnuncioPortal): string
   ctx.font = '800 24px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
   const linhasChamada = quebrarLinhas(
     ctx,
-    params.chamadaWhatsapp || 'Chame agora no WhatsApp e aproveite!',
+    limparChamadaWhatsapp(params.chamadaWhatsapp, params.whatsapp),
     largura - 180,
     1
   );
@@ -555,7 +568,7 @@ export async function desenharBannerComercioIA(params: ParamsBannerIA): Promise<
     ctx.font = '800 15px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'center';
-    ctx.fillText('FOTO REAL · ' + (params.comercioNome || 'COMÉRCIO').slice(0, 24).toUpperCase(), fotoX + fotoW / 2, fotoY + fotoH - 29);
+    ctx.fillText('FOTO ORIGINAL DO COMÉRCIO', fotoX + fotoW / 2, fotoY + fotoH - 29);
     ctx.textAlign = 'left';
   }
 
@@ -589,7 +602,7 @@ export async function desenharBannerComercioIA(params: ParamsBannerIA): Promise<
   ctx.fillText('Portal Comercial de Indaiatuba', largura - 48, 578);
   ctx.fillStyle = ehRubi ? '#fde047' : '#fef08a';
   ctx.font = '700 17px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-  ctx.fillText(params.chamadaWhatsapp || 'Chame no WhatsApp e aproveite!', largura - 48, 608);
+  ctx.fillText(limparChamadaWhatsapp(params.chamadaWhatsapp, params.whatsapp || ''), largura - 48, 608);
   ctx.textAlign = 'left';
 
   return canvas.toDataURL('image/jpeg', 0.92);
