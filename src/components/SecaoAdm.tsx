@@ -243,6 +243,106 @@ function encontrarRepresentanteDoMonetizador(
   );
 }
 
+function numeroSeguroAdm(valor: unknown): number {
+  if (typeof valor === 'number') return Number.isFinite(valor) ? valor : 0;
+  if (typeof valor === 'string') {
+    const limpo = valor.replace(/[^\d,.-]/g, '').trim();
+    if (!limpo) return 0;
+    const norm =
+      limpo.includes(',') && limpo.includes('.')
+        ? limpo.replace(/\./g, '').replace(',', '.')
+        : limpo.replace(',', '.');
+    const n = Number(norm);
+    return Number.isFinite(n) ? n : 0;
+  }
+  return 0;
+}
+
+function dataSeguraBrAdm(iso?: string | null): string {
+  if (!iso) return '-';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '-';
+  return d.toLocaleDateString('pt-BR');
+}
+
+function ehComercioTesteFicticioAdm(nome?: string | null): boolean {
+  const nomeL = String(nome || '').trim().toLowerCase();
+  if (!nomeL) return false;
+  return (
+    nomeL.includes('padaria teste rep') ||
+    nomeL.includes('comercio invalido') ||
+    nomeL.includes('comércio inválido') ||
+    nomeL.includes('loja de teste') ||
+    nomeL.includes('teste rep verificacao') ||
+    nomeL.includes('teste rep verificação')
+  );
+}
+
+interface TabErrorBoundaryAdmProps {
+  tituloErro: string;
+  onTentarDeNovo: () => void;
+  onVoltar: () => void;
+  children: React.ReactNode;
+}
+
+interface TabErrorBoundaryAdmState {
+  temErro: boolean;
+}
+
+class TabErrorBoundaryAdm extends React.Component<
+  TabErrorBoundaryAdmProps,
+  TabErrorBoundaryAdmState
+> {
+  constructor(props: TabErrorBoundaryAdmProps) {
+    super(props);
+    this.state = { temErro: false };
+  }
+
+  static getDerivedStateFromError(): TabErrorBoundaryAdmState {
+    return { temErro: true };
+  }
+
+  componentDidCatch(error: unknown) {
+    console.warn('[SecaoAdm] Erro capturado na aba ADM:', error);
+  }
+
+  render() {
+    if (this.state.temErro) {
+      return (
+        <div className="bg-white border-2 border-red-200 rounded-2xl p-6 text-center space-y-3 shadow-sm">
+          <p className="text-base font-black text-red-900">{this.props.tituloErro}</p>
+          <p className="text-sm font-medium text-slate-600">
+            Não foi possível exibir esta seção com os dados atuais. Você pode tentar novamente ou voltar.
+          </p>
+          <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => {
+                this.setState({ temErro: false });
+                this.props.onTentarDeNovo();
+              }}
+              className="min-h-[42px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-black cursor-pointer"
+            >
+              Tentar de novo
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                this.setState({ temErro: false });
+                this.props.onVoltar();
+              }}
+              className="min-h-[42px] px-4 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-900 text-sm font-bold cursor-pointer"
+            >
+              Voltar
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 export const SecaoAdm: React.FC<SecaoAdmProps> = ({
   tokenAdm,
   onTokenChange,
@@ -307,10 +407,26 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
   const [receitaFundoMes, setReceitaFundoMes] = useState<string>('');
   const [percentualFundoMes, setPercentualFundoMes] = useState<string>('30');
   const [confirmandoFechamentoMes, setConfirmandoFechamentoMes] = useState(false);
-  const [vendaRepCodigo, setVendaRepCodigo] = useState<string>('');
-  const [vendaComercioId, setVendaComercioId] = useState<string>('');
-  const [vendaPlano, setVendaPlano] = useState<'ouro' | 'rubi'>('ouro');
-  const [vendaTipo, setVendaTipo] = useState<'primeira_venda' | 'renovacao'>('primeira_venda');
+  const [repDetalheId, setRepDetalheId] = useState<string | null>(null);
+  const [copiadoPixId, setCopiadoPixId] = useState<string | null>(null);
+  const [pixCopiaErroId, setPixCopiaErroId] = useState<string | null>(null);
+  const [confirmacaoPagamentoComissao, setConfirmacaoPagamentoComissao] = useState<
+    | {
+        modo: 'uma';
+        comissaoId: string;
+        comercioNome: string;
+        valor: number;
+      }
+    | {
+        modo: 'tudo';
+        repId: string;
+        repNome: string;
+        valorTotal: number;
+        quantidade: number;
+      }
+    | null
+  >(null);
+  const [processandoComissaoAdm, setProcessandoComissaoAdm] = useState(false);
 
   const sincronizarCamposConfig = useCallback((dados: ResumoAdm) => {
     setPlanosEdit(dados.planosConfig || []);
@@ -1423,11 +1539,47 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
         </div>
 
         {!resumo ? (
-          <div className="p-8 text-center text-base font-semibold text-slate-700 bg-white border border-slate-200 rounded-2xl">
-            Carregando informações do Painel ADM...
-          </div>
+          erroAcao ? (
+            <div className="bg-white border-2 border-red-200 rounded-2xl p-6 text-center space-y-3 shadow-sm">
+              <p className="text-base font-black text-red-900">
+                {abaAtiva === 'representantes'
+                  ? 'Erro ao carregar representantes'
+                  : 'Erro ao carregar Painel ADM'}
+              </p>
+              <p className="text-sm font-medium text-slate-600">{erroAcao}</p>
+              <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => void carregarResumo(tokenAdm)}
+                  className="min-h-[42px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-black cursor-pointer"
+                >
+                  Tentar de novo
+                </button>
+                <button
+                  type="button"
+                  onClick={onVoltar}
+                  className="min-h-[42px] px-4 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-900 text-sm font-bold cursor-pointer"
+                >
+                  Voltar
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="p-8 text-center text-base font-semibold text-slate-700 bg-white border border-slate-200 rounded-2xl">
+              Carregando informações do Painel ADM...
+            </div>
+          )
         ) : (
-          <>
+          <TabErrorBoundaryAdm
+            key={abaAtiva}
+            tituloErro={
+              abaAtiva === 'representantes'
+                ? 'Erro ao carregar representantes'
+                : 'Erro ao carregar esta seção do ADM'
+            }
+            onTentarDeNovo={() => void carregarResumo(tokenAdm)}
+            onVoltar={() => setAbaAtiva('visitas')}
+          >
             {/* 1. VISITAS E RESUMO */}
             {abaAtiva === 'visitas' && (
               <div className="space-y-5">
@@ -3031,31 +3183,40 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
 
             {/* ABA: REPRESENTANTES */}
             {abaAtiva === 'representantes' && (() => {
-              const reps = resumo?.representantes || [];
-              const comissoes = resumo?.comissoesRepresentantes || [];
+              const reps = Array.isArray(resumo?.representantes) ? resumo.representantes : [];
+              const comissoesBrutas = Array.isArray(resumo?.comissoesRepresentantes)
+                ? resumo.comissoesRepresentantes
+                : [];
+              const comissoes = comissoesBrutas.filter(
+                (c) => c && !ehComercioTesteFicticioAdm(c.comercioNome)
+              );
+
               const totalAReceber = comissoes
                 .filter((c) => c.status === 'a_receber')
-                .reduce((acc, c) => acc + (c.valorComissao || 0), 0);
+                .reduce((acc, c) => acc + numeroSeguroAdm(c.valorComissao), 0);
+
               const agora = new Date();
               const mesAtual = agora.getMonth();
               const anoAtual = agora.getFullYear();
               const totalPagoMes = comissoes
                 .filter((c) => {
                   if (c.status !== 'paga') return false;
-                  const dataPaga = c.pagaEm ? new Date(c.pagaEm) : new Date(c.criadoEm);
+                  const refIso = c.pagaEm || c.criadoEm;
+                  if (!refIso) return false;
+                  const dataPaga = new Date(refIso);
+                  if (Number.isNaN(dataPaga.getTime())) return false;
                   return dataPaga.getMonth() === mesAtual && dataPaga.getFullYear() === anoAtual;
                 })
-                .reduce((acc, c) => acc + (c.valorComissao || 0), 0);
+                .reduce((acc, c) => acc + numeroSeguroAdm(c.valorComissao), 0);
 
-              const [repDetalheId, setRepDetalheId] = useState<string | null>(null);
-              const repDetalhe = reps.find((r) => r.id === repDetalheId || r.codigo === repDetalheId) || null;
-              const comissoesDoRep = repDetalhe
-                ? comissoes.filter((c) => c.representanteId === repDetalhe.id || c.representanteCodigo === repDetalhe.codigo)
-                : [];
-              const aReceberRep = comissoesDoRep
-                .filter((c) => c.status === 'a_receber')
-                .reduce((acc, c) => acc + (c.valorComissao || 0), 0);
-              const [copiadoPixId, setCopiadoPixId] = useState<string | null>(null);
+              const repPorIdOuCod = (c: ComissaoRepresentante) => {
+                const codCom = String(c.representanteCodigo || '').trim().toUpperCase();
+                return reps.find(
+                  (r) =>
+                    (r.id && c.representanteId && r.id === c.representanteId) ||
+                    (codCom && String(r.codigo || '').trim().toUpperCase() === codCom)
+                );
+              };
 
               return (
                 <div className="space-y-5">
@@ -3075,13 +3236,13 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                     <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-1 shadow-sm">
                       <p className="text-xs font-bold text-slate-600">Representantes aprovados</p>
                       <p className="text-2xl font-black text-slate-950 tabular-nums">
-                        {reps.filter((r) => r.statusAprovacao === 'aprovado').length}
+                        {reps.filter((r) => r?.statusAprovacao === 'aprovado').length}
                       </p>
                     </div>
                     <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-1 shadow-sm">
                       <p className="text-xs font-bold text-slate-600">Aguardando aprovação</p>
                       <p className="text-2xl font-black text-amber-700 tabular-nums">
-                        {reps.filter((r) => r.statusAprovacao === 'pendente').length}
+                        {reps.filter((r) => r?.statusAprovacao === 'pendente').length}
                       </p>
                     </div>
                   </div>
@@ -3101,65 +3262,78 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                       </p>
                     ) : (
                       <div className="space-y-3">
-                        {reps.map((rep) => {
-                          const chaveRep = `representante-${rep.id}`;
+                        {reps.map((rep, idxRep) => {
+                          const repIdSeguro = String(rep?.id || `rep-${idxRep}`);
+                          const repCodigoSeguro = String(rep?.codigo || '').trim().toUpperCase();
+                          const repNomeSeguro = String(rep?.nome || 'Representante sem nome');
+                          const chaveRep = `representante-${repIdSeguro}`;
                           const salvandoRep = processandoStatusKey === chaveRep;
                           const dataAprovRep = formatarDataStatusAdm(
-                            rep.aprovadoEm || datasAprovacaoLocal[chaveRep] || rep.criadoEm
+                            rep?.aprovadoEm || datasAprovacaoLocal[chaveRep] || rep?.criadoEm
                           );
-                          const dataRecusaRep = formatarDataStatusAdm(rep.recusadoEm);
+                          const dataRecusaRep = formatarDataStatusAdm(rep?.recusadoEm);
                           const cardRepClasses =
-                            rep.statusAprovacao === 'aprovado'
+                            rep?.statusAprovacao === 'aprovado'
                               ? 'bg-emerald-50/80 border-2 border-emerald-400'
-                              : rep.statusAprovacao === 'rejeitado'
+                              : rep?.statusAprovacao === 'rejeitado'
                                 ? 'bg-red-50/80 border-2 border-red-300'
                                 : 'bg-amber-50/80 border-2 border-amber-300';
                           const badgeRepClasses =
-                            rep.statusAprovacao === 'aprovado'
+                            rep?.statusAprovacao === 'aprovado'
                               ? 'bg-emerald-600 text-white'
-                              : rep.statusAprovacao === 'rejeitado'
+                              : rep?.statusAprovacao === 'rejeitado'
                                 ? 'bg-red-600 text-white'
                                 : 'bg-amber-500 text-slate-950';
 
-                          const comsRep = comissoes.filter(
-                            (c) => c.representanteId === rep.id || c.representanteCodigo === rep.codigo
-                          );
+                          const comsRep = comissoes.filter((c) => {
+                            const codC = String(c.representanteCodigo || '').trim().toUpperCase();
+                            return (
+                              (repIdSeguro && c.representanteId === repIdSeguro) ||
+                              (repCodigoSeguro && codC === repCodigoSeguro)
+                            );
+                          });
                           const aReceber = comsRep
                             .filter((c) => c.status === 'a_receber')
-                            .reduce((acc, c) => acc + (c.valorComissao || 0), 0);
+                            .reduce((acc, c) => acc + numeroSeguroAdm(c.valorComissao), 0);
                           const jaPago = comsRep
                             .filter((c) => c.status === 'paga')
-                            .reduce((acc, c) => acc + (c.valorComissao || 0), 0);
-                          const clientesIndicados = rep.comercios?.length || 0;
+                            .reduce((acc, c) => acc + numeroSeguroAdm(c.valorComissao), 0);
+                          const comerciosReaisRep = (Array.isArray(rep?.comercios) ? rep.comercios : []).filter(
+                            (c) => c && !ehComercioTesteFicticioAdm(c.nome)
+                          );
+                          const clientesIndicados = comerciosReaisRep.length;
                           const vendasConfirmadas = comsRep.length;
 
-                          const whatsDigits = (rep.whatsapp || '').replace(/\D/g, '');
+                          const whatsDigits = String(rep?.whatsapp || '').replace(/\D/g, '');
                           const urlWhats = whatsDigits
-                            ? `https://wa.me/55${whatsDigits}?text=${encodeURIComponent(`Olá ${rep.nome}, referente ao seu cadastro de Representante (${rep.codigo}) no Portal Indaiatuba:`)}`
+                            ? `https://wa.me/55${whatsDigits}?text=${encodeURIComponent(`Olá ${repNomeSeguro}, referente ao seu cadastro de Representante (${repCodigoSeguro || 'Portal'}) no Portal Indaiatuba:`)}`
                             : '';
+                          const abertoDetalhe = repDetalheId === repIdSeguro;
 
                           return (
                             <div
-                              key={rep.id}
+                              key={repIdSeguro}
                               className={`p-4 rounded-2xl space-y-3 transition-colors ${cardRepClasses}`}
                             >
                               <div className="flex flex-wrap items-start justify-between gap-3">
                                 <div className="space-y-1.5 min-w-0">
                                   <div className="flex flex-wrap items-center gap-2">
                                     <h3 className="text-base font-black text-slate-950">
-                                      {rep.nome}
+                                      {repNomeSeguro}
                                     </h3>
-                                    <span className="px-2.5 py-0.5 rounded-lg bg-[#123366] text-white text-xs font-black font-mono">
-                                      {rep.codigo}
-                                    </span>
+                                    {repCodigoSeguro && (
+                                      <span className="px-2.5 py-0.5 rounded-lg bg-[#123366] text-white text-xs font-black font-mono">
+                                        {repCodigoSeguro}
+                                      </span>
+                                    )}
                                     <span
                                       className={`px-2.5 py-0.5 rounded-lg text-xs font-black ${badgeRepClasses}`}
                                     >
-                                      {rep.statusAprovacao === 'aprovado'
+                                      {rep?.statusAprovacao === 'aprovado'
                                         ? dataAprovRep
                                           ? `Aprovado · ${dataAprovRep}`
                                           : 'Aprovado'
-                                        : rep.statusAprovacao === 'rejeitado'
+                                        : rep?.statusAprovacao === 'rejeitado'
                                           ? dataRecusaRep
                                             ? `Recusado · ${dataRecusaRep}`
                                             : 'Recusado'
@@ -3168,30 +3342,41 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                                   </div>
 
                                   <div className="text-xs font-semibold text-slate-700 flex flex-wrap items-center gap-3">
-                                    <span>WhatsApp: <strong className="text-slate-950">{rep.whatsapp || '-'}</strong></span>
-                                    <span>Região: <strong className="text-slate-950">{rep.regiao || 'Indaiatuba'}</strong></span>
+                                    <span>WhatsApp: <strong className="text-slate-950">{rep?.whatsapp || '-'}</strong></span>
+                                    <span>Região: <strong className="text-slate-950">{rep?.regiao || 'Indaiatuba'}</strong></span>
                                   </div>
 
                                   <div className="flex flex-wrap items-center gap-2 pt-0.5">
                                     <span className="text-xs font-bold text-slate-800 bg-white/80 px-2.5 py-1 rounded-lg border border-slate-200">
-                                      Chave Pix: <strong className="font-mono text-slate-950">{rep.chavePix || 'Não informada'}</strong>
+                                      Chave Pix:{' '}
+                                      <strong className="font-mono text-slate-950 select-all">
+                                        {rep?.chavePix || 'Não informada'}
+                                      </strong>
                                     </span>
-                                    {rep.chavePix && (
+                                    {rep?.chavePix && (
                                       <button
                                         type="button"
                                         onClick={async () => {
                                           try {
-                                            await navigator.clipboard.writeText(rep.chavePix!);
-                                            setCopiadoPixId(rep.id);
+                                            await navigator.clipboard.writeText(String(rep.chavePix));
+                                            setCopiadoPixId(repIdSeguro);
+                                            setPixCopiaErroId(null);
                                             setTimeout(() => setCopiadoPixId(null), 2500);
                                           } catch {
-                                            alert(`Chave Pix: ${rep.chavePix}`);
+                                            setPixCopiaErroId(repIdSeguro);
+                                            setTimeout(() => setPixCopiaErroId(null), 3500);
                                           }
                                         }}
                                         className="min-h-[32px] px-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-black inline-flex items-center gap-1 cursor-pointer"
                                       >
                                         <Copy className="w-3 h-3" />
-                                        <span>{copiadoPixId === rep.id ? 'Pix copiado!' : 'Copiar Pix'}</span>
+                                        <span>
+                                          {copiadoPixId === repIdSeguro
+                                            ? 'Pix copiado!'
+                                            : pixCopiaErroId === repIdSeguro
+                                              ? 'Selecione a chave ao lado'
+                                              : 'Copiar Pix'}
+                                        </span>
                                       </button>
                                     )}
                                     {urlWhats && (
@@ -3238,7 +3423,7 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
 
                               <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/80">
                                 <div className="flex flex-wrap items-center gap-2">
-                                  {rep.statusAprovacao === 'pendente' && (
+                                  {rep?.statusAprovacao === 'pendente' && (
                                     <>
                                       <button
                                         type="button"
@@ -3246,11 +3431,11 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                                         onClick={() =>
                                           void executarAtualizacaoStatus({
                                             chave: chaveRep,
-                                            url: `/api/adm/representantes/${encodeURIComponent(rep.id)}/status`,
+                                            url: `/api/adm/representantes/${encodeURIComponent(repIdSeguro)}/status`,
                                             corpo: {
                                               statusAprovacao: 'aprovado',
-                                              codigo: rep.codigo,
-                                              login: rep.login || rep.email,
+                                              codigo: repCodigoSeguro,
+                                              login: rep?.login || rep?.email,
                                             },
                                             statusNovo: 'aprovado',
                                           })
@@ -3266,11 +3451,11 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                                         onClick={() =>
                                           void executarAtualizacaoStatus({
                                             chave: chaveRep,
-                                            url: `/api/adm/representantes/${encodeURIComponent(rep.id)}/status`,
+                                            url: `/api/adm/representantes/${encodeURIComponent(repIdSeguro)}/status`,
                                             corpo: {
                                               statusAprovacao: 'rejeitado',
-                                              codigo: rep.codigo,
-                                              login: rep.login || rep.email,
+                                              codigo: repCodigoSeguro,
+                                              login: rep?.login || rep?.email,
                                             },
                                             statusNovo: 'rejeitado',
                                           })
@@ -3283,18 +3468,18 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                                     </>
                                   )}
 
-                                  {rep.statusAprovacao === 'aprovado' && (
+                                  {rep?.statusAprovacao === 'aprovado' && (
                                     <button
                                       type="button"
                                       disabled={Boolean(processandoStatusKey) || excluindoCadastro}
                                       onClick={() =>
                                         void executarAtualizacaoStatus({
                                           chave: chaveRep,
-                                          url: `/api/adm/representantes/${encodeURIComponent(rep.id)}/status`,
+                                          url: `/api/adm/representantes/${encodeURIComponent(repIdSeguro)}/status`,
                                           corpo: {
                                             statusAprovacao: 'pendente',
-                                            codigo: rep.codigo,
-                                            login: rep.login || rep.email,
+                                            codigo: repCodigoSeguro,
+                                            login: rep?.login || rep?.email,
                                           },
                                           statusNovo: 'pendente',
                                         })
@@ -3306,18 +3491,18 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                                     </button>
                                   )}
 
-                                  {rep.statusAprovacao === 'rejeitado' && (
+                                  {rep?.statusAprovacao === 'rejeitado' && (
                                     <button
                                       type="button"
                                       disabled={Boolean(processandoStatusKey) || excluindoCadastro}
                                       onClick={() =>
                                         void executarAtualizacaoStatus({
                                           chave: chaveRep,
-                                          url: `/api/adm/representantes/${encodeURIComponent(rep.id)}/status`,
+                                          url: `/api/adm/representantes/${encodeURIComponent(repIdSeguro)}/status`,
                                           corpo: {
                                             statusAprovacao: 'aprovado',
-                                            codigo: rep.codigo,
-                                            login: rep.login || rep.email,
+                                            codigo: repCodigoSeguro,
+                                            login: rep?.login || rep?.email,
                                           },
                                           statusNovo: 'aprovado',
                                         })
@@ -3335,10 +3520,10 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                                     onClick={() =>
                                       setConfirmacaoExcluirCadastro({
                                         tipo: 'representante',
-                                        id: rep.id,
-                                        nome: rep.nome,
-                                        codigo: rep.codigo,
-                                        login: rep.login || rep.email,
+                                        id: repIdSeguro,
+                                        nome: repNomeSeguro,
+                                        codigo: repCodigoSeguro,
+                                        login: rep?.login || rep?.email,
                                       })
                                     }
                                     className="min-h-[38px] px-3.5 rounded-xl bg-white hover:bg-red-100 border border-red-300 text-red-700 disabled:opacity-60 text-xs font-black inline-flex items-center gap-1 cursor-pointer"
@@ -3350,34 +3535,42 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
 
                                 <button
                                   type="button"
-                                  onClick={() => setRepDetalheId(rep.id === repDetalheId ? null : rep.id)}
+                                  onClick={() =>
+                                    setRepDetalheId(abertoDetalhe ? null : repIdSeguro)
+                                  }
                                   className="min-h-[38px] px-4 rounded-xl bg-[#123366] hover:bg-[#0B234A] text-white text-xs font-black inline-flex items-center gap-1.5 cursor-pointer"
                                 >
                                   <Eye className="w-4 h-4" />
-                                  <span>{repDetalheId === rep.id ? 'Ocultar vendas' : `Ver vendas e comissões (${comsRep.length})`}</span>
+                                  <span>
+                                    {abertoDetalhe
+                                      ? 'Ocultar vendas'
+                                      : `Ver vendas e comissões (${comsRep.length})`}
+                                  </span>
                                 </button>
                               </div>
 
                               {/* Painel de detalhes do representante tocado */}
-                              {repDetalheId === rep.id && (
+                              {abertoDetalhe && (
                                 <div className="mt-4 pt-4 border-t border-slate-200 bg-white rounded-xl p-4 space-y-3">
                                   <div className="flex flex-wrap items-center justify-between gap-2">
                                     <h4 className="text-sm font-black text-slate-950">
-                                      Vendas e comissões de {rep.nome} ({rep.codigo})
+                                      Vendas e comissões de {repNomeSeguro}
+                                      {repCodigoSeguro ? ` (${repCodigoSeguro})` : ''}
                                     </h4>
                                     {aReceber > 0 && (
                                       <button
                                         type="button"
-                                        onClick={() => {
-                                          if (confirm(`Confirmar pagamento de TODAS as comissões pendentes (Total: ${formatarMoedaBRL(aReceber)}) para ${rep.nome}?`)) {
-                                            void executarPostAdm(
-                                              `/api/adm/representantes/${encodeURIComponent(rep.id)}/pagar-tudo`,
-                                              {},
-                                              `Todas as comissões de ${rep.nome} foram marcadas como pagas!`
-                                            );
-                                          }
-                                        }}
-                                        className="min-h-[36px] px-3.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-black inline-flex items-center gap-1.5 cursor-pointer"
+                                        disabled={processandoComissaoAdm}
+                                        onClick={() =>
+                                          setConfirmacaoPagamentoComissao({
+                                            modo: 'tudo',
+                                            repId: repIdSeguro,
+                                            repNome: repNomeSeguro,
+                                            valorTotal: aReceber,
+                                            quantidade: comsRep.filter((c) => c.status === 'a_receber').length,
+                                          })
+                                        }
+                                        className="min-h-[36px] px-3.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white text-xs font-black inline-flex items-center gap-1.5 cursor-pointer"
                                       >
                                         <CheckCircle2 className="w-4 h-4" />
                                         <span>Pagar tudo ({formatarMoedaBRL(aReceber)})</span>
@@ -3385,28 +3578,51 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                                     )}
                                   </div>
 
+                                  {comerciosReaisRep.length > 0 && (
+                                    <div className="text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-xl p-2.5">
+                                      <span className="font-bold text-slate-800">Comércios vinculados ({comerciosReaisRep.length}):</span>{' '}
+                                      {comerciosReaisRep.map((c) => c.nome || 'Comércio').join(', ')}
+                                    </div>
+                                  )}
+
                                   {comsRep.length === 0 ? (
                                     <p className="text-xs text-slate-500 py-3 text-center font-medium">
                                       Nenhuma venda registrada por este representante ainda.
                                     </p>
                                   ) : (
                                     <div className="space-y-2">
-                                      {comsRep.map((com) => {
+                                      {comsRep.map((com, idxCom) => {
                                         const ehPago = com.status === 'paga';
-                                        const dataVenda = new Date(com.criadoEm).toLocaleDateString('pt-BR');
+                                        const dataVenda = dataSeguraBrAdm(com.criadoEm);
+                                        const dataPago = ehPago && com.pagaEm ? dataSeguraBrAdm(com.pagaEm) : '';
+                                        const planoLabel = String(com.plano || 'ouro').toUpperCase();
+                                        const tipoLabel =
+                                          com.tipoVenda === 'renovacao'
+                                            ? 'Renovação (10%)'
+                                            : '1ª venda (30%)';
+                                        const valorPlanoNum = numeroSeguroAdm(com.valorPlano);
+                                        const valorComissaoNum = numeroSeguroAdm(com.valorComissao);
+                                        const comNome = String(com.comercioNome || 'Comércio');
                                         return (
                                           <div
-                                            key={com.id}
+                                            key={com.id || `com-${idxCom}`}
                                             className={`p-3 rounded-xl border flex flex-wrap items-center justify-between gap-3 ${
-                                              ehPago ? 'bg-emerald-50/60 border-emerald-200' : 'bg-amber-50/60 border-amber-300'
+                                              ehPago
+                                                ? 'bg-emerald-50/60 border-emerald-200'
+                                                : 'bg-amber-50/60 border-amber-300'
                                             }`}
                                           >
                                             <div className="space-y-0.5 min-w-0">
                                               <p className="text-xs font-black text-slate-950">
-                                                Comércio: <span className="font-extrabold">{com.comercioNome}</span> · Plano {com.plano.toUpperCase()}
+                                                Comércio: <span className="font-extrabold">{comNome}</span> · Plano {planoLabel}
                                               </p>
                                               <p className="text-[11px] font-semibold text-slate-600">
-                                                Data: {dataVenda} · {com.tipoVenda === 'primeira_venda' ? '1ª venda (30%)' : 'Renovação (10%)'} · Plano: {formatarMoedaBRL(com.valorPlano)} · Comissão: <strong className="text-slate-950">{formatarMoedaBRL(com.valorComissao)}</strong>
+                                                Data: {dataVenda} · {tipoLabel}
+                                                {valorPlanoNum > 0 ? ` · Plano: ${formatarMoedaBRL(valorPlanoNum)}` : ''} · Comissão:{' '}
+                                                <strong className="text-slate-950">
+                                                  {formatarMoedaBRL(valorComissaoNum)}
+                                                </strong>
+                                                {dataPago && dataPago !== '-' ? ` · Pago em ${dataPago}` : ''}
                                               </p>
                                             </div>
 
@@ -3416,21 +3632,26 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                                                   Pago
                                                 </span>
                                               ) : (
-                                                <button
-                                                  type="button"
-                                                  onClick={() => {
-                                                    if (confirm(`Marcar comissão de ${formatarMoedaBRL(com.valorComissao)} para ${com.comercioNome} como paga?`)) {
-                                                      void executarPostAdm(
-                                                        `/api/adm/comissoes-representantes/${encodeURIComponent(com.id)}/pagar`,
-                                                        {},
-                                                        `Comissão de ${formatarMoedaBRL(com.valorComissao)} marcada como paga!`
-                                                      );
+                                                <>
+                                                  <span className="px-2.5 py-1 rounded-lg bg-amber-200 text-amber-950 text-xs font-black">
+                                                    A pagar
+                                                  </span>
+                                                  <button
+                                                    type="button"
+                                                    disabled={processandoComissaoAdm}
+                                                    onClick={() =>
+                                                      setConfirmacaoPagamentoComissao({
+                                                        modo: 'uma',
+                                                        comissaoId: com.id,
+                                                        comercioNome: comNome,
+                                                        valor: valorComissaoNum,
+                                                      })
                                                     }
-                                                  }}
-                                                  className="min-h-[34px] px-3 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-black cursor-pointer"
-                                                >
-                                                  Marcar comissão como paga
-                                                </button>
+                                                    className="min-h-[34px] px-3 rounded-lg bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white text-xs font-black cursor-pointer"
+                                                  >
+                                                    Marcar como paga
+                                                  </button>
+                                                </>
                                               )}
                                             </div>
                                           </div>
@@ -3440,6 +3661,95 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                                   )}
                                 </div>
                               )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Histórico geral de comissões */}
+                  <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-3 shadow-sm">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="text-base font-black text-slate-950">
+                        Histórico de comissões ({comissoes.length})
+                      </h3>
+                      <span className="text-xs font-semibold text-slate-600">
+                        Comissões geradas automaticamente quando o ADM confirma o pagamento do plano
+                      </span>
+                    </div>
+
+                    {comissoes.length === 0 ? (
+                      <p className="text-sm font-medium text-slate-500 py-4 text-center">
+                        Nenhuma comissão registrada até o momento.
+                      </p>
+                    ) : (
+                      <div className="space-y-2">
+                        {comissoes.map((com, idxCom) => {
+                          const ehPago = com.status === 'paga';
+                          const repDono = repPorIdOuCod(com);
+                          const dataVenda = dataSeguraBrAdm(com.criadoEm);
+                          const dataPago = ehPago && com.pagaEm ? dataSeguraBrAdm(com.pagaEm) : '';
+                          const planoLabel = String(com.plano || 'ouro').toUpperCase();
+                          const tipoLabel =
+                            com.tipoVenda === 'renovacao' ? 'Renovação (10%)' : '1ª venda (30%)';
+                          const valorComissaoNum = numeroSeguroAdm(com.valorComissao);
+                          const comNome = String(com.comercioNome || 'Comércio');
+                          const repLabel = repDono?.nome
+                            ? `${repDono.nome} (${repDono.codigo || com.representanteCodigo || ''})`
+                            : com.representanteCodigo || '-';
+
+                          return (
+                            <div
+                              key={`hist-${com.id || idxCom}`}
+                              className={`p-3 rounded-xl border flex flex-wrap items-center justify-between gap-3 ${
+                                ehPago
+                                  ? 'bg-emerald-50/50 border-emerald-200'
+                                  : 'bg-amber-50/60 border-amber-300'
+                              }`}
+                            >
+                              <div className="space-y-0.5 min-w-0">
+                                <p className="text-xs font-black text-slate-950">
+                                  {comNome} · Plano {planoLabel} ·{' '}
+                                  <span className="text-[#123366]">{repLabel}</span>
+                                </p>
+                                <p className="text-[11px] font-semibold text-slate-600">
+                                  {tipoLabel} · Data: {dataVenda} · Comissão:{' '}
+                                  <strong className="text-slate-950">
+                                    {formatarMoedaBRL(valorComissaoNum)}
+                                  </strong>
+                                  {dataPago && dataPago !== '-' ? ` · Pago em ${dataPago}` : ''}
+                                </p>
+                              </div>
+
+                              <div className="flex items-center gap-2">
+                                {ehPago ? (
+                                  <span className="px-3 py-1 rounded-lg bg-emerald-200 text-emerald-950 text-xs font-black">
+                                    Pago
+                                  </span>
+                                ) : (
+                                  <>
+                                    <span className="px-2.5 py-1 rounded-lg bg-amber-200 text-amber-950 text-xs font-black">
+                                      A pagar
+                                    </span>
+                                    <button
+                                      type="button"
+                                      disabled={processandoComissaoAdm}
+                                      onClick={() =>
+                                        setConfirmacaoPagamentoComissao({
+                                          modo: 'uma',
+                                          comissaoId: com.id,
+                                          comercioNome: comNome,
+                                          valor: valorComissaoNum,
+                                        })
+                                      }
+                                      className="min-h-[34px] px-3 rounded-lg bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white text-xs font-black cursor-pointer"
+                                    >
+                                      Marcar como paga
+                                    </button>
+                                  </>
+                                )}
+                              </div>
                             </div>
                           );
                         })}
@@ -3483,7 +3793,7 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                 onPortalAtualizado={onPortalAtualizado}
               />
             )}
-          </>
+          </TabErrorBoundaryAdm>
         )}
       </div>
 
@@ -3762,6 +4072,84 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                 className="min-h-[46px] px-4 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-900 text-sm font-bold cursor-pointer disabled:opacity-60"
               >
                 Voltar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {confirmacaoPagamentoComissao && (
+        <div
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => {
+            if (!processandoComissaoAdm) setConfirmacaoPagamentoComissao(null);
+          }}
+        >
+          <div
+            className="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-2xl p-6 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="space-y-1.5">
+              <h3 className="text-lg font-black text-slate-950">
+                {confirmacaoPagamentoComissao.modo === 'tudo'
+                  ? 'Confirmar pagamento de todas as comissões?'
+                  : 'Marcar comissão como paga?'}
+              </h3>
+              <p className="text-sm text-slate-700 font-medium">
+                {confirmacaoPagamentoComissao.modo === 'tudo' ? (
+                  <>
+                    Você confirma o pagamento de{' '}
+                    <strong>{confirmacaoPagamentoComissao.quantidade}</strong>{' '}
+                    comissão(ões) pendente(s) de{' '}
+                    <strong>{confirmacaoPagamentoComissao.repNome}</strong> no total de{' '}
+                    <strong>{formatarMoedaBRL(confirmacaoPagamentoComissao.valorTotal)}</strong>?
+                  </>
+                ) : (
+                  <>
+                    Confirmar pagamento da comissão de{' '}
+                    <strong>{formatarMoedaBRL(confirmacaoPagamentoComissao.valor)}</strong>{' '}
+                    referente a <strong>{confirmacaoPagamentoComissao.comercioNome}</strong>?
+                  </>
+                )}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap gap-2 pt-1">
+              <button
+                type="button"
+                disabled={processandoComissaoAdm}
+                onClick={async () => {
+                  const alvo = confirmacaoPagamentoComissao;
+                  setProcessandoComissaoAdm(true);
+                  try {
+                    if (alvo.modo === 'tudo') {
+                      await executarPostAdm(
+                        `/api/adm/representantes/${encodeURIComponent(alvo.repId)}/pagar-tudo`,
+                        {},
+                        `Todas as comissões de ${alvo.repNome} foram marcadas como pagas!`
+                      );
+                    } else {
+                      await executarPostAdm(
+                        `/api/adm/comissoes-representantes/${encodeURIComponent(alvo.comissaoId)}/pagar`,
+                        {},
+                        `Comissão de ${formatarMoedaBRL(alvo.valor)} marcada como paga!`
+                      );
+                    }
+                  } finally {
+                    setProcessandoComissaoAdm(false);
+                    setConfirmacaoPagamentoComissao(null);
+                  }
+                }}
+                className="flex-1 min-h-[46px] px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-black cursor-pointer disabled:opacity-60"
+              >
+                {processandoComissaoAdm ? 'Salvando...' : 'Sim, confirmar pagamento'}
+              </button>
+              <button
+                type="button"
+                disabled={processandoComissaoAdm}
+                onClick={() => setConfirmacaoPagamentoComissao(null)}
+                className="min-h-[46px] px-4 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-900 text-sm font-bold cursor-pointer disabled:opacity-60"
+              >
+                Cancelar
               </button>
             </div>
           </div>

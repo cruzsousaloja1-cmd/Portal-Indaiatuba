@@ -10135,8 +10135,14 @@ async function startServer() {
       rateioPontos,
       comentariosBloqueados,
       servicos: servicosAdm,
-      representantes: await listarRepresentantesAdm(),
-      comissoesRepresentantes: await listarTodasComissoesSincronizadas(),
+      representantes: await listarRepresentantesAdm().catch((err) => {
+        console.warn('[adm/resumo] Falha ao listar representantes:', err);
+        return [];
+      }),
+      comissoesRepresentantes: await listarTodasComissoesSincronizadas().catch((err) => {
+        console.warn('[adm/resumo] Falha ao listar comissões:', err);
+        return [];
+      }),
       criadoresLocais: await listarTodosCriadoresSincronizados(),
       pedidosCriadores: await listarTodosPedidosCriadoresSincronizados(),
       tarefasDivulgacao: await listarTodasTarefasSincronizadas(),
@@ -12129,6 +12135,44 @@ async function startServer() {
     return reg.comissoesRepresentantes;
   };
 
+  const parseNumeroSeguro = (valor: unknown): number => {
+    if (typeof valor === 'number') {
+      return Number.isFinite(valor) ? valor : 0;
+    }
+    if (typeof valor === 'string') {
+      const limpo = valor.replace(/[^\d,.-]/g, '').trim();
+      if (!limpo) return 0;
+      const normalizado =
+        limpo.includes(',') && limpo.includes('.')
+          ? limpo.replace(/\./g, '').replace(',', '.')
+          : limpo.replace(',', '.');
+      const num = Number(normalizado);
+      return Number.isFinite(num) ? num : 0;
+    }
+    return 0;
+  };
+
+  const ehComercioTesteFicticio = (nome?: string | null): boolean => {
+    const nomeL = String(nome || '').trim().toLowerCase();
+    if (!nomeL) return false;
+    return (
+      nomeL.includes('padaria teste rep') ||
+      nomeL.includes('comercio invalido') ||
+      nomeL.includes('comércio inválido') ||
+      nomeL.includes('loja de teste') ||
+      nomeL.includes('teste rep verificacao') ||
+      nomeL.includes('teste rep verificação')
+    );
+  };
+
+  const dataIsoSegura = (valor: unknown): string => {
+    if (typeof valor === 'string' && valor.trim()) {
+      const t = Date.parse(valor);
+      if (Number.isFinite(t)) return new Date(t).toISOString();
+    }
+    return new Date().toISOString();
+  };
+
   const converterRowParaRepresentante = (row: RepresentanteSupabaseRow): RepresentantePerfil => {
     const stAprov = String(row.status_aprovacao || '').trim().toLowerCase();
     const stSimples = String(row.status || '').trim().toLowerCase();
@@ -12153,9 +12197,9 @@ async function startServer() {
       chavePix: row.chave_pix ? String(row.chave_pix) : undefined,
       login: row.login ? String(row.login) : undefined,
       email: row.email ? String(row.email) : undefined,
-      codigo: String(row.codigo || '').toUpperCase(),
+      codigo: String(row.codigo || '').trim().toUpperCase(),
       statusAprovacao: statusNorm,
-      criadoEm: String(row.criado_em || new Date().toISOString()),
+      criadoEm: dataIsoSegura(row.criado_em),
       aprovadoEm: row.aprovado_em ? String(row.aprovado_em) : undefined,
       recusadoEm: row.recusado_em ? String(row.recusado_em) : undefined,
       motivoRecusa: row.motivo_recusa ? String(row.motivo_recusa) : undefined,
@@ -12166,22 +12210,33 @@ async function startServer() {
 
   const converterRowParaComissao = (
     row: ComissaoRepresentanteSupabaseRow
-  ): ComissaoRepresentante => ({
-    id: String(row.id),
-    representanteId: String(row.representante_id),
-    representanteCodigo: String(row.representante_codigo || '').toUpperCase(),
-    comercioId: String(row.comercio_id),
-    comercioNome: String(row.comercio_nome || ''),
-    pedidoPlanoId: row.pedido_plano_id ? String(row.pedido_plano_id) : undefined,
-    plano: row.plano === 'rubi' ? 'rubi' : 'ouro',
-    tipoVenda: row.tipo_venda === 'renovacao' ? 'renovacao' : 'primeira_venda',
-    valorPlano: Number(row.valor_plano || 0),
-    percentual: Number(row.percentual || 0),
-    valorComissao: Number(row.valor_comissao || 0),
-    status: row.status === 'paga' ? 'paga' : 'a_receber',
-    criadoEm: String(row.criado_em || new Date().toISOString()),
-    pagaEm: row.paga_em ? String(row.paga_em) : undefined,
-  });
+  ): ComissaoRepresentante => {
+    const planoStr = String(row.plano || '').trim().toLowerCase();
+    const planoNorm: 'ouro' | 'rubi' = planoStr.includes('rubi') ? 'rubi' : 'ouro';
+    const tipoStr = String(row.tipo_venda || '').trim().toLowerCase();
+    const tipoNorm: 'primeira_venda' | 'renovacao' =
+      tipoStr.includes('renov') || tipoStr === '10' ? 'renovacao' : 'primeira_venda';
+    const statusStr = String(row.status || '').trim().toLowerCase();
+    const statusNorm: 'a_receber' | 'paga' =
+      statusStr === 'paga' || statusStr === 'pago' ? 'paga' : 'a_receber';
+
+    return {
+      id: String(row.id || ''),
+      representanteId: String(row.representante_id || ''),
+      representanteCodigo: String(row.representante_codigo || '').trim().toUpperCase(),
+      comercioId: String(row.comercio_id || ''),
+      comercioNome: String(row.comercio_nome || ''),
+      pedidoPlanoId: row.pedido_plano_id ? String(row.pedido_plano_id) : undefined,
+      plano: planoNorm,
+      tipoVenda: tipoNorm,
+      valorPlano: parseNumeroSeguro(row.valor_plano),
+      percentual: parseNumeroSeguro(row.percentual),
+      valorComissao: parseNumeroSeguro(row.valor_comissao),
+      status: statusNorm,
+      criadoEm: dataIsoSegura(row.criado_em),
+      pagaEm: row.paga_em ? String(row.paga_em) : undefined,
+    };
+  };
 
   let ultimaMigracaoRepMs = 0;
   let migracaoRepPromessa: Promise<void> | null = null;
@@ -12436,11 +12491,13 @@ async function startServer() {
   };
 
   const listarTodasComissoesSincronizadas = async (): Promise<ComissaoRepresentante[]> => {
-    const locais = obterComissoesLocal();
+    const locais = obterComissoesLocal().filter((c) => !ehComercioTesteFicticio(c.comercioNome));
     if (!supabaseAtivo()) return locais;
     const rows = await listarComissoesRepresentantesSupabase();
     if (!rows) return locais;
-    const remotos = rows.map(converterRowParaComissao);
+    const remotos = rows
+      .map(converterRowParaComissao)
+      .filter((c) => !ehComercioTesteFicticio(c.comercioNome));
     const idsRemotos = new Set(remotos.map((c) => c.id));
     const combinados = [...remotos, ...locais.filter((l) => !idsRemotos.has(l.id))];
     (dbCache as unknown as { comissoesRepresentantes?: ComissaoRepresentante[] }).comissoesRepresentantes =
@@ -12451,29 +12508,35 @@ async function startServer() {
   const listarComerciosPorCodigoRep = async (
     codigo: string
   ): Promise<Array<{ id: string; nome: string; categoria: string; bairro: string; statusAprovacao: 'pendente' | 'aprovado' | 'rejeitado'; criadoEm: string }>> => {
-    const limpo = codigo.trim().toUpperCase();
+    const limpo = String(codigo || '').trim().toUpperCase();
     if (!limpo) return [];
     const locais = dbCache.comercios
-      .filter((c) => (c.representanteCodigo || '').toUpperCase() === limpo)
+      .filter(
+        (c) =>
+          String(c.representanteCodigo || '').trim().toUpperCase() === limpo &&
+          !ehComercioTesteFicticio(c.nome)
+      )
       .map((c) => ({
         id: c.id,
-        nome: c.nome,
-        categoria: c.categoria,
-        bairro: c.bairro,
+        nome: String(c.nome || ''),
+        categoria: String(c.categoria || 'Comércio'),
+        bairro: String(c.bairro || 'Indaiatuba'),
         statusAprovacao: c.statusAprovacao || 'pendente',
-        criadoEm: c.criadoEm,
+        criadoEm: dataIsoSegura(c.criadoEm),
       }));
     if (!supabaseAtivo()) return locais;
     const rows = await listarComerciosPorRepresentanteCodigoSupabase(limpo);
     if (!rows) return locais;
-    const remotos = rows.map((u) => ({
-      id: u.id,
-      nome: u.nome,
-      categoria: String(u.categoria || 'Comércio'),
-      bairro: String(u.bairro || 'Indaiatuba'),
-      statusAprovacao: (u.status_aprovacao || 'pendente') as 'pendente' | 'aprovado' | 'rejeitado',
-      criadoEm: u.data_cadastro,
-    }));
+    const remotos = rows
+      .filter((u) => !ehComercioTesteFicticio(u.nome))
+      .map((u) => ({
+        id: String(u.id || ''),
+        nome: String(u.nome || ''),
+        categoria: String(u.categoria || 'Comércio'),
+        bairro: String(u.bairro || 'Indaiatuba'),
+        statusAprovacao: (u.status_aprovacao || 'pendente') as 'pendente' | 'aprovado' | 'rejeitado',
+        criadoEm: dataIsoSegura(u.data_cadastro),
+      }));
     const idsRemotos = new Set(remotos.map((r) => r.id));
     return [...remotos, ...locais.filter((l) => !idsRemotos.has(l.id))];
   };
@@ -12485,8 +12548,10 @@ async function startServer() {
     pedidoPlanoId?: string;
     plano: 'ouro' | 'rubi';
     tipoVendaForcado?: 'primeira_venda' | 'renovacao';
+    criadoEmOverride?: string;
   }): Promise<ComissaoRepresentante | null> => {
-    const codigoLimpo = params.representanteCodigo.trim().toUpperCase();
+    const codigoLimpo = String(params.representanteCodigo || '').trim().toUpperCase();
+    if (!codigoLimpo || ehComercioTesteFicticio(params.comercioNome)) return null;
     const todosReps = await listarTodosRepresentantesSincronizados();
     const rep = todosReps.find(
       (r) => r.codigo.toUpperCase() === codigoLimpo && r.statusAprovacao === 'aprovado'
@@ -12502,7 +12567,9 @@ async function startServer() {
     }
 
     const jaTeveVendaNesteComercio = todasComissoes.some(
-      (c) => c.representanteId === rep.id && c.comercioId === params.comercioId
+      (c) =>
+        (c.representanteId === rep.id || c.representanteCodigo.toUpperCase() === rep.codigo.toUpperCase()) &&
+        c.comercioId === params.comercioId
     );
     const tipoVenda: 'primeira_venda' | 'renovacao' =
       params.tipoVendaForcado || (jaTeveVendaNesteComercio ? 'renovacao' : 'primeira_venda');
@@ -12515,7 +12582,7 @@ async function startServer() {
       tipoVenda === 'primeira_venda' ? tabela.comissaoPrimeira : tabela.comissaoRenovacao;
 
     const nova: ComissaoRepresentante = {
-      id: `crep-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      id: `crep-${Date.now()}-${Math.floor(Math.random() * 10000)}`,
       representanteId: rep.id,
       representanteCodigo: rep.codigo,
       comercioId: params.comercioId,
@@ -12527,7 +12594,7 @@ async function startServer() {
       percentual,
       valorComissao,
       status: 'a_receber',
-      criadoEm: new Date().toISOString(),
+      criadoEm: params.criadoEmOverride ? dataIsoSegura(params.criadoEmOverride) : new Date().toISOString(),
     };
 
     const listaLocal = obterComissoesLocal();
@@ -12556,34 +12623,204 @@ async function startServer() {
     return nova;
   };
 
+  let ultimaReconciliacaoComissoesMs = 0;
+  let reconciliacaoComissoesPromessa: Promise<void> | null = null;
+
+  const garantirComissoesRetroativasRepresentantes = async (forcar = false): Promise<void> => {
+    if (!forcar && Date.now() - ultimaReconciliacaoComissoesMs < 15000) return;
+    if (reconciliacaoComissoesPromessa) {
+      await reconciliacaoComissoesPromessa;
+      return;
+    }
+
+    reconciliacaoComissoesPromessa = (async () => {
+      try {
+        const [reps, comissoesExistentes, pedidos, usuariosSupa] = await Promise.all([
+          listarTodosRepresentantesSincronizados(),
+          listarTodasComissoesSincronizadas(),
+          listarTodosPedidosPlanosSincronizados(),
+          supabaseAtivo() ? listarUsuariosSupabase() : Promise.resolve(null),
+        ]);
+
+        const repAprovadosPorCodigo = new Map<string, RepresentantePerfil>();
+        for (const r of reps) {
+          const cod = String(r.codigo || '').trim().toUpperCase();
+          if (cod && r.statusAprovacao === 'aprovado') {
+            repAprovadosPorCodigo.set(cod, r);
+          }
+        }
+        if (repAprovadosPorCodigo.size === 0) {
+          ultimaReconciliacaoComissoesMs = Date.now();
+          return;
+        }
+
+        const comerciosPool: Array<{
+          id: string;
+          nome: string;
+          whatsapp?: string;
+          representanteCodigo?: string;
+          planoDestaque?: string;
+          statusAprovacao?: string;
+          criadoEm?: string;
+        }> = [];
+        const idsVistos = new Set<string>();
+        if (Array.isArray(usuariosSupa)) {
+          for (const u of usuariosSupa) {
+            if (u.tipo !== 'Comercio' && u.tipo !== 'Colunista') continue;
+            idsVistos.add(u.id);
+            comerciosPool.push({
+              id: u.id,
+              nome: String(u.nome || ''),
+              whatsapp: u.whatsapp || undefined,
+              representanteCodigo: u.representante_codigo || undefined,
+              planoDestaque: converterRowParaComercio(u).planoDestaque,
+              statusAprovacao: u.status_aprovacao || 'aprovado',
+              criadoEm: u.data_cadastro || undefined,
+            });
+          }
+        }
+        for (const c of dbCache.comercios) {
+          if (idsVistos.has(c.id)) continue;
+          idsVistos.add(c.id);
+          comerciosPool.push({
+            id: c.id,
+            nome: c.nome,
+            whatsapp: c.whatsapp,
+            representanteCodigo: c.representanteCodigo,
+            planoDestaque: c.planoDestaque,
+            statusAprovacao: c.statusAprovacao,
+            criadoEm: c.criadoEm,
+          });
+        }
+
+        const trabalhando = [...comissoesExistentes];
+        const normNome = (n?: string | null) => String(n || '').trim().toLowerCase();
+
+        // 1) Pedidos de planos confirmados/ativos com representante_codigo (do pedido ou do comércio vinculado)
+        const pedidosOrdenados = [...pedidos]
+          .filter((p) => normalizarStatusPedidoPlano(p.status) === 'ativo')
+          .sort((a, b) => (Date.parse(a.criadoEm) || 0) - (Date.parse(b.criadoEm) || 0));
+
+        for (const ped of pedidosOrdenados) {
+          if (ehComercioTesteFicticio(ped.nomeComercio)) continue;
+          const digPed = normalizarDigitsWhatsapp(ped.whatsapp);
+          const nomePedL = normNome(ped.nomeComercio);
+          const comMatch = comerciosPool.find(
+            (c) =>
+              (ped.comercioId && c.id === ped.comercioId) ||
+              (ped.usuarioId && c.id === ped.usuarioId) ||
+              (digPed.length >= 8 && normalizarDigitsWhatsapp(c.whatsapp) === digPed) ||
+              (nomePedL && normNome(c.nome) === nomePedL)
+          );
+          const repCod = String(ped.representanteCodigo || comMatch?.representanteCodigo || '')
+            .trim()
+            .toUpperCase();
+          if (!repCod) continue;
+          const rep = repAprovadosPorCodigo.get(repCod);
+          if (!rep) continue;
+
+          const comId = String(ped.comercioId || ped.usuarioId || comMatch?.id || ped.id);
+          const planoNorm = identificarPlanoTipo(ped.planoTipo || ped.plano);
+
+          const jaTemPorPedido = trabalhando.some((c) => c.pedidoPlanoId === ped.id);
+          const jaTemLegadoMesmoComPlano = trabalhando.some(
+            (c) =>
+              !c.pedidoPlanoId &&
+              (c.representanteId === rep.id || c.representanteCodigo.toUpperCase() === rep.codigo.toUpperCase()) &&
+              (c.comercioId === comId || (nomePedL && normNome(c.comercioNome) === nomePedL)) &&
+              c.plano === planoNorm
+          );
+          if (jaTemPorPedido || jaTemLegadoMesmoComPlano) continue;
+
+          const nova = await gerarComissaoParaVendaPlano({
+            representanteCodigo: rep.codigo,
+            comercioId: comId,
+            comercioNome: ped.nomeComercio || comMatch?.nome || 'Comércio',
+            pedidoPlanoId: ped.id,
+            plano: planoNorm,
+            criadoEmOverride: ped.ativadoEm || ped.criadoEm,
+          });
+          if (nova) {
+            trabalhando.push(nova);
+            console.log(
+              `[representantes] Acerto automático comissão gerada: ${nova.comercioNome} (${nova.plano}) -> ${rep.codigo} R$${nova.valorComissao}`
+            );
+          }
+        }
+
+        // 2) Comércios ativos com planoDestaque Ouro/Rubi e representante_codigo sem pedido/comissão correspondente
+        for (const com of comerciosPool) {
+          if (ehComercioTesteFicticio(com.nome)) continue;
+          if (com.statusAprovacao === 'rejeitado') continue;
+          const planoL = String(com.planoDestaque || '').trim().toLowerCase();
+          if (planoL !== 'ouro' && planoL !== 'rubi') continue;
+          const repCod = String(com.representanteCodigo || '').trim().toUpperCase();
+          if (!repCod) continue;
+          const rep = repAprovadosPorCodigo.get(repCod);
+          if (!rep) continue;
+
+          const nomeComL = normNome(com.nome);
+          const jaTem = trabalhando.some(
+            (c) =>
+              (c.representanteId === rep.id || c.representanteCodigo.toUpperCase() === rep.codigo.toUpperCase()) &&
+              (c.comercioId === com.id || (nomeComL && normNome(c.comercioNome) === nomeComL)) &&
+              c.plano === planoL
+          );
+          if (jaTem) continue;
+
+          const nova = await gerarComissaoParaVendaPlano({
+            representanteCodigo: rep.codigo,
+            comercioId: com.id,
+            comercioNome: com.nome || 'Comércio',
+            plano: planoL as 'ouro' | 'rubi',
+            criadoEmOverride: com.criadoEm,
+          });
+          if (nova) {
+            trabalhando.push(nova);
+            console.log(
+              `[representantes] Acerto automático comércio ativo: ${nova.comercioNome} (${nova.plano}) -> ${rep.codigo} R$${nova.valorComissao}`
+            );
+          }
+        }
+
+        ultimaReconciliacaoComissoesMs = Date.now();
+      } catch (err) {
+        console.warn('[representantes] Erro ao reconciliar comissões retroativas:', err);
+      } finally {
+        reconciliacaoComissoesPromessa = null;
+      }
+    })();
+
+    await reconciliacaoComissoesPromessa;
+  };
+
   const listarRepresentantesAdm = async () => {
+    await garantirComissoesRetroativasRepresentantes();
     const [reps, comissoes] = await Promise.all([
       listarTodosRepresentantesSincronizados(),
       listarTodasComissoesSincronizadas(),
     ]);
     const resultado = await Promise.all(
       reps.map(async (rep) => {
+        const codigoRep = String(rep.codigo || '').trim().toUpperCase();
         const minhasComissoes = comissoes.filter(
-          (c) => c.representanteId === rep.id || c.representanteCodigo.toUpperCase() === rep.codigo.toUpperCase()
+          (c) =>
+            (rep.id && c.representanteId === rep.id) ||
+            (codigoRep && c.representanteCodigo.toUpperCase() === codigoRep)
         );
-        const comercios = await listarComerciosPorCodigoRep(rep.codigo);
-        const comerciosReais = comercios.filter((c) => {
-          const nomeL = (c.nome || '').trim().toLowerCase();
-          return !nomeL.includes('padaria teste rep') &&
-                 !nomeL.includes('comercio invalido') &&
-                 !nomeL.includes('loja de teste') &&
-                 !nomeL.includes('teste rep verificacao');
-        });
+        const comerciosReais = await listarComerciosPorCodigoRep(codigoRep);
         const aReceber = minhasComissoes
           .filter((c) => c.status === 'a_receber')
-          .reduce((acc, c) => acc + c.valorComissao, 0);
+          .reduce((acc, c) => acc + parseNumeroSeguro(c.valorComissao), 0);
         const jaPaga = minhasComissoes
           .filter((c) => c.status === 'paga')
-          .reduce((acc, c) => acc + c.valorComissao, 0);
+          .reduce((acc, c) => acc + parseNumeroSeguro(c.valorComissao), 0);
         return {
           ...rep,
           linkCompartilhamento:
-            rep.statusAprovacao === 'aprovado' ? montarLinkRepresentantePublico(rep.codigo) : undefined,
+            rep.statusAprovacao === 'aprovado' && codigoRep
+              ? montarLinkRepresentantePublico(codigoRep)
+              : undefined,
           totalComercios: comerciosReais.length,
           totalVendas: minhasComissoes.length,
           comissaoAReceber: Number(aReceber.toFixed(2)),
@@ -12614,22 +12851,28 @@ async function startServer() {
       };
     }
 
+    await garantirComissoesRetroativasRepresentantes();
+    const codigoRep = String(rep.codigo || '').trim().toUpperCase();
     const supaComissoesRows = supabaseAtivo()
-      ? await listarComissoesPorRepresentanteSupabase(rep.id, rep.codigo)
+      ? await listarComissoesPorRepresentanteSupabase(rep.id, codigoRep)
       : null;
     const locaisComissoes = obterComissoesLocal().filter(
-      (c) => c.representanteId === rep.id || c.representanteCodigo === rep.codigo
+      (c) =>
+        !ehComercioTesteFicticio(c.comercioNome) &&
+        (c.representanteId === rep.id || c.representanteCodigo.toUpperCase() === codigoRep)
     );
     const comissoes = supaComissoesRows
       ? [
-          ...supaComissoesRows.map(converterRowParaComissao),
+          ...supaComissoesRows
+            .map(converterRowParaComissao)
+            .filter((c) => !ehComercioTesteFicticio(c.comercioNome)),
           ...locaisComissoes.filter(
             (l) => !supaComissoesRows.some((r) => String(r.id) === l.id)
           ),
         ]
       : locaisComissoes;
 
-    const comerciosBase = await listarComerciosPorCodigoRep(rep.codigo);
+    const comerciosBase = await listarComerciosPorCodigoRep(codigoRep);
     const comerciosCadastrados: ComercioRepresentanteResumo[] = comerciosBase.map((c) => {
       const vendasDoCom = comissoes.filter((v) => v.comercioId === c.id);
       const ultima = vendasDoCom[0];
@@ -12643,19 +12886,19 @@ async function startServer() {
     const comissaoAReceber = Number(
       comissoes
         .filter((c) => c.status === 'a_receber')
-        .reduce((acc, c) => acc + c.valorComissao, 0)
+        .reduce((acc, c) => acc + parseNumeroSeguro(c.valorComissao), 0)
         .toFixed(2)
     );
     const comissaoJaPaga = Number(
       comissoes
         .filter((c) => c.status === 'paga')
-        .reduce((acc, c) => acc + c.valorComissao, 0)
+        .reduce((acc, c) => acc + parseNumeroSeguro(c.valorComissao), 0)
         .toFixed(2)
     );
 
     return {
       representante: rep,
-      linkCompartilhamento: montarLinkRepresentantePublico(rep.codigo),
+      linkCompartilhamento: montarLinkRepresentantePublico(codigoRep),
       comerciosCadastrados,
       comissoes,
       comissaoAReceber,
@@ -13145,8 +13388,9 @@ async function startServer() {
         return res.status(404).json({ erro: 'Comissão não encontrada.' });
       }
 
+      const pagaEm = new Date().toISOString();
       if (supabaseAtivo()) {
-        const resUp = await atualizarStatusComissaoSupabase(id, 'paga');
+        const resUp = await atualizarStatusComissaoSupabase(id, 'paga', pagaEm);
         if (!resUp.ok) {
           return res.status(502).json({ erro: resUp.erro || 'Erro ao atualizar comissão no Supabase.' });
         }
@@ -13159,6 +13403,7 @@ async function startServer() {
       const encontradaLocal = reg.comissoesRepresentantes.find((c) => c.id === id);
       if (encontradaLocal) {
         encontradaLocal.status = 'paga';
+        encontradaLocal.pagaEm = pagaEm;
       }
       saveDb(dbCache);
 
@@ -13177,23 +13422,35 @@ async function startServer() {
         return res.status(400).json({ erro: 'ID do representante inválido.' });
       }
       const todosReps = await listarTodosRepresentantesSincronizados();
-      const rep = todosReps.find((r: RepresentantePerfil) => r.id === idRep || r.codigo.toUpperCase() === idRep.toUpperCase());
+      const rep = todosReps.find(
+        (r: RepresentantePerfil) =>
+          r.id === idRep || r.codigo.toUpperCase() === idRep.toUpperCase()
+      );
       if (!rep) {
         return res.status(404).json({ erro: 'Representante não encontrado.' });
       }
 
+      const repCodUp = String(rep.codigo || '').trim().toUpperCase();
       const todasCom = await listarTodasComissoesSincronizadas();
       const pendentes = todasCom.filter(
-        (c) => (c.representanteId === rep.id || c.representanteCodigo === rep.codigo) && c.status === 'a_receber'
+        (c) =>
+          (c.representanteId === rep.id || c.representanteCodigo.toUpperCase() === repCodUp) &&
+          c.status === 'a_receber'
       );
 
       if (pendentes.length === 0) {
         return res.status(400).json({ erro: 'Não há comissões pendentes para este representante.' });
       }
 
+      const pagaEm = new Date().toISOString();
       for (const com of pendentes) {
         if (supabaseAtivo()) {
-          await atualizarStatusComissaoSupabase(com.id, 'paga');
+          const resUp = await atualizarStatusComissaoSupabase(com.id, 'paga', pagaEm);
+          if (!resUp.ok) {
+            return res.status(502).json({
+              erro: resUp.erro || 'Erro ao marcar comissão como paga no Supabase.',
+            });
+          }
         }
       }
 
@@ -13202,8 +13459,12 @@ async function startServer() {
         reg.comissoesRepresentantes = [...todasCom];
       }
       for (const com of reg.comissoesRepresentantes) {
-        if ((com.representanteId === rep.id || com.representanteCodigo === rep.codigo) && com.status === 'a_receber') {
+        if (
+          (com.representanteId === rep.id || com.representanteCodigo.toUpperCase() === repCodUp) &&
+          com.status === 'a_receber'
+        ) {
           com.status = 'paga';
+          com.pagaEm = pagaEm;
         }
       }
       saveDb(dbCache);
@@ -13214,35 +13475,6 @@ async function startServer() {
         erro: err instanceof Error ? err.message : 'Erro ao pagar comissões do representante.',
       });
     }
-  });
-
-  app.post('/api/adm/representantes/registrar-pagamento-plano', exigirAdmin, async (req, res) => {
-    const { representanteCodigo, comercioId, comercioNome, plano, tipoVenda } = req.body ?? {};
-    if (!representanteCodigo || !comercioId || !comercioNome) {
-      return res.status(400).json({ erro: 'Informe o representante e o comércio.' });
-    }
-    const planoValido = plano === 'rubi' ? 'rubi' : plano === 'ouro' ? 'ouro' : null;
-    if (!planoValido) {
-      return res.status(400).json({ erro: 'Escolha o plano Ouro ou Rubi.' });
-    }
-    const tipoValido =
-      tipoVenda === 'renovacao'
-        ? 'renovacao'
-        : tipoVenda === 'primeira_venda'
-          ? 'primeira_venda'
-          : undefined;
-
-    const comissao = await gerarComissaoParaVendaPlano({
-      representanteCodigo: String(representanteCodigo),
-      comercioId: String(comercioId),
-      comercioNome: String(comercioNome).trim().slice(0, 120),
-      plano: planoValido,
-      tipoVendaForcado: tipoValido,
-    });
-    if (!comissao) {
-      return res.status(404).json({ erro: 'Representante aprovado não encontrado.' });
-    }
-    return res.json(await montarResumoAdm());
   });
 
   app.post('/api/adm/comissoes/:id/pagar', exigirAdmin, async (req, res) => {

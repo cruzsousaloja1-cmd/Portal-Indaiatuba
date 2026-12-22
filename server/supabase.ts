@@ -2417,17 +2417,31 @@ export async function excluirComissaoRepresentanteSupabase(
 
 export async function atualizarStatusComissaoSupabase(
   id: string,
-  status: 'a_receber' | 'paga'
+  status: 'a_receber' | 'paga',
+  pagaEm?: string | null
 ): Promise<{ ok: boolean; erro?: string }> {
   if (!supabaseAdmin || !id) {
     return { ok: false, erro: 'ID da comissão ou Supabase indisponível.' };
   }
+  const payload: { status: 'a_receber' | 'paga'; paga_em?: string | null } = {
+    status,
+    paga_em: status === 'paga' ? pagaEm || new Date().toISOString() : null,
+  };
   try {
     const { error } = await supabaseAdmin
       .from('comissoes_representantes')
-      .update({ status })
+      .update(payload)
       .eq('id', id);
     if (error) {
+      if ((error.message || '').toLowerCase().includes('paga_em')) {
+        const retry = await supabaseAdmin
+          .from('comissoes_representantes')
+          .update({ status })
+          .eq('id', id);
+        if (!retry.error) return { ok: true };
+        registrarAvisoSupabase('atualizarStatusComissao', retry.error.message);
+        return { ok: false, erro: traduzirErroSupabase(retry.error.message) };
+      }
       registrarAvisoSupabase('atualizarStatusComissao', error.message);
       return { ok: false, erro: traduzirErroSupabase(error.message) };
     }
