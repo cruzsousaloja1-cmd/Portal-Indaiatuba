@@ -1937,6 +1937,7 @@ export const TelaAnuncio: React.FC<{
 }) => {
   const ehSessaoComercio = usuarioLogado.tipo !== 'Monetizador';
   const temPlanoAtivo = ehSessaoComercio && (planoAtivo === 'ouro' || planoAtivo === 'rubi');
+  const ehPlanoOuroSomenteFoto = ehSessaoComercio && planoAtivo === 'ouro';
   const modoEdicao = Boolean(publicacaoEditando);
   const abrirEmComercio =
     !modoEdicao &&
@@ -1982,12 +1983,20 @@ export const TelaAnuncio: React.FC<{
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState('');
 
+  const ehArquivoVideoSelecionado = (arq: File): boolean =>
+    arq.type.startsWith('video/') ||
+    /\.(mp4|mov|webm|m4v|avi|mkv|3gp|ogv)$/i.test(arq.name || '');
+
   const selecionarArquivoPublicacao = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const arq = e.target.files?.[0];
     e.target.value = '';
     if (!arq) return;
+    if (ehArquivoVideoSelecionado(arq) && ehPlanoOuroSomenteFoto) {
+      setErro('Vídeo exclusivo do Plano Rubi.');
+      return;
+    }
     try {
-      if (arq.type.startsWith('video/')) {
+      if (ehArquivoVideoSelecionado(arq)) {
         const url = await lerVideoComoDataUrl(arq);
         setPubMidiaTipo('video');
         setPubMidiaUrl(url);
@@ -1998,7 +2007,13 @@ export const TelaAnuncio: React.FC<{
       }
       setErro('');
     } catch (err) {
-      setErro(err instanceof Error ? err.message : 'Erro ao carregar foto ou vídeo.');
+      setErro(
+        err instanceof Error
+          ? err.message
+          : ehPlanoOuroSomenteFoto
+          ? 'Erro ao carregar foto.'
+          : 'Erro ao carregar foto ou vídeo.'
+      );
     }
   };
 
@@ -2006,8 +2021,12 @@ export const TelaAnuncio: React.FC<{
     const arq = e.target.files?.[0];
     e.target.value = '';
     if (!arq) return;
+    if (ehArquivoVideoSelecionado(arq) && ehPlanoOuroSomenteFoto) {
+      setErro('Vídeo exclusivo do Plano Rubi.');
+      return;
+    }
     try {
-      if (arq.type.startsWith('video/')) {
+      if (ehArquivoVideoSelecionado(arq)) {
         const url = await lerVideoComoDataUrl(arq);
         setComMidiaTipo('video');
         setComMidiaUrl(url);
@@ -2018,12 +2037,25 @@ export const TelaAnuncio: React.FC<{
       }
       setErro('');
     } catch (err) {
-      setErro(err instanceof Error ? err.message : 'Erro ao carregar foto ou vídeo.');
+      setErro(
+        err instanceof Error
+          ? err.message
+          : ehPlanoOuroSomenteFoto
+          ? 'Erro ao carregar foto.'
+          : 'Erro ao carregar foto ou vídeo.'
+      );
     }
   };
 
   const enviarPublicacao = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (
+      ehPlanoOuroSomenteFoto &&
+      (pubMidiaTipo === 'video' || pubMidiaUrl.startsWith('data:video/'))
+    ) {
+      setErro('Vídeo exclusivo do Plano Rubi.');
+      return;
+    }
     if (!pubTitulo.trim() && !modoEdicao) {
       setErro('Digite um título para a sua publicação.');
       return;
@@ -2070,6 +2102,13 @@ export const TelaAnuncio: React.FC<{
     e.preventDefault();
     if (!ehSessaoComercio || !temPlanoAtivo) {
       setErro('É necessário entrar como Comércio com plano ativo confirmado pelo ADM para criar anúncio.');
+      return;
+    }
+    if (
+      ehPlanoOuroSomenteFoto &&
+      (comMidiaTipo === 'video' || comMidiaUrl.startsWith('data:video/'))
+    ) {
+      setErro('Vídeo exclusivo do Plano Rubi.');
       return;
     }
     if (!comNome.trim() || !comWhatsapp.trim() || !comTitulo.trim() || !comDescricao.trim()) {
@@ -2179,16 +2218,22 @@ export const TelaAnuncio: React.FC<{
               </div>
             </div>
 
-            {/* Botão grande Adicionar Foto ou Vídeo */}
+            {/* Botão grande Adicionar Foto (Ouro) ou Foto ou Vídeo (Rubi/Monetizador) */}
             <div className="space-y-3">
               <label className="w-full min-h-[76px] px-5 py-4 rounded-2xl border-2 border-dashed border-emerald-600 bg-emerald-50/70 hover:bg-emerald-100/80 text-emerald-950 text-base sm:text-lg font-black flex items-center justify-center gap-3 cursor-pointer transition-colors text-center">
                 <Camera className="w-7 h-7 text-emerald-700 shrink-0" />
                 <span>
-                  {pubMidiaUrl ? 'Trocar Foto ou Vídeo' : 'Adicionar Foto ou Vídeo'}
+                  {pubMidiaUrl
+                    ? ehPlanoOuroSomenteFoto
+                      ? 'Trocar Foto'
+                      : 'Trocar Foto ou Vídeo'
+                    : ehPlanoOuroSomenteFoto
+                    ? 'Adicionar Foto'
+                    : 'Adicionar Foto ou Vídeo'}
                 </span>
                 <input
                   type="file"
-                  accept="image/*,video/*"
+                  accept={ehPlanoOuroSomenteFoto ? 'image/*' : 'image/*,video/*'}
                   onChange={selecionarArquivoPublicacao}
                   className="hidden"
                 />
@@ -2478,11 +2523,17 @@ export const TelaAnuncio: React.FC<{
               <label className="w-full min-h-[70px] px-5 py-3.5 rounded-2xl border-2 border-dashed border-amber-500 bg-amber-50 hover:bg-amber-100 text-slate-950 text-base font-black flex items-center justify-center gap-3 cursor-pointer transition-colors text-center">
                 <Camera className="w-6 h-6 text-amber-700 shrink-0" />
                 <span>
-                  {comMidiaUrl ? 'Trocar Foto ou Vídeo' : 'Adicionar Foto ou Vídeo'}
+                  {comMidiaUrl
+                    ? ehPlanoOuroSomenteFoto
+                      ? 'Trocar Foto'
+                      : 'Trocar Foto ou Vídeo'
+                    : ehPlanoOuroSomenteFoto
+                    ? 'Adicionar Foto'
+                    : 'Adicionar Foto ou Vídeo'}
                 </span>
                 <input
                   type="file"
-                  accept="image/*,video/*"
+                  accept={ehPlanoOuroSomenteFoto ? 'image/*' : 'image/*,video/*'}
                   onChange={selecionarArquivoComercio}
                   className="hidden"
                 />

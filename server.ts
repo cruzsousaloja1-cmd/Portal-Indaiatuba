@@ -3741,6 +3741,19 @@ async function startServer() {
         ? 'foto'
         : 'nenhum';
 
+    if (
+      sessaoPub.tipo !== 'Monetizador' &&
+      tipo !== 'voz_do_povo' &&
+      midiaTipoResolvido === 'video'
+    ) {
+      const planoAtual = await obterMeuPlanoUsuario({ usuarioId: sessaoPub.usuarioId });
+      if (planoAtual.planoAtivo === 'ouro' || (modoPublicacao === 'comercio' && planoAtual.planoAtivo !== 'rubi')) {
+        return res.status(403).json({
+          erro: 'Vídeo exclusivo do Plano Rubi.',
+        });
+      }
+    }
+
     const nova: Publicacao = {
       id: `pub-${Date.now()}`,
       tipo:
@@ -3969,6 +3982,19 @@ async function startServer() {
         midiaTipoAtualizado = 'foto';
         midiaUrlAtualizada = urlMidia;
         videoUrlAtualizada = undefined;
+      }
+    }
+
+    if (
+      sessao.tipo !== 'Monetizador' &&
+      pub.tipo !== 'voz_do_povo' &&
+      midiaTipoAtualizado === 'video'
+    ) {
+      const planoAtual = await obterMeuPlanoUsuario({ usuarioId: sessao.usuarioId });
+      if (planoAtual.planoAtivo === 'ouro') {
+        return res.status(403).json({
+          erro: 'Vídeo exclusivo do Plano Rubi.',
+        });
       }
     }
 
