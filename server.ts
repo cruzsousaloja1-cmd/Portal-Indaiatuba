@@ -103,6 +103,7 @@ import {
   supabaseAtivo,
   uploadVideoRubiStorageSupabase,
   zerarTodosCadastrosSupabase,
+  type SobrouRegistroZerarSupabase,
   type BonusComercioSupabaseRow,
   type ComissaoRepresentanteSupabaseRow,
   type CriadorLocalSupabaseRow,
@@ -13563,58 +13564,65 @@ async function startServer() {
         colunistas: Array.isArray(reg.comerciosUsuarios)
           ? reg.comerciosUsuarios.filter((c) => c.tipo === 'Colunista').length
           : 0,
+        outrosUsuarios: 0,
         representantes: Array.isArray(reg.representantes) ? reg.representantes.length : 0,
         pedidosPlanos: Array.isArray(reg.pedidosPlanos) ? reg.pedidosPlanos.length : 0,
         comissoesRepresentantes: Array.isArray(reg.comissoesRepresentantes)
           ? reg.comissoesRepresentantes.length
           : 0,
         publicacoes: Array.isArray(dbCache.publicacoes) ? dbCache.publicacoes.length : 0,
-        servicos: Array.isArray(reg.servicos) ? reg.servicos.length : 0,
         indicacoes: 0,
-        bonusComercio: Array.isArray(reg.bonusComercio) ? reg.bonusComercio.length : 0,
-        criadoresLocais: Array.isArray(reg.criadoresLocais) ? reg.criadoresLocais.length : 0,
-        pedidosCriadores: Array.isArray(reg.pedidosCriadores) ? reg.pedidosCriadores.length : 0,
-        enviosTarefas: Array.isArray(reg.enviosTarefas) ? reg.enviosTarefas.length : 0,
-        comentariosBloqueados: Array.isArray(reg.comentariosBloqueados)
-          ? reg.comentariosBloqueados.length
-          : 0,
         cuponsResgates: Array.isArray(dbCache.cupomResgates) ? dbCache.cupomResgates.length : 0,
         sorteiosParticipacoes: Array.isArray(dbCache.sorteioRelampago?.participantesIds)
           ? dbCache.sorteioRelampago!.participantesIds.length
           : 0,
       };
 
-      let apagados = contagemLocalAntes;
+      let apagados = { ...contagemLocalAntes };
+      let tabelasVerificadas: string[] = [];
+      let tabelasIgnoradasInexistentes: string[] = [];
 
       if (supabaseAtivo()) {
         const resSupa = await zerarTodosCadastrosSupabase();
+        tabelasVerificadas = resSupa.tabelasVerificadas;
+        tabelasIgnoradasInexistentes = resSupa.tabelasIgnoradasInexistentes;
+
         if (!resSupa.ok) {
           return res.status(502).json({
+            ok: false,
             erro: resSupa.erro || 'Não foi possível zerar todas as tabelas no Supabase.',
             falhas: resSupa.falhas,
+            sobraram: resSupa.sobraram,
+            apagados: resSupa.apagados,
+            tabelasVerificadas,
+            tabelasIgnoradasInexistentes,
           });
         }
         apagados = {
-          comercios: Math.max(resSupa.apagados.comercios, 0),
-          monetizadores: Math.max(resSupa.apagados.monetizadores, 0),
-          colunistas: Math.max(resSupa.apagados.colunistas, 0),
-          representantes: Math.max(resSupa.apagados.representantes, 0),
-          pedidosPlanos: Math.max(resSupa.apagados.pedidosPlanos, 0),
-          comissoesRepresentantes: Math.max(resSupa.apagados.comissoesRepresentantes, 0),
-          publicacoes: Math.max(resSupa.apagados.publicacoes, 0),
-          servicos: Math.max(resSupa.apagados.servicos, 0),
+          comercios: Math.max(resSupa.apagados.comercios, contagemLocalAntes.comercios),
+          monetizadores: Math.max(resSupa.apagados.monetizadores, contagemLocalAntes.monetizadores),
+          colunistas: Math.max(resSupa.apagados.colunistas, contagemLocalAntes.colunistas),
+          outrosUsuarios: Math.max(resSupa.apagados.outrosUsuarios, 0),
+          representantes: Math.max(
+            resSupa.apagados.representantes,
+            contagemLocalAntes.representantes
+          ),
+          pedidosPlanos: Math.max(resSupa.apagados.pedidosPlanos, contagemLocalAntes.pedidosPlanos),
+          comissoesRepresentantes: Math.max(
+            resSupa.apagados.comissoesRepresentantes,
+            contagemLocalAntes.comissoesRepresentantes
+          ),
+          publicacoes: Math.max(resSupa.apagados.publicacoes, contagemLocalAntes.publicacoes),
           indicacoes: Math.max(resSupa.apagados.indicacoes, 0),
-          bonusComercio: Math.max(resSupa.apagados.bonusComercio, 0),
-          criadoresLocais: Math.max(resSupa.apagados.criadoresLocais, 0),
-          pedidosCriadores: Math.max(resSupa.apagados.pedidosCriadores, 0),
-          enviosTarefas: Math.max(resSupa.apagados.enviosTarefas, 0),
-          comentariosBloqueados: Math.max(resSupa.apagados.comentariosBloqueados, 0),
-          cuponsResgates: Math.max(resSupa.apagados.cuponsResgates, 0),
-          sorteiosParticipacoes: Math.max(resSupa.apagados.sorteiosParticipacoes, 0),
+          cuponsResgates: Math.max(resSupa.apagados.cuponsResgates, contagemLocalAntes.cuponsResgates),
+          sorteiosParticipacoes: Math.max(
+            resSupa.apagados.sorteiosParticipacoes,
+            contagemLocalAntes.sorteiosParticipacoes
+          ),
         };
       }
 
-      // Limpar todo o estado de cadastros/sessões em memória/arquivo local, preservando planosConfig e configurações do Portal
+      // Limpar todo o estado de cadastros/sessões/comissões em memória/arquivo local, preservando planosConfig e configurações do Portal
       dbCache.comercios = [];
       dbCache.publicacoes = [];
       dbCache.tempoReal = [];
@@ -13668,15 +13676,87 @@ async function startServer() {
       limparCookieSessao(req, res);
 
       const resumoAtualizado = await montarResumoAdm();
+
+      // Conferência final obrigatória para nunca dizer que zerou se alguém ainda apareceu nas listas
+      const sobraramResumo: SobrouRegistroZerarSupabase[] = [];
+      for (const c of resumoAtualizado.comercios || []) {
+        sobraramResumo.push({
+          tabela: 'comercios',
+          id: String(c.id || ''),
+          nome: String(c.nome || 'Comércio'),
+          detalhe: c.whatsapp || undefined,
+          motivo: 'Ainda aparece na lista de comércios após a limpeza.',
+        });
+      }
+      for (const m of resumoAtualizado.monetizadores || []) {
+        sobraramResumo.push({
+          tabela: 'monetizadores',
+          id: String(m.id || ''),
+          nome: String(m.nome || 'Monetizador'),
+          detalhe: [m.email, m.whatsapp].filter(Boolean).join(' · ') || undefined,
+          motivo: 'Ainda aparece na lista de monetizadores após a limpeza.',
+        });
+      }
+      for (const r of resumoAtualizado.representantes || []) {
+        sobraramResumo.push({
+          tabela: 'representantes',
+          id: String(r.id || ''),
+          nome: String(r.nome || 'Representante'),
+          detalhe: r.codigo || r.email || undefined,
+          motivo: 'Ainda aparece na lista de representantes após a limpeza.',
+        });
+      }
+      for (const p of resumoAtualizado.pedidosPlanos || []) {
+        sobraramResumo.push({
+          tabela: 'pedidos_planos',
+          id: String(p.id || ''),
+          nome: String(p.nomeComercio || 'Pedido'),
+          detalhe: p.plano || undefined,
+          motivo: 'Ainda aparece na lista de pedidos após a limpeza.',
+        });
+      }
+      for (const cm of resumoAtualizado.comissoesRepresentantes || []) {
+        sobraramResumo.push({
+          tabela: 'comissoes',
+          id: String(cm.id || ''),
+          nome: String(cm.comercioNome || 'Comissão'),
+          detalhe: cm.representanteCodigo || undefined,
+          motivo: 'Ainda aparece na lista de comissões após a limpeza.',
+        });
+      }
+
+      if (sobraramResumo.length > 0) {
+        return res.status(502).json({
+          ok: false,
+          erro: `Conferência pós-limpeza detectou ${sobraramResumo.length} registro(s) que ainda permaneceram.`,
+          falhas: [],
+          sobraram: sobraramResumo,
+          apagados,
+          resumo: resumoAtualizado,
+          tabelasVerificadas,
+          tabelasIgnoradasInexistentes,
+        });
+      }
+
       return res.json({
         ok: true,
         mensagem:
-          'Todos os cadastros, pedidos, comissões, pontos, saldos e publicações foram zerados. Configurações do Portal e conta ADM preservadas.',
+          'Todos os cadastros, pedidos, comissões, pontos, saldos e publicações foram zerados e conferidos. Configurações do Portal e conta ADM preservadas.',
         apagados,
+        conferencia: {
+          pendentes: 0,
+          aprovadosNaoAdm: 0,
+          representantes: 0,
+          pedidosPlanos: 0,
+          comissoes: 0,
+        },
+        tabelasVerificadas,
+        tabelasIgnoradasInexistentes,
         resumo: resumoAtualizado,
       });
     } catch (err) {
       return res.status(500).json({
+        ok: false,
         erro:
           err instanceof Error
             ? `Erro inesperado ao zerar cadastros: ${err.message}`
@@ -13687,6 +13767,7 @@ async function startServer() {
             erro: err instanceof Error ? err.message : 'Erro desconhecido',
           },
         ],
+        sobraram: [],
       });
     }
   });

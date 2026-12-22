@@ -2762,261 +2762,386 @@ export async function atualizarPedidoPlanoSupabase(
 export const excluirPedidoPlanoSupabase = (id: string) =>
   excluirTabelaGenericaSupabase('pedidos_planos', id);
 
+export interface SobrouRegistroZerarSupabase {
+  tabela: string;
+  id: string;
+  nome: string;
+  detalhe?: string;
+  motivo: string;
+}
+
 export interface ResultadoZerarCadastrosSupabase {
   ok: boolean;
   erro?: string;
   falhas: Array<{ tabela: string; erro: string }>;
+  sobraram: SobrouRegistroZerarSupabase[];
+  tabelasVerificadas: string[];
+  tabelasIgnoradasInexistentes: string[];
   apagados: {
     comercios: number;
     monetizadores: number;
     colunistas: number;
+    outrosUsuarios: number;
     representantes: number;
     pedidosPlanos: number;
     comissoesRepresentantes: number;
     publicacoes: number;
-    servicos: number;
     indicacoes: number;
-    bonusComercio: number;
-    criadoresLocais: number;
-    pedidosCriadores: number;
-    enviosTarefas: number;
-    comentariosBloqueados: number;
     cuponsResgates: number;
     sorteiosParticipacoes: number;
   };
 }
 
-export async function zerarTodosCadastrosSupabase(): Promise<ResultadoZerarCadastrosSupabase> {
+function ehErroTabelaInexistenteSupabase(
+  err: { code?: string; message?: string } | null | undefined
+): boolean {
+  if (!err) return false;
+  const code = String(err.code || '').toUpperCase();
+  const msg = String(err.message || '').toLowerCase();
+  return (
+    code === 'PGRST205' ||
+    code === '42P01' ||
+    msg.includes('could not find the table') ||
+    msg.includes('schema cache') ||
+    msg.includes('does not exist') ||
+    (msg.includes('relation') && msg.includes('not exist'))
+  );
+}
+
+function ehUsuarioAdmRow(row: { tipo?: unknown; login?: unknown }): boolean {
+  const tipoUpper = String(row.tipo || '').trim().toUpperCase();
+  const loginLower = String(row.login || '').trim().toLowerCase();
+  return (
+    tipoUpper === 'ADM' ||
+    tipoUpper === 'ADMIN' ||
+    tipoUpper === 'ADMINISTRADOR' ||
+    loginLower === 'adm'
+  );
+}
+
+export async function zerarTodosCadastrosSupabase(
+  clienteOverride?: SupabaseClient | null
+): Promise<ResultadoZerarCadastrosSupabase> {
+  const cliente = clienteOverride ?? supabaseAdmin;
   const apagados = {
     comercios: 0,
     monetizadores: 0,
     colunistas: 0,
+    outrosUsuarios: 0,
     representantes: 0,
     pedidosPlanos: 0,
     comissoesRepresentantes: 0,
     publicacoes: 0,
-    servicos: 0,
     indicacoes: 0,
-    bonusComercio: 0,
-    criadoresLocais: 0,
-    pedidosCriadores: 0,
-    enviosTarefas: 0,
-    comentariosBloqueados: 0,
     cuponsResgates: 0,
     sorteiosParticipacoes: 0,
   };
   const falhas: Array<{ tabela: string; erro: string }> = [];
+  const sobraram: SobrouRegistroZerarSupabase[] = [];
+  const tabelasVerificadas: string[] = [];
+  const tabelasIgnoradasInexistentes: string[] = [];
 
-  if (!supabaseAdmin) {
+  if (!cliente) {
     return {
       ok: false,
       erro: 'Supabase sem chave de administração (SUPABASE_SERVICE_ROLE_KEY).',
       falhas: [{ tabela: 'supabase', erro: 'SUPABASE_SERVICE_ROLE_KEY não configurada.' }],
+      sobraram,
+      tabelasVerificadas,
+      tabelasIgnoradasInexistentes,
       apagados,
     };
   }
 
+  const verificarTabelaExiste = async (tabela: string): Promise<boolean> => {
+    try {
+      const { error } = await cliente.from(tabela).select('id').limit(1);
+      if (!error) {
+        tabelasVerificadas.push(tabela);
+        return true;
+      }
+      if (ehErroTabelaInexistenteSupabase(error)) {
+        tabelasIgnoradasInexistentes.push(tabela);
+        return false;
+      }
+      tabelasVerificadas.push(tabela);
+      falhas.push({ tabela, erro: error.message });
+      return false;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Erro ao consultar tabela.';
+      if (ehErroTabelaInexistenteSupabase({ message: msg })) {
+        tabelasIgnoradasInexistentes.push(tabela);
+        return false;
+      }
+      tabelasVerificadas.push(tabela);
+      falhas.push({ tabela, erro: msg });
+      return false;
+    }
+  };
+
   const apagarPorFiltro = async (
     tabela: string,
-    opcoes?: { coluna?: string; valor?: string; valoresIn?: string[] }
-  ): Promise<{ ok: boolean; count: number }> => {
+    opcoes?: { coluna?: string; valor?: string }
+  ): Promise<{ existe: boolean; ok: boolean; count: number }> => {
+    const existe = await verificarTabelaExiste(tabela);
+    if (!existe) {
+      return { existe: false, ok: true, count: 0 };
+    }
+
     let totalApagado = 0;
     try {
       for (let rodada = 0; rodada < 100; rodada++) {
-        let sel = supabaseAdmin!.from(tabela).select('id').limit(500);
+        let sel = cliente.from(tabela).select('id').limit(500);
         if (opcoes?.coluna && opcoes?.valor !== undefined) {
           sel = sel.eq(opcoes.coluna, opcoes.valor);
-        } else if (opcoes?.coluna && Array.isArray(opcoes.valoresIn)) {
-          sel = sel.in(opcoes.coluna, opcoes.valoresIn);
         }
         const { data, error: selErr } = await sel;
         if (selErr) {
           falhas.push({ tabela, erro: selErr.message });
-          return { ok: false, count: totalApagado };
+          return { existe: true, ok: false, count: totalApagado };
         }
         const ids = (data || [])
           .map((r: { id?: unknown }) => (r?.id !== undefined && r?.id !== null ? String(r.id) : ''))
           .filter(Boolean);
         if (ids.length === 0) {
-          return { ok: true, count: totalApagado };
+          return { existe: true, ok: true, count: totalApagado };
         }
 
         for (let i = 0; i < ids.length; i += 100) {
           const chunk = ids.slice(i, i + 100);
-          const { error: delErr } = await supabaseAdmin!.from(tabela).delete().in('id', chunk);
+          const { error: delErr } = await cliente.from(tabela).delete().in('id', chunk);
           if (delErr) {
             falhas.push({ tabela, erro: delErr.message });
-            return { ok: false, count: totalApagado };
+            return { existe: true, ok: false, count: totalApagado };
           }
           totalApagado += chunk.length;
         }
       }
 
-      let check = supabaseAdmin!.from(tabela).select('id', { count: 'exact', head: true });
-      if (opcoes?.coluna && opcoes?.valor !== undefined) {
-        check = check.eq(opcoes.coluna, opcoes.valor);
-      } else if (opcoes?.coluna && Array.isArray(opcoes.valoresIn)) {
-        check = check.in(opcoes.coluna, opcoes.valoresIn);
-      }
-      const { count, error: checkErr } = await check;
-      if (checkErr) {
-        falhas.push({ tabela, erro: checkErr.message });
-        return { ok: false, count: totalApagado };
-      }
-      if ((count || 0) > 0) {
-        falhas.push({
-          tabela,
-          erro: `Ainda restaram ${count} registro(s) na tabela ${tabela} após exclusão.`,
-        });
-        return { ok: false, count: totalApagado };
-      }
-      return { ok: true, count: totalApagado };
+      return { existe: true, ok: true, count: totalApagado };
     } catch (err) {
       falhas.push({
         tabela,
         erro: err instanceof Error ? err.message : 'Erro inesperado ao limpar tabela.',
       });
-      return { ok: false, count: totalApagado };
+      return { existe: true, ok: false, count: totalApagado };
     }
   };
 
-  // 1) Tabelas filhas / dependentes primeiro
-  apagados.comissoesRepresentantes = (await apagarPorFiltro('comissoes_representantes')).count;
-  apagados.bonusComercio = (await apagarPorFiltro('bonus_comercio')).count;
-  apagados.indicacoes = (await apagarPorFiltro('indicacoes')).count;
-  apagados.enviosTarefas = (await apagarPorFiltro('envios_tarefas')).count;
-  apagados.pedidosCriadores = (await apagarPorFiltro('pedidos_criadores')).count;
-  apagados.criadoresLocais = (await apagarPorFiltro('criadores_locais')).count;
-  apagados.pedidosPlanos = (await apagarPorFiltro('pedidos_planos')).count;
-  apagados.representantes = (await apagarPorFiltro('representantes')).count;
-  apagados.servicos = (await apagarPorFiltro('servicos')).count;
-  apagados.comentariosBloqueados = (await apagarPorFiltro('comentarios_bloqueados')).count;
-  apagados.cuponsResgates = (
-    await apagarPorFiltro('cupons', { coluna: 'tipo_registro', valor: 'resgate' })
-  ).count;
-  apagados.sorteiosParticipacoes = (
-    await apagarPorFiltro('sorteios', { coluna: 'tipo_registro', valor: 'participacao' })
-  ).count;
-  apagados.publicacoes = (await apagarPorFiltro('publicacoes')).count;
+  // Ordem segura para não travar por chave estrangeira:
+  // 1) Pedidos e comissões
+  const resPedidos = await apagarPorFiltro('pedidos_planos');
+  apagados.pedidosPlanos = resPedidos.count;
 
-  // 2) Zerar receita/pontos acumulados do mês em fundo_monetizacao preservando percentual_fundo
-  try {
-    const { data: fundos, error: fundoSelErr } = await supabaseAdmin
-      .from('fundo_monetizacao')
-      .select('id');
-    if (fundoSelErr) {
-      falhas.push({ tabela: 'fundo_monetizacao', erro: fundoSelErr.message });
-    } else if (Array.isArray(fundos) && fundos.length > 0) {
-      const { error: fundoUpErr } = await supabaseAdmin
-        .from('fundo_monetizacao')
-        .update({
-          receita_planos_mes: 0,
-          ultimo_fechamento_em: null,
-          ultimo_valor_distribuido: 0,
-          ultimo_total_pontos: 0,
-          atualizado_em: new Date().toISOString(),
-        })
-        .in(
-          'id',
-          fundos.map((f: { id: string }) => f.id)
-        );
-      if (fundoUpErr) {
-        falhas.push({ tabela: 'fundo_monetizacao', erro: fundoUpErr.message });
-      }
-    }
-  } catch (err) {
-    falhas.push({
-      tabela: 'fundo_monetizacao',
-      erro: err instanceof Error ? err.message : 'Erro ao zerar fundo_monetizacao.',
-    });
-  }
+  const resComissoes = await apagarPorFiltro('comissoes_representantes');
+  apagados.comissoesRepresentantes = resComissoes.count;
 
-  // 3) Apagar todos os Comércios, Colunistas e Monetizadores de public.usuarios (e auth.users vinculados, se houver)
-  try {
-    const authIdsParaLimpar: string[] = [];
-    for (let rodada = 0; rodada < 100; rodada++) {
-      const { data: usuariosRows, error: usrSelErr } = await supabaseAdmin
-        .from('usuarios')
-        .select('id, tipo, auth_user_id')
-        .in('tipo', ['Comercio', 'Colunista', 'Monetizador'])
-        .limit(500);
-      if (usrSelErr) {
-        falhas.push({ tabela: 'usuarios', erro: usrSelErr.message });
-        break;
-      }
-      const lista = (usuariosRows || []) as Array<{
-        id?: string;
-        tipo?: string;
-        auth_user_id?: string | null;
-      }>;
-      if (lista.length === 0) break;
+  // 2) Pontos/indicações, participações de cupons/sorteios e publicações
+  const resIndicacoes = await apagarPorFiltro('indicacoes');
+  apagados.indicacoes = resIndicacoes.count;
 
-      const idsBatch: string[] = [];
-      for (const u of lista) {
-        if (!u.id) continue;
-        idsBatch.push(String(u.id));
-        if (u.tipo === 'Comercio') apagados.comercios += 1;
-        else if (u.tipo === 'Colunista') apagados.colunistas += 1;
-        else if (u.tipo === 'Monetizador') apagados.monetizadores += 1;
-        if (u.auth_user_id) authIdsParaLimpar.push(String(u.auth_user_id));
-      }
+  const resCupons = await apagarPorFiltro('cupons', {
+    coluna: 'tipo_registro',
+    valor: 'resgate',
+  });
+  apagados.cuponsResgates = resCupons.count;
 
-      if (idsBatch.length === 0) break;
-      let erroDelUsuarios = false;
-      for (let i = 0; i < idsBatch.length; i += 100) {
-        const chunk = idsBatch.slice(i, i + 100);
-        const { error: usrDelErr } = await supabaseAdmin
+  const resSorteios = await apagarPorFiltro('sorteios', {
+    coluna: 'tipo_registro',
+    valor: 'participacao',
+  });
+  apagados.sorteiosParticipacoes = resSorteios.count;
+
+  const resPublicacoes = await apagarPorFiltro('publicacoes');
+  apagados.publicacoes = resPublicacoes.count;
+
+  // 3) Representantes
+  const resRepresentantes = await apagarPorFiltro('representantes');
+  apagados.representantes = resRepresentantes.count;
+
+  // 4) Todos os usuários exceto ADM (inclui Monetizador, Comércio, Colunista e eventuais outros) + auth.users
+  const existeUsuarios = await verificarTabelaExiste('usuarios');
+  if (existeUsuarios) {
+    try {
+      const authIdsParaLimpar: string[] = [];
+      const idsJaTentados = new Set<string>();
+
+      for (let rodada = 0; rodada < 100; rodada++) {
+        const { data: usuariosRows, error: usrSelErr } = await cliente
           .from('usuarios')
-          .delete()
-          .in('id', chunk);
-        if (usrDelErr) {
-          falhas.push({ tabela: 'usuarios', erro: usrDelErr.message });
-          erroDelUsuarios = true;
+          .select('id, tipo, nome, login, email, auth_user_id')
+          .limit(500);
+        if (usrSelErr) {
+          falhas.push({ tabela: 'usuarios', erro: usrSelErr.message });
           break;
         }
-      }
-      if (erroDelUsuarios) break;
-    }
+        const lista = (usuariosRows || []) as Array<{
+          id?: string;
+          tipo?: string | null;
+          nome?: string | null;
+          login?: string | null;
+          email?: string | null;
+          auth_user_id?: string | null;
+        }>;
+        const naoAdm = lista.filter((u) => u.id && !ehUsuarioAdmRow(u) && !idsJaTentados.has(String(u.id)));
+        if (naoAdm.length === 0) break;
 
-    const { count: restantesUsr, error: checkUsrErr } = await supabaseAdmin
-      .from('usuarios')
-      .select('id', { count: 'exact', head: true })
-      .in('tipo', ['Comercio', 'Colunista', 'Monetizador']);
-    if (checkUsrErr) {
-      falhas.push({ tabela: 'usuarios', erro: checkUsrErr.message });
-    } else if ((restantesUsr || 0) > 0) {
+        const idsBatch: string[] = [];
+        for (const u of naoAdm) {
+          const uid = String(u.id);
+          idsJaTentados.add(uid);
+          idsBatch.push(uid);
+          const tipoNorm = String(u.tipo || '').trim().toLowerCase();
+          if (tipoNorm === 'comercio') apagados.comercios += 1;
+          else if (tipoNorm === 'colunista') apagados.colunistas += 1;
+          else if (tipoNorm === 'monetizador') apagados.monetizadores += 1;
+          else apagados.outrosUsuarios += 1;
+          if (u.auth_user_id) authIdsParaLimpar.push(String(u.auth_user_id));
+        }
+
+        let erroDelUsuarios = false;
+        for (let i = 0; i < idsBatch.length; i += 100) {
+          const chunk = idsBatch.slice(i, i + 100);
+          const { error: usrDelErr } = await cliente.from('usuarios').delete().in('id', chunk);
+          if (usrDelErr) {
+            falhas.push({ tabela: 'usuarios', erro: usrDelErr.message });
+            erroDelUsuarios = true;
+            break;
+          }
+        }
+        if (erroDelUsuarios) break;
+      }
+
+      for (const authUid of Array.from(new Set(authIdsParaLimpar))) {
+        try {
+          const { error: authErr } = await cliente.auth.admin.deleteUser(authUid);
+          if (authErr && !authErr.message.toLowerCase().includes('not found')) {
+            falhas.push({ tabela: 'auth.users', erro: authErr.message });
+          }
+        } catch (err) {
+          falhas.push({
+            tabela: 'auth.users',
+            erro:
+              err instanceof Error ? err.message : 'Erro ao remover usuário de autenticação.',
+          });
+        }
+      }
+    } catch (err) {
       falhas.push({
         tabela: 'usuarios',
-        erro: `Ainda restaram ${restantesUsr} cadastro(s) na tabela usuarios.`,
+        erro: err instanceof Error ? err.message : 'Erro inesperado ao apagar usuarios.',
       });
     }
+  }
 
-    for (const authUid of Array.from(new Set(authIdsParaLimpar))) {
-      try {
-        const { error: authErr } = await supabaseAdmin.auth.admin.deleteUser(authUid);
-        if (authErr && !authErr.message.toLowerCase().includes('not found')) {
-          falhas.push({ tabela: 'auth.users', erro: authErr.message });
+  // 5) Conferência real pós-exclusão nas tabelas que existem
+  const conferirRestantes = async (
+    tabela: string,
+    selectCols: string,
+    mapear: (row: Record<string, unknown>) => SobrouRegistroZerarSupabase | null
+  ) => {
+    try {
+      const { data, error } = await cliente.from(tabela).select(selectCols).limit(50);
+      if (error) {
+        if (!ehErroTabelaInexistenteSupabase(error)) {
+          falhas.push({ tabela, erro: `Falha ao conferir ${tabela}: ${error.message}` });
         }
-      } catch (err) {
-        falhas.push({
-          tabela: 'auth.users',
-          erro: err instanceof Error ? err.message : 'Erro ao remover usuário de autenticação.',
-        });
+        return;
       }
+      for (const row of (data || []) as unknown as Array<Record<string, unknown>>) {
+        const item = mapear(row);
+        if (item) sobraram.push(item);
+      }
+    } catch (err) {
+      falhas.push({
+        tabela,
+        erro: err instanceof Error ? err.message : `Erro ao conferir tabela ${tabela}.`,
+      });
     }
-  } catch (err) {
-    falhas.push({
-      tabela: 'usuarios',
-      erro: err instanceof Error ? err.message : 'Erro inesperado ao apagar usuarios.',
+  };
+
+  if (resPedidos.existe) {
+    await conferirRestantes('pedidos_planos', 'id, nome_comercio, status', (r) => ({
+      tabela: 'pedidos_planos',
+      id: String(r.id || ''),
+      nome: String(r.nome_comercio || 'Pedido sem nome'),
+      detalhe: r.status ? String(r.status) : undefined,
+      motivo: 'Pedido ainda permanece gravado na tabela pedidos_planos do Supabase.',
+    }));
+  }
+
+  if (resComissoes.existe) {
+    await conferirRestantes('comissoes_representantes', 'id, comercio_nome, representante_codigo', (r) => ({
+      tabela: 'comissoes_representantes',
+      id: String(r.id || ''),
+      nome: String(r.comercio_nome || 'Comissão'),
+      detalhe: r.representante_codigo ? String(r.representante_codigo) : undefined,
+      motivo: 'Comissão ainda permanece na tabela comissoes_representantes.',
+    }));
+  }
+
+  if (resIndicacoes.existe) {
+    await conferirRestantes('indicacoes', 'id, indicado_nome, indicador_codigo', (r) => ({
+      tabela: 'indicacoes',
+      id: String(r.id || ''),
+      nome: String(r.indicado_nome || 'Indicação'),
+      detalhe: r.indicador_codigo ? String(r.indicador_codigo) : undefined,
+      motivo: 'Indicação ainda permanece na tabela indicacoes.',
+    }));
+  }
+
+  if (resPublicacoes.existe) {
+    await conferirRestantes('publicacoes', 'id, titulo, autor_nome', (r) => ({
+      tabela: 'publicacoes',
+      id: String(r.id || ''),
+      nome: String(r.titulo || r.autor_nome || 'Publicação'),
+      motivo: 'Publicação ainda permanece na tabela publicacoes.',
+    }));
+  }
+
+  if (resRepresentantes.existe) {
+    await conferirRestantes('representantes', 'id, nome, codigo, email', (r) => ({
+      tabela: 'representantes',
+      id: String(r.id || ''),
+      nome: String(r.nome || 'Representante'),
+      detalhe: [r.codigo, r.email].filter(Boolean).map(String).join(' · ') || undefined,
+      motivo: 'Registro ainda permanece na tabela representantes do Supabase.',
+    }));
+  }
+
+  if (existeUsuarios) {
+    await conferirRestantes('usuarios', 'id, nome, tipo, login, email, whatsapp', (r) => {
+      if (ehUsuarioAdmRow(r)) return null;
+      return {
+        tabela: 'usuarios',
+        id: String(r.id || ''),
+        nome: String(r.nome || r.login || r.email || 'Usuário'),
+        detalhe: [r.tipo, r.email || r.login, r.whatsapp].filter(Boolean).map(String).join(' · ') || undefined,
+        motivo: 'Cadastro ainda permanece na tabela usuarios do Supabase.',
+      };
     });
   }
 
-  if (falhas.length > 0) {
-    const resumoErros = falhas.map((f) => `${f.tabela}: ${f.erro}`).join(' | ');
+  if (falhas.length > 0 || sobraram.length > 0) {
+    const partesErro: string[] = [];
+    if (falhas.length > 0) {
+      partesErro.push(falhas.map((f) => `${f.tabela}: ${f.erro}`).join(' | '));
+    }
+    if (sobraram.length > 0) {
+      partesErro.push(
+        `Sobraram ${sobraram.length} registro(s): ${sobraram
+          .slice(0, 5)
+          .map((s) => `${s.tabela} (${s.nome})`)
+          .join(', ')}`
+      );
+    }
     return {
       ok: false,
-      erro: `Falha ao zerar cadastros no Supabase (${resumoErros})`,
+      erro: `Não foi possível concluir a limpeza total no Supabase (${partesErro.join(' ; ')})`,
       falhas,
+      sobraram,
+      tabelasVerificadas,
+      tabelasIgnoradasInexistentes,
       apagados,
     };
   }
@@ -3024,7 +3149,11 @@ export async function zerarTodosCadastrosSupabase(): Promise<ResultadoZerarCadas
   return {
     ok: true,
     falhas: [],
+    sobraram: [],
+    tabelasVerificadas,
+    tabelasIgnoradasInexistentes,
     apagados,
   };
 }
+
 

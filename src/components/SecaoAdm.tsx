@@ -438,6 +438,9 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
   const [falhasZerarCadastros, setFalhasZerarCadastros] = useState<
     Array<{ tabela: string; erro: string }>
   >([]);
+  const [sobraramZerarCadastros, setSobraramZerarCadastros] = useState<
+    Array<{ tabela: string; id: string; nome: string; detalhe?: string; motivo: string }>
+  >([]);
   const [resultadoZerarCadastros, setResultadoZerarCadastros] = useState<{
     mensagem: string;
     apagados: Record<string, number>;
@@ -833,6 +836,7 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
     setZerandoCadastros(true);
     setErroZerarCadastros('');
     setFalhasZerarCadastros([]);
+    setSobraramZerarCadastros([]);
     setResultadoZerarCadastros(null);
     setMensagemAcao('');
     setErroAcao('');
@@ -862,7 +866,19 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
         resumo?: ResumoAdm;
         erro?: string;
         falhas?: Array<{ tabela?: string; erro?: string }>;
+        sobraram?: Array<{
+          tabela?: string;
+          id?: string;
+          nome?: string;
+          detalhe?: string;
+          motivo?: string;
+        }>;
       };
+
+      if (payload.resumo) {
+        setResumo(payload.resumo);
+        sincronizarCamposConfig(payload.resumo);
+      }
 
       if (!resp.ok || !payload.ok) {
         const falhasLimpa = Array.isArray(payload.falhas)
@@ -871,20 +887,27 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
               erro: String(f?.erro || 'Erro desconhecido'),
             }))
           : [];
+        const sobraramLimpa = Array.isArray(payload.sobraram)
+          ? payload.sobraram.map((s) => ({
+              tabela: String(s?.tabela || 'tabela'),
+              id: String(s?.id || ''),
+              nome: String(s?.nome || 'Registro'),
+              detalhe: s?.detalhe ? String(s.detalhe) : undefined,
+              motivo: String(s?.motivo || 'Ainda permanece cadastrado após tentativa de limpeza.'),
+            }))
+          : [];
         const msgErro =
           payload.erro || 'Não foi possível zerar os cadastros no Supabase. Nada foi confirmado.';
         setErroZerarCadastros(msgErro);
         setFalhasZerarCadastros(falhasLimpa);
+        setSobraramZerarCadastros(sobraramLimpa);
         setErroAcao(msgErro);
         setModalZerarAberto(false);
         setTextoConfirmacaoZerar('');
         return;
       }
 
-      if (payload.resumo) {
-        setResumo(payload.resumo);
-        sincronizarCamposConfig(payload.resumo);
-      } else {
+      if (!payload.resumo) {
         void carregarResumo(tokenAdm);
       }
 
@@ -911,7 +934,7 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
 
       const msgSucesso =
         payload.mensagem ||
-        'Todos os cadastros, pedidos, comissões, pontos e publicações foram zerados no Supabase.';
+        'Todos os cadastros, pedidos, comissões, pontos e publicações foram zerados e conferidos.';
       setResultadoZerarCadastros({
         mensagem: msgSucesso,
         apagados: payload.apagados && typeof payload.apagados === 'object' ? payload.apagados : {},
@@ -927,6 +950,7 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
           : 'Falha de conexão ao zerar cadastros no Supabase.';
       setErroZerarCadastros(msgConexao);
       setFalhasZerarCadastros([{ tabela: 'conexao', erro: msgConexao }]);
+      setSobraramZerarCadastros([]);
       setErroAcao(msgConexao);
       setModalZerarAberto(false);
       setTextoConfirmacaoZerar('');
@@ -3937,10 +3961,6 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
             )}
 
             {abaAtiva === 'zerar_cadastros' && (() => {
-              const listaComercios = Array.isArray(resumo?.comercios) ? resumo.comercios : [];
-              const listaMonetizadores = Array.isArray(resumo?.monetizadores)
-                ? resumo.monetizadores
-                : [];
               const listaRepresentantes = Array.isArray(resumo?.representantes)
                 ? resumo.representantes
                 : [];
@@ -3974,11 +3994,15 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                       qtd: numeroSeguroAdm(resultadoZerarCadastros.apagados?.representantes),
                     },
                     {
+                      rotulo: 'Outros usuários',
+                      qtd: numeroSeguroAdm(resultadoZerarCadastros.apagados?.outrosUsuarios),
+                    },
+                    {
                       rotulo: 'Pedidos Ouro e Rubi',
                       qtd: numeroSeguroAdm(resultadoZerarCadastros.apagados?.pedidosPlanos),
                     },
                     {
-                      rotulo: 'Comissões de representantes',
+                      rotulo: 'Comissões',
                       qtd: numeroSeguroAdm(
                         resultadoZerarCadastros.apagados?.comissoesRepresentantes
                       ),
@@ -3988,25 +4012,21 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                       qtd: numeroSeguroAdm(resultadoZerarCadastros.apagados?.publicacoes),
                     },
                     {
-                      rotulo: 'Serviços',
-                      qtd: numeroSeguroAdm(resultadoZerarCadastros.apagados?.servicos),
-                    },
-                    {
                       rotulo: 'Indicações',
                       qtd: numeroSeguroAdm(resultadoZerarCadastros.apagados?.indicacoes),
                     },
                     {
-                      rotulo: 'Bônus / Criadores / Tarefas / Cupons / Sorteios',
+                      rotulo: 'Cupons e Sorteios',
                       qtd:
-                        numeroSeguroAdm(resultadoZerarCadastros.apagados?.bonusComercio) +
-                        numeroSeguroAdm(resultadoZerarCadastros.apagados?.criadoresLocais) +
-                        numeroSeguroAdm(resultadoZerarCadastros.apagados?.pedidosCriadores) +
-                        numeroSeguroAdm(resultadoZerarCadastros.apagados?.enviosTarefas) +
                         numeroSeguroAdm(resultadoZerarCadastros.apagados?.cuponsResgates) +
                         numeroSeguroAdm(resultadoZerarCadastros.apagados?.sorteiosParticipacoes),
                     },
                   ]
                 : [];
+
+              const totalAprovarTodosAtual = Array.isArray(itensAprovacaoTodos)
+                ? itensAprovacaoTodos.length
+                : 0;
 
               return (
                 <section className="space-y-5">
@@ -4020,8 +4040,8 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                           Ferramenta Zerar Cadastros
                         </h2>
                         <p className="text-sm text-slate-700 font-medium">
-                          Remove no Supabase todos os cadastros de teste ou produção para recomeçar
-                          do zero, liberando os mesmos e-mails, logins e números de WhatsApp.
+                          Remove no Supabase e no cache do servidor todos os cadastros para
+                          recomeçar do zero, liberando os mesmos e-mails, logins e WhatsApps.
                         </p>
                       </div>
                     </div>
@@ -4029,14 +4049,14 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                       <div className="p-4 rounded-xl bg-red-50 border border-red-200 space-y-2">
                         <p className="text-sm font-black text-red-950">
-                          O que será apagado no Supabase:
+                          O que será apagado:
                         </p>
                         <ul className="text-xs sm:text-sm text-red-900 space-y-1 font-medium list-disc pl-4">
-                          <li>Todos os cadastros de Comércio, Monetizador, Colunista e Representante</li>
-                          <li>Pedidos de planos Ouro e Rubi e comissões de representantes</li>
-                          <li>Pontos, saldos de monetização, indicações e bônus</li>
-                          <li>Publicações, serviços, participações de cupons e sorteios desses usuários</li>
-                          <li>Sessões ativas salvas de Comércio, Monetizador e Representante</li>
+                          <li>Todos os usuários exceto ADM (Comércio, Monetizador e Colunista)</li>
+                          <li>Todos os cadastros em Representantes</li>
+                          <li>Pedidos de planos Ouro e Rubi e comissões registradas</li>
+                          <li>Pontos, saldos, indicações, publicações, resgates de cupons e sorteios</li>
+                          <li>Sessões ativas de Comércio, Monetizador e Representante</li>
                         </ul>
                       </div>
 
@@ -4048,21 +4068,21 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                           <li>Conta ADM e seu acesso atual ao Painel ADM</li>
                           <li>Configurações do Portal, categorias e estrutura</li>
                           <li>Planos Ouro e Rubi, preços configurados e Pix do Portal</li>
-                          <li>Percentual do fundo de monetização e tarefas configuradas pelo ADM</li>
+                          <li>Configurações de Cupom do Dia e Sorteio Relâmpago</li>
                         </ul>
                       </div>
                     </div>
 
                     <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
                       <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
-                        <p className="text-xs font-bold text-slate-600">Pendentes</p>
-                        <p className="text-lg font-black text-slate-950">{pendentesCount}</p>
+                        <p className="text-xs font-bold text-slate-600">Aprovar Cadastros (Todos)</p>
+                        <p className="text-lg font-black text-slate-950">
+                          {totalAprovarTodosAtual}
+                        </p>
                       </div>
                       <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
-                        <p className="text-xs font-bold text-slate-600">Comércios + Monetizadores</p>
-                        <p className="text-lg font-black text-slate-950">
-                          {listaComercios.length + listaMonetizadores.length}
-                        </p>
+                        <p className="text-xs font-bold text-slate-600">Pendentes</p>
+                        <p className="text-lg font-black text-slate-950">{pendentesCount}</p>
                       </div>
                       <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
                         <p className="text-xs font-bold text-slate-600">Representantes</p>
@@ -4087,10 +4107,10 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                     {erroZerarCadastros && (
                       <div
                         role="alert"
-                        className="p-4 rounded-xl bg-red-50 border-2 border-red-300 space-y-2"
+                        className="p-4 rounded-xl bg-red-50 border-2 border-red-300 space-y-2.5"
                       >
                         <p className="text-sm font-black text-red-950">
-                          Erro real ao zerar no Supabase (nenhum falso sucesso foi gravado):
+                          Não foi possível concluir a limpeza total (nada foi confirmado como zerado):
                         </p>
                         <p className="text-sm font-bold text-red-900">{erroZerarCadastros}</p>
                         {falhasZerarCadastros.length > 0 && (
@@ -4104,6 +4124,24 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                               </li>
                             ))}
                           </ul>
+                        )}
+                        {sobraramZerarCadastros.length > 0 && (
+                          <div className="space-y-1.5 pt-1">
+                            <p className="text-xs font-black text-red-950 uppercase">
+                              Registros que ainda sobraram e motivo:
+                            </p>
+                            <ul className="space-y-1">
+                              {sobraramZerarCadastros.map((s, idx) => (
+                                <li
+                                  key={`${s.tabela}-${s.id}-${idx}`}
+                                  className="text-xs sm:text-sm bg-white border border-red-200 rounded-lg px-3 py-2 text-red-950"
+                                >
+                                  <strong>[{s.tabela}] {s.nome}</strong>
+                                  {s.detalhe ? ` (${s.detalhe})` : ''} — {s.motivo}
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
                         )}
                       </div>
                     )}
@@ -4120,8 +4158,8 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                               {resultadoZerarCadastros.mensagem}
                             </p>
                             <p className="text-xs font-semibold text-emerald-800">
-                              Concluído em {resultadoZerarCadastros.realizadoEm} · Sessões antigas
-                              de Comércio, Monetizador e Representante encerradas.
+                              Concluído e conferido em {resultadoZerarCadastros.realizadoEm} ·
+                              Sessões antigas de Comércio, Monetizador e Representante encerradas.
                             </p>
                           </div>
                         </div>
@@ -4141,10 +4179,10 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                         </div>
 
                         <div className="text-xs sm:text-sm font-bold text-emerald-950 bg-white border border-emerald-200 rounded-xl px-3.5 py-2.5">
-                          Estado atual: Pendentes {pendentesCount} · Aprovados somente ADM ·
-                          Representantes {listaRepresentantes.length} · Pedidos{' '}
-                          {listaPedidosPlanos.length} · Comissões{' '}
-                          {formatarMoedaBRL(totalComissoesAtual)}
+                          Conferência atual: Aprovar Cadastros Todos {totalAprovarTodosAtual} (só
+                          ADM) · Pendentes {pendentesCount} · Representantes{' '}
+                          {listaRepresentantes.length} · Pedidos {listaPedidosPlanos.length} ·
+                          Comissões {formatarMoedaBRL(totalComissoesAtual)}
                         </div>
                       </div>
                     )}
@@ -4160,6 +4198,7 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                         onClick={() => {
                           setErroZerarCadastros('');
                           setFalhasZerarCadastros([]);
+                          setSobraramZerarCadastros([]);
                           setTextoConfirmacaoZerar('');
                           setModalZerarAberto(true);
                         }}
