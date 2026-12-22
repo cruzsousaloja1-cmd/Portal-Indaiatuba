@@ -2415,6 +2415,31 @@ export async function excluirComissaoRepresentanteSupabase(
 }
 
 
+export async function atualizarStatusComissaoSupabase(
+  id: string,
+  status: 'a_receber' | 'paga'
+): Promise<{ ok: boolean; erro?: string }> {
+  if (!supabaseAdmin || !id) {
+    return { ok: false, erro: 'ID da comissão ou Supabase indisponível.' };
+  }
+  try {
+    const { error } = await supabaseAdmin
+      .from('comissoes_representantes')
+      .update({ status })
+      .eq('id', id);
+    if (error) {
+      registrarAvisoSupabase('atualizarStatusComissao', error.message);
+      return { ok: false, erro: traduzirErroSupabase(error.message) };
+    }
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      erro: traduzirErroSupabase(err instanceof Error ? err.message : 'Erro desconhecido'),
+    };
+  }
+}
+
 export async function salvarComissaoRepresentanteSupabase(
   row: ComissaoRepresentanteSupabaseRow
 ): Promise<{ ok: boolean; erro?: string }> {

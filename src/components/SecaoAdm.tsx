@@ -11,6 +11,7 @@ import {
   KeyRound,
   Lock,
   LogOut,
+  MessageCircle,
   RefreshCw,
   RotateCcw,
   Search,
@@ -3032,50 +3033,65 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
             {abaAtiva === 'representantes' && (() => {
               const reps = resumo?.representantes || [];
               const comissoes = resumo?.comissoesRepresentantes || [];
-              const totalAReceber = reps.reduce((acc, r) => acc + (r.comissaoAReceber || 0), 0);
-              const totalPago = reps.reduce((acc, r) => acc + (r.comissaoJaPaga || 0), 0);
-              const repsAprovados = reps.filter((r) => r.statusAprovacao === 'aprovado');
-              const repSelecionado =
-                repsAprovados.find((r) => r.codigo === vendaRepCodigo) || repsAprovados[0] || null;
-              const comerciosDoRep = repSelecionado?.comercios || [];
-              const comercioSelecionado =
-                comerciosDoRep.find((c) => c.id === vendaComercioId) || comerciosDoRep[0] || null;
+              const totalAReceber = comissoes
+                .filter((c) => c.status === 'a_receber')
+                .reduce((acc, c) => acc + (c.valorComissao || 0), 0);
+              const agora = new Date();
+              const mesAtual = agora.getMonth();
+              const anoAtual = agora.getFullYear();
+              const totalPagoMes = comissoes
+                .filter((c) => {
+                  if (c.status !== 'paga') return false;
+                  const dataPaga = c.pagaEm ? new Date(c.pagaEm) : new Date(c.criadoEm);
+                  return dataPaga.getMonth() === mesAtual && dataPaga.getFullYear() === anoAtual;
+                })
+                .reduce((acc, c) => acc + (c.valorComissao || 0), 0);
+
+              const [repDetalheId, setRepDetalheId] = useState<string | null>(null);
+              const repDetalhe = reps.find((r) => r.id === repDetalheId || r.codigo === repDetalheId) || null;
+              const comissoesDoRep = repDetalhe
+                ? comissoes.filter((c) => c.representanteId === repDetalhe.id || c.representanteCodigo === repDetalhe.codigo)
+                : [];
+              const aReceberRep = comissoesDoRep
+                .filter((c) => c.status === 'a_receber')
+                .reduce((acc, c) => acc + (c.valorComissao || 0), 0);
+              const [copiadoPixId, setCopiadoPixId] = useState<string | null>(null);
 
               return (
                 <div className="space-y-5">
                   <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-                    <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-1">
-                      <p className="text-xs font-bold text-slate-600">Total de representantes</p>
-                      <p className="text-2xl font-black text-slate-950 tabular-nums">
-                        {reps.length}
+                    <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-1 shadow-sm">
+                      <p className="text-xs font-bold text-slate-600">Total a pagar a representantes</p>
+                      <p className="text-2xl font-black text-amber-700 tabular-nums">
+                        {formatarMoedaBRL(totalAReceber)}
                       </p>
                     </div>
-                    <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-1">
+                    <div className="bg-white border border-emerald-300 rounded-2xl p-4 space-y-1 shadow-sm">
+                      <p className="text-xs font-bold text-emerald-900">Total já pago no mês</p>
+                      <p className="text-2xl font-black text-emerald-700 tabular-nums">
+                        {formatarMoedaBRL(totalPagoMes)}
+                      </p>
+                    </div>
+                    <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-1 shadow-sm">
+                      <p className="text-xs font-bold text-slate-600">Representantes aprovados</p>
+                      <p className="text-2xl font-black text-slate-950 tabular-nums">
+                        {reps.filter((r) => r.statusAprovacao === 'aprovado').length}
+                      </p>
+                    </div>
+                    <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-1 shadow-sm">
                       <p className="text-xs font-bold text-slate-600">Aguardando aprovação</p>
                       <p className="text-2xl font-black text-amber-700 tabular-nums">
                         {reps.filter((r) => r.statusAprovacao === 'pendente').length}
                       </p>
                     </div>
-                    <div className="bg-white border border-amber-300 rounded-2xl p-4 space-y-1">
-                      <p className="text-xs font-bold text-amber-900">Comissões a pagar</p>
-                      <p className="text-2xl font-black text-amber-700 tabular-nums">
-                        {formatarMoedaBRL(totalAReceber)}
-                      </p>
-                    </div>
-                    <div className="bg-white border border-emerald-300 rounded-2xl p-4 space-y-1">
-                      <p className="text-xs font-bold text-emerald-900">Comissões pagas (Pix)</p>
-                      <p className="text-2xl font-black text-emerald-700 tabular-nums">
-                        {formatarMoedaBRL(totalPago)}
-                      </p>
-                    </div>
                   </div>
 
                   {/* Lista de representantes */}
-                  <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4">
+                  <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4 shadow-sm">
                     <div className="flex items-center gap-2">
                       <Handshake className="w-5 h-5 text-[#123366]" />
                       <h2 className="text-lg font-black text-slate-950">
-                        Representantes cadastrados
+                        Representantes Cadastrados e Comissões
                       </h2>
                     </div>
 
@@ -3094,364 +3110,339 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                           const dataRecusaRep = formatarDataStatusAdm(rep.recusadoEm);
                           const cardRepClasses =
                             rep.statusAprovacao === 'aprovado'
-                              ? 'bg-emerald-50 border-2 border-emerald-500'
+                              ? 'bg-emerald-50/80 border-2 border-emerald-400'
                               : rep.statusAprovacao === 'rejeitado'
-                                ? 'bg-red-50 border-2 border-red-300'
-                                : 'bg-amber-50 border-2 border-amber-300';
+                                ? 'bg-red-50/80 border-2 border-red-300'
+                                : 'bg-amber-50/80 border-2 border-amber-300';
                           const badgeRepClasses =
                             rep.statusAprovacao === 'aprovado'
                               ? 'bg-emerald-600 text-white'
                               : rep.statusAprovacao === 'rejeitado'
                                 ? 'bg-red-600 text-white'
-                                : 'bg-orange-500 text-white';
+                                : 'bg-amber-500 text-slate-950';
+
+                          const comsRep = comissoes.filter(
+                            (c) => c.representanteId === rep.id || c.representanteCodigo === rep.codigo
+                          );
+                          const aReceber = comsRep
+                            .filter((c) => c.status === 'a_receber')
+                            .reduce((acc, c) => acc + (c.valorComissao || 0), 0);
+                          const jaPago = comsRep
+                            .filter((c) => c.status === 'paga')
+                            .reduce((acc, c) => acc + (c.valorComissao || 0), 0);
+                          const clientesIndicados = rep.comercios?.length || 0;
+                          const vendasConfirmadas = comsRep.length;
+
+                          const whatsDigits = (rep.whatsapp || '').replace(/\D/g, '');
+                          const urlWhats = whatsDigits
+                            ? `https://wa.me/55${whatsDigits}?text=${encodeURIComponent(`Olá ${rep.nome}, referente ao seu cadastro de Representante (${rep.codigo}) no Portal Indaiatuba:`)}`
+                            : '';
 
                           return (
-                          <div
-                            key={rep.id}
-                            className={`p-4 rounded-2xl space-y-3 transition-colors ${cardRepClasses}`}
-                          >
-                            <div className="flex flex-wrap items-start justify-between gap-3">
-                              <div className="space-y-1 min-w-0">
+                            <div
+                              key={rep.id}
+                              className={`p-4 rounded-2xl space-y-3 transition-colors ${cardRepClasses}`}
+                            >
+                              <div className="flex flex-wrap items-start justify-between gap-3">
+                                <div className="space-y-1.5 min-w-0">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <h3 className="text-base font-black text-slate-950">
+                                      {rep.nome}
+                                    </h3>
+                                    <span className="px-2.5 py-0.5 rounded-lg bg-[#123366] text-white text-xs font-black font-mono">
+                                      {rep.codigo}
+                                    </span>
+                                    <span
+                                      className={`px-2.5 py-0.5 rounded-lg text-xs font-black ${badgeRepClasses}`}
+                                    >
+                                      {rep.statusAprovacao === 'aprovado'
+                                        ? dataAprovRep
+                                          ? `Aprovado · ${dataAprovRep}`
+                                          : 'Aprovado'
+                                        : rep.statusAprovacao === 'rejeitado'
+                                          ? dataRecusaRep
+                                            ? `Recusado · ${dataRecusaRep}`
+                                            : 'Recusado'
+                                          : 'Pendente'}
+                                    </span>
+                                  </div>
+
+                                  <div className="text-xs font-semibold text-slate-700 flex flex-wrap items-center gap-3">
+                                    <span>WhatsApp: <strong className="text-slate-950">{rep.whatsapp || '-'}</strong></span>
+                                    <span>Região: <strong className="text-slate-950">{rep.regiao || 'Indaiatuba'}</strong></span>
+                                  </div>
+
+                                  <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                                    <span className="text-xs font-bold text-slate-800 bg-white/80 px-2.5 py-1 rounded-lg border border-slate-200">
+                                      Chave Pix: <strong className="font-mono text-slate-950">{rep.chavePix || 'Não informada'}</strong>
+                                    </span>
+                                    {rep.chavePix && (
+                                      <button
+                                        type="button"
+                                        onClick={async () => {
+                                          try {
+                                            await navigator.clipboard.writeText(rep.chavePix!);
+                                            setCopiadoPixId(rep.id);
+                                            setTimeout(() => setCopiadoPixId(null), 2500);
+                                          } catch {
+                                            alert(`Chave Pix: ${rep.chavePix}`);
+                                          }
+                                        }}
+                                        className="min-h-[32px] px-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-black inline-flex items-center gap-1 cursor-pointer"
+                                      >
+                                        <Copy className="w-3 h-3" />
+                                        <span>{copiadoPixId === rep.id ? 'Pix copiado!' : 'Copiar Pix'}</span>
+                                      </button>
+                                    )}
+                                    {urlWhats && (
+                                      <a
+                                        href={urlWhats}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="min-h-[32px] px-2.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-black inline-flex items-center gap-1 cursor-pointer no-underline"
+                                      >
+                                        <MessageCircle className="w-3.5 h-3.5" />
+                                        <span>WhatsApp</span>
+                                      </a>
+                                    )}
+                                  </div>
+                                </div>
+
+                                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center shrink-0">
+                                  <div className="px-3 py-2 rounded-xl bg-white border border-slate-200 shadow-xs">
+                                    <p className="text-[11px] font-bold text-slate-500">Clientes</p>
+                                    <p className="text-sm font-black text-slate-950 tabular-nums">
+                                      {clientesIndicados}
+                                    </p>
+                                  </div>
+                                  <div className="px-3 py-2 rounded-xl bg-white border border-slate-200 shadow-xs">
+                                    <p className="text-[11px] font-bold text-slate-500">Vendas</p>
+                                    <p className="text-sm font-black text-slate-950 tabular-nums">
+                                      {vendasConfirmadas}
+                                    </p>
+                                  </div>
+                                  <div className="px-3 py-2 rounded-xl bg-amber-50 border border-amber-300 shadow-xs">
+                                    <p className="text-[11px] font-bold text-amber-900">A receber</p>
+                                    <p className="text-sm font-black text-amber-800 tabular-nums">
+                                      {formatarMoedaBRL(aReceber)}
+                                    </p>
+                                  </div>
+                                  <div className="px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-300 shadow-xs">
+                                    <p className="text-[11px] font-bold text-emerald-900">Já pago</p>
+                                    <p className="text-sm font-black text-emerald-800 tabular-nums">
+                                      {formatarMoedaBRL(jaPago)}
+                                    </p>
+                                  </div>
+                                </div>
+                              </div>
+
+                              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/80">
                                 <div className="flex flex-wrap items-center gap-2">
-                                  <h3 className="text-base font-black text-slate-950">
-                                    {rep.nome}
-                                  </h3>
-                                  <span className="px-2 py-0.5 rounded-lg bg-[#123366] text-white text-xs font-black tracking-wide">
-                                    {rep.codigo}
-                                  </span>
-                                  <span
-                                    className={`px-2.5 py-0.5 rounded-lg text-xs font-black ${badgeRepClasses}`}
-                                  >
-                                    {rep.statusAprovacao === 'aprovado'
-                                      ? dataAprovRep
-                                        ? `Aprovado · ${dataAprovRep}`
-                                        : 'Aprovado'
-                                      : rep.statusAprovacao === 'rejeitado'
-                                        ? dataRecusaRep
-                                          ? `Recusado · ${dataRecusaRep}`
-                                          : 'Recusado'
-                                        : 'Pendente'}
-                                  </span>
-                                </div>
-                                <p className="text-xs font-semibold text-slate-700">
-                                  WhatsApp: {rep.whatsapp} · Região: {rep.regiao}
-                                  {rep.chavePix ? ` · Pix: ${rep.chavePix}` : ''}
-                                </p>
-                                {rep.linkCompartilhamento && (
-                                  <p className="text-xs font-semibold text-[#123366] break-all">
-                                    Link: {rep.linkCompartilhamento}
-                                  </p>
-                                )}
-                              </div>
+                                  {rep.statusAprovacao === 'pendente' && (
+                                    <>
+                                      <button
+                                        type="button"
+                                        disabled={Boolean(processandoStatusKey) || excluindoCadastro}
+                                        onClick={() =>
+                                          void executarAtualizacaoStatus({
+                                            chave: chaveRep,
+                                            url: `/api/adm/representantes/${encodeURIComponent(rep.id)}/status`,
+                                            corpo: {
+                                              statusAprovacao: 'aprovado',
+                                              codigo: rep.codigo,
+                                              login: rep.login || rep.email,
+                                            },
+                                            statusNovo: 'aprovado',
+                                          })
+                                        }
+                                        className="min-h-[38px] px-3.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white text-xs font-black inline-flex items-center gap-1 cursor-pointer"
+                                      >
+                                        <Check className="w-3.5 h-3.5" />
+                                        <span>{salvandoRep ? 'Salvando...' : 'Aprovar'}</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={Boolean(processandoStatusKey) || excluindoCadastro}
+                                        onClick={() =>
+                                          void executarAtualizacaoStatus({
+                                            chave: chaveRep,
+                                            url: `/api/adm/representantes/${encodeURIComponent(rep.id)}/status`,
+                                            corpo: {
+                                              statusAprovacao: 'rejeitado',
+                                              codigo: rep.codigo,
+                                              login: rep.login || rep.email,
+                                            },
+                                            statusNovo: 'rejeitado',
+                                          })
+                                        }
+                                        className="min-h-[38px] px-3.5 rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-60 text-white text-xs font-black inline-flex items-center gap-1 cursor-pointer"
+                                      >
+                                        <XCircle className="w-3.5 h-3.5" />
+                                        <span>{salvandoRep ? 'Salvando...' : 'Recusar'}</span>
+                                      </button>
+                                    </>
+                                  )}
 
-                              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center shrink-0">
-                                <div className="px-2.5 py-1.5 rounded-xl bg-white border border-slate-200">
-                                  <p className="text-[11px] font-bold text-slate-500">Comércios</p>
-                                  <p className="text-sm font-black text-slate-950 tabular-nums">
-                                    {rep.totalComercios}
-                                  </p>
-                                </div>
-                                <div className="px-2.5 py-1.5 rounded-xl bg-white border border-slate-200">
-                                  <p className="text-[11px] font-bold text-slate-500">Vendas</p>
-                                  <p className="text-sm font-black text-slate-950 tabular-nums">
-                                    {rep.totalVendas}
-                                  </p>
-                                </div>
-                                <div className="px-2.5 py-1.5 rounded-xl bg-amber-50 border border-amber-200">
-                                  <p className="text-[11px] font-bold text-amber-900">A pagar</p>
-                                  <p className="text-sm font-black text-amber-800 tabular-nums">
-                                    {formatarMoedaBRL(rep.comissaoAReceber)}
-                                  </p>
-                                </div>
-                                <div className="px-2.5 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200">
-                                  <p className="text-[11px] font-bold text-emerald-900">Pago</p>
-                                  <p className="text-sm font-black text-emerald-800 tabular-nums">
-                                    {formatarMoedaBRL(rep.comissaoJaPaga)}
-                                  </p>
-                                </div>
-                              </div>
-                            </div>
+                                  {rep.statusAprovacao === 'aprovado' && (
+                                    <button
+                                      type="button"
+                                      disabled={Boolean(processandoStatusKey) || excluindoCadastro}
+                                      onClick={() =>
+                                        void executarAtualizacaoStatus({
+                                          chave: chaveRep,
+                                          url: `/api/adm/representantes/${encodeURIComponent(rep.id)}/status`,
+                                          corpo: {
+                                            statusAprovacao: 'pendente',
+                                            codigo: rep.codigo,
+                                            login: rep.login || rep.email,
+                                          },
+                                          statusNovo: 'pendente',
+                                        })
+                                      }
+                                      className="min-h-[38px] px-3.5 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white text-xs font-black inline-flex items-center gap-1 cursor-pointer"
+                                    >
+                                      <Undo2 className="w-3.5 h-3.5" />
+                                      <span>{salvandoRep ? 'Salvando...' : 'Desfazer'}</span>
+                                    </button>
+                                  )}
 
-                            <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-200/80">
-                              {rep.statusAprovacao === 'pendente' && (
-                                <>
+                                  {rep.statusAprovacao === 'rejeitado' && (
+                                    <button
+                                      type="button"
+                                      disabled={Boolean(processandoStatusKey) || excluindoCadastro}
+                                      onClick={() =>
+                                        void executarAtualizacaoStatus({
+                                          chave: chaveRep,
+                                          url: `/api/adm/representantes/${encodeURIComponent(rep.id)}/status`,
+                                          corpo: {
+                                            statusAprovacao: 'aprovado',
+                                            codigo: rep.codigo,
+                                            login: rep.login || rep.email,
+                                          },
+                                          statusNovo: 'aprovado',
+                                        })
+                                      }
+                                      className="min-h-[38px] px-3.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white text-xs font-black inline-flex items-center gap-1 cursor-pointer"
+                                    >
+                                      <RotateCcw className="w-3.5 h-3.5" />
+                                      <span>{salvandoRep ? 'Salvando...' : 'Reativar'}</span>
+                                    </button>
+                                  )}
+
                                   <button
                                     type="button"
                                     disabled={Boolean(processandoStatusKey) || excluindoCadastro}
                                     onClick={() =>
-                                      void executarAtualizacaoStatus({
-                                        chave: chaveRep,
-                                        url: `/api/adm/representantes/${encodeURIComponent(rep.id)}/status`,
-                                        corpo: {
-                                          statusAprovacao: 'aprovado',
-                                          codigo: rep.codigo,
-                                          login: rep.login || rep.email,
-                                        },
-                                        statusNovo: 'aprovado',
-                                      })
-                                    }
-                                    className="min-h-[40px] px-3.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white text-xs sm:text-sm font-black inline-flex items-center gap-1 cursor-pointer"
-                                  >
-                                    <Check className="w-4 h-4" />
-                                    <span>{salvandoRep ? 'Salvando...' : 'Aprovar'}</span>
-                                  </button>
-                                  <button
-                                    type="button"
-                                    disabled={Boolean(processandoStatusKey) || excluindoCadastro}
-                                    onClick={() =>
-                                      void executarAtualizacaoStatus({
-                                        chave: chaveRep,
-                                        url: `/api/adm/representantes/${encodeURIComponent(rep.id)}/status`,
-                                        corpo: {
-                                          statusAprovacao: 'rejeitado',
-                                          codigo: rep.codigo,
-                                          login: rep.login || rep.email,
-                                        },
-                                        statusNovo: 'rejeitado',
-                                      })
-                                    }
-                                    className="min-h-[40px] px-3.5 rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-60 text-white text-xs sm:text-sm font-black inline-flex items-center gap-1 cursor-pointer"
-                                  >
-                                    <XCircle className="w-4 h-4" />
-                                    <span>{salvandoRep ? 'Salvando...' : 'Recusar'}</span>
-                                  </button>
-                                </>
-                              )}
-
-                              {rep.statusAprovacao === 'aprovado' && (
-                                <button
-                                  type="button"
-                                  disabled={Boolean(processandoStatusKey) || excluindoCadastro}
-                                  onClick={() =>
-                                    void executarAtualizacaoStatus({
-                                      chave: chaveRep,
-                                      url: `/api/adm/representantes/${encodeURIComponent(rep.id)}/status`,
-                                      corpo: {
-                                        statusAprovacao: 'pendente',
+                                      setConfirmacaoExcluirCadastro({
+                                        tipo: 'representante',
+                                        id: rep.id,
+                                        nome: rep.nome,
                                         codigo: rep.codigo,
                                         login: rep.login || rep.email,
-                                      },
-                                      statusNovo: 'pendente',
-                                    })
-                                  }
-                                  className="min-h-[40px] px-3.5 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white text-xs sm:text-sm font-black inline-flex items-center gap-1 cursor-pointer"
-                                >
-                                  <Undo2 className="w-4 h-4" />
-                                  <span>{salvandoRep ? 'Salvando...' : 'Desfazer'}</span>
-                                </button>
-                              )}
+                                      })
+                                    }
+                                    className="min-h-[38px] px-3.5 rounded-xl bg-white hover:bg-red-100 border border-red-300 text-red-700 disabled:opacity-60 text-xs font-black inline-flex items-center gap-1 cursor-pointer"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                    <span>Excluir</span>
+                                  </button>
+                                </div>
 
-                              {rep.statusAprovacao === 'rejeitado' && (
                                 <button
                                   type="button"
-                                  disabled={Boolean(processandoStatusKey) || excluindoCadastro}
-                                  onClick={() =>
-                                    void executarAtualizacaoStatus({
-                                      chave: chaveRep,
-                                      url: `/api/adm/representantes/${encodeURIComponent(rep.id)}/status`,
-                                      corpo: {
-                                        statusAprovacao: 'aprovado',
-                                        codigo: rep.codigo,
-                                        login: rep.login || rep.email,
-                                      },
-                                      statusNovo: 'aprovado',
-                                    })
-                                  }
-                                  className="min-h-[40px] px-3.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white text-xs sm:text-sm font-black inline-flex items-center gap-1 cursor-pointer"
+                                  onClick={() => setRepDetalheId(rep.id === repDetalheId ? null : rep.id)}
+                                  className="min-h-[38px] px-4 rounded-xl bg-[#123366] hover:bg-[#0B234A] text-white text-xs font-black inline-flex items-center gap-1.5 cursor-pointer"
                                 >
-                                  <RotateCcw className="w-4 h-4" />
-                                  <span>{salvandoRep ? 'Salvando...' : 'Reativar'}</span>
+                                  <Eye className="w-4 h-4" />
+                                  <span>{repDetalheId === rep.id ? 'Ocultar vendas' : `Ver vendas e comissões (${comsRep.length})`}</span>
                                 </button>
-                              )}
+                              </div>
 
-                              <button
-                                type="button"
-                                disabled={Boolean(processandoStatusKey) || excluindoCadastro}
-                                onClick={() =>
-                                  setConfirmacaoExcluirCadastro({
-                                    tipo: 'representante',
-                                    id: rep.id,
-                                    nome: rep.nome,
-                                    codigo: rep.codigo,
-                                    login: rep.login || rep.email,
-                                  })
-                                }
-                                className="min-h-[40px] px-3.5 rounded-xl bg-white hover:bg-red-100 border border-red-300 text-red-700 disabled:opacity-60 text-xs sm:text-sm font-black inline-flex items-center gap-1 cursor-pointer"
-                              >
-                                <Trash2 className="w-4 h-4" />
-                                <span>Excluir</span>
-                              </button>
+                              {/* Painel de detalhes do representante tocado */}
+                              {repDetalheId === rep.id && (
+                                <div className="mt-4 pt-4 border-t border-slate-200 bg-white rounded-xl p-4 space-y-3">
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <h4 className="text-sm font-black text-slate-950">
+                                      Vendas e comissões de {rep.nome} ({rep.codigo})
+                                    </h4>
+                                    {aReceber > 0 && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          if (confirm(`Confirmar pagamento de TODAS as comissões pendentes (Total: ${formatarMoedaBRL(aReceber)}) para ${rep.nome}?`)) {
+                                            void executarPostAdm(
+                                              `/api/adm/representantes/${encodeURIComponent(rep.id)}/pagar-tudo`,
+                                              {},
+                                              `Todas as comissões de ${rep.nome} foram marcadas como pagas!`
+                                            );
+                                          }
+                                        }}
+                                        className="min-h-[36px] px-3.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-black inline-flex items-center gap-1.5 cursor-pointer"
+                                      >
+                                        <CheckCircle2 className="w-4 h-4" />
+                                        <span>Pagar tudo ({formatarMoedaBRL(aReceber)})</span>
+                                      </button>
+                                    )}
+                                  </div>
+
+                                  {comsRep.length === 0 ? (
+                                    <p className="text-xs text-slate-500 py-3 text-center font-medium">
+                                      Nenhuma venda registrada por este representante ainda.
+                                    </p>
+                                  ) : (
+                                    <div className="space-y-2">
+                                      {comsRep.map((com) => {
+                                        const ehPago = com.status === 'paga';
+                                        const dataVenda = new Date(com.criadoEm).toLocaleDateString('pt-BR');
+                                        return (
+                                          <div
+                                            key={com.id}
+                                            className={`p-3 rounded-xl border flex flex-wrap items-center justify-between gap-3 ${
+                                              ehPago ? 'bg-emerald-50/60 border-emerald-200' : 'bg-amber-50/60 border-amber-300'
+                                            }`}
+                                          >
+                                            <div className="space-y-0.5 min-w-0">
+                                              <p className="text-xs font-black text-slate-950">
+                                                Comércio: <span className="font-extrabold">{com.comercioNome}</span> · Plano {com.plano.toUpperCase()}
+                                              </p>
+                                              <p className="text-[11px] font-semibold text-slate-600">
+                                                Data: {dataVenda} · {com.tipoVenda === 'primeira_venda' ? '1ª venda (30%)' : 'Renovação (10%)'} · Plano: {formatarMoedaBRL(com.valorPlano)} · Comissão: <strong className="text-slate-950">{formatarMoedaBRL(com.valorComissao)}</strong>
+                                              </p>
+                                            </div>
+
+                                            <div className="flex items-center gap-2">
+                                              {ehPago ? (
+                                                <span className="px-3 py-1 rounded-lg bg-emerald-200 text-emerald-950 text-xs font-black">
+                                                  Pago
+                                                </span>
+                                              ) : (
+                                                <button
+                                                  type="button"
+                                                  onClick={() => {
+                                                    if (confirm(`Marcar comissão de ${formatarMoedaBRL(com.valorComissao)} para ${com.comercioNome} como paga?`)) {
+                                                      void executarPostAdm(
+                                                        `/api/adm/comissoes-representantes/${encodeURIComponent(com.id)}/pagar`,
+                                                        {},
+                                                        `Comissão de ${formatarMoedaBRL(com.valorComissao)} marcada como paga!`
+                                                      );
+                                                    }
+                                                  }}
+                                                  className="min-h-[34px] px-3 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-black cursor-pointer"
+                                                >
+                                                  Marcar comissão como paga
+                                                </button>
+                                              )}
+                                            </div>
+                                          </div>
+                                        );
+                                      })}
+                                    </div>
+                                  )}
+                                </div>
+                              )}
                             </div>
-                          </div>
                           );
                         })}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Confirmar pagamento Ouro/Rubi para liberar comissão */}
-                  {repsAprovados.length > 0 && (
-                    <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4">
-                      <div>
-                        <h3 className="text-base sm:text-lg font-black text-slate-950">
-                          Confirmar pagamento de plano (libera comissão)
-                        </h3>
-                        <p className="text-xs sm:text-sm text-slate-600">
-                          Ouro R$ 299,40 → 30% (R$ 89,82) / 10% (R$ 29,94). Rubi R$ 598,80 → 30% (R$ 179,64) / 10% (R$ 59,88).
-                        </p>
-                      </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                        <div className="space-y-1">
-                          <label className="text-xs font-bold text-slate-700">Representante</label>
-                          <select
-                            value={repSelecionado?.codigo || ''}
-                            onChange={(e) => {
-                              setVendaRepCodigo(e.target.value);
-                              setVendaComercioId('');
-                            }}
-                            className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-900"
-                          >
-                            {repsAprovados.map((r) => (
-                              <option key={r.id} value={r.codigo}>
-                                {r.nome} ({r.codigo})
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-
-                        <div className="space-y-1">
-                          <label className="text-xs font-bold text-slate-700">
-                            Comércio vinculado
-                          </label>
-                          <select
-                            value={comercioSelecionado?.id || ''}
-                            onChange={(e) => setVendaComercioId(e.target.value)}
-                            className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-900"
-                          >
-                            {comerciosDoRep.length === 0 ? (
-                              <option value="">Nenhum comércio vinculado</option>
-                            ) : (
-                              comerciosDoRep.map((c) => (
-                                <option key={c.id} value={c.id}>
-                                  {c.nome}
-                                </option>
-                              ))
-                            )}
-                          </select>
-                        </div>
-
-                        <div className="space-y-1">
-                          <label className="text-xs font-bold text-slate-700">Plano pago</label>
-                          <select
-                            value={vendaPlano}
-                            onChange={(e) =>
-                              setVendaPlano(e.target.value === 'rubi' ? 'rubi' : 'ouro')
-                            }
-                            className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-900"
-                          >
-                            <option value="ouro">Ouro (R$ 299,40)</option>
-                            <option value="rubi">Rubi (R$ 598,80)</option>
-                          </select>
-                        </div>
-
-                        <div className="space-y-1">
-                          <label className="text-xs font-bold text-slate-700">Tipo da venda</label>
-                          <select
-                            value={vendaTipo}
-                            onChange={(e) =>
-                              setVendaTipo(
-                                e.target.value === 'renovacao' ? 'renovacao' : 'primeira_venda'
-                              )
-                            }
-                            className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-900"
-                          >
-                            <option value="primeira_venda">1ª venda (30%)</option>
-                            <option value="renovacao">Renovação (10%)</option>
-                          </select>
-                        </div>
-                      </div>
-
-                      <button
-                        type="button"
-                        disabled={!repSelecionado || !comercioSelecionado}
-                        onClick={() => {
-                          if (!repSelecionado || !comercioSelecionado) return;
-                          void executarPostAdm(
-                            '/api/adm/representantes/registrar-pagamento-plano',
-                            {
-                              representanteCodigo: repSelecionado.codigo,
-                              comercioId: comercioSelecionado.id,
-                              comercioNome: comercioSelecionado.nome,
-                              plano: vendaPlano,
-                              tipoVenda: vendaTipo,
-                            },
-                            `Pagamento ${vendaPlano.toUpperCase()} confirmado e comissão liberada para ${repSelecionado.nome}!`
-                          );
-                        }}
-                        className="min-h-[44px] px-5 rounded-xl bg-[#123366] hover:bg-[#0B234A] text-white text-sm font-black cursor-pointer disabled:opacity-50"
-                      >
-                        Confirmar pagamento e liberar comissão
-                      </button>
-                    </div>
-                  )}
-
-                  {/* Histórico de comissões */}
-                  <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-3">
-                    <h3 className="text-base sm:text-lg font-black text-slate-950">
-                      Histórico de comissões
-                    </h3>
-                    {comissoes.length === 0 ? (
-                      <p className="text-sm font-semibold text-slate-600 py-4 text-center">
-                        Nenhuma comissão gerada ainda.
-                      </p>
-                    ) : (
-                      <div className="space-y-2.5">
-                        {comissoes.map((com) => (
-                          <div
-                            key={com.id}
-                            className="p-3.5 rounded-xl border border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-3"
-                          >
-                            <div className="space-y-0.5 min-w-0">
-                              <p className="text-sm font-black text-slate-950">
-                                {com.comercioNome} · Plano {com.plano.toUpperCase()} ·{' '}
-                                {com.tipoVenda === 'primeira_venda'
-                                  ? '1ª venda (30%)'
-                                  : 'Renovação (10%)'}
-                              </p>
-                              <p className="text-xs font-semibold text-slate-600">
-                                Rep: {com.representanteCodigo} · Valor do plano:{' '}
-                                {formatarMoedaBRL(com.valorPlano)} · Comissão:{' '}
-                                <span className="font-black text-slate-950">
-                                  {formatarMoedaBRL(com.valorComissao)}
-                                </span>
-                                {com.pagaEm
-                                  ? ` · Paga em ${new Date(com.pagaEm).toLocaleDateString('pt-BR')}`
-                                  : ''}
-                              </p>
-                            </div>
-
-                            {com.status === 'paga' ? (
-                              <span className="px-3 py-1.5 rounded-xl bg-emerald-100 text-emerald-900 text-xs font-black">
-                                Paga via Pix
-                              </span>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  void executarPostAdm(
-                                    `/api/adm/comissoes/${encodeURIComponent(com.id)}/pagar`,
-                                    {},
-                                    `Comissão de ${formatarMoedaBRL(com.valorComissao)} marcada como paga via Pix.`
-                                  )
-                                }
-                                className="min-h-[38px] px-3.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-black cursor-pointer"
-                              >
-                                Marcar paga via Pix
-                              </button>
-                            )}
-                          </div>
-                        ))}
                       </div>
                     )}
                   </div>

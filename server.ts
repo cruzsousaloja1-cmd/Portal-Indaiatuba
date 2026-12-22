@@ -68,6 +68,7 @@ import {
   excluirRepresentanteSupabase,
   excluirUsuarioSupabase,
   excluirComissaoRepresentanteSupabase,
+  atualizarStatusComissaoSupabase,
   listarComerciosPorRepresentanteCodigoSupabase,
   listarComissoesPorRepresentanteSupabase,
   listarComissoesRepresentantesSupabase,
@@ -13119,6 +13120,89 @@ async function startServer() {
     } catch (err) {
       return res.status(500).json({
         erro: err instanceof Error ? err.message : 'Erro ao atualizar representante.',
+      });
+    }
+  });
+
+  app.post('/api/adm/comissoes-representantes/:id/pagar', exigirAdmin, async (req, res) => {
+    try {
+      const id = String(req.params.id || '').trim();
+      if (!id) {
+        return res.status(400).json({ erro: 'ID da comissão inválido.' });
+      }
+      const todas = await listarTodasComissoesSincronizadas();
+      const com = todas.find((c) => c.id === id);
+      if (!com) {
+        return res.status(404).json({ erro: 'Comissão não encontrada.' });
+      }
+
+      if (supabaseAtivo()) {
+        const resUp = await atualizarStatusComissaoSupabase(id, 'paga');
+        if (!resUp.ok) {
+          return res.status(502).json({ erro: resUp.erro || 'Erro ao atualizar comissão no Supabase.' });
+        }
+      }
+
+      const reg = dbCache as unknown as { comissoesRepresentantes?: ComissaoRepresentante[] };
+      if (!Array.isArray(reg.comissoesRepresentantes)) {
+        reg.comissoesRepresentantes = [...todas];
+      }
+      const encontradaLocal = reg.comissoesRepresentantes.find((c) => c.id === id);
+      if (encontradaLocal) {
+        encontradaLocal.status = 'paga';
+      }
+      saveDb(dbCache);
+
+      return res.json(await montarResumoAdm());
+    } catch (err) {
+      return res.status(500).json({
+        erro: err instanceof Error ? err.message : 'Erro ao marcar comissão como paga.',
+      });
+    }
+  });
+
+  app.post('/api/adm/representantes/:id/pagar-tudo', exigirAdmin, async (req, res) => {
+    try {
+      const idRep = String(req.params.id || '').trim();
+      if (!idRep) {
+        return res.status(400).json({ erro: 'ID do representante inválido.' });
+      }
+      const todosReps = await listarTodosRepresentantesSincronizados();
+      const rep = todosReps.find((r: RepresentantePerfil) => r.id === idRep || r.codigo.toUpperCase() === idRep.toUpperCase());
+      if (!rep) {
+        return res.status(404).json({ erro: 'Representante não encontrado.' });
+      }
+
+      const todasCom = await listarTodasComissoesSincronizadas();
+      const pendentes = todasCom.filter(
+        (c) => (c.representanteId === rep.id || c.representanteCodigo === rep.codigo) && c.status === 'a_receber'
+      );
+
+      if (pendentes.length === 0) {
+        return res.status(400).json({ erro: 'Não há comissões pendentes para este representante.' });
+      }
+
+      for (const com of pendentes) {
+        if (supabaseAtivo()) {
+          await atualizarStatusComissaoSupabase(com.id, 'paga');
+        }
+      }
+
+      const reg = dbCache as unknown as { comissoesRepresentantes?: ComissaoRepresentante[] };
+      if (!Array.isArray(reg.comissoesRepresentantes)) {
+        reg.comissoesRepresentantes = [...todasCom];
+      }
+      for (const com of reg.comissoesRepresentantes) {
+        if ((com.representanteId === rep.id || com.representanteCodigo === rep.codigo) && com.status === 'a_receber') {
+          com.status = 'paga';
+        }
+      }
+      saveDb(dbCache);
+
+      return res.json(await montarResumoAdm());
+    } catch (err) {
+      return res.status(500).json({
+        erro: err instanceof Error ? err.message : 'Erro ao pagar comissões do representante.',
       });
     }
   });
