@@ -1,19 +1,60 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Phone, Send, Store, X } from 'lucide-react';
-import { formatarWhatsappLink, type Comercio } from '../types';
+import {
+  ArrowRight,
+  Briefcase,
+  Coins,
+  Crown,
+  Loader2,
+  Newspaper,
+  Phone,
+  RefreshCw,
+  Send,
+  Store,
+  Tag,
+  UserCheck,
+  Wrench,
+  X,
+} from 'lucide-react';
+import {
+  formatarWhatsappLink,
+  type Comercio,
+  type PlanoConfigItem,
+  type ServicoAutonomo,
+} from '../types';
+import {
+  buscarPorPerguntaLivreLocal,
+  resolverRegraLocalDinho,
+  type AcaoDinho,
+  type TipoAcaoDinho,
+} from '../utils/dinhoRegras';
 
 interface MensagemDinho {
   id: string;
   papel: 'usuario' | 'dinho';
   texto: string;
   comercios?: Comercio[];
+  servicos?: ServicoAutonomo[];
+  acoes?: AcaoDinho[];
 }
 
 interface DinhoChatProps {
   comercios: Comercio[];
+  servicos?: ServicoAutonomo[];
+  planosConfig?: PlanoConfigItem[];
   onVerAnuncio: (comercio: Comercio) => void;
   onIrCupomDoDia: () => void;
+  onExecutarAcao: (tipo: TipoAcaoDinho) => void;
 }
+
+const TIMEOUT_RESPOSTA_DINHO_MS = 7500;
+
+const ATALHOS_INICIAIS = [
+  'Quero divulgar meu comércio',
+  'Cadastrar meu serviço',
+  'Quero monetizar',
+  'Representante',
+  'Pedir corrida',
+];
 
 const PersonagemDinho: React.FC<{ tamanho?: 'flutuante' | 'avatar' }> = ({
   tamanho = 'flutuante',
@@ -164,10 +205,51 @@ const PersonagemDinho: React.FC<{ tamanho?: 'flutuante' | 'avatar' }> = ({
   );
 };
 
+function renderIconeAcao(tipo: TipoAcaoDinho) {
+  switch (tipo) {
+    case 'abrir_planos':
+    case 'cadastrar_comercio':
+      return <Crown className="w-4 h-4 shrink-0" />;
+    case 'cadastrar_servico':
+    case 'abrir_servicos':
+      return <Wrench className="w-4 h-4 shrink-0" />;
+    case 'abrir_painel_profissional':
+      return <UserCheck className="w-4 h-4 shrink-0" />;
+    case 'abrir_monetizar':
+      return <Coins className="w-4 h-4 shrink-0" />;
+    case 'abrir_representante':
+      return <Briefcase className="w-4 h-4 shrink-0" />;
+    case 'abrir_cupom':
+      return <Tag className="w-4 h-4 shrink-0" />;
+    case 'abrir_noticias':
+      return <Newspaper className="w-4 h-4 shrink-0" />;
+    case 'abrir_empresas':
+    default:
+      return <Store className="w-4 h-4 shrink-0" />;
+  }
+}
+
+function classeBotaoAcao(destaque?: AcaoDinho['destaque']): string {
+  switch (destaque) {
+    case 'ouro':
+      return 'bg-amber-400 hover:bg-amber-500 text-slate-950 border border-amber-600';
+    case 'roxo':
+      return 'bg-purple-700 hover:bg-purple-800 text-white border border-purple-800';
+    case 'esmeralda':
+      return 'bg-emerald-700 hover:bg-emerald-800 text-white border border-emerald-800';
+    case 'primario':
+    default:
+      return 'bg-slate-900 hover:bg-slate-800 text-white border border-slate-900';
+  }
+}
+
 export const DinhoChat: React.FC<DinhoChatProps> = ({
   comercios,
+  servicos = [],
+  planosConfig = [],
   onVerAnuncio,
   onIrCupomDoDia,
+  onExecutarAcao,
 }) => {
   const [aberto, setAberto] = useState(false);
   const [mostrarBalaoDuvida, setMostrarBalaoDuvida] = useState(true);
@@ -177,14 +259,16 @@ export const DinhoChat: React.FC<DinhoChatProps> = ({
       id: 'dinho-inicial',
       papel: 'dinho',
       texto:
-        'Olá! Eu sou o Dinho, seu guia no Portal Comercial de Indaiatuba. Pergunte o que você procura que eu encontro para você.',
+        'Olá! Eu sou o Dinho, seu guia no Portal Comercial de Indaiatuba. Pergunte o que você procura ou toque em um atalho abaixo.',
     },
   ]);
   const [pergunta, setPergunta] = useState('');
   const [carregando, setCarregando] = useState(false);
   const [erro, setErro] = useState('');
+  const [ultimaPerguntaErro, setUltimaPerguntaErro] = useState('');
   const [ocultoPorComentario, setOcultoPorComentario] = useState(false);
   const listaMensagensRef = useRef<HTMLDivElement | null>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
   const comentariosAbertosRef = useRef<Set<string>>(new Set());
   const focoComentarioRef = useRef(false);
 
@@ -195,6 +279,12 @@ export const DinhoChat: React.FC<DinhoChatProps> = ({
 
     return () => {
       window.clearTimeout(timer);
+    };
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      abortControllerRef.current?.abort();
     };
   }, []);
 
@@ -248,11 +338,35 @@ export const DinhoChat: React.FC<DinhoChatProps> = ({
     if (aberto && listaMensagensRef.current) {
       listaMensagensRef.current.scrollTop = listaMensagensRef.current.scrollHeight;
     }
-  }, [aberto, mensagens, carregando]);
+  }, [aberto, mensagens, carregando, erro]);
 
-  const enviarPergunta = async () => {
-    const conteudo = pergunta.trim();
+  const mapearRecomendacoes = (comerciosIds?: string[], servicosIds?: string[]) => {
+    const recomendadosComercios = (comerciosIds || [])
+      .map((id) => comercios.find((c) => c.id === id))
+      .filter((c): c is Comercio => Boolean(c));
+    const recomendadosServicos = (servicosIds || [])
+      .map((id) => servicos.find((s) => s.id === id))
+      .filter((s): s is ServicoAutonomo => Boolean(s));
+    return { recomendadosComercios, recomendadosServicos };
+  };
+
+  const dispararAcao = (tipo: TipoAcaoDinho) => {
+    setAberto(false);
+    setMostrarPromoNoChat(false);
+    if (tipo === 'abrir_cupom') {
+      onIrCupomDoDia();
+      return;
+    }
+    onExecutarAcao(tipo);
+  };
+
+  const enviarPergunta = async (textoOverride?: string, repetirSemDuplicar = false) => {
+    const conteudo = (textoOverride ?? pergunta).trim();
     if (!conteudo || carregando) return;
+
+    setMostrarPromoNoChat(false);
+    setErro('');
+    setUltimaPerguntaErro('');
 
     const msgUsuario: MensagemDinho = {
       id: `u-${Date.now()}`,
@@ -260,38 +374,73 @@ export const DinhoChat: React.FC<DinhoChatProps> = ({
       texto: conteudo,
     };
 
-    const historicoAtual = [...mensagens, msgUsuario];
-    setMensagens(historicoAtual);
-    setPergunta('');
-    setErro('');
+    const historicoAtual = repetirSemDuplicar ? mensagens : [...mensagens, msgUsuario];
+    if (!repetirSemDuplicar) {
+      setMensagens(historicoAtual);
+      setPergunta('');
+    }
+
+    // 1) Intenções conhecidas do Portal respondem na hora com botões de ação
+    const contextoLocal = { comercios, servicos, planosConfig };
+    const regraDireta = resolverRegraLocalDinho(conteudo, contextoLocal);
+    if (regraDireta) {
+      const { recomendadosComercios, recomendadosServicos } = mapearRecomendacoes(
+        regraDireta.comerciosIds,
+        regraDireta.servicosIds
+      );
+      setMensagens((prev) => [
+        ...prev,
+        {
+          id: `d-${Date.now()}`,
+          papel: 'dinho',
+          texto: regraDireta.resposta,
+          comercios: recomendadosComercios,
+          servicos: recomendadosServicos,
+          acoes: regraDireta.acoes,
+        },
+      ]);
+      return;
+    }
+
+    // 2) Perguntas abertas vão ao servidor com limite rígido de 7,5s
     setCarregando(true);
+    abortControllerRef.current?.abort();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+    const timeoutId = window.setTimeout(() => {
+      controller.abort();
+    }, TIMEOUT_RESPOSTA_DINHO_MS);
 
     try {
       const resp = await fetch('/api/dinho/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
         body: JSON.stringify({
           pergunta: conteudo,
-          historico: historicoAtual.slice(-6).map((m) => ({
+          historico: historicoAtual.slice(-4).map((m) => ({
             papel: m.papel,
             texto: m.texto,
           })),
         }),
       });
 
-      const dados = (await resp.json()) as {
+      const dados = (await resp.json().catch(() => ({}))) as {
         resposta?: string;
         comerciosIds?: string[];
+        servicosIds?: string[];
+        acoes?: AcaoDinho[];
         erro?: string;
       };
 
-      if (!resp.ok) {
-        throw new Error(dados.erro || 'Erro ao conversar com o Dinho.');
+      if (!resp.ok || !dados.resposta) {
+        throw new Error(dados.erro || 'Não consegui responder agora.');
       }
 
-      const recomendados = (dados.comerciosIds || [])
-        .map((id) => comercios.find((c) => c.id === id))
-        .filter((c): c is Comercio => Boolean(c));
+      const { recomendadosComercios, recomendadosServicos } = mapearRecomendacoes(
+        dados.comerciosIds,
+        dados.servicosIds
+      );
 
       setMensagens((prev) => [
         ...prev,
@@ -299,16 +448,41 @@ export const DinhoChat: React.FC<DinhoChatProps> = ({
           id: `d-${Date.now()}`,
           papel: 'dinho',
           texto: dados.resposta || 'Encontrei estas opções em Indaiatuba para você.',
-          comercios: recomendados,
+          comercios: recomendadosComercios,
+          servicos: recomendadosServicos,
+          acoes: Array.isArray(dados.acoes) ? dados.acoes : [],
         },
       ]);
-    } catch (e) {
-      setErro(
-        e instanceof Error
-          ? e.message
-          : 'Não foi possível falar com o Dinho agora. Tente novamente.'
-      );
+    } catch {
+      // 3) Se IA/servidor falhar ou passar do tempo, tenta busca local imediatamente
+      const buscaLocal = buscarPorPerguntaLivreLocal(conteudo, contextoLocal);
+      if (buscaLocal) {
+        const { recomendadosComercios, recomendadosServicos } = mapearRecomendacoes(
+          buscaLocal.comerciosIds,
+          buscaLocal.servicosIds
+        );
+        setMensagens((prev) => [
+          ...prev,
+          {
+            id: `d-${Date.now()}`,
+            papel: 'dinho',
+            texto: buscaLocal.resposta,
+            comercios: recomendadosComercios,
+            servicos: recomendadosServicos,
+            acoes: buscaLocal.acoes,
+          },
+        ]);
+      } else {
+        setErro(
+          'Não consegui encontrar uma resposta agora. Toque em Tentar de novo ou pergunte de outro jeito.'
+        );
+        setUltimaPerguntaErro(conteudo);
+      }
     } finally {
+      window.clearTimeout(timeoutId);
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null;
+      }
       setCarregando(false);
     }
   };
@@ -323,11 +497,18 @@ export const DinhoChat: React.FC<DinhoChatProps> = ({
       aria-label="Chat flutuante do Dinho"
     >
       {aberto && (
-        <div className="pointer-events-auto mb-2 w-[calc(100vw-1.5rem)] sm:w-[370px] max-h-[min(70vh,calc(100vh-140px))] bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col">
+        <div className="pointer-events-auto mb-2 w-[calc(100vw-1.5rem)] sm:w-[380px] max-h-[min(74vh,calc(100vh-140px))] bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col">
           <div className="px-4 py-3 bg-emerald-800 text-white flex items-center justify-between gap-2 shrink-0">
             <div className="flex items-center gap-2.5 min-w-0">
               <PersonagemDinho tamanho="avatar" />
-              <span className="text-base font-extrabold tracking-tight truncate">Dinho</span>
+              <div className="min-w-0">
+                <p className="text-base font-extrabold tracking-tight leading-tight truncate">
+                  Dinho
+                </p>
+                <p className="text-[11px] font-medium text-emerald-100 leading-tight truncate">
+                  Guia do Portal Comercial
+                </p>
+              </div>
             </div>
             <button
               type="button"
@@ -341,7 +522,7 @@ export const DinhoChat: React.FC<DinhoChatProps> = ({
 
           <div
             ref={listaMensagensRef}
-            className="flex-1 min-h-[180px] max-h-[340px] overflow-y-auto p-3.5 space-y-3 bg-slate-50"
+            className="flex-1 min-h-[200px] max-h-[380px] overflow-y-auto p-3.5 space-y-3 bg-slate-50"
           >
             {mensagens.map((msg) => (
               <div
@@ -351,7 +532,7 @@ export const DinhoChat: React.FC<DinhoChatProps> = ({
                 }`}
               >
                 <div
-                  className={`max-w-[88%] rounded-2xl px-3.5 py-2.5 text-sm sm:text-[15px] leading-relaxed ${
+                  className={`max-w-[92%] rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed whitespace-pre-line ${
                     msg.papel === 'usuario'
                       ? 'bg-emerald-800 text-white rounded-br-sm font-medium'
                       : 'bg-white text-slate-950 border border-slate-200 rounded-bl-sm font-medium shadow-xs'
@@ -359,6 +540,25 @@ export const DinhoChat: React.FC<DinhoChatProps> = ({
                 >
                   {msg.texto}
                 </div>
+
+                {msg.acoes && msg.acoes.length > 0 && (
+                  <div className="mt-2 flex flex-wrap gap-1.5 w-full">
+                    {msg.acoes.map((acao) => (
+                      <button
+                        key={acao.id}
+                        type="button"
+                        onClick={() => dispararAcao(acao.tipo)}
+                        className={`min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-extrabold cursor-pointer transition-colors shadow-xs ${classeBotaoAcao(
+                          acao.destaque
+                        )}`}
+                      >
+                        {renderIconeAcao(acao.tipo)}
+                        <span>{acao.rotulo}</span>
+                        <ArrowRight className="w-3.5 h-3.5 shrink-0 opacity-80" />
+                      </button>
+                    ))}
+                  </div>
+                )}
 
                 {msg.comercios && msg.comercios.length > 0 && (
                   <div className="mt-2 space-y-2 w-full">
@@ -374,7 +574,9 @@ export const DinhoChat: React.FC<DinhoChatProps> = ({
                           <p className="text-sm font-extrabold text-slate-950 break-words">
                             {c.nome}
                           </p>
-                          <p className="text-xs text-slate-700 break-words">{c.endereco}</p>
+                          {c.endereco && (
+                            <p className="text-xs text-slate-700 break-words">{c.endereco}</p>
+                          )}
                         </div>
                         <div className="flex items-center gap-2">
                           <a
@@ -384,15 +586,18 @@ export const DinhoChat: React.FC<DinhoChatProps> = ({
                             )}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="flex-1 min-h-[40px] inline-flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold"
+                            className="flex-1 min-h-[38px] inline-flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold"
                           >
                             <Phone className="w-3.5 h-3.5" />
                             <span>WhatsApp</span>
                           </a>
                           <button
                             type="button"
-                            onClick={() => onVerAnuncio(c)}
-                            className="flex-1 min-h-[40px] inline-flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer"
+                            onClick={() => {
+                              setAberto(false);
+                              onVerAnuncio(c);
+                            }}
+                            className="flex-1 min-h-[38px] inline-flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer"
                           >
                             <Store className="w-3.5 h-3.5" />
                             <span>Ver Anúncio</span>
@@ -402,34 +607,90 @@ export const DinhoChat: React.FC<DinhoChatProps> = ({
                     ))}
                   </div>
                 )}
+
+                {msg.servicos && msg.servicos.length > 0 && (
+                  <div className="mt-2 space-y-2 w-full">
+                    {msg.servicos.map((s) => (
+                      <div
+                        key={s.id}
+                        className="flex flex-col gap-2 p-3 rounded-xl border border-purple-200 bg-purple-50/50"
+                      >
+                        <div className="min-w-0 space-y-0.5">
+                          <p className="text-xs text-purple-800 font-bold">
+                            {s.profissao} {s.bairros ? `· ${s.bairros}` : ''}
+                          </p>
+                          <p className="text-sm font-extrabold text-slate-950 break-words">
+                            {s.nome}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <a
+                            href={formatarWhatsappLink(
+                              s.whatsapp,
+                              `Olá ${s.nome}! Encontrei seu serviço com o Dinho no Portal Comercial de Indaiatuba.`
+                            )}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="flex-1 min-h-[38px] inline-flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold"
+                          >
+                            <Phone className="w-3.5 h-3.5" />
+                            <span>Chamar no WhatsApp</span>
+                          </a>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             ))}
 
-            {mostrarPromoNoChat && (
-              <div className="flex flex-col items-start">
+            {mensagens.length === 1 && (
+              <div className="flex flex-wrap gap-1.5 pt-1">
+                {ATALHOS_INICIAIS.map((atalho) => (
+                  <button
+                    key={atalho}
+                    type="button"
+                    onClick={() => void enviarPergunta(atalho)}
+                    className="px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-200 text-xs font-bold cursor-pointer transition-colors"
+                  >
+                    {atalho}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {mostrarPromoNoChat && mensagens.length === 1 && !carregando && (
+              <div className="flex flex-col items-start pt-1">
                 <button
                   type="button"
-                  onClick={() => {
-                    setAberto(false);
-                    setMostrarPromoNoChat(false);
-                    onIrCupomDoDia();
-                  }}
-                  className="max-w-[92%] rounded-2xl rounded-bl-sm px-3.5 py-2.5 text-left text-sm font-black bg-amber-300 hover:bg-amber-400 text-slate-950 border-2 border-amber-500 shadow-sm cursor-pointer transition-colors"
+                  onClick={() => dispararAcao('abrir_cupom')}
+                  className="max-w-[92%] rounded-2xl rounded-bl-sm px-3.5 py-2.5 text-left text-xs sm:text-sm font-black bg-amber-300 hover:bg-amber-400 text-slate-950 border-2 border-amber-500 shadow-sm cursor-pointer transition-colors"
                 >
-                  Hoje tem 3 promoções perto de você, quer ver?
+                  Hoje tem promoções perto de você, quer ver?
                 </button>
               </div>
             )}
 
             {carregando && (
-              <div className="text-xs sm:text-sm font-bold text-emerald-900 py-1">
-                Dinho está buscando...
+              <div className="inline-flex items-center gap-2 text-xs sm:text-sm font-bold text-emerald-900 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2">
+                <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                <span>Dinho está buscando...</span>
               </div>
             )}
 
             {erro && (
-              <div className="text-xs sm:text-sm font-semibold text-red-800 bg-red-50 border border-red-200 rounded-xl px-3 py-2">
-                {erro}
+              <div className="space-y-2 text-xs sm:text-sm font-semibold text-red-900 bg-red-50 border border-red-200 rounded-xl px-3 py-2.5">
+                <p>{erro}</p>
+                {ultimaPerguntaErro && (
+                  <button
+                    type="button"
+                    onClick={() => void enviarPergunta(ultimaPerguntaErro, true)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-700 hover:bg-red-800 text-white text-xs font-bold cursor-pointer"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>Tentar de novo</span>
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -437,7 +698,7 @@ export const DinhoChat: React.FC<DinhoChatProps> = ({
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              enviarPergunta();
+              void enviarPergunta();
             }}
             className="p-2.5 bg-white border-t border-slate-200 flex items-center gap-2 shrink-0"
           >

@@ -3507,8 +3507,49 @@ export default function App() {
       {/* Personagem flutuante fixo do Dinho em todas as páginas */}
       <DinhoChat
         comercios={dados.comercios}
+        servicos={servicosAprovados}
+        planosConfig={dados.planosConfig}
         onVerAnuncio={(comercio) => setComercioModal(comercio)}
         onIrCupomDoDia={irParaCupomDoDia}
+        onExecutarAcao={(tipo) => {
+          switch (tipo) {
+            case 'abrir_planos':
+              abrirSecao('planos');
+              break;
+            case 'cadastrar_comercio':
+              setAbrirCadastroPlanoModal({
+                nonce: Date.now(),
+                planoId: 'ouro',
+                forma: 'pix',
+              });
+              abrirSecao('planos');
+              break;
+            case 'cadastrar_servico':
+              abrirSecao('oferecer_servico');
+              break;
+            case 'abrir_servicos':
+              abrirSecao('servicos');
+              break;
+            case 'abrir_painel_profissional':
+              abrirSecao('painel_profissional');
+              break;
+            case 'abrir_monetizar':
+              abrirSecao('monetizar');
+              break;
+            case 'abrir_representante':
+              abrirSecao('painel_representante');
+              break;
+            case 'abrir_empresas':
+              abrirSecao('comercios');
+              break;
+            case 'abrir_noticias':
+              abrirSecao('acontecendo_agora');
+              break;
+            case 'abrir_cupom':
+              irParaCupomDoDia();
+              break;
+          }
+        }}
       />
 
       {/* Modal Ver Anúncio */}

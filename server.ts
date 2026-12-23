@@ -11,6 +11,11 @@ import { fileURLToPath } from 'url';
 import { promisify } from 'node:util';
 import { GoogleGenAI } from '@google/genai';
 import { DADOS_INICIAIS } from './src/data/seedData.ts';
+import {
+  buscarPorPerguntaLivreLocal,
+  resolverRegraLocalDinho,
+  type AcaoDinho,
+} from './src/utils/dinhoRegras.ts';
 import { gerarVideoRubiNoServidor } from './videoRubiServer.ts';
 import {
   atualizarUsuarioPorEmailSupabase,
@@ -5346,82 +5351,217 @@ async function startServer() {
     return res.json({ visualizacoes: atualizadas });
   });
 
+  const executarComTimeout = async <T,>(
+    promessa: Promise<T>,
+    ms: number,
+    rotulo: string
+  ): Promise<T> => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        promessa,
+        new Promise<T>((_, reject) => {
+          timer = setTimeout(() => reject(new Error(`timeout:${rotulo}`)), ms);
+        }),
+      ]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  };
+
   const responderChatDinho = async (req: express.Request, res: express.Response) => {
+    const inicio = Date.now();
     const { pergunta, historico } = req.body ?? {};
-    if (!pergunta || !String(pergunta).trim()) {
+    const perguntaLimpa = typeof pergunta === 'string' ? pergunta.trim() : '';
+    if (!perguntaLimpa) {
       return res.status(400).json({ erro: 'Digite sua dúvida para o Dinho.' });
     }
-    if (!aiClient) {
-      return res.status(503).json({
-        erro: 'A chave de inteligência artificial não está configurada no painel de Segredos do servidor.',
+
+    const planosConfigAtuais = Array.isArray(dbCache.planosConfig)
+      ? dbCache.planosConfig
+      : DADOS_INICIAIS.planosConfig || [];
+
+    // Busca rápida de comércios e serviços com limite de 2s para nunca travar o Dinho
+    let comerciosAprovados: Comercio[] = Array.isArray(dbCache.comercios)
+      ? dbCache.comercios.filter((c) => c.statusAprovacao === 'aprovado' || !c.statusAprovacao)
+      : [];
+    let servicosAprovados: ServicoAutonomo[] = [];
+
+    if (supabaseAtivo()) {
+      const [resComercios, resServicos] = await Promise.allSettled([
+        executarComTimeout(listarComerciosAprovadosSupabase(), 2000, 'comercios'),
+        executarComTimeout(listarServicosAprovadosPublico(), 2000, 'servicos'),
+      ]);
+      if (resComercios.status === 'fulfilled' && Array.isArray(resComercios.value)) {
+        comerciosAprovados = resComercios.value;
+      }
+      if (resServicos.status === 'fulfilled' && Array.isArray(resServicos.value)) {
+        servicosAprovados = resServicos.value;
+      }
+    } else {
+      try {
+        servicosAprovados = await executarComTimeout(listarServicosAprovadosPublico(), 800, 'servicos-local');
+      } catch {
+        servicosAprovados = [];
+      }
+    }
+
+    const contextoLocal = {
+      comercios: comerciosAprovados,
+      servicos: servicosAprovados,
+      planosConfig: planosConfigAtuais,
+    };
+
+    // 1) Intenções conhecidas do Portal respondem na hora com botões de ação
+    const regraDireta = resolverRegraLocalDinho(perguntaLimpa, contextoLocal);
+    if (regraDireta) {
+      return res.json({
+        resposta: regraDireta.resposta,
+        comerciosIds: regraDireta.comerciosIds,
+        servicosIds: regraDireta.servicosIds,
+        acoes: regraDireta.acoes,
+        origem: 'local',
       });
     }
 
+    // 2) Se não há IA configurada, tenta busca local por palavras-chave
+    if (!aiClient) {
+      const buscaLocal = buscarPorPerguntaLivreLocal(perguntaLimpa, contextoLocal);
+      if (buscaLocal) {
+        return res.json({
+          resposta: buscaLocal.resposta,
+          comerciosIds: buscaLocal.comerciosIds,
+          servicosIds: buscaLocal.servicosIds,
+          acoes: buscaLocal.acoes,
+          origem: 'local',
+        });
+      }
+      return res.status(503).json({
+        erro: 'Não encontrei uma resposta pronta para essa pergunta agora. Tente novamente ou use os atalhos do Portal.',
+        podeTentarDeNovo: true,
+      });
+    }
+
+    // 3) Consulta rápida à IA (gemini-helium) respeitando orçamento total < 8s
+    const restanteMs = Math.max(1500, 6200 - (Date.now() - inicio));
     try {
-      const comerciosAprovados = await listarComerciosAprovadosSupabase();
-      const catalogoResumo = comerciosAprovados.map((c) => ({
+      const catalogoResumo = comerciosAprovados.slice(0, 40).map((c) => ({
         id: c.id,
         nome: c.nome,
         categoria: c.categoria,
         bairro: c.bairro,
-        endereco: c.endereco,
-        whatsapp: c.whatsapp,
-        anuncio: c.anuncioTitulo ? `${c.anuncioTitulo} (${c.anuncioPreco || ''})` : c.descricao,
+        anuncio: (c.anuncioTitulo || c.descricao || '').slice(0, 80),
+      }));
+      const servicosResumo = servicosAprovados.slice(0, 25).map((s) => ({
+        id: s.id,
+        nome: s.nome,
+        profissao: s.profissao,
+        bairros: (s.bairros || '').slice(0, 60),
       }));
 
       const historicoTexto = Array.isArray(historico)
         ? historico
-            .slice(-6)
-            .map((m: { papel?: string; texto?: string }) => `${m.papel === 'usuario' ? 'Usuário' : 'Dinho'}: ${m.texto}`)
+            .slice(-4)
+            .map(
+              (m: { papel?: string; texto?: string }) =>
+                `${m.papel === 'usuario' ? 'Usuário' : 'Dinho'}: ${String(m.texto || '').slice(0, 180)}`
+            )
             .join('\n')
         : '';
 
-      const prompt = `Catálogo atual de comércios em Indaiatuba:\n${JSON.stringify(catalogoResumo)}\n\n${
+      const prompt = `Comércios aprovados em Indaiatuba:\n${JSON.stringify(catalogoResumo)}\n\nServiços autônomos aprovados:\n${JSON.stringify(servicosResumo)}\n\n${
         historicoTexto ? `Histórico recente:\n${historicoTexto}\n\n` : ''
-      }Pergunta do morador: ${String(pergunta).trim()}`;
+      }Pergunta do morador: ${perguntaLimpa}`;
 
-      const interaction = await aiClient.interactions.create({
-        model: 'gemini-4-hydrogen',
-        input: prompt,
-        system_instruction:
-          'Você é o Dinho, assistente oficial do Portal Comercial de Indaiatuba. Responda sempre em português do Brasil, de forma simpática, objetiva e sem usar nenhuma palavra em inglês. Ajude o usuário a encontrar comércios, promoções, bairros e profissionais cadastrados no catálogo informado. Quando falar sobre os planos do Portal, nunca prometa vídeos ilimitados: informe corretamente que o Plano Rubi inclui até 30 vídeos por mês. Quando recomendar estabelecimentos do catálogo, inclua os IDs exatos deles em comerciosIds.',
-        store: false,
-        generation_config: { thinking_level: 'low' },
-        response_format: {
-          type: 'text',
-          mime_type: 'application/json',
-          schema: {
-            type: 'object',
-            properties: {
-              resposta: {
-                type: 'string',
-                description: 'Resposta clara e amigável 100% em português para o usuário.',
+      const interaction = await executarComTimeout(
+        aiClient.interactions.create({
+          model: 'gemini-helium',
+          input: prompt,
+          system_instruction:
+            'Você é o Dinho, assistente oficial do Portal Comercial de Indaiatuba. Responda sempre em português do Brasil, de forma curta, simpática e objetiva, sem usar palavras em inglês. Ajude o usuário a encontrar comércios, promoções, bairros e profissionais do catálogo informado. Nunca invente estabelecimentos que não estão na lista. Sobre planos: Plano Ouro (6 meses) custa 6x R$49,90 ou R$299,40 no Pix (até 10 banners por mês). Plano Rubi (12 meses) custa 12x R$49,90 ou R$598,80 no Pix (até 30 vídeos por mês, nunca ilimitado). Inclua IDs exatos recomendados em comerciosIds e servicosIds.',
+          store: false,
+          generation_config: { thinking_level: 'minimal' },
+          response_format: {
+            type: 'text',
+            mime_type: 'application/json',
+            schema: {
+              type: 'object',
+              properties: {
+                resposta: {
+                  type: 'string',
+                  description: 'Resposta clara, curta e amigável em português.',
+                },
+                comerciosIds: {
+                  type: 'array',
+                  items: { type: 'string' },
+                  description: 'IDs exatos dos comércios recomendados da lista.',
+                },
+                servicosIds: {
+                  type: 'array',
+                  items: { type: 'string' },
+                  description: 'IDs exatos dos serviços recomendados da lista.',
+                },
               },
-              comerciosIds: {
-                type: 'array',
-                items: { type: 'string' },
-                description: 'Lista de IDs dos comércios recomendados do catálogo.',
-              },
+              required: ['resposta', 'comerciosIds', 'servicosIds'],
             },
-            required: ['resposta', 'comerciosIds'],
           },
-        },
-      });
+        }),
+        restanteMs,
+        'gemini'
+      );
 
       const bruto = interaction.output_text?.trim() || '{}';
-      const parsed = JSON.parse(bruto) as { resposta?: string; comerciosIds?: string[] };
+      const parsed = JSON.parse(bruto) as {
+        resposta?: string;
+        comerciosIds?: string[];
+        servicosIds?: string[];
+      };
+
+      const comerciosIds = Array.isArray(parsed.comerciosIds) ? parsed.comerciosIds : [];
+      const servicosIds = Array.isArray(parsed.servicosIds) ? parsed.servicosIds : [];
+      const acoes: AcaoDinho[] = [];
+      if (comerciosIds.length > 0) {
+        acoes.push({
+          id: 'ia-ver-empresas',
+          tipo: 'abrir_empresas',
+          rotulo: 'Ver Empresas',
+          destaque: 'primario',
+        });
+      }
+      if (servicosIds.length > 0) {
+        acoes.push({
+          id: 'ia-ver-servicos',
+          tipo: 'abrir_servicos',
+          rotulo: 'Ver Serviços',
+          destaque: 'roxo',
+        });
+      }
+
       return res.json({
-        resposta: parsed.resposta || 'Posso ajudar você a encontrar comércios e promoções em Indaiatuba.',
-        comerciosIds: Array.isArray(parsed.comerciosIds) ? parsed.comerciosIds : [],
+        resposta: parsed.resposta || 'Posso ajudar você a encontrar comércios e serviços em Indaiatuba.',
+        comerciosIds,
+        servicosIds,
+        acoes,
+        origem: 'ia',
       });
     } catch (erro) {
       const msg = erro instanceof Error ? erro.message : 'Erro desconhecido';
-      console.warn('Aviso no atendimento do Dinho:', msg.slice(0, 180));
-      const limiteAtingido = msg.includes('429') || msg.toLowerCase().includes('rate limit');
-      return res.status(limiteAtingido ? 429 : 500).json({
-        erro: limiteAtingido
-          ? 'O limite gratuito do Dinho foi atingido temporariamente. Tente novamente mais tarde ou selecione uma chave com faturamento em Configurações > Segredos.'
-          : 'Não foi possível consultar o assistente Dinho no momento. Tente novamente em instantes.',
+      console.warn('Aviso no atendimento do Dinho (fallback local):', msg.slice(0, 160));
+
+      const buscaLocal = buscarPorPerguntaLivreLocal(perguntaLimpa, contextoLocal);
+      if (buscaLocal) {
+        return res.json({
+          resposta: buscaLocal.resposta,
+          comerciosIds: buscaLocal.comerciosIds,
+          servicosIds: buscaLocal.servicosIds,
+          acoes: buscaLocal.acoes,
+          origem: 'local_fallback',
+        });
+      }
+
+      return res.status(msg.startsWith('timeout:') ? 504 : 503).json({
+        erro: 'Não consegui responder agora em tempo hábil. Toque em Tentar de novo ou escolha um atalho abaixo.',
+        podeTentarDeNovo: true,
       });
     }
   };
