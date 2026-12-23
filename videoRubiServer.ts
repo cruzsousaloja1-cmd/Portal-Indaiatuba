@@ -934,18 +934,18 @@ function criarDesenhadorCenaRubi(params: {
     const shift = Math.sin(t * Math.PI * 2) * 35;
 
     const bg = ctx.createLinearGradient(0, 0, W, H);
-    if (elapsedMs < 1600) {
+    if (elapsedMs < 1400) {
       bg.addColorStop(0, '#052E16');
       bg.addColorStop(0.55, '#0B3D24');
       bg.addColorStop(1, '#14532D');
-    } else if (elapsedMs < 6200) {
+    } else if (elapsedMs < 5000) {
       bg.addColorStop(0, '#0F172A');
       bg.addColorStop(0.5, '#881337');
       bg.addColorStop(1, '#0B3D24');
     } else if (elapsedMs < 8200) {
-      bg.addColorStop(0, '#0F172A');
-      bg.addColorStop(0.5, '#9F1239');
-      bg.addColorStop(1, '#B45309');
+      bg.addColorStop(0, '#111827');
+      bg.addColorStop(0.45, '#7F1D1D');
+      bg.addColorStop(1, '#78350F');
     } else {
       bg.addColorStop(0, '#064E3B');
       bg.addColorStop(0.5, '#0B3D24');
@@ -992,10 +992,10 @@ function criarDesenhadorCenaRubi(params: {
       ctx.fillText(linha, W / 2, topoStartY + i * ajusteTopo.lineHeight);
     });
 
-    // Cena 1 (0 - 1.6s): Logo GRANDE e limpa da empresa + Título
-    if (elapsedMs < 1600) {
-      const p1 = easeOutBack(elapsedMs / 750);
-      const alpha1 = easeOutCubic(elapsedMs / 400);
+    // Cena 1 (0 - 1.4s): Logo GRANDE e limpa da empresa + Título
+    if (elapsedMs < 1400) {
+      const p1 = easeOutBack(elapsedMs / 650);
+      const alpha1 = easeOutCubic(elapsedMs / 350);
       desenharLogoGrandeLimpa({
         cx: W / 2,
         cy: 296,
@@ -1006,7 +1006,7 @@ function criarDesenhadorCenaRubi(params: {
         modo: 'destaque',
       });
 
-      const alphaSub = easeOutCubic((elapsedMs - 240) / 480);
+      const alphaSub = easeOutCubic((elapsedMs - 200) / 420);
       const slideY = (1 - alphaSub) * 28;
       ctx.save();
       ctx.globalAlpha = alphaSub;
@@ -1028,10 +1028,10 @@ function criarDesenhadorCenaRubi(params: {
       ctx.restore();
     }
 
-    // Cena 2 (1.6s - 6.2s): Texto do vídeo na tela em partes grandes e legíveis
-    if (elapsedMs >= 1600 && elapsedMs < 6200) {
-      const janelaMs = 4600;
-      const localTotalMs = elapsedMs - 1600;
+    // Cena 2 (1.4s - 5.0s): Texto do vídeo na tela em partes grandes e legíveis
+    if (elapsedMs >= 1400 && elapsedMs < 5000) {
+      const janelaMs = 3600;
+      const localTotalMs = elapsedMs - 1400;
       const qtdPartes = partesExibir.length;
       const msPorParte = janelaMs / qtdPartes;
       const idxParte = Math.min(qtdPartes - 1, Math.floor(localTotalMs / msPorParte));
@@ -1048,7 +1048,7 @@ function criarDesenhadorCenaRubi(params: {
         modo: 'cabecalho',
       });
 
-      const anim = easeOutCubic(localParteMs / 380);
+      const anim = easeOutCubic(localParteMs / 340);
       const offsetY = (1 - anim) * 34;
 
       ctx.save();
@@ -1113,80 +1113,162 @@ function criarDesenhadorCenaRubi(params: {
       ctx.restore();
     }
 
-    // Cena 3 (6.2s - 8.2s): Dois cards PLANO OURO - 6 MESES e PLANO RUBI - 12 MESES
-    if (elapsedMs >= 6200 && elapsedMs < 8200) {
-      const localMs = elapsedMs - 6200;
+    // Cena 3 (5.0s - 8.2s = 3.2s juntos!): Dois cards grandes no meio, um embaixo do outro
+    if (elapsedMs >= 5000 && elapsedMs < 8200) {
+      const localMs = elapsedMs - 5000;
+      const desenharDiamante = (cxDia: number, cyDia: number, tam: number) => {
+        ctx.save();
+        ctx.translate(cxDia, cyDia);
+        const hw = tam * 0.54;
+        const mw = tam * 0.34;
+        const topY = -tam * 0.42;
+        const midY = -tam * 0.08;
+        const botY = tam * 0.5;
+
+        // Silhueta externa do diamante
+        ctx.beginPath();
+        ctx.moveTo(-mw, topY);
+        ctx.lineTo(mw, topY);
+        ctx.lineTo(hw, midY);
+        ctx.lineTo(0, botY);
+        ctx.lineTo(-hw, midY);
+        ctx.closePath();
+        const gradDia = ctx.createLinearGradient(0, topY, 0, botY);
+        gradDia.addColorStop(0, '#FFFFFF');
+        gradDia.addColorStop(0.45, '#BAE6FD');
+        gradDia.addColorStop(1, '#38BDF8');
+        ctx.fillStyle = gradDia;
+        ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = '#FACC15';
+        ctx.stroke();
+
+        // Facetas internas
+        ctx.beginPath();
+        ctx.moveTo(-hw, midY);
+        ctx.lineTo(hw, midY);
+        ctx.moveTo(-mw, topY);
+        ctx.lineTo(-tam * 0.16, midY);
+        ctx.lineTo(0, botY);
+        ctx.moveTo(mw, topY);
+        ctx.lineTo(tam * 0.16, midY);
+        ctx.lineTo(0, botY);
+        ctx.moveTo(-tam * 0.16, midY);
+        ctx.lineTo(0, topY);
+        ctx.lineTo(tam * 0.16, midY);
+        ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+        ctx.restore();
+      };
+
       desenharLogoGrandeLimpa({
         cx: W / 2,
-        cy: 152,
+        cy: 138,
         largura: 468,
-        altura: 86,
+        altura: 76,
         alpha: 1,
         escala: 1,
         modo: 'cabecalho',
       });
 
-      ctx.fillStyle = '#FDE68A';
-      desenharLinhaUnicaAjustada('CONHEÇA NOSSOS PLANOS', W / 2, 232, W - 72, 22, 15);
+      ctx.fillStyle = '#FEF08A';
+      desenharLinhaUnicaAjustada('CONHEÇA NOSSOS PLANOS', W / 2, 198, W - 72, 20, 14);
 
-      // Card 1: PLANO OURO - 6 MESES
-      const animOuro = easeOutBack(localMs / 520);
+      // Card 1 (cima, dourado): PLANO OURO - 6 MESES
+      const animOuro = easeOutBack(localMs / 360);
       ctx.save();
-      ctx.globalAlpha = easeOutCubic(localMs / 350);
-      ctx.translate(W / 2, 392);
-      ctx.scale(0.86 + 0.14 * animOuro, 0.86 + 0.14 * animOuro);
+      ctx.globalAlpha = easeOutCubic(localMs / 240);
+      ctx.translate(W / 2, 326);
+      ctx.scale(0.88 + 0.12 * animOuro, 0.88 + 0.12 * animOuro);
 
-      desenharRetanguloArredondado(ctx, -234, -112, 468, 224, 28);
-      const gradOuro = ctx.createLinearGradient(-234, -112, 234, 112);
-      gradOuro.addColorStop(0, '#0B1F3A');
-      gradOuro.addColorStop(1, '#1E3A5F');
+      desenharRetanguloArredondado(ctx, -226, -94, 452, 188, 26);
+      const gradOuro = ctx.createLinearGradient(-226, -94, 226, 94);
+      gradOuro.addColorStop(0, '#92400E');
+      gradOuro.addColorStop(0.5, '#D97706');
+      gradOuro.addColorStop(1, '#F59E0B');
       ctx.fillStyle = gradOuro;
       ctx.fill();
       ctx.lineWidth = 4;
+      ctx.strokeStyle = '#FEF08A';
+      ctx.stroke();
+
+      ctx.save();
+      ctx.shadowColor = 'rgba(0,0,0,0.45)';
+      ctx.shadowBlur = 6;
+      ctx.shadowOffsetY = 2;
+      ctx.fillStyle = '#FFFFFF';
+      desenharLinhaUnicaAjustada('PLANO OURO - 6 MESES', 0, -40, 412, 32, 20);
+      ctx.restore();
+
+      desenharRetanguloArredondado(ctx, -172, -2, 344, 42, 14);
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+      ctx.fill();
+      ctx.fillStyle = '#FACC15';
+      desenharLinhaUnicaAjustada('6 MESES DE DIVULGAÇÃO', 0, 19, 320, 20, 13);
+
+      ctx.fillStyle = '#FEF9C3';
+      desenharLinhaUnicaAjustada('Anúncios com IA em Indaiatuba', 0, 62, 410, 17, 12);
+      ctx.restore();
+
+      // Card 2 (baixo, vermelho, MAIOR e mais chamativo, com diamante): PLANO RUBI - 12 MESES - MAIS COMPLETO
+      const animRubi = easeOutBack((localMs - 70) / 360);
+      const pulsoRubi = 1 + Math.sin((localMs / 1000) * Math.PI * 3.2) * 0.018;
+      ctx.save();
+      ctx.globalAlpha = easeOutCubic((localMs - 70) / 240);
+      ctx.translate(W / 2, 594);
+      ctx.scale((0.88 + 0.12 * animRubi) * pulsoRubi, (0.88 + 0.12 * animRubi) * pulsoRubi);
+
+      // Brilho externo chamativo
+      desenharRetanguloArredondado(ctx, -250, -146, 500, 292, 34);
+      ctx.fillStyle = 'rgba(250, 204, 21, 0.22)';
+      ctx.fill();
+
+      desenharRetanguloArredondado(ctx, -244, -140, 488, 280, 30);
+      const gradRubi = ctx.createLinearGradient(-244, -140, 244, 140);
+      gradRubi.addColorStop(0, '#7F1D1D');
+      gradRubi.addColorStop(0.5, '#DC2626');
+      gradRubi.addColorStop(1, '#991B1B');
+      ctx.fillStyle = gradRubi;
+      ctx.fill();
+      ctx.lineWidth = 5;
       ctx.strokeStyle = '#FACC15';
       ctx.stroke();
 
-      ctx.fillStyle = '#FFFFFF';
-      desenharLinhaUnicaAjustada('PLANO OURO', 0, -48, 420, 38, 24);
-
-      desenharRetanguloArredondado(ctx, -145, -8, 290, 56, 16);
+      // Selo MAIS COMPLETO com diamante no topo do card
+      desenharRetanguloArredondado(ctx, -160, -118, 320, 40, 20);
       ctx.fillStyle = '#FACC15';
       ctx.fill();
-      ctx.fillStyle = '#0F172A';
-      desenharLinhaUnicaAjustada('6 MESES', 0, 20, 260, 30, 20);
+      desenharDiamante(-128, -98, 24);
+      desenharDiamante(128, -98, 24);
+      ctx.fillStyle = '#7F1D1D';
+      desenharLinhaUnicaAjustada('MAIS COMPLETO', 0, -98, 216, 21, 14);
 
-      ctx.fillStyle = '#FDE68A';
-      desenharLinhaUnicaAjustada('Anúncios com IA em Indaiatuba', 0, 76, 420, 18, 12);
+      // Título grande PLANO RUBI com diamante lateral
+      desenharDiamante(-172, -34, 42);
+      ctx.save();
+      ctx.shadowColor = 'rgba(0,0,0,0.45)';
+      ctx.shadowBlur = 8;
+      ctx.shadowOffsetY = 2;
+      ctx.fillStyle = '#FFFFFF';
+      desenharLinhaUnicaAjustada('PLANO RUBI', 20, -34, 320, 44, 26);
       ctx.restore();
 
-      // Card 2: PLANO RUBI - 12 MESES
-      const animRubi = easeOutBack((localMs - 160) / 520);
-      ctx.save();
-      ctx.globalAlpha = easeOutCubic((localMs - 160) / 350);
-      ctx.translate(W / 2, 650);
-      ctx.scale(0.86 + 0.14 * animRubi, 0.86 + 0.14 * animRubi);
-
-      desenharRetanguloArredondado(ctx, -234, -112, 468, 224, 28);
-      const gradRubi = ctx.createLinearGradient(-234, -112, 234, 112);
-      gradRubi.addColorStop(0, '#4C0519');
-      gradRubi.addColorStop(1, '#9F1239');
-      ctx.fillStyle = gradRubi;
+      // Faixa central 12 MESES - MAIS COMPLETO
+      desenharRetanguloArredondado(ctx, -206, 8, 412, 52, 16);
+      ctx.fillStyle = '#FFF1F2';
       ctx.fill();
-      ctx.lineWidth = 4;
-      ctx.strokeStyle = '#FB7185';
+      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = '#FACC15';
       ctx.stroke();
+      ctx.fillStyle = '#991B1B';
+      desenharLinhaUnicaAjustada('12 MESES - MAIS COMPLETO', 0, 34, 388, 25, 16);
 
       ctx.fillStyle = '#FFFFFF';
-      desenharLinhaUnicaAjustada('PLANO RUBI', 0, -48, 420, 38, 24);
+      desenharLinhaUnicaAjustada('Vídeos, Catálogo e Anúncios completos', 0, 86, 444, 18, 12);
 
-      desenharRetanguloArredondado(ctx, -145, -8, 290, 56, 16);
-      ctx.fillStyle = '#FACC15';
-      ctx.fill();
-      ctx.fillStyle = '#881337';
-      desenharLinhaUnicaAjustada('12 MESES', 0, 20, 260, 30, 20);
-
-      ctx.fillStyle = '#FFE4E6';
-      desenharLinhaUnicaAjustada('Vídeos, Catálogo e Anúncios completos', 0, 76, 420, 18, 12);
+      ctx.fillStyle = '#FEF08A';
+      desenharLinhaUnicaAjustada('Máxima visibilidade em toda Indaiatuba', 0, 116, 444, 15, 11);
       ctx.restore();
     }
 
