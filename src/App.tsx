@@ -2901,6 +2901,7 @@ export default function App() {
             onVoltar={() => abrirSecao('servicos')}
             onVerPlanos={() => abrirSecao('planos')}
             onEntrarConta={() => abrirSecao('cadastro_escolha')}
+            onEntrarMeuServico={() => abrirSecao('painel_profissional')}
           />
         )}
 

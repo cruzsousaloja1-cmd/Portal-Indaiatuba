@@ -1903,6 +1903,33 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
       />
 
       <div className="max-w-5xl mx-auto px-3 sm:px-6 space-y-6">
+        {!ehComercioSessao && (
+          <div className="grid grid-cols-2 gap-2.5 rounded-2xl bg-white border border-slate-200 p-3 shadow-sm">
+            <button
+              type="button"
+              onClick={() => {
+                setLoginComercioErro('');
+                setModalLoginComercioAberto(true);
+              }}
+              className="min-h-[54px] px-3 py-2.5 rounded-xl bg-[#123366] hover:bg-[#0F2D5C] text-white border-2 border-[#123366] shadow-sm cursor-pointer transition-colors flex flex-col items-center justify-center leading-tight"
+            >
+              <span className="text-sm sm:text-base font-black">Entrar</span>
+              <span className="text-[11px] font-semibold opacity-90">Já sou Comércio</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const primeiroPlano = (planosExibidos.length > 0 ? planosExibidos : PLANOS)[0];
+                abrirWizardCadastroPlano(primeiroPlano.id, 'pix');
+              }}
+              className="min-h-[54px] px-3 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white border-2 border-emerald-700 shadow-sm cursor-pointer transition-colors flex flex-col items-center justify-center leading-tight"
+            >
+              <span className="text-sm sm:text-base font-black">Cadastrar</span>
+              <span className="text-[11px] font-semibold opacity-95">Cadastrar meu comércio</span>
+            </button>
+          </div>
+        )}
+
         {ehComercioSessao && contaAtiva && (
           <div className="rounded-2xl bg-emerald-50 border-2 border-emerald-600 px-4 py-3 flex flex-wrap items-center justify-between gap-2 shadow-xs">
             <div className="flex items-center gap-2 min-w-0">

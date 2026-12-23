@@ -381,7 +381,7 @@ export const SecaoPainelProfissional: React.FC<SecaoPainelProfissionalProps> = (
   // Tela de login / primeiro acesso
   if (!tokenProfissional) {
     return (
-      <div className="max-w-lg mx-auto px-3 sm:px-4 pt-3 pb-24 space-y-5">
+      <div className="max-w-xl mx-auto px-3 sm:px-4 pt-3 pb-24 space-y-5">
         <BarraVoltar
           titulo="Sou Profissional, Meu Serviço"
           subtitulo="Entre com seu WhatsApp e senha para editar fotos, vídeo e dados"
@@ -403,20 +403,27 @@ export const SecaoPainelProfissional: React.FC<SecaoPainelProfissionalProps> = (
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-3 gap-2 sm:gap-2.5">
             <button
               type="button"
               onClick={() => {
                 setModoAcesso('login');
                 setErroLogin('');
               }}
-              className={`min-h-[42px] px-3 rounded-xl text-xs sm:text-sm font-black cursor-pointer transition-colors ${
+              className={`min-h-[54px] px-2 sm:px-3 py-2.5 rounded-xl text-xs sm:text-sm font-black leading-tight cursor-pointer transition-colors border-2 ${
                 modoAcesso === 'login'
-                  ? 'bg-[#123366] text-white'
-                  : 'bg-slate-100 text-slate-800 hover:bg-slate-200'
+                  ? 'bg-[#123366] border-[#123366] text-white shadow-sm'
+                  : 'bg-slate-100 border-slate-200 text-slate-900 hover:bg-slate-200'
               }`}
             >
               Entrar
+            </button>
+            <button
+              type="button"
+              onClick={onIrCadastrarServico}
+              className="min-h-[54px] px-2 sm:px-3 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 border-2 border-emerald-700 text-white text-xs sm:text-sm font-black leading-tight shadow-sm cursor-pointer transition-colors"
+            >
+              Cadastrar meu serviço
             </button>
             <button
               type="button"
@@ -424,10 +431,10 @@ export const SecaoPainelProfissional: React.FC<SecaoPainelProfissionalProps> = (
                 setModoAcesso('primeiro_acesso');
                 setErroLogin('');
               }}
-              className={`min-h-[42px] px-3 rounded-xl text-xs sm:text-sm font-black cursor-pointer transition-colors ${
+              className={`min-h-[54px] px-2 sm:px-3 py-2.5 rounded-xl text-xs sm:text-sm font-black leading-tight cursor-pointer transition-colors border-2 ${
                 modoAcesso === 'primeiro_acesso'
-                  ? 'bg-[#123366] text-white'
-                  : 'bg-slate-100 text-slate-800 hover:bg-slate-200'
+                  ? 'bg-[#123366] border-[#123366] text-white shadow-sm'
+                  : 'bg-slate-100 border-slate-200 text-slate-900 hover:bg-slate-200'
               }`}
             >
               Esqueci ou criar senha
@@ -570,16 +577,6 @@ export const SecaoPainelProfissional: React.FC<SecaoPainelProfissionalProps> = (
               </button>
             </form>
           )}
-
-          <div className="pt-3 border-t border-slate-200 text-center">
-            <button
-              type="button"
-              onClick={onIrCadastrarServico}
-              className="text-xs sm:text-sm font-black text-[#123366] hover:underline cursor-pointer"
-            >
-              Ainda não tem cadastro? Quero cadastrar meu serviço
-            </button>
-          </div>
         </div>
       </div>
     );

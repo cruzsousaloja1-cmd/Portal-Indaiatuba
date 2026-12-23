@@ -588,12 +588,26 @@ export const SecaoPainelRepresentante: React.FC<SecaoPainelRepresentanteProps> =
         </div>
       ) : !rep ? (
         <div className="space-y-5">
-          {/* Duas abas no topo da página antes do formulário */}
+          {/* Dois botões grandes no topo da página antes do formulário */}
           <div
             role="tablist"
             aria-label="Acesso de Representante"
-            className="grid grid-cols-2 gap-2 bg-slate-200/80 p-1.5 rounded-2xl"
+            className="grid grid-cols-2 gap-2.5"
           >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={abaDeslogado === 'ja_sou'}
+              onClick={() => setAbaDeslogado('ja_sou')}
+              className={`min-h-[54px] px-3 py-2.5 rounded-xl transition-all cursor-pointer border-2 flex flex-col items-center justify-center leading-tight ${
+                abaDeslogado === 'ja_sou'
+                  ? 'bg-[#123366] border-[#123366] text-white shadow-sm'
+                  : 'bg-white border-slate-300 text-slate-900 hover:bg-slate-100'
+              }`}
+            >
+              <span className="text-sm sm:text-base font-black">Entrar</span>
+              <span className="text-[11px] font-semibold opacity-85">Já sou Representante</span>
+            </button>
             <button
               type="button"
               role="tab"
@@ -602,26 +616,14 @@ export const SecaoPainelRepresentante: React.FC<SecaoPainelRepresentanteProps> =
                 setAbaDeslogado('quero_ser');
                 setErroEntrar('');
               }}
-              className={`min-h-[48px] px-3 py-2.5 rounded-xl text-sm sm:text-base font-black transition-all cursor-pointer ${
+              className={`min-h-[54px] px-3 py-2.5 rounded-xl transition-all cursor-pointer border-2 flex flex-col items-center justify-center leading-tight ${
                 abaDeslogado === 'quero_ser'
-                  ? 'bg-white text-slate-950 shadow-sm'
-                  : 'text-slate-700 hover:text-slate-950'
+                  ? 'bg-emerald-600 border-emerald-700 text-white shadow-sm hover:bg-emerald-700'
+                  : 'bg-emerald-50 border-emerald-500 text-emerald-900 hover:bg-emerald-100'
               }`}
             >
-              Quero ser Representante
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={abaDeslogado === 'ja_sou'}
-              onClick={() => setAbaDeslogado('ja_sou')}
-              className={`min-h-[48px] px-3 py-2.5 rounded-xl text-sm sm:text-base font-black transition-all cursor-pointer ${
-                abaDeslogado === 'ja_sou'
-                  ? 'bg-[#123366] text-white shadow-sm'
-                  : 'text-slate-700 hover:text-slate-950'
-              }`}
-            >
-              Já sou Representante
+              <span className="text-sm sm:text-base font-black">Cadastrar</span>
+              <span className="text-[11px] font-semibold opacity-90">Quero ser Representante</span>
             </button>
           </div>
 

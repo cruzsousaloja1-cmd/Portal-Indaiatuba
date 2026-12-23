@@ -381,49 +381,48 @@ export const SecaoMonetizar: React.FC<SecaoMonetizarProps> = ({
             onSubmit={enviarCadastro}
             className="bg-white border-2 border-emerald-600 rounded-3xl p-5 sm:p-6 shadow-md space-y-4"
           >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="space-y-1">
-                <h2 className="text-2xl font-black text-slate-950">
-                  {modo === 'login' ? 'Entrar como Monetizador' : 'Cadastro de Monetizador'}
-                </h2>
-                <p className="text-base text-slate-700 font-medium">
-                  {modo === 'login'
-                    ? 'Acesse sua Carteira Meu Saldo, seu link de indicação e suas missões.'
-                    : 'Preencha seus dados para liberar sua Carteira Meu Saldo, seu link de indicação e as Missões de Hoje.'}
-                </p>
+            {onLogin && (
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setModo('login');
+                    setErro('');
+                  }}
+                  className={`min-h-[50px] px-3 py-2.5 rounded-xl text-sm sm:text-base font-black cursor-pointer transition-colors border-2 ${
+                    modo === 'login'
+                      ? 'bg-[#123366] border-[#123366] text-white shadow-sm'
+                      : 'bg-slate-100 border-slate-200 text-slate-900 hover:bg-slate-200'
+                  }`}
+                >
+                  Entrar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setModo('cadastro');
+                    setErro('');
+                  }}
+                  className={`min-h-[50px] px-3 py-2.5 rounded-xl text-sm sm:text-base font-black cursor-pointer transition-colors border-2 ${
+                    modo === 'cadastro'
+                      ? 'bg-emerald-600 border-emerald-700 text-white shadow-sm hover:bg-emerald-700'
+                      : 'bg-emerald-50 border-emerald-500 text-emerald-900 hover:bg-emerald-100'
+                  }`}
+                >
+                  Cadastrar
+                </button>
               </div>
-              {onLogin && (
-                <div className="inline-flex rounded-xl bg-slate-100 p-1 gap-1 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setModo('cadastro');
-                      setErro('');
-                    }}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-extrabold cursor-pointer ${
-                      modo === 'cadastro'
-                        ? 'bg-emerald-700 text-white'
-                        : 'text-slate-700 hover:text-slate-950'
-                    }`}
-                  >
-                    Novo Cadastro
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setModo('login');
-                      setErro('');
-                    }}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-extrabold cursor-pointer ${
-                      modo === 'login'
-                        ? 'bg-emerald-700 text-white'
-                        : 'text-slate-700 hover:text-slate-950'
-                    }`}
-                  >
-                    Já tenho conta
-                  </button>
-                </div>
-              )}
+            )}
+
+            <div className="space-y-1">
+              <h2 className="text-2xl font-black text-slate-950">
+                {modo === 'login' ? 'Entrar como Monetizador' : 'Cadastro de Monetizador'}
+              </h2>
+              <p className="text-base text-slate-700 font-medium">
+                {modo === 'login'
+                  ? 'Acesse sua Carteira Meu Saldo, seu link de indicação e suas missões.'
+                  : 'Preencha seus dados para liberar sua Carteira Meu Saldo, seu link de indicação e as Missões de Hoje.'}
+              </p>
             </div>
 
             {modo === 'login' ? (

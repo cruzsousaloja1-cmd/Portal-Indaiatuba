@@ -886,6 +886,7 @@ interface SecaoOferecerServicoProps {
   onVoltar: () => void;
   onVerPlanos: () => void;
   onEntrarConta: () => void;
+  onEntrarMeuServico?: () => void;
 }
 
 export const SecaoOferecerServico: React.FC<SecaoOferecerServicoProps> = ({
@@ -897,6 +898,7 @@ export const SecaoOferecerServico: React.FC<SecaoOferecerServicoProps> = ({
   onVoltar,
   onVerPlanos,
   onEntrarConta,
+  onEntrarMeuServico,
 }) => {
   // Se já for Monetizador, começa separado por padrão para não misturar saldo nem pontos
   const [semVinculoConta, setSemVinculoConta] = useState<boolean>(
@@ -1012,7 +1014,7 @@ export const SecaoOferecerServico: React.FC<SecaoOferecerServicoProps> = ({
         return;
       }
       setSucesso(
-        'Serviço enviado com sucesso! Ele está como pendente e aparecerá na lista de Serviços com botão Chamar no WhatsApp assim que for aprovado pelo ADM. Depois, entre em Conta > Sou Profissional, Meu Serviço usando seu WhatsApp e senha.'
+        'Cadastro enviado, aguardando aprovação! Assim que o ADM aprovar, seu serviço aparecerá na lista com botão Chamar no WhatsApp. Você já pode acessar seu painel com seu WhatsApp e senha.'
       );
       setDescricao('');
       setBairros('');
@@ -1297,9 +1299,20 @@ export const SecaoOferecerServico: React.FC<SecaoOferecerServicoProps> = ({
         )}
 
         {sucesso && (
-          <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-950 text-sm font-bold flex items-start gap-2">
-            <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
-            <span>{sucesso}</span>
+          <div className="p-4 rounded-xl bg-emerald-50 border-2 border-emerald-400 text-emerald-950 space-y-3">
+            <div className="text-sm font-bold flex items-start gap-2">
+              <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
+              <span>{sucesso}</span>
+            </div>
+            {onEntrarMeuServico && (
+              <button
+                type="button"
+                onClick={onEntrarMeuServico}
+                className="w-full min-h-[48px] px-4 rounded-xl bg-[#123366] hover:bg-[#0F2D5C] text-white text-sm sm:text-base font-black cursor-pointer"
+              >
+                Entrar no meu serviço
+              </button>
+            )}
           </div>
         )}
 
