@@ -2574,6 +2574,18 @@ export default function App() {
             />
 
             <div className="max-w-6xl mx-auto px-3 sm:px-4 pt-5 space-y-6">
+              {/* Empresas em Destaque (carrossel horizontal contínuo suave) no topo logo após os botões */}
+              <CarrosselComerciosHome
+                titulo="Empresas em Destaque"
+                subtitulo="Guia comercial"
+                itens={empresasDestaque}
+                tipo="empresas"
+                velocidadePxSeg={32}
+                onVerComercio={(comercio) => setComercioModal(comercio)}
+                onVerTodos={() => aoSelecionarCategoriaHome('empresas')}
+                onAnunciar={() => abrirSecao('planos')}
+              />
+
               {/* Banner carrossel grande com setas dos lados para Planos Ouro e Rubi (somente para quem ainda não é assinante) */}
               {!meuPlano?.planoAtivo && (
                 <BannerPlanosCarrossel
@@ -2722,17 +2734,6 @@ export default function App() {
                 onVerTodas={() => abrirSecao('acontecendo_agora')}
               />
 
-              {/* Empresas em Destaque (carrossel horizontal contínuo suave) */}
-              <CarrosselComerciosHome
-                titulo="Empresas em Destaque"
-                subtitulo="Guia comercial"
-                itens={empresasDestaque}
-                tipo="empresas"
-                velocidadePxSeg={32}
-                onVerComercio={(comercio) => setComercioModal(comercio)}
-                onVerTodos={() => aoSelecionarCategoriaHome('empresas')}
-                onAnunciar={() => abrirSecao('planos')}
-              />
 
               {/* Serviços autônomos (carrossel horizontal contínuo suave) */}
               <CarrosselServicosAutonomos

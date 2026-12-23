@@ -1288,7 +1288,7 @@ export const CarrosselComerciosHome: React.FC<CarrosselComerciosHomeProps> = ({
                       onError={() =>
                         setErrosVideo((prev) => ({ ...prev, [chaveErro]: true }))
                       }
-                      className="relative z-10 w-full h-full object-contain pointer-events-none"
+                      className="relative z-10 w-full h-full object-cover pointer-events-none"
                     />
                     <span className="absolute top-2 right-2 z-20 px-2 py-0.5 rounded-md bg-black/65 text-white/95 text-[10px] font-bold inline-flex items-center gap-1 pointer-events-none">
                       <VolumeX className="w-3 h-3 text-rose-300 shrink-0" />
