@@ -13421,48 +13421,48 @@ Regras obrigatórias:
   const montarEstadoPublicoVagas = async (forcar = false): Promise<VagasEstadoPublico> => {
     const cachePub = await executarSyncVagasOficiais(forcar);
     const local = obterEmpregosLocal();
+    const cidadesPermitidas = [
+      'indaiatuba',
+      'salto',
+      'itu',
+      'monte mor',
+      'elias fausto',
+      'capivari',
+      'valinhos',
+      'vinhedo',
+      'campinas',
+    ];
+    const ehCidadePermitida = (v: VagaEmpregoItem) => {
+      const t = `${v.bairroOuCidade || ''} ${v.empresa || ''} ${v.fonteNome || ''}`.toLowerCase();
+      if (!t.trim() || t.includes('indaiatuba') || v.origem === 'pat_indaiatuba' || v.origem === 'prefeitura_indaiatuba') return true;
+      return cidadesPermitidas.some((c) => t.includes(c));
+    };
+
     const vagasEmpresasAprovadas = (local.vagasEmpresas || [])
-      .filter((v) => v.statusAprovacao === 'aprovado')
+      .filter((v) => v.statusAprovacao === 'aprovado' && ehCidadePermitida(v))
       .sort((a, b) => Date.parse(b.dataPublicacao) - Date.parse(a.dataPublicacao));
 
     const vagasUnificadas = [
       ...vagasEmpresasAprovadas,
-      ...(cachePub.vagas || []).filter((v) => Boolean(v.fonteNome) && Boolean(v.fonteLink)),
+      ...(cachePub.vagas || []).filter((v) => Boolean(v.fonteNome) && ehCidadePermitida(v)),
     ];
 
-    const fontesPadrao =
-      Array.isArray(cachePub.fontes) && cachePub.fontes.length > 0
-        ? cachePub.fontes
-        : [
-            {
-              id: 'pat_indaiatuba',
-              nome: 'PAT – Posto de Atendimento ao Trabalhador de Indaiatuba',
-              url: URL_PAT_INDAIATUBA,
-              status: 'ok' as const,
-              itensColetados: 0,
-            },
-            {
-              id: 'prefeitura_indaiatuba',
-              nome: 'Prefeitura Municipal de Indaiatuba',
-              url: URL_PREFEITURA_RSS,
-              status: 'ok' as const,
-              itensColetados: 0,
-            },
-            {
-              id: 'sine_emprega_brasil',
-              nome: 'SINE / Emprega Brasil',
-              url: URL_EMPREGA_BRASIL,
-              status: 'somente_link_oficial' as const,
-              itensColetados: 0,
-            },
-            {
-              id: 'emprega_sao_paulo',
-              nome: 'Emprega São Paulo',
-              url: URL_EMPREGA_SAO_PAULO,
-              status: 'somente_link_oficial' as const,
-              itensColetados: 0,
-            },
-          ];
+    const fontesPadrao = [
+      {
+        id: 'pat_indaiatuba',
+        nome: 'PAT – Posto de Atendimento ao Trabalhador de Indaiatuba',
+        url: URL_PAT_INDAIATUBA,
+        status: 'ok' as const,
+        itensColetados: 0,
+      },
+      {
+        id: 'prefeitura_indaiatuba',
+        nome: 'Prefeitura Municipal de Indaiatuba',
+        url: URL_PREFEITURA_RSS,
+        status: 'ok' as const,
+        itensColetados: 0,
+      },
+    ];
 
     return {
       vagas: vagasUnificadas,
@@ -13902,15 +13902,39 @@ Regras obrigatórias:
         ? (areaBody as AreaVagaEmprego)
         : classificarAreaVaga(`${titulo} ${requisitos}`);
 
+      const cidadesPermitidas = [
+        'indaiatuba',
+        'salto',
+        'itu',
+        'monte mor',
+        'elias fausto',
+        'capivari',
+        'valinhos',
+        'vinhedo',
+        'campinas',
+      ];
+      const cidadeInput = String(body.bairroOuCidade || com.bairro || 'Indaiatuba').trim();
+      const cidadeValida = cidadesPermitidas.some((c) =>
+        cidadeInput.toLowerCase().includes(c)
+      );
+      if (!cidadeValida) {
+        return res.status(400).json({
+          erro: 'A vaga deve ser de uma das cidades permitidas: Indaiatuba, Salto, Itu, Monte Mor, Elias Fausto, Capivari, Valinhos, Vinhedo ou Campinas.',
+        });
+      }
+
+      const tipoContratoBody = String(body.tipoContrato || 'CLT');
+      const tipoContrato = ['CLT', 'Temporário', 'Estágio', 'Autônomo'].includes(tipoContratoBody)
+        ? (tipoContratoBody as 'CLT' | 'Temporário' | 'Estágio' | 'Autônomo')
+        : 'CLT';
+
       const agoraIso = new Date().toISOString();
       const vagaId = `vemp-${Date.now()}-${Math.floor(Math.random() * 10000)}`;
       const novaVaga: VagaEmpregoItem = {
         id: vagaId,
         titulo,
         empresa: com.nome,
-        bairroOuCidade: String(body.bairroOuCidade || com.bairro || 'Indaiatuba - SP')
-          .trim()
-          .slice(0, 100),
+        bairroOuCidade: cidadeInput.slice(0, 100),
         salario: String(body.salario || '').trim().slice(0, 60) || undefined,
         quantidade: Math.max(1, Math.min(99, parseInt(String(body.quantidade || '1'), 10) || 1)),
         experiencia: String(body.experiencia || '').trim().slice(0, 100) || undefined,
@@ -13930,6 +13954,7 @@ Regras obrigatórias:
         whatsappEmpresa: String(body.whatsappEmpresa || com.whatsapp || '').trim().slice(0, 30),
         emailEmpresa: String(body.emailEmpresa || com.email || '').trim().slice(0, 120) || undefined,
         statusAprovacao: 'pendente',
+        tipoContrato,
         chaveDeduplicacao: `empresa-portal:${vagaId}`,
       };
 

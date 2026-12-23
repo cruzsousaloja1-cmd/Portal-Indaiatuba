@@ -649,24 +649,6 @@ export async function sincronizarTodasFontesVagas(
   const fontesStatus: StatusFonteVaga[] = [
     resPat.status,
     resPref.status,
-    {
-      id: 'sine_emprega_brasil',
-      nome: 'SINE / Emprega Brasil',
-      url: URL_EMPREGA_BRASIL,
-      status: 'somente_link_oficial',
-      itensColetados: 0,
-      ultimaTentativaEm: agoraIso,
-      observacao: 'Acesso oficial via login Gov.br ou app Carteira de Trabalho Digital.',
-    },
-    {
-      id: 'emprega_sao_paulo',
-      nome: 'Emprega São Paulo',
-      url: URL_EMPREGA_SAO_PAULO,
-      status: 'somente_link_oficial',
-      itensColetados: 0,
-      ultimaTentativaEm: agoraIso,
-      observacao: 'Plataforma estadual oficial integrada ao PAT de Indaiatuba.',
-    },
   ];
 
   // Se uma fonte falhar, preserva as últimas vagas salvas dessa fonte

@@ -64,7 +64,8 @@ export const SecaoVagasComercioModal: React.FC<SecaoVagasComercioModalProps> = (
   // Form nova vaga
   const [titulo, setTitulo] = useState('');
   const [area, setArea] = useState<string>(AREAS_VAGA_EMPREGO[1]);
-  const [bairro, setBairro] = useState('');
+  const [bairro, setBairro] = useState('Indaiatuba');
+  const [tipoContrato, setTipoContrato] = useState<'CLT' | 'Temporário' | 'Estágio' | 'Autônomo'>('CLT');
   const [salario, setSalario] = useState('');
   const [quantidade, setQuantidade] = useState('1');
   const [escolaridade, setEscolaridade] = useState('');
@@ -126,6 +127,7 @@ export const SecaoVagasComercioModal: React.FC<SecaoVagasComercioModalProps> = (
           titulo,
           area,
           bairroOuCidade: bairro,
+          tipoContrato,
           salario,
           quantidade: Number(quantidade) || 1,
           escolaridade,
@@ -287,13 +289,38 @@ export const SecaoVagasComercioModal: React.FC<SecaoVagasComercioModalProps> = (
                     </option>
                   ))}
                 </select>
-                <input
-                  type="text"
+                <select
                   value={bairro}
                   onChange={(e) => setBairro(e.target.value)}
-                  placeholder="Bairro / Cidade"
-                  className="min-h-[42px] px-3 rounded-xl border border-slate-300 bg-white text-sm"
-                />
+                  className="min-h-[42px] px-3 rounded-xl border border-slate-300 bg-white text-sm font-bold"
+                >
+                  {[
+                    'Indaiatuba',
+                    'Salto',
+                    'Itu',
+                    'Monte Mor',
+                    'Elias Fausto',
+                    'Capivari',
+                    'Valinhos',
+                    'Vinhedo',
+                    'Campinas',
+                  ].map((cidade) => (
+                    <option key={cidade} value={cidade}>
+                      {cidade}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={tipoContrato}
+                  onChange={(e) => setTipoContrato(e.target.value as any)}
+                  className="min-h-[42px] px-3 rounded-xl border border-slate-300 bg-white text-sm font-bold"
+                >
+                  {['CLT', 'Temporário', 'Estágio', 'Autônomo'].map((tc) => (
+                    <option key={tc} value={tc}>
+                      {tc}
+                    </option>
+                  ))}
+                </select>
                 <input
                   type="text"
                   value={salario}
@@ -407,10 +434,11 @@ export const SecaoVagasComercioModal: React.FC<SecaoVagasComercioModalProps> = (
                     <button
                       type="button"
                       onClick={() => void excluirVaga(v.id)}
-                      className="min-h-[36px] px-3 rounded-lg bg-white border border-red-300 text-red-700 text-xs font-black inline-flex items-center gap-1 cursor-pointer"
+                      className="min-h-[36px] px-3 rounded-lg bg-white hover:bg-red-50 border border-red-300 text-red-700 text-xs font-black inline-flex items-center gap-1.5 cursor-pointer"
+                      title="Encerrar vaga preenchida ou vencida"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
-                      <span>Excluir</span>
+                      <span>Encerrar Vaga</span>
                     </button>
                   </div>
                 ))}

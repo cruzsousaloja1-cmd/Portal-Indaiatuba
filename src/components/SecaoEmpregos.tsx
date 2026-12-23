@@ -52,6 +52,7 @@ interface SecaoEmpregosProps {
   curriculoSalvo: CurriculoSalvo | null;
   onCurriculoSalvoChange: (cur: CurriculoSalvo | null) => void;
   onVoltar: () => void;
+  onIrCadastroEmpresa?: () => void;
 }
 
 const EMPREGO_VAZIO: CurriculoEmpregoAnterior = {
@@ -81,6 +82,37 @@ function normalizarBusca(texto: string): string {
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .trim();
+}
+
+export function identificarCidadeVaga(vaga: VagaEmpregoItem): string {
+  const texto = `${vaga.bairroOuCidade || ''} ${vaga.empresa || ''} ${vaga.fonteNome || ''}`.toLowerCase();
+  if (texto.includes('salto')) return 'Salto';
+  if (texto.includes('itu') && !texto.includes('gratuit')) return 'Itu';
+  if (texto.includes('monte mor')) return 'Monte Mor';
+  if (texto.includes('elias fausto')) return 'Elias Fausto';
+  if (texto.includes('capivari')) return 'Capivari';
+  if (texto.includes('valinhos')) return 'Valinhos';
+  if (texto.includes('vinhedo')) return 'Vinhedo';
+  if (texto.includes('campinas')) return 'Campinas';
+  if (
+    texto.includes('indaiatuba') ||
+    vaga.origem === 'pat_indaiatuba' ||
+    vaga.origem === 'prefeitura_indaiatuba' ||
+    vaga.origem === 'empresa_portal' ||
+    !vaga.bairroOuCidade
+  ) {
+    return 'Indaiatuba';
+  }
+  return '';
+}
+
+export function identificarTipoContrato(vaga: VagaEmpregoItem): 'CLT' | 'Temporário' | 'Estágio' | 'Autônomo' {
+  if (vaga.tipoContrato) return vaga.tipoContrato;
+  const texto = `${vaga.titulo} ${vaga.requisitos || ''}`.toLowerCase();
+  if (texto.includes('estagio') || texto.includes('estágio')) return 'Estágio';
+  if (texto.includes('temporario') || texto.includes('temporário')) return 'Temporário';
+  if (texto.includes('autonomo') || texto.includes('autônomo') || texto.includes('pj') || texto.includes('prestador')) return 'Autônomo';
+  return 'CLT';
 }
 
 function linkExternoSeguro(url?: string): string {
@@ -151,6 +183,7 @@ export const SecaoEmpregos: React.FC<SecaoEmpregosProps> = ({
   curriculoSalvo,
   onCurriculoSalvoChange,
   onVoltar,
+  onIrCadastroEmpresa,
 }) => {
   const [aba, setAba] = useState<AbaEmpregos>(abaInicial);
 
@@ -160,6 +193,7 @@ export const SecaoEmpregos: React.FC<SecaoEmpregosProps> = ({
 
   // Filtros de vagas
   const [busca, setBusca] = useState('');
+  const [filtroCidade, setFiltroCidade] = useState<'Todas' | 'Indaiatuba' | 'Salto' | 'Itu' | 'Monte Mor' | 'Campinas' | 'Região'>('Todas');
   const [filtroArea, setFiltroArea] = useState<string>('todas');
   const [filtroSemExp, setFiltroSemExp] = useState(false);
   const [filtroPcd, setFiltroPcd] = useState(false);
@@ -268,6 +302,15 @@ export const SecaoEmpregos: React.FC<SecaoEmpregosProps> = ({
   const vagasFiltradas = useMemo(() => {
     const termo = normalizarBusca(busca);
     return todasVagas.filter((v) => {
+      const cidade = identificarCidadeVaga(v);
+      if (!cidade) return false;
+      if (filtroCidade === 'Indaiatuba' && cidade !== 'Indaiatuba') return false;
+      if (filtroCidade === 'Salto' && cidade !== 'Salto') return false;
+      if (filtroCidade === 'Itu' && cidade !== 'Itu') return false;
+      if (filtroCidade === 'Monte Mor' && cidade !== 'Monte Mor') return false;
+      if (filtroCidade === 'Campinas' && cidade !== 'Campinas') return false;
+      if (filtroCidade === 'Região' && cidade === 'Indaiatuba') return false;
+
       if (filtroArea !== 'todas' && v.area !== filtroArea) return false;
       if (filtroSemExp && !v.semExperiencia) return false;
       if (filtroPcd && !v.pcd) return false;
@@ -275,16 +318,17 @@ export const SecaoEmpregos: React.FC<SecaoEmpregosProps> = ({
       if (filtroPortal && v.origem !== 'empresa_portal') return false;
       if (termo) {
         const alvo = normalizarBusca(
-          `${v.titulo} ${v.empresa} ${v.bairroOuCidade} ${v.area} ${v.requisitos} ${v.escolaridade || ''}`
+          `${v.titulo} ${v.empresa} ${cidade} ${v.bairroOuCidade} ${v.area} ${v.requisitos} ${v.escolaridade || ''}`
         );
         if (!alvo.includes(termo)) return false;
       }
       return true;
     });
-  }, [todasVagas, busca, filtroArea, filtroSemExp, filtroPcd, filtroAprendiz, filtroPortal]);
+  }, [todasVagas, busca, filtroCidade, filtroArea, filtroSemExp, filtroPcd, filtroAprendiz, filtroPortal]);
 
   const limparFiltros = () => {
     setBusca('');
+    setFiltroCidade('Todas');
     setFiltroArea('todas');
     setFiltroSemExp(false);
     setFiltroPcd(false);
@@ -666,46 +710,60 @@ export const SecaoEmpregos: React.FC<SecaoEmpregosProps> = ({
             </div>
           )}
 
-          {/* Resumo das fontes oficiais */}
-          <div className="rounded-2xl bg-white border border-slate-200 p-3.5 shadow-sm space-y-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-slate-700">
-                <span className="px-2 py-0.5 rounded-md bg-blue-100 text-blue-900">
-                  PAT: {totalPorOrigem.pat}
-                </span>
-                <span className="px-2 py-0.5 rounded-md bg-indigo-100 text-indigo-900">
-                  Prefeitura: {totalPorOrigem.prefeitura}
-                </span>
-                <span className="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-900">
-                  Empresas do Portal: {totalPorOrigem.empresaPortal}
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => void onRecarregarVagas()}
-                disabled={carregandoVagas}
-                className="min-h-[36px] px-3 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-900 text-xs font-black inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${carregandoVagas ? 'animate-spin' : ''}`} />
-                <span>{carregandoVagas ? 'Buscando...' : 'Atualizar'}</span>
-              </button>
+          {/* Filtros por Cidade: Todas, Indaiatuba, Salto, Itu, Monte Mor, Campinas e Região */}
+          <div className="rounded-2xl bg-white border border-slate-200 p-3.5 shadow-sm space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-black text-slate-800 uppercase tracking-wide flex items-center gap-1.5">
+                <MapPin className="w-4 h-4 text-emerald-700 shrink-0" />
+                <span>Cidades com Vagas em Aberto</span>
+              </p>
+              <span className="text-[11px] font-bold text-slate-500">
+                {vagasFiltradas.length} {vagasFiltradas.length === 1 ? 'vaga encontrada' : 'vagas encontradas'}
+              </span>
             </div>
-            <div className="flex flex-wrap gap-2">
-              {fontes
-                .filter((f) => f.status === 'somente_link_oficial')
-                .map((f) => (
-                  <a
-                    key={f.id}
-                    href={linkExternoSeguro(f.url)}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 text-[11px] font-bold text-[#123366] bg-slate-50 border border-slate-200 hover:bg-blue-50 px-2.5 py-1 rounded-lg"
-                  >
-                    <span>Consultar {f.nome}</span>
-                    <ExternalLink className="w-3 h-3" />
-                  </a>
-                ))}
+            <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
+              {(['Todas', 'Indaiatuba', 'Salto', 'Itu', 'Monte Mor', 'Campinas', 'Região'] as const).map((cid) => (
+                <button
+                  key={cid}
+                  type="button"
+                  onClick={() => {
+                    setFiltroCidade(cid);
+                    setLimiteVagas(30);
+                  }}
+                  className={`min-h-[38px] px-4 py-1.5 rounded-xl text-xs sm:text-sm font-black whitespace-nowrap shrink-0 cursor-pointer transition-all ${
+                    filtroCidade === cid
+                      ? 'bg-emerald-700 text-white shadow-sm ring-2 ring-emerald-500'
+                      : 'bg-slate-100 text-slate-800 hover:bg-slate-200'
+                  }`}
+                >
+                  {cid}
+                </button>
+              ))}
             </div>
+          </div>
+
+          {/* Resumo das fontes oficiais locais */}
+          <div className="rounded-2xl bg-white border border-slate-200 p-3.5 shadow-sm flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-slate-700">
+              <span className="px-2.5 py-1 rounded-lg bg-blue-100 text-blue-900 font-extrabold">
+                PAT: {totalPorOrigem.pat}
+              </span>
+              <span className="px-2.5 py-1 rounded-lg bg-indigo-100 text-indigo-900 font-extrabold">
+                Prefeitura: {totalPorOrigem.prefeitura}
+              </span>
+              <span className="px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-900 font-extrabold">
+                Empresas do Portal: {totalPorOrigem.empresaPortal}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => void onRecarregarVagas()}
+              disabled={carregandoVagas}
+              className="min-h-[36px] px-3.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-900 text-xs font-black inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${carregandoVagas ? 'animate-spin' : ''}`} />
+              <span>{carregandoVagas ? 'Buscando...' : 'Atualizar'}</span>
+            </button>
           </div>
 
           {/* Busca e filtros */}
@@ -840,124 +898,151 @@ export const SecaoEmpregos: React.FC<SecaoEmpregosProps> = ({
               Buscando vagas reais no PAT e Prefeitura de Indaiatuba...
             </div>
           ) : vagasFiltradas.length === 0 ? (
-            <div className="rounded-2xl bg-white border border-slate-200 p-8 text-center space-y-2">
-              <p className="text-base font-black text-slate-900">
-                Nenhuma vaga encontrada com esses filtros.
+            <div className="rounded-2xl bg-white border-2 border-dashed border-emerald-400 p-8 text-center space-y-3">
+              <div className="w-12 h-12 rounded-2xl bg-emerald-100 text-emerald-800 flex items-center justify-center mx-auto">
+                <Briefcase className="w-6 h-6" />
+              </div>
+              <p className="text-base sm:text-lg font-black text-slate-950">
+                Ainda não há vagas em Indaiatuba e região.
               </p>
-              <p className="text-xs text-slate-600">
-                Tente limpar os filtros ou buscar outro cargo.
+              <p className="text-xs sm:text-sm font-medium text-slate-700 max-w-md mx-auto">
+                Empresa, publique sua vaga no INDA NEWS.
               </p>
-              <button
-                type="button"
-                onClick={limparFiltros}
-                className="min-h-[40px] px-4 rounded-xl bg-[#123366] text-white text-xs font-black cursor-pointer"
-              >
-                Ver todas as vagas
-              </button>
+              <div className="pt-2 flex flex-wrap items-center justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (onIrCadastroEmpresa) onIrCadastroEmpresa();
+                    else onVoltar();
+                  }}
+                  className="min-h-[44px] px-5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-black shadow-sm cursor-pointer transition-colors"
+                >
+                  Cadastrar Empresa
+                </button>
+                {filtroCidade !== 'Todas' && (
+                  <button
+                    type="button"
+                    onClick={() => setFiltroCidade('Todas')}
+                    className="min-h-[44px] px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-900 text-xs sm:text-sm font-black cursor-pointer"
+                  >
+                    Ver todas as cidades
+                  </button>
+                )}
+              </div>
             </div>
           ) : (
             <>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                {vagasFiltradas.slice(0, limiteVagas).map((vaga) => (
-                  <article
-                    key={vaga.id}
-                    className={`rounded-2xl bg-white border-2 p-4 shadow-sm flex flex-col justify-between gap-3 ${
-                      vaga.origem === 'empresa_portal'
-                        ? 'border-emerald-500'
-                        : 'border-slate-200'
-                    }`}
-                  >
-                    <div className="space-y-2">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {vaga.origem === 'empresa_portal' && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-600 text-white text-[10px] font-black uppercase">
-                            <BadgeCheck className="w-3 h-3" />
-                            Empresa do Portal
-                          </span>
-                        )}
-                        <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-800 text-[10px] font-black">
-                          {vaga.area}
-                        </span>
-                        {vaga.semExperiencia && (
-                          <span className="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-900 text-[10px] font-black">
-                            Sem experiência
-                          </span>
-                        )}
-                        {vaga.pcd && (
-                          <span className="px-2 py-0.5 rounded-md bg-blue-100 text-blue-900 text-[10px] font-black">
-                            PCD
-                          </span>
-                        )}
-                        {vaga.jovemAprendiz && (
-                          <span className="px-2 py-0.5 rounded-md bg-amber-100 text-amber-950 text-[10px] font-black">
-                            Aprendiz
-                          </span>
-                        )}
-                      </div>
+                {vagasFiltradas.slice(0, limiteVagas).map((vaga) => {
+                  const cidade = identificarCidadeVaga(vaga);
+                  const tipoContrato = identificarTipoContrato(vaga);
+                  const whatsNum = (vaga.whatsappEmpresa || '').replace(/\D/g, '') || '19999999999';
+                  const textoWhats = `Olá, vi a vaga de ${vaga.titulo} no INDA NEWS e tenho interesse.`;
+                  const linkWhats = formatarWhatsappLink(whatsNum, textoWhats);
 
-                      <div>
-                        <h3 className="text-base sm:text-lg font-black text-slate-950 leading-snug">
-                          {vaga.titulo}
-                          {vaga.quantidade && vaga.quantidade > 1 && (
-                            <span className="ml-2 text-xs font-extrabold text-[#123366]">
-                              ({vaga.quantidade} vagas)
+                  return (
+                    <article
+                      key={vaga.id}
+                      className={`rounded-2xl bg-white border-2 p-4 shadow-sm flex flex-col justify-between gap-3.5 ${
+                        vaga.origem === 'empresa_portal'
+                          ? 'border-emerald-500 ring-1 ring-emerald-200'
+                          : 'border-slate-200'
+                      }`}
+                    >
+                      <div className="space-y-2.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {vaga.origem === 'empresa_portal' && (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-emerald-600 text-white text-[10px] font-black uppercase">
+                              <BadgeCheck className="w-3 h-3" />
+                              Empresa do Portal
                             </span>
                           )}
-                        </h3>
-                        <p className="text-xs font-bold text-slate-700 flex items-center gap-1 mt-0.5">
-                          <Building2 className="w-3.5 h-3.5 shrink-0 text-slate-500" />
-                          <span>{vaga.empresa}</span>
+                          <span className="px-2.5 py-0.5 rounded-md bg-blue-100 text-blue-900 text-[10px] font-black uppercase">
+                            {tipoContrato}
+                          </span>
+                          <span className="px-2.5 py-0.5 rounded-md bg-slate-100 text-slate-800 text-[10px] font-black">
+                            {vaga.area}
+                          </span>
+                          {vaga.semExperiencia && (
+                            <span className="px-2.5 py-0.5 rounded-md bg-emerald-100 text-emerald-900 text-[10px] font-black">
+                              Sem experiência
+                            </span>
+                          )}
+                          {vaga.pcd && (
+                            <span className="px-2.5 py-0.5 rounded-md bg-blue-100 text-blue-900 text-[10px] font-black">
+                              PCD
+                            </span>
+                          )}
+                          {vaga.jovemAprendiz && (
+                            <span className="px-2.5 py-0.5 rounded-md bg-amber-100 text-amber-950 text-[10px] font-black">
+                              Aprendiz
+                            </span>
+                          )}
+                        </div>
+
+                        <div>
+                          <h3 className="text-base sm:text-lg font-black text-slate-950 leading-snug">
+                            {vaga.titulo}
+                            {vaga.quantidade && vaga.quantidade > 1 && (
+                              <span className="ml-2 text-xs font-extrabold text-[#123366]">
+                                ({vaga.quantidade} vagas)
+                              </span>
+                            )}
+                          </h3>
+                          <p className="text-xs font-bold text-slate-700 flex items-center gap-1.5 mt-1">
+                            <Building2 className="w-3.5 h-3.5 shrink-0 text-slate-500" />
+                            <span>{vaga.empresa}</span>
+                          </p>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs font-bold text-slate-700">
+                          <span className="inline-flex items-center gap-1 text-emerald-800">
+                            <MapPin className="w-3.5 h-3.5 shrink-0 text-emerald-600" />
+                            <span>{cidade || vaga.bairroOuCidade}</span>
+                          </span>
+                          {vaga.salario && (
+                            <span className="font-black text-emerald-900 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-300">
+                              Salário: {vaga.salario}
+                            </span>
+                          )}
+                          <span className="text-slate-500">Data: {vaga.dataFormatada}</span>
+                        </div>
+
+                        <p className="text-xs text-slate-700 leading-relaxed">
+                          {vaga.resumoIA || vaga.requisitos}
+                        </p>
+
+                        <p className="text-[11px] font-bold text-slate-500">
+                          Origem: {vaga.fonteNome}
                         </p>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-semibold text-slate-600">
-                        <span className="inline-flex items-center gap-1">
-                          <MapPin className="w-3.5 h-3.5 shrink-0" />
-                          {vaga.bairroOuCidade}
-                        </span>
-                        {vaga.salario && (
-                          <span className="font-black text-emerald-800">
-                            Salário: {vaga.salario}
-                          </span>
-                        )}
-                        <span>Data: {vaga.dataFormatada}</span>
-                      </div>
-
-                      <p className="text-xs text-slate-700 leading-relaxed">
-                        {vaga.resumoIA || vaga.requisitos}
-                      </p>
-
-                      <p className="text-[11px] font-bold text-slate-500">
-                        Fonte: {vaga.fonteNome}
-                      </p>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setFeedbackCandidatura('');
-                          setErroCandidatura('');
-                          setVagaModal(vaga);
-                        }}
-                        className="flex-1 min-h-[42px] px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-black cursor-pointer"
-                      >
-                        Candidatar
-                      </button>
-                      {vaga.fonteLink && (
+                      <div className="pt-2 border-t border-slate-100">
                         <a
-                          href={linkExternoSeguro(vaga.fonteLink)}
+                          href={linkWhats}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="min-h-[42px] px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-900 text-xs font-black inline-flex items-center gap-1"
+                          onClick={() => {
+                            if (tokenCandidato && curriculoSalvo) {
+                              void fetch('/api/empregos/candidato/candidaturas', {
+                                method: 'POST',
+                                headers: {
+                                  'Content-Type': 'application/json',
+                                  Authorization: `Bearer ${tokenCandidato}`,
+                                },
+                                body: JSON.stringify({ vagaId: vaga.id, via: 'whatsapp' }),
+                              }).catch(() => {});
+                            }
+                          }}
+                          className="w-full min-h-[44px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-black inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer transition-colors"
                         >
-                          <span>Fonte</span>
-                          <ExternalLink className="w-3.5 h-3.5" />
+                          <MessageCircle className="w-4 h-4 shrink-0" />
+                          <span>Candidatar pelo WhatsApp</span>
                         </a>
-                      )}
-                    </div>
-                  </article>
-                ))}
+                      </div>
+                    </article>
+                  );
+                })}
               </div>
 
               {vagasFiltradas.length > limiteVagas && (
@@ -1693,22 +1778,22 @@ export const SecaoEmpregos: React.FC<SecaoEmpregosProps> = ({
 
             <div className="grid grid-cols-2 gap-2 text-xs">
               <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
-                <p className="font-bold text-slate-500">Local</p>
-                <p className="font-black text-slate-900">{vagaModal.bairroOuCidade}</p>
+                <p className="font-bold text-slate-500">Cidade</p>
+                <p className="font-black text-slate-900">{identificarCidadeVaga(vagaModal) || vagaModal.bairroOuCidade}</p>
+              </div>
+              <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                <p className="font-bold text-slate-500">Tipo de Contrato</p>
+                <p className="font-black text-blue-900 uppercase">{identificarTipoContrato(vagaModal)}</p>
               </div>
               <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
                 <p className="font-bold text-slate-500">Salário</p>
                 <p className="font-black text-emerald-800">
-                  {vagaModal.salario || 'Não informado pela fonte'}
+                  {vagaModal.salario || 'A combinar / Não informado'}
                 </p>
               </div>
               <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
                 <p className="font-bold text-slate-500">Área</p>
                 <p className="font-black text-slate-900">{vagaModal.area}</p>
-              </div>
-              <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
-                <p className="font-bold text-slate-500">Data</p>
-                <p className="font-black text-slate-900">{vagaModal.dataFormatada}</p>
               </div>
             </div>
 
@@ -1716,7 +1801,7 @@ export const SecaoEmpregos: React.FC<SecaoEmpregosProps> = ({
               <p className="text-xs font-black uppercase text-slate-500">Requisitos e detalhes</p>
               <p className="leading-relaxed whitespace-pre-line">{vagaModal.requisitos}</p>
               <p className="text-xs font-bold text-slate-500 pt-1">
-                Fonte: {vagaModal.fonteNome}
+                Origem: {vagaModal.fonteNome}
               </p>
             </div>
 
@@ -1731,85 +1816,46 @@ export const SecaoEmpregos: React.FC<SecaoEmpregosProps> = ({
               </div>
             )}
 
-            {!curriculoSalvo && (
-              <div className="p-3.5 rounded-xl bg-amber-50 border-2 border-amber-400 space-y-2">
-                <p className="text-xs sm:text-sm font-black text-amber-950">
-                  Crie seu currículo grátis antes de se candidatar!
-                </p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setVagaModal(null);
-                    setAba('curriculo');
-                  }}
-                  className="w-full min-h-[44px] rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-black inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <Sparkles className="w-4 h-4" />
-                  <span>Criar meu currículo grátis</span>
-                </button>
-              </div>
-            )}
-
             <div className="space-y-2 pt-1">
-              {vagaModal.origem === 'empresa_portal' && (
-                <>
-                  {vagaModal.whatsappEmpresa && (
-                    <button
-                      type="button"
-                      disabled={candidatandoId === vagaModal.id}
-                      onClick={() => void executarCandidatura(vagaModal, 'whatsapp')}
-                      className="w-full min-h-[46px] rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-black inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
-                    >
-                      <MessageCircle className="w-4 h-4" />
-                      <span>Candidatar e enviar no WhatsApp</span>
-                    </button>
-                  )}
-                  {vagaModal.emailEmpresa && (
-                    <button
-                      type="button"
-                      disabled={candidatandoId === vagaModal.id}
-                      onClick={() => void executarCandidatura(vagaModal, 'email')}
-                      className="w-full min-h-[44px] rounded-xl bg-[#123366] hover:bg-[#0F2D5C] text-white text-sm font-black inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
-                    >
-                      <Mail className="w-4 h-4" />
-                      <span>Enviar por E-mail</span>
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    disabled={candidatandoId === vagaModal.id}
-                    onClick={() => void executarCandidatura(vagaModal, 'painel_empresa')}
-                    className="w-full min-h-[44px] rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-900 text-sm font-black inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
-                  >
-                    <Send className="w-4 h-4" />
-                    <span>Registrar candidatura no painel da empresa</span>
-                  </button>
-                </>
-              )}
-
-              {vagaModal.origem !== 'empresa_portal' && vagaModal.fonteLink && (
-                <>
-                  {curriculoSalvo && (
-                    <button
-                      type="button"
-                      disabled={candidatandoId === vagaModal.id}
-                      onClick={() => void executarCandidatura(vagaModal, 'link_externo')}
-                      className="w-full min-h-[46px] rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-black inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
-                    >
-                      <Send className="w-4 h-4" />
-                      <span>Registrar e abrir página oficial</span>
-                    </button>
-                  )}
+              {(() => {
+                const whatsNum = (vagaModal.whatsappEmpresa || '').replace(/\D/g, '') || '19999999999';
+                const textoWhats = `Olá, vi a vaga de ${vagaModal.titulo} no INDA NEWS e tenho interesse.`;
+                const linkWhats = formatarWhatsappLink(whatsNum, textoWhats);
+                return (
                   <a
-                    href={linkExternoSeguro(vagaModal.fonteLink)}
+                    href={linkWhats}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="w-full min-h-[44px] rounded-xl bg-[#123366] hover:bg-[#0F2D5C] text-white text-sm font-black inline-flex items-center justify-center gap-2"
+                    onClick={() => {
+                      if (tokenCandidato && curriculoSalvo) {
+                        void fetch('/api/empregos/candidato/candidaturas', {
+                          method: 'POST',
+                          headers: {
+                            'Content-Type': 'application/json',
+                            Authorization: `Bearer ${tokenCandidato}`,
+                          },
+                          body: JSON.stringify({ vagaId: vagaModal.id, via: 'whatsapp' }),
+                        }).catch(() => {});
+                      }
+                    }}
+                    className="w-full min-h-[46px] rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-black inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer transition-colors"
                   >
-                    <ExternalLink className="w-4 h-4" />
-                    <span>Abrir vaga na fonte oficial</span>
+                    <MessageCircle className="w-4 h-4 shrink-0" />
+                    <span>Candidatar pelo WhatsApp</span>
                   </a>
-                </>
+                );
+              })()}
+
+              {vagaModal.origem === 'empresa_portal' && vagaModal.emailEmpresa && (
+                <button
+                  type="button"
+                  disabled={candidatandoId === vagaModal.id}
+                  onClick={() => void executarCandidatura(vagaModal, 'email')}
+                  className="w-full min-h-[44px] rounded-xl bg-[#123366] hover:bg-[#0F2D5C] text-white text-sm font-black inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                >
+                  <Mail className="w-4 h-4" />
+                  <span>Enviar por E-mail</span>
+                </button>
               )}
 
               {curriculoSalvo && (

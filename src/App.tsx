@@ -3003,6 +3003,7 @@ export default function App() {
               setCategoriaFaixaAtiva('inicio');
               abrirSecao('inicio');
             }}
+            onIrCadastroEmpresa={() => abrirSecao('cadastro_escolha')}
           />
         )}
 

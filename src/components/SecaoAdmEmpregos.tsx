@@ -313,10 +313,11 @@ export const SecaoAdmEmpregos: React.FC<SecaoAdmEmpregosProps> = ({
                   <button
                     type="button"
                     onClick={() => void excluirVaga(v.id)}
-                    className="min-h-[38px] px-3 rounded-lg bg-white border border-red-300 text-red-700 text-xs font-black inline-flex items-center gap-1 cursor-pointer"
+                    className="min-h-[38px] px-3 rounded-lg bg-white hover:bg-red-50 border border-red-300 text-red-700 text-xs font-black inline-flex items-center gap-1 cursor-pointer"
+                    title="Encerrar vaga preenchida ou vencida"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
-                    <span>Excluir</span>
+                    <span>Encerrar / Excluir</span>
                   </button>
                 </div>
               </div>

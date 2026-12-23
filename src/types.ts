@@ -867,6 +867,7 @@ export interface VagaEmpregoItem {
   whatsappEmpresa?: string;
   emailEmpresa?: string;
   statusAprovacao?: 'pendente' | 'aprovado' | 'rejeitado';
+  tipoContrato?: 'CLT' | 'Temporário' | 'Estágio' | 'Autônomo';
   chaveDeduplicacao: string;
 }
 

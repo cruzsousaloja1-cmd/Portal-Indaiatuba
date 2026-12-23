@@ -2114,7 +2114,7 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                   className="w-full min-h-[44px] px-4 rounded-xl bg-[#123366] hover:bg-[#0F2D5C] text-white text-sm font-black inline-flex items-center justify-center gap-2 cursor-pointer"
                 >
                   <Briefcase className="w-4 h-4 shrink-0" />
-                  <span>Publicar Vagas de Emprego e ver Candidaturas</span>
+                  <span>Publicar Vaga (Indaiatuba e Região)</span>
                 </button>
               )}
             </div>
@@ -2152,7 +2152,7 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                     className="min-h-[46px] px-5 rounded-xl bg-[#123366] hover:bg-[#0F2D5C] text-white text-sm sm:text-base font-black inline-flex items-center gap-2 cursor-pointer"
                   >
                     <Briefcase className="w-4 h-4 shrink-0" />
-                    <span>Vagas de Emprego</span>
+                    <span>Publicar Vaga</span>
                   </button>
                 )}
               </div>
