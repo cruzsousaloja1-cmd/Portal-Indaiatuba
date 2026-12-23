@@ -178,12 +178,85 @@
   animation: confete-brilho 2.6s ease-in-out infinite;
 }
 
+@keyframes reflexo-vidro {
+  0%,
+  55% {
+    transform: translate3d(-140%, 0, 0) skewX(-22deg);
+    opacity: 0;
+  }
+  65% {
+    opacity: 0.75;
+  }
+  90% {
+    opacity: 0.65;
+  }
+  100% {
+    transform: translate3d(260%, 0, 0) skewX(-22deg);
+    opacity: 0;
+  }
+}
+
+.animate-reflexo-vidro {
+  animation: reflexo-vidro 3s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+@keyframes pulsar-selo-24h {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.08);
+  }
+}
+
+.animate-pulsar-24h {
+  animation: pulsar-selo-24h 1.8s ease-in-out infinite;
+  will-change: transform;
+}
+
+@keyframes ponto-ao-vivo {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.35;
+    transform: scale(0.85);
+  }
+}
+
+.animate-ponto-ao-vivo {
+  animation: ponto-ao-vivo 1.2s ease-in-out infinite;
+}
+
+@keyframes entrar-esquerda-faixa {
+  0% {
+    opacity: 0;
+    transform: translate3d(-14px, 0, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.animate-entrar-esquerda {
+  animation: entrar-esquerda-faixa 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-borda-cupom,
   .animate-pulsar-suave,
   .animate-pulinho-dinho,
   .animate-moeda-caindo,
-  .animate-confete-brilho {
+  .animate-confete-brilho,
+  .animate-reflexo-vidro,
+  .animate-pulsar-24h,
+  .animate-ponto-ao-vivo,
+  .animate-entrar-esquerda {
     animation: none;
   }
 }

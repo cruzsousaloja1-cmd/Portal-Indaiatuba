@@ -96,11 +96,19 @@ export const CapaInicioHero: React.FC<CapaInicioHeroProps> = ({
 
       <div className="relative z-10 w-full max-w-6xl mx-auto px-4 sm:px-6 pt-5 sm:pt-8 pb-5 sm:pb-7 space-y-3.5">
         <div className="max-w-2xl space-y-2.5">
-          <div className="inline-block max-w-full bg-[#041C10]/80 backdrop-blur-[2px] rounded-xl px-3 py-2 sm:px-3.5 sm:py-2 border border-white/10 shadow-lg text-left">
-            <p className="text-[12px] sm:text-[15px] font-black uppercase tracking-wide leading-snug">
+          <div className="relative inline-block max-w-full overflow-hidden bg-[#041C10]/85 backdrop-blur-[2px] rounded-xl px-3 py-2 sm:px-3.5 sm:py-2 border-2 border-[#FACC15] shadow-lg text-left">
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-0 left-0 w-1/2 bg-gradient-to-r from-transparent via-white/30 to-transparent animate-reflexo-vidro"
+            />
+            <p className="relative z-10 text-[12px] sm:text-[15px] font-black uppercase tracking-wide leading-snug animate-entrar-esquerda">
               <span className="inline-flex flex-wrap items-center gap-1.5 text-white [text-shadow:0_2px_6px_rgba(0,0,0,0.98),0_1px_2px_rgba(0,0,0,1)]">
+                <span
+                  aria-hidden="true"
+                  className="inline-block w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full bg-[#EF4444] shadow-[0_0_8px_rgba(239,68,68,0.95)] animate-ponto-ao-vivo shrink-0"
+                />
                 <span>INDAIATUBA LIGADA</span>
-                <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-[#FACC15] text-[#DC2626] font-black text-[11px] sm:text-[13px] leading-none shadow-sm [text-shadow:none]">
+                <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-[#FACC15] text-[#DC2626] font-black text-[11px] sm:text-[13px] leading-none shadow-sm [text-shadow:none] animate-pulsar-24h">
                   24H
                 </span>
               </span>
