@@ -10,13 +10,11 @@ import {
   LogOut,
   Megaphone,
   Menu,
-  Search,
   Store,
   Tv,
   User,
   Users,
   Wallet,
-  X,
 } from 'lucide-react';
 import { AvatarUsuario } from './components/AvatarUsuario';
 import { BotaoInstalarApp } from './components/BotaoInstalarApp';
@@ -2235,56 +2233,21 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-slate-100 text-slate-900 flex flex-col">
-      {/* TOPO VERDE ESCURO: Logo INDA NEWS à esquerda, "Buscar no portal" no meio, perfil e menu de 3 linhas à direita */}
+      {/* TOPO VERDE ESCURO: Logo INDA NEWS maior à esquerda, Conta e Menu 3 linhas à direita */}
       <header className="sticky top-0 z-40 bg-[#0B3D24] border-b border-yellow-400/30 shadow-md">
-        <div className="max-w-6xl mx-auto px-2.5 sm:px-4 h-16 flex items-center justify-between gap-2 sm:gap-4">
-          {/* Esquerda: Logo INDA NEWS */}
+        <div className="max-w-6xl mx-auto px-3.5 sm:px-6 h-16 sm:h-[68px] flex items-center justify-between gap-4">
+          {/* Esquerda: Logo INDA NEWS (tocar volta para Início) */}
           <button
             type="button"
             onClick={() => aoSelecionarCategoriaHome('inicio')}
             aria-label="INDA NEWS — Portal de Indaiatuba - Início"
-            className="flex items-center shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15] rounded-xl"
+            className="flex items-center shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15] rounded-xl py-1"
           >
-            <IndaNewsLogo tamanho="sm" comFundo={false} />
+            <IndaNewsLogo tamanho="md" comFundo={false} />
           </button>
 
-          {/* Meio: Campo "Buscar no portal" */}
-          <form
-            onSubmit={aoEnviarBuscaPortal}
-            role="search"
-            className="flex-1 max-w-xl min-w-0"
-          >
-            <div className="relative flex items-center">
-              <input
-                type="search"
-                value={buscaPortal}
-                onChange={(e) => setBuscaPortal(e.target.value)}
-                placeholder="Buscar no INDA NEWS"
-                aria-label="Buscar no INDA NEWS"
-                className="w-full h-10 sm:h-11 pl-3.5 sm:pl-4 pr-12 rounded-full bg-white text-slate-900 placeholder:text-slate-500 text-sm sm:text-base focus:outline-none focus:ring-2 focus:ring-[#FACC15] transition-colors"
-              />
-              {buscaPortal && (
-                <button
-                  type="button"
-                  onClick={() => setBuscaPortal('')}
-                  aria-label="Limpar busca"
-                  className="absolute right-11 w-7 h-7 rounded-full hover:bg-slate-200 text-slate-500 flex items-center justify-center cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              )}
-              <button
-                type="submit"
-                aria-label="Pesquisar"
-                className="absolute right-1.5 w-8 h-8 rounded-full bg-[#0B3D24] hover:bg-[#072B19] text-[#FACC15] flex items-center justify-center cursor-pointer shrink-0 transition-colors"
-              >
-                <Search className="w-4 h-4" />
-              </button>
-            </div>
-          </form>
-
-          {/* Direita: Perfil e Menu de 3 linhas */}
-          <div className="flex items-center gap-1 sm:gap-2 shrink-0 relative">
+          {/* Direita: Ícone Conta e Menu de 3 linhas */}
+          <div className="flex items-center gap-2.5 sm:gap-3 shrink-0 relative">
             <button
               type="button"
               onClick={() =>
@@ -2297,7 +2260,7 @@ export default function App() {
                 )
               }
               aria-label={usuarioLogado ? 'Minha conta' : 'Entrar ou cadastrar'}
-              className="w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 border border-yellow-300/40 text-white flex items-center justify-center cursor-pointer overflow-hidden shrink-0 transition-colors"
+              className="w-11 h-11 rounded-full bg-white/15 hover:bg-white/25 border border-yellow-300/40 text-white flex items-center justify-center cursor-pointer overflow-hidden shrink-0 transition-colors"
             >
               {usuarioLogado && contaAtiva ? (
                 <AvatarUsuario
@@ -2323,11 +2286,11 @@ export default function App() {
                 }
                 setMenuTresPontosAberto((v) => !v);
               }}
-              className="w-10 h-10 rounded-xl hover:bg-white/15 text-white flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+              className="w-11 h-11 rounded-xl hover:bg-white/15 text-white flex items-center justify-center cursor-pointer shrink-0 transition-colors"
               aria-label="Menu de seções"
               aria-expanded={menuTresPontosAberto}
             >
-              <Menu className="w-6 h-6 stroke-[2.2]" />
+              <Menu className="w-7 h-7 stroke-[2.2]" />
             </button>
 
             {menuTresPontosAberto && (
