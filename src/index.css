@@ -59,16 +59,27 @@
   animation: marquee-right 42s linear infinite;
 }
 
+.animate-marquee-botoes {
+  display: flex;
+  width: max-content;
+  animation: marquee-left 26s linear infinite;
+  will-change: transform;
+}
+
 .marquee-wrapper:hover .animate-marquee-left,
 .marquee-wrapper:hover .animate-marquee-right,
+.marquee-wrapper:hover .animate-marquee-botoes,
 .marquee-wrapper:active .animate-marquee-left,
-.marquee-wrapper:active .animate-marquee-right {
+.marquee-wrapper:active .animate-marquee-right,
+.marquee-wrapper:active .animate-marquee-botoes,
+.marquee-wrapper:focus-within .animate-marquee-botoes {
   animation-play-state: paused;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .animate-marquee-left,
-  .animate-marquee-right {
+  .animate-marquee-right,
+  .animate-marquee-botoes {
     animation: none;
   }
 }

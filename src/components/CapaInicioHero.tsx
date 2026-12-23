@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Briefcase, Newspaper, Search, Store, Wrench, X } from 'lucide-react';
 import type { CapaInicioConfig } from '../types';
 import {
@@ -54,12 +54,60 @@ export const CapaInicioHero: React.FC<CapaInicioHeroProps> = ({
   onIrEmpregos,
   onIrNoticias,
 }) => {
+  const [pausadoToque, setPausadoToque] = useState(false);
+
   const ativa = capa && capa.url ? capa : CAPA_PADRAO;
   const ehVideo = ativa.tipo === 'video' && Boolean(ativa.url);
   const temTituloCustom = !ehTituloPadrao(ativa.titulo);
   const sloganExibido = ehSubtituloPadrao(ativa.subtitulo)
     ? MARCA_SLOGAN
     : ativa.subtitulo;
+
+  const botoesAcao = [
+    {
+      chave: 'empresas',
+      label: 'Empresas',
+      Icone: Store,
+      onClick: onIrEmpresas,
+      classes:
+        'bg-[#FACC15] hover:bg-yellow-300 text-[#0B3D24]',
+      iconeClasse: '',
+    },
+    {
+      chave: 'servicos',
+      label: 'Serviços',
+      Icone: Wrench,
+      onClick: onIrServicos,
+      classes:
+        'bg-white hover:bg-slate-100 text-[#0B3D24]',
+      iconeClasse: '',
+    },
+    {
+      chave: 'noticias',
+      label: 'Notícias',
+      Icone: Newspaper,
+      onClick: onIrNoticias,
+      classes:
+        'bg-[#0B3D24] hover:bg-[#105331] text-white border border-[#FACC15]/70',
+      iconeClasse: 'text-[#FACC15]',
+    },
+    ...(onIrEmpregos
+      ? [
+          {
+            chave: 'empregos',
+            label: 'Empregos',
+            Icone: Briefcase,
+            onClick: onIrEmpregos,
+            classes:
+              'bg-white/95 hover:bg-white text-[#0B3D24] border border-[#FACC15]/80',
+            iconeClasse: 'text-[#0B3D24]',
+          },
+        ]
+      : []),
+  ];
+
+  // 6 repetições (3 em cada metade) para manter o loop contínuo sem nenhum buraco em celular ou desktop
+  const repeticoes = [0, 1, 2, 3, 4, 5];
 
   return (
     <section
@@ -175,42 +223,37 @@ export const CapaInicioHero: React.FC<CapaInicioHeroProps> = ({
           </div>
         </form>
 
-        <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 pt-0.5">
-          <button
-            type="button"
-            onClick={onIrEmpresas}
-            className="min-h-[44px] px-4 sm:px-5 rounded-xl bg-[#FACC15] hover:bg-yellow-300 text-[#0B3D24] text-sm font-black inline-flex items-center gap-2 shadow-md cursor-pointer transition-colors whitespace-nowrap shrink-0"
+        <nav
+          aria-label="Atalhos principais"
+          onTouchStart={() => setPausadoToque(true)}
+          onTouchEnd={() => setPausadoToque(false)}
+          onTouchCancel={() => setPausadoToque(false)}
+          onMouseEnter={() => setPausadoToque(true)}
+          onMouseLeave={() => setPausadoToque(false)}
+          className="marquee-wrapper w-full overflow-hidden pt-0.5 select-none"
+        >
+          <div
+            className={`animate-marquee-botoes items-center ${
+              pausadoToque ? '[animation-play-state:paused]' : ''
+            }`}
           >
-            <Store className="w-4 h-4 shrink-0" />
-            <span>Empresas</span>
-          </button>
-          <button
-            type="button"
-            onClick={onIrServicos}
-            className="min-h-[44px] px-4 sm:px-5 rounded-xl bg-white hover:bg-slate-100 text-[#0B3D24] text-sm font-black inline-flex items-center gap-2 shadow-md cursor-pointer transition-colors whitespace-nowrap shrink-0"
-          >
-            <Wrench className="w-4 h-4 shrink-0" />
-            <span>Serviços</span>
-          </button>
-          <button
-            type="button"
-            onClick={onIrNoticias}
-            className="min-h-[44px] px-4 sm:px-5 rounded-xl bg-[#0B3D24] hover:bg-[#105331] text-white border border-[#FACC15]/70 text-sm font-black inline-flex items-center gap-2 shadow-md cursor-pointer transition-colors whitespace-nowrap shrink-0"
-          >
-            <Newspaper className="w-4 h-4 text-[#FACC15] shrink-0" />
-            <span>Notícias</span>
-          </button>
-          {onIrEmpregos && (
-            <button
-              type="button"
-              onClick={onIrEmpregos}
-              className="min-h-[44px] px-4 sm:px-5 rounded-xl bg-white/95 hover:bg-white text-[#0B3D24] border border-[#FACC15]/80 text-sm font-black inline-flex items-center gap-2 shadow-md cursor-pointer transition-colors whitespace-nowrap shrink-0"
-            >
-              <Briefcase className="w-4 h-4 text-[#0B3D24] shrink-0" />
-              <span>Empregos</span>
-            </button>
-          )}
-        </div>
+            {repeticoes.map((lote) =>
+              botoesAcao.map(({ chave, label, Icone, onClick, classes, iconeClasse }) => (
+                <button
+                  key={`${lote}-${chave}`}
+                  type="button"
+                  onClick={onClick}
+                  tabIndex={lote === 0 ? 0 : -1}
+                  aria-hidden={lote > 0 ? true : undefined}
+                  className={`mr-2 sm:mr-2.5 min-h-[44px] px-4 sm:px-5 rounded-xl text-sm font-black inline-flex items-center gap-2 shadow-md cursor-pointer transition-colors whitespace-nowrap shrink-0 ${classes}`}
+                >
+                  <Icone className={`w-4 h-4 shrink-0 ${iconeClasse}`} />
+                  <span>{label}</span>
+                </button>
+              ))
+            )}
+          </div>
+        </nav>
       </div>
     </section>
   );
