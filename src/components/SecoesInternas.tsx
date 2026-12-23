@@ -350,28 +350,98 @@ export const SecaoComercios: React.FC<{
                 className="bg-white border border-slate-200 rounded-2xl shadow-md hover:shadow-xl transition-shadow overflow-hidden flex flex-col"
               >
                 <div className="relative h-56 sm:h-64 w-full bg-slate-900 overflow-hidden">
-                  {comercio.foto ? (
-                    <>
-                      <img
-                        src={comercio.foto}
-                        alt=""
-                        aria-hidden="true"
-                        referrerPolicy="no-referrer"
-                        className="absolute inset-0 w-full h-full object-cover scale-110 blur-md opacity-45 pointer-events-none"
-                      />
-                      <img
-                        src={comercio.foto}
-                        alt={comercio.nome}
-                        referrerPolicy="no-referrer"
-                        className="relative z-10 w-full h-full object-contain"
-                      />
-                    </>
-                  ) : (
-                    <div className="w-full h-full bg-gradient-to-br from-emerald-900 to-slate-800 flex flex-col items-center justify-center text-white p-4">
-                      <Store className="w-8 h-8 text-amber-400 mb-1.5" />
-                      <span className="text-base font-bold text-center">{comercio.nome}</span>
-                    </div>
-                  )}
+                  {(() => {
+                    const ehUrlTemporaria = (u: string) =>
+                      !u || u.toLowerCase().startsWith('blob:') || u.toLowerCase().includes('/api/planos/video-rubi/');
+                    const urlStream = (comercio.videoRubi?.streamUrl || '').trim();
+                    const urlVideo = (comercio.videoRubi?.videoUrl || '').trim();
+                    const srcVideoCapa =
+                      comercio.videoRubi && !comercio.videoRubi.videoInvalido
+                        ? !ehUrlTemporaria(urlStream)
+                          ? urlStream
+                          : !ehUrlTemporaria(urlVideo)
+                            ? urlVideo
+                            : ''
+                        : '';
+                    const temVideoCapa = Boolean(srcVideoCapa);
+                    const posterCapa =
+                      (comercio.videoRubi?.posterUrl && !comercio.videoRubi.posterUrl.toLowerCase().startsWith('blob:')
+                        ? comercio.videoRubi.posterUrl
+                        : '') || comercio.foto;
+
+                    if (temVideoCapa) {
+                      return (
+                        <>
+                          {posterCapa && (
+                            <img
+                              src={posterCapa}
+                              alt=""
+                              aria-hidden="true"
+                              referrerPolicy="no-referrer"
+                              className="absolute inset-0 w-full h-full object-cover scale-110 blur-md opacity-45 pointer-events-none"
+                            />
+                          )}
+                          <video
+                            src={srcVideoCapa}
+                            poster={posterCapa || undefined}
+                            autoPlay
+                            muted
+                            loop
+                            playsInline
+                            preload="metadata"
+                            ref={(el) => {
+                              if (!el) return;
+                              el.muted = true;
+                              el.defaultMuted = true;
+                              if (el.paused) {
+                                el.play().catch(() => {});
+                              }
+                            }}
+                            className="relative z-10 w-full h-full object-cover pointer-events-none"
+                          />
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              const vidEl = e.currentTarget.parentElement?.querySelector('video');
+                              if (vidEl) {
+                                vidEl.muted = !vidEl.muted;
+                              }
+                            }}
+                            className="absolute bottom-3 right-3 z-30 px-2.5 py-1 rounded-lg bg-black/70 hover:bg-black text-white text-[11px] font-bold inline-flex items-center gap-1 shadow-md cursor-pointer"
+                          >
+                            <VolumeX className="w-3.5 h-3.5 text-rose-300 shrink-0" />
+                            <span>Sem som</span>
+                          </button>
+                        </>
+                      );
+                    }
+                    if (comercio.foto) {
+                      return (
+                        <>
+                          <img
+                            src={comercio.foto}
+                            alt=""
+                            aria-hidden="true"
+                            referrerPolicy="no-referrer"
+                            className="absolute inset-0 w-full h-full object-cover scale-110 blur-md opacity-45 pointer-events-none"
+                          />
+                          <img
+                            src={comercio.foto}
+                            alt={comercio.nome}
+                            referrerPolicy="no-referrer"
+                            className="relative z-10 w-full h-full object-contain"
+                          />
+                        </>
+                      );
+                    }
+                    return (
+                      <div className="w-full h-full bg-gradient-to-br from-emerald-900 to-slate-800 flex flex-col items-center justify-center text-white p-4">
+                        <Store className="w-8 h-8 text-amber-400 mb-1.5" />
+                        <span className="text-base font-bold text-center">{comercio.nome}</span>
+                      </div>
+                    );
+                  })()}
                   {(comercio.planoDestaque === 'ouro' || comercio.planoDestaque === 'rubi') && (
                     <span
                       className={`absolute top-3 left-3 px-3 py-1 rounded-lg text-xs font-black inline-flex items-center gap-1.5 shadow-md ${
