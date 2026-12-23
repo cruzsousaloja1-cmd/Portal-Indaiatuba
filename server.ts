@@ -153,6 +153,8 @@ import {
   FONTES_NOTICIAS_CONFIANCA,
   INTERVALO_ATUALIZACAO_NOTICIAS_MS,
   buscarESincronizarNoticiasIndaiatuba,
+  classificarCategoriaDeterministica,
+  ehNoticiaPrevisaoTempo,
   horaAtualHHMMIndaiatuba,
   normalizarLinkNoticia,
   testarFonteNoticia,
@@ -11994,6 +11996,33 @@ Regras obrigatórias:
     });
   };
 
+  const higienizarNoticiasReais = (lista: NoticiaRealItem[]): NoticiaRealItem[] => {
+    const ordenadas = ordenarNoticiasReais(lista);
+    const titulosVistos = new Set<string>();
+    const resultado: NoticiaRealItem[] = [];
+    for (const item of ordenadas) {
+      if (!item?.linkOriginal || !item?.fonteNome || !item?.titulo) continue;
+      if (ehNoticiaPrevisaoTempo(item.titulo)) continue;
+      const chaveTitulo = `${item.fonteId || item.fonteNome}::${item.titulo
+        .trim()
+        .toLowerCase()
+        .replace(/\s+/g, ' ')}`;
+      if (titulosVistos.has(chaveTitulo)) continue;
+      titulosVistos.add(chaveTitulo);
+      const categoriaCorrigida = classificarCategoriaDeterministica(
+        item.titulo,
+        item.resumo || '',
+        item.fonteId
+      );
+      resultado.push(
+        categoriaCorrigida !== item.categoria
+          ? { ...item, categoria: categoriaCorrigida }
+          : item
+      );
+    }
+    return resultado;
+  };
+
   const garantirCacheNoticiasCarregado = async (): Promise<void> => {
     if (cacheNoticiasCarregadoSupabase) return;
     const localExtra = dbCache as PortalData & {
@@ -12021,6 +12050,7 @@ Regras obrigatórias:
         cacheConfigNoticias = cfgSupa;
       }
     }
+    cacheNoticiasReais = higienizarNoticiasReais(cacheNoticiasReais);
     cacheNoticiasCarregadoSupabase = true;
   };
 
@@ -12037,7 +12067,7 @@ Regras obrigatórias:
   const construirEstadoPublicoNoticias = (): NoticiasEstadoPublico => {
     const bloq = new Set(cacheConfigNoticias.fontesBloqueadas || []);
     const excl = new Set(cacheConfigNoticias.linksExcluidos || []);
-    const visiveis = ordenarNoticiasReais(
+    const visiveis = higienizarNoticiasReais(
       cacheNoticiasReais.filter(
         (n) =>
           Boolean(n.linkOriginal) &&
@@ -12125,7 +12155,7 @@ Regras obrigatórias:
               porId.set(n.id, n);
             }
           }
-          cacheNoticiasReais = ordenarNoticiasReais(Array.from(porId.values())).slice(0, 120);
+          cacheNoticiasReais = higienizarNoticiasReais(Array.from(porId.values())).slice(0, 120);
         }
 
         cacheConfigNoticias = {
@@ -12171,6 +12201,18 @@ Regras obrigatórias:
     return CAPA_INICIO_PADRAO;
   }
 
+  const descreverCodigoClimaWmo = (code?: number): string => {
+    if (typeof code !== 'number' || Number.isNaN(code)) return 'Tempo em Indaiatuba';
+    if (code === 0) return 'Céu limpo';
+    if (code === 1 || code === 2) return 'Poucas nuvens';
+    if (code === 3) return 'Nublado';
+    if (code === 45 || code === 48) return 'Neblina';
+    if (code >= 51 && code <= 57) return 'Garoa';
+    if ((code >= 61 && code <= 67) || (code >= 80 && code <= 82)) return 'Chuva';
+    if (code >= 95 && code <= 99) return 'Tempestade';
+    return 'Parcialmente nublado';
+  };
+
   // Cache simples em memória (15 min) para previsão do tempo real de Indaiatuba (Open-Meteo, sem chave)
   let cacheClimaIndaiatuba: {
     expiraEm: number;
@@ -12178,7 +12220,13 @@ Regras obrigatórias:
       ok: true;
       cidade: string;
       temperaturaC: number;
+      maximaC?: number;
+      minimaC?: number;
       chuvaPct: number;
+      sensacaoC?: number;
+      umidadePct?: number;
+      ventoKmh?: number;
+      condicao?: string;
       atualizadoHora: string;
     };
   } | null = null;
@@ -12192,28 +12240,54 @@ Regras obrigatórias:
     const timer = setTimeout(() => ctrl.abort(), 5000);
     try {
       const url =
-        'https://api.open-meteo.com/v1/forecast?latitude=-23.0905&longitude=-47.213&current=temperature_2m,precipitation&daily=precipitation_probability_max&timezone=America%2FSao_Paulo&forecast_days=1';
+        'https://api.open-meteo.com/v1/forecast?latitude=-23.0905&longitude=-47.213&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code&timezone=America%2FSao_Paulo&forecast_days=1';
       const resp = await fetch(url, { signal: ctrl.signal });
       if (!resp.ok) {
         return res.json({ ok: false });
       }
       const json = (await resp.json()) as {
-        current?: { temperature_2m?: number };
-        daily?: { precipitation_probability_max?: number[] };
+        current?: {
+          temperature_2m?: number;
+          relative_humidity_2m?: number;
+          apparent_temperature?: number;
+          weather_code?: number;
+          wind_speed_10m?: number;
+        };
+        daily?: {
+          temperature_2m_max?: number[];
+          temperature_2m_min?: number[];
+          precipitation_probability_max?: number[];
+          weather_code?: number[];
+        };
       };
       const tempRaw = json?.current?.temperature_2m;
       const chuvaRaw = json?.daily?.precipitation_probability_max?.[0];
       if (typeof tempRaw !== 'number' || Number.isNaN(tempRaw)) {
         return res.json({ ok: false });
       }
+      const maxRaw = json?.daily?.temperature_2m_max?.[0];
+      const minRaw = json?.daily?.temperature_2m_min?.[0];
+      const sensRaw = json?.current?.apparent_temperature;
+      const umidRaw = json?.current?.relative_humidity_2m;
+      const ventoRaw = json?.current?.wind_speed_10m;
+      const codeRaw = json?.current?.weather_code ?? json?.daily?.weather_code?.[0];
+
       const dados = {
         ok: true as const,
         cidade: 'Indaiatuba',
         temperaturaC: Math.round(tempRaw),
+        ...(typeof maxRaw === 'number' && !Number.isNaN(maxRaw) ? { maximaC: Math.round(maxRaw) } : {}),
+        ...(typeof minRaw === 'number' && !Number.isNaN(minRaw) ? { minimaC: Math.round(minRaw) } : {}),
         chuvaPct:
           typeof chuvaRaw === 'number' && !Number.isNaN(chuvaRaw)
             ? Math.max(0, Math.min(100, Math.round(chuvaRaw)))
             : 0,
+        ...(typeof sensRaw === 'number' && !Number.isNaN(sensRaw) ? { sensacaoC: Math.round(sensRaw) } : {}),
+        ...(typeof umidRaw === 'number' && !Number.isNaN(umidRaw)
+          ? { umidadePct: Math.max(0, Math.min(100, Math.round(umidRaw))) }
+          : {}),
+        ...(typeof ventoRaw === 'number' && !Number.isNaN(ventoRaw) ? { ventoKmh: Math.round(ventoRaw) } : {}),
+        condicao: descreverCodigoClimaWmo(codeRaw),
         atualizadoHora: horaAtualHHMMIndaiatuba(new Date().toISOString()),
       };
       cacheClimaIndaiatuba = { expiraEm: agora + 15 * 60 * 1000, dados };

@@ -353,37 +353,274 @@ async function buscarOgImagePagina(url: string): Promise<string> {
   }
 }
 
-export function classificarCategoriaDeterministica(titulo: string, texto: string): CategoriaNoticiaReal {
-  const combinado = `${titulo} ${texto}`
+function normalizarParaClassificacao(texto: string): string {
+  return String(texto || '')
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase();
+}
 
-  if (/\b(guarda civil|policia|seguranca|crime|furto|roubo|prisao|apreensao|defesa civil|emergencia|bombeiro|alerta de chuva|temporal|deslizamento|acidente fatal)\b/.test(combinado)) {
-    return 'Segurança';
+export function ehNoticiaPrevisaoTempo(titulo: string): boolean {
+  const norm = normalizarParaClassificacao(titulo).trim();
+  if (!norm) return false;
+  return (
+    /^previsao do tempo\b/.test(norm) ||
+    /\bprevisao do tempo\s+(hoje|para|em|amanha|nesta|neste)\b/.test(norm) ||
+    /^como fica o tempo\b/.test(norm) ||
+    /^tempo hoje em indaiatuba\b/.test(norm)
+  );
+}
+
+export function classificarCategoriaDeterministica(
+  titulo: string,
+  texto: string,
+  fonteId?: string
+): CategoriaNoticiaReal {
+  const tituloNorm = normalizarParaClassificacao(titulo);
+  const textoNorm = normalizarParaClassificacao(texto);
+
+  // Remove expressões compostas que não são segurança policial nem cultura festiva
+  const limparFalsosPositivos = (s: string): string =>
+    s
+      .replace(/\bseguranca (hidrica|alimentar|viaria|no trabalho|do trabalho|do paciente|digital|energetica|sanitaria|juridica)\b/g, ' ')
+      .replace(/\bfim de ano\b/g, ' ')
+      .replace(/\bferiados? de natal e ano novo\b/g, ' ')
+      .replace(/\bcompras de natal\b/g, ' ')
+      .replace(/\bnatal e ano novo\b/g, ' ');
+
+  const t = limparFalsosPositivos(tituloNorm);
+  const b = limparFalsosPositivos(textoNorm);
+
+  // Atalho administrativo explícito (abre e fecha / recesso / conta / tributo)
+  if (
+    /\b(o que abre e o que fecha|abre e fecha|recesso|ponto facultativo|iptu|danfag|audiencia publica|sessao ordinaria)\b/.test(
+      t
+    )
+  ) {
+    return 'Cidade';
   }
-  if (/\b(transito|avenida|rodovia|semaforo|interdicao|desvio|obras viarias|engarrafamento|congestionamento|estacionamento|sinalizacao|onibus|transporte|colisao)\b/.test(combinado)) {
-    return 'Trânsito';
+
+  const pontuar = (padroes: RegExp[]): number => {
+    let pts = 0;
+    for (const rx of padroes) {
+      if (rx.test(t)) pts += 4;
+      else if (rx.test(b)) pts += 1;
+    }
+    return pts;
+  };
+
+  const scores: Record<CategoriaNoticiaReal, number> = {
+    Cidade: 0,
+    'Meio Ambiente': pontuar([
+      /\bmeio ambiente\b/,
+      /\bsaneamento\b/,
+      /\bhidric[oa]\b/,
+      /\besgoto\b/,
+      /\bagua\b/,
+      /\bmanancial\b/,
+      /\brepresa\b/,
+      /\bsustentabilidade\b/,
+      /\breciclagem\b/,
+      /\becoponto\b/,
+      /\bcata[\s-]?bagulho\b/,
+      /\breflorestamento\b/,
+      /\barvore(s)?\b/,
+      /\bparque ecologico\b/,
+      /\bdesmatamento\b/,
+      /\bpoluicao\b/,
+      /\bsaae\b/,
+    ]),
+    Segurança: pontuar([
+      /\bguarda civil\b/,
+      /\bgcm\b/,
+      /\bpolicia\b/,
+      /\bpolicial\b/,
+      /\bdelegacia\b/,
+      /\bcrime(s)?\b/,
+      /\bfurto\b/,
+      /\bfurtad[oa]\b/,
+      /\broubo\b/,
+      /\broubad[oa]\b/,
+      /\bassalto\b/,
+      /\bprisao\b/,
+      /\bpres[oa](s)?\b/,
+      /\bapreensao\b/,
+      /\bapreendid[oa](s)?\b/,
+      /\bperseguicao\b/,
+      /\btrafico\b/,
+      /\bdroga(s)?\b/,
+      /\bhomicidio\b/,
+      /\bbalead[oa]\b/,
+      /\bbombeiro(s)?\b/,
+      /\bincendio\b/,
+      /\bdefesa civil\b/,
+      /\bseguranca publica\b/,
+      /\bcidade mais segura\b/,
+      /\bmuralha digital\b/,
+      /\bacidente(s)?\b/,
+      /\bcolisao\b/,
+      /\bcolide\b/,
+      /\bcapotamento\b/,
+      /\bcapotar\b/,
+      /\batropelamento\b/,
+    ]),
+    Trânsito: pontuar([
+      /\btransito\b/,
+      /\brua(s)?\b/,
+      /\bavenida(s)?\b/,
+      /\brodovia(s)?\b/,
+      /\bsemaforo\b/,
+      /\bsemaforic[oa]\b/,
+      /\bcruzamento\b/,
+      /\binterdicao\b/,
+      /\binterditad[oa]\b/,
+      /\bdesvio(s)?\b/,
+      /\basfalto\b/,
+      /\brecapeamento\b/,
+      /\bobra(s)? viaria(s)?\b/,
+      /\bcongestionamento\b/,
+      /\bestacionamento\b/,
+      /\bsinalizacao\b/,
+      /\bonibus\b/,
+      /\bitinerario\b/,
+      /\bponto de embarque\b/,
+      /\bvia colinas\b/,
+      /\btrafego\b/,
+      /\bmobilidade\b/,
+    ]),
+    Saúde: pontuar([
+      /\bsaude\b/,
+      /\bupa\b/,
+      /\bubs\b/,
+      /\bhospital\b/,
+      /\bhaoc\b/,
+      /\bvacina\b/,
+      /\bvacinacao\b/,
+      /\bdengue\b/,
+      /\bmedic[oa](s)?\b/,
+      /\bconsulta(s)?\b/,
+      /\bexame(s)?\b/,
+      /\bremedio(s)?\b/,
+      /\bfarmacia\b/,
+      /\bsus\b/,
+      /\benfermagem\b/,
+      /\bcirurgia\b/,
+      /\bcancer\b/,
+      /\btratamento\b/,
+      /\bvirose(s)?\b/,
+      /\binfeccao\b/,
+      /\bansiedade\b/,
+      /\bpronto[\s-]?socorro\b/,
+    ]),
+    Educação: pontuar([
+      /\beducacao\b/,
+      /\bescola(s)?\b/,
+      /\bcreche(s)?\b/,
+      /\baluno(s)?\b/,
+      /\bprofessor(es|as)?\b/,
+      /\bmatricula(s)?\b/,
+      /\bvestibular\b/,
+      /\benem\b/,
+      /\bfatec\b/,
+      /\betec\b/,
+      /\bsenai\b/,
+      /\bensino\b/,
+      /\bformatura\b/,
+      /\buniversidade\b/,
+      /\bfaculdade\b/,
+    ]),
+    Esporte: pontuar([
+      /\besporte(s)?\b/,
+      /\bjogo(s)?\b/,
+      /\bfutebol\b/,
+      /\bprimavera\b/,
+      /\bcampeonato\b/,
+      /\bcorrida\b/,
+      /\batleta(s)?\b/,
+      /\bvolei\b/,
+      /\bbasquete\b/,
+      /\bnatacao\b/,
+      /\bciclismo\b/,
+      /\bginasio\b/,
+      /\bestadio\b/,
+      /\btorneio\b/,
+    ]),
+    Cultura: pontuar([
+      /\bcultura\b/,
+      /\bcultural\b/,
+      /\bshow(s)?\b/,
+      /\bfesta(s)?\b/,
+      /\bfestival\b/,
+      /\bteatro\b/,
+      /\bmusica\b/,
+      /\bconcerto\b/,
+      /\bconcert\b/,
+      /\bespetaculo\b/,
+      /\bcinema\b/,
+      /\bexposicao\b/,
+      /\bmuseu\b/,
+      /\bcarnaval\b/,
+      /\bbiblioteca\b/,
+      /\borquestra\b/,
+    ]),
+    Comércio: pontuar([
+      /\bcomercio\b/,
+      /\bcomercial\b/,
+      /\blojac?s?\b/,
+      /\bloja(s)?\b/,
+      /\bshopping\b/,
+      /\bempresa(s)?\b/,
+      /\bindustria(s)?\b/,
+      /\bbanco(s)?\b/,
+      /\bbancari[oa]\b/,
+      /\bcompras\b/,
+      /\bvarejo\b/,
+      /\bvendas\b/,
+      /\bempreendedor\b/,
+      /\beconomia\b/,
+      /\bhorario(s)? especia(l|is)\b/,
+    ]),
+    Empregos: pontuar([
+      /\bemprego(s)?\b/,
+      /\bvaga(s)?\b/,
+      /\bpat\b/,
+      /\bcurriculo(s)?\b/,
+      /\bcontratacao\b/,
+      /\bcontrata\b/,
+      /\bprocesso seletivo\b/,
+      /\bconcurso publico\b/,
+      /\bestagio(s)?\b/,
+      /\btrabalhador(es)?\b/,
+    ]),
+  };
+
+  if (fonteId === 'saae_indaiatuba' && scores['Meio Ambiente'] > 0) {
+    scores['Meio Ambiente'] += 2;
   }
-  if (/\b(saude|vacina|vacinacao|hospital|haoc|upa|ubs|dengue|medico|consulta|exame|remedio|farmacia|sus|enfermagem|cirurgia)\b/.test(combinado)) {
-    return 'Saúde';
+
+  let melhorCat: CategoriaNoticiaReal = 'Cidade';
+  let melhorPts = 0;
+  const ordemPreferencia: CategoriaNoticiaReal[] = [
+    'Segurança',
+    'Saúde',
+    'Trânsito',
+    'Meio Ambiente',
+    'Educação',
+    'Empregos',
+    'Esporte',
+    'Cultura',
+    'Comércio',
+  ];
+
+  for (const cat of ordemPreferencia) {
+    const pts = scores[cat] || 0;
+    if (pts > melhorPts) {
+      melhorPts = pts;
+      melhorCat = cat;
+    }
   }
-  if (/\b(educacao|escola|creche|aluno|professor|matricula|vestibular|enem|fatec|ensino|formatura|universidade|faculdade)\b/.test(combinado)) {
-    return 'Educação';
-  }
-  if (/\b(emprego|vaga|vagas|pat\b|curriculo|contratacao|selecao|processo seletivo|concurso|estagio|salario|trabalhador)\b/.test(combinado)) {
-    return 'Empregos';
-  }
-  if (/\b(esporte|futebol|primavera|campeonato|corrida|atleta|volei|basquete|natacao|ciclismo|ginasio|estadio|olimp)\b/.test(combinado)) {
-    return 'Esporte';
-  }
-  if (/\b(cultura|show|teatro|musica|cinema|exposicao|festival|feira|museu|carnaval|natal|biblioteca|concerto|evento cultural)\b/.test(combinado)) {
-    return 'Cultura';
-  }
-  if (/\b(comercio|empresa|industria|loja|banco|shopping|economia|empreendedor|mei\b|cnpj|varejo|vendas|mercado|horario especial|feriado bancario)\b/.test(combinado)) {
-    return 'Comércio';
-  }
-  return 'Cidade';
+
+  return melhorPts > 0 ? melhorCat : 'Cidade';
 }
 
 function resumirTrechoFonte(titulo: string, trechoOriginal: string): string {
@@ -410,8 +647,13 @@ async function resumirEClassificarComIA(params: {
   tituloOriginal: string;
   trechoFonte: string;
   fonteNome: string;
+  fonteId?: string;
 }): Promise<{ resumo: string; categoria: CategoriaNoticiaReal }> {
-  const catFallback = classificarCategoriaDeterministica(params.tituloOriginal, params.trechoFonte);
+  const catFallback = classificarCategoriaDeterministica(
+    params.tituloOriginal,
+    params.trechoFonte,
+    params.fonteId
+  );
   const resumoFallback = resumirTrechoFonte(params.tituloOriginal, params.trechoFonte);
 
   if (!params.aiClient) {
@@ -430,6 +672,18 @@ async function resumirEClassificarComIA(params: {
       input: `Fonte confiável: ${params.fonteNome}
 Título original: ${params.tituloOriginal}
 Trecho original da fonte: ${trechoUtil.slice(0, 1200)}
+
+Regras obrigatórias de categoria:
+- Meio Ambiente: água, esgoto, SAAE ambiental, saneamento, sustentabilidade, reciclagem, áreas verdes.
+- Segurança: SOMENTE Guarda Civil, polícia, acidente, crime, furto, roubo, prisão, bombeiro, Defesa Civil.
+- Saúde: UPA, UBS, hospital, vacina, doença, médico, tratamento.
+- Trânsito: rua, avenida, obra viária, semáforo, ônibus, interdição, tráfego.
+- Educação: escola, creche, aluno, ensino, faculdade.
+- Esporte: jogo, campeonato, atleta, modalidade.
+- Cultura: show, festa cultural, teatro, música, cinema, museu.
+- Comércio: loja, shopping, banco, empresa, vendas, economia.
+- Empregos: vaga de trabalho, PAT, contratação, concurso.
+- Cidade: demais assuntos administrativos ou municipais.
 
 Tarefa:
 1. Escolha exatamente UMA categoria dentre: ${CATEGORIAS_NOTICIAS_REAIS.join(', ')}.
@@ -463,9 +717,11 @@ Tarefa:
       categoria?: string;
       resumo?: string;
     };
-    const catOk = CATEGORIAS_NOTICIAS_REAIS.includes(parsed.categoria as CategoriaNoticiaReal)
+    const catIA = CATEGORIAS_NOTICIAS_REAIS.includes(parsed.categoria as CategoriaNoticiaReal)
       ? (parsed.categoria as CategoriaNoticiaReal)
       : catFallback;
+    // Se a regra determinística já identificou assunto específico, nunca deixa a IA trocar para outro assunto errado.
+    const catOk = catFallback !== 'Cidade' ? catFallback : catIA;
     const resumoOk = parsed.resumo?.trim() ? parsed.resumo.trim().slice(0, 260) : resumoFallback;
     return { resumo: resumoOk, categoria: catOk };
   } catch {
@@ -513,6 +769,7 @@ async function coletarFeedFonte(fonte: FonteNoticiaConfianca): Promise<{
         extrairTagXml(bloco, 'updated');
 
       if (!titulo || !linkBruto) continue;
+      if (ehNoticiaPrevisaoTempo(titulo)) continue;
 
       // Validação estrita de origem confiável
       if (fonte.viaGoogleNews) {
@@ -802,10 +1059,11 @@ export async function buscarESincronizarNoticiasIndaiatuba(params: {
               tituloOriginal: cand.titulo,
               trechoFonte: cand.trecho,
               fonteNome: cand.fonte.nome,
+              fonteId: cand.fonte.id,
             })
           : {
               resumo: resumirTrechoFonte(cand.titulo, cand.trecho),
-              categoria: classificarCategoriaDeterministica(cand.titulo, cand.trecho),
+              categoria: classificarCategoriaDeterministica(cand.titulo, cand.trecho, cand.fonte.id),
             };
         const { dataHoraFormatada, horaOriginal } = formatarDataHoraIndaiatuba(cand.dataOriginalIso);
         const item: NoticiaRealItem = {

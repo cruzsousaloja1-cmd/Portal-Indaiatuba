@@ -6,7 +6,6 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
-  CloudRain,
   Coins,
   Crown,
   ExternalLink,
@@ -22,6 +21,7 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
+import { ClimaIndaiatubaCompacto } from './ClimaIndaiatubaCompacto';
 import type {
   CategoriaNoticiaReal,
   Comercio,
@@ -540,6 +540,12 @@ const ESTILO_NOTICIA_CATEGORIA: Record<CategoriaNoticiaReal, EstiloNoticia> = {
     topo: 'bg-blue-600',
     gradiente: 'from-blue-800 to-indigo-800',
   },
+  'Meio Ambiente': {
+    texto: 'text-green-800',
+    ponto: 'bg-green-600',
+    topo: 'bg-green-600',
+    gradiente: 'from-green-800 to-emerald-700',
+  },
   Trânsito: {
     texto: 'text-rose-700',
     ponto: 'bg-rose-600',
@@ -609,31 +615,6 @@ export const SecaoNoticiasHome: React.FC<SecaoNoticiasHomeProps> = ({
 }) => {
   const [noticiaAberta, setNoticiaAberta] = useState<NoticiaRealItem | null>(null);
   const [fotosComErro, setFotosComErro] = useState<Record<string, boolean>>({});
-  const [clima, setClima] = useState<{
-    cidade: string;
-    temperaturaC: number;
-    chuvaPct: number;
-  } | null>(null);
-
-  useEffect(() => {
-    let ativo = true;
-    fetch('/api/clima-indaiatuba')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (!ativo || !d || !d.ok || typeof d.temperaturaC !== 'number') return;
-        setClima({
-          cidade: String(d.cidade || 'Indaiatuba'),
-          temperaturaC: Math.round(d.temperaturaC),
-          chuvaPct: typeof d.chuvaPct === 'number' ? Math.round(d.chuvaPct) : 0,
-        });
-      })
-      .catch(() => {
-        // Silencioso: previsão é opcional e nunca exibe erro ao público
-      });
-    return () => {
-      ativo = false;
-    };
-  }, []);
 
   const noticias = useMemo(() => estadoNoticias?.noticias || [], [estadoNoticias?.noticias]);
 
@@ -684,18 +665,11 @@ export const SecaoNoticiasHome: React.FC<SecaoNoticiasHomeProps> = ({
               </span>
             )}
           </div>
-          <div className="flex items-center gap-x-3 gap-y-1 mt-0.5 flex-wrap">
+          <div className="flex items-center gap-x-2.5 gap-y-1 mt-0.5 flex-wrap">
             <h2 className="text-2xl sm:text-3xl font-black text-slate-950 tracking-tight leading-none">
               Notícias de Indaiatuba
             </h2>
-            {clima && (
-              <span className="inline-flex items-center gap-1 text-xs sm:text-sm font-bold text-slate-700 whitespace-nowrap tabular-nums">
-                <CloudRain className="w-3.5 h-3.5 text-[#0B3D24] shrink-0" />
-                <span>
-                  {clima.cidade} {clima.temperaturaC}°C, chuva {clima.chuvaPct}%
-                </span>
-              </span>
-            )}
+            <ClimaIndaiatubaCompacto tema="claro" />
             {filtroCategoria && (
               <button
                 type="button"

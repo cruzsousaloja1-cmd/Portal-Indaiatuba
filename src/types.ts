@@ -91,6 +91,7 @@ export interface AtualizacaoTempoRealIA {
 
 export const CATEGORIAS_NOTICIAS_REAIS = [
   'Cidade',
+  'Meio Ambiente',
   'Trânsito',
   'Saúde',
   'Educação',
@@ -102,6 +103,20 @@ export const CATEGORIAS_NOTICIAS_REAIS = [
 ] as const;
 
 export type CategoriaNoticiaReal = (typeof CATEGORIAS_NOTICIAS_REAIS)[number];
+
+export interface ClimaIndaiatubaPublico {
+  ok: true;
+  cidade: string;
+  temperaturaC: number;
+  maximaC?: number;
+  minimaC?: number;
+  chuvaPct: number;
+  sensacaoC?: number;
+  umidadePct?: number;
+  ventoKmh?: number;
+  condicao?: string;
+  atualizadoHora?: string;
+}
 
 export interface NoticiaRealItem {
   id: string;
