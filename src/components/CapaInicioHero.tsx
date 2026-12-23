@@ -64,7 +64,7 @@ export const CapaInicioHero: React.FC<CapaInicioHeroProps> = ({
   return (
     <section
       aria-label="Capa INDA NEWS — Portal de Indaiatuba"
-      className="relative w-full min-h-[320px] sm:min-h-[380px] lg:min-h-[420px] overflow-hidden bg-[#0B3D24] flex items-end"
+      className="relative w-full min-h-[340px] sm:min-h-[400px] lg:min-h-[436px] overflow-hidden bg-[#0B3D24] flex items-end"
     >
       {ehVideo ? (
         <video
@@ -87,15 +87,21 @@ export const CapaInicioHero: React.FC<CapaInicioHeroProps> = ({
       {/* Gradiente leve na parte de cima/direita para destacar a foto real da cidade e mais firme atrás do texto */}
       <div
         aria-hidden="true"
-        className="absolute inset-0 bg-gradient-to-t from-[#062616]/92 via-[#0B3D24]/45 to-[#062616]/12"
+        className="absolute inset-0 bg-gradient-to-t from-[#062616]/92 via-[#0B3D24]/45 to-[#062616]/18"
       />
       <div
         aria-hidden="true"
         className="absolute inset-0 bg-gradient-to-r from-[#062616]/72 via-[#0B3D24]/25 to-transparent"
       />
 
-      <div className="relative z-10 w-full max-w-6xl mx-auto px-4 sm:px-6 pt-16 sm:pt-24 pb-6 sm:pb-8 space-y-4">
-        <div className="max-w-2xl space-y-2.5">
+      <div className="relative z-10 w-full max-w-6xl mx-auto px-4 sm:px-6 pt-6 sm:pt-9 pb-5 sm:pb-7 space-y-3.5">
+        <div className="max-w-2xl space-y-2">
+          <p className="text-[11px] sm:text-xs font-black uppercase tracking-wider leading-snug text-[#FACC15] text-left drop-shadow-[0_2px_4px_rgba(0,0,0,0.95)] [text-shadow:0_1px_3px_rgba(0,0,0,0.95)] pb-1.5 sm:pb-2">
+            INDAIATUBA LIGADA 24H
+            <br />
+            PARA VOCÊ, COM VOCÊ SEMPRE
+          </p>
+
           <div className="drop-shadow-[0_6px_18px_rgba(0,0,0,0.45)]">
             <IndaNewsLogo
               tamanho="hero"
