@@ -93,38 +93,117 @@ function desenharRetanguloArredondado(
   ctx.closePath();
 }
 
+function quebrarPalavraLonga(
+  ctx: SKRSContext2D,
+  palavra: string,
+  larguraMax: number
+): string[] {
+  if (!palavra) return [];
+  if (ctx.measureText(palavra).width <= larguraMax) return [palavra];
+  const partes: string[] = [];
+  let atual = '';
+  for (const ch of palavra) {
+    const prox = atual + ch;
+    if (atual && ctx.measureText(prox).width > larguraMax) {
+      partes.push(atual);
+      atual = ch;
+    } else {
+      atual = prox;
+    }
+  }
+  if (atual) partes.push(atual);
+  return partes;
+}
+
 function quebrarLinhas(
   ctx: SKRSContext2D,
   texto: string,
   larguraMax: number,
   maxLinhas: number
-): string[] {
+): { linhas: string[]; completo: boolean; maxLargura: number } {
   const limpo = (texto || '').replace(/\s+/g, ' ').trim();
-  if (!limpo) return [];
-  const palavras = limpo.split(' ');
+  if (!limpo) return { linhas: [], completo: true, maxLargura: 0 };
+  const palavrasBrutas = limpo.split(' ');
+  const palavras: string[] = [];
+  for (const p of palavrasBrutas) {
+    palavras.push(...quebrarPalavraLonga(ctx, p, larguraMax));
+  }
+
   const linhas: string[] = [];
   let atual = '';
+  let idx = 0;
 
-  for (const palavra of palavras) {
+  for (; idx < palavras.length; idx += 1) {
+    const palavra = palavras[idx];
     const teste = atual ? `${atual} ${palavra}` : palavra;
     if (ctx.measureText(teste).width <= larguraMax) {
       atual = teste;
     } else {
       if (atual) {
         linhas.push(atual);
-        if (linhas.length >= maxLinhas) break;
+        if (linhas.length >= maxLinhas) {
+          atual = '';
+          break;
+        }
       }
       atual = palavra;
     }
   }
   if (atual && linhas.length < maxLinhas) {
     linhas.push(atual);
+    atual = '';
+    idx += 1;
   }
-  if (linhas.length === maxLinhas && palavras.join(' ').length > linhas.join(' ').length) {
-    const ult = linhas[maxLinhas - 1];
-    linhas[maxLinhas - 1] = ult.length > 3 ? `${ult.slice(0, ult.length - 1)}…` : ult;
+
+  const completo = idx >= palavras.length && !atual;
+  const maxLargura = linhas.reduce((acc, l) => Math.max(acc, ctx.measureText(l).width), 0);
+  return { linhas, completo, maxLargura };
+}
+
+function ajustarTextoEmCaixa(
+  ctx: SKRSContext2D,
+  opcoes: {
+    texto: string;
+    larguraMax: number;
+    alturaMax: number;
+    fontMax: number;
+    fontMin: number;
+    maxLinhas: number;
+    lineHeightRatio?: number;
   }
-  return linhas;
+): { linhas: string[]; fontSize: number; lineHeight: number } {
+  const {
+    texto,
+    larguraMax,
+    alturaMax,
+    fontMax,
+    fontMin,
+    maxLinhas,
+    lineHeightRatio = 1.24,
+  } = opcoes;
+
+  let escolhido: { linhas: string[]; fontSize: number; lineHeight: number } | null = null;
+  for (let fs = fontMax; fs >= Math.min(10, fontMin); fs -= 1) {
+    ctx.font = `bold ${fs}px "${FONT_FAMILY}", sans-serif`;
+    const lh = Math.round(fs * lineHeightRatio);
+    const maxPossivel = Math.min(maxLinhas, Math.max(1, Math.floor(alturaMax / lh)));
+    const res = quebrarLinhas(ctx, texto, larguraMax, maxPossivel);
+    const cabeAltura = res.linhas.length * lh <= alturaMax;
+    const cabeLargura = res.maxLargura <= larguraMax;
+    if (res.completo && cabeAltura && cabeLargura) {
+      escolhido = { linhas: res.linhas, fontSize: fs, lineHeight: lh };
+      break;
+    }
+    if (fs <= fontMin && !escolhido && cabeAltura && cabeLargura) {
+      escolhido = { linhas: res.linhas, fontSize: fs, lineHeight: lh };
+    }
+  }
+
+  if (escolhido) return escolhido;
+  ctx.font = `bold ${fontMin}px "${FONT_FAMILY}", sans-serif`;
+  const lh = Math.round(fontMin * lineHeightRatio);
+  const res = quebrarLinhas(ctx, texto, larguraMax, Math.max(1, maxLinhas));
+  return { linhas: res.linhas, fontSize: fontMin, lineHeight: lh };
 }
 
 async function carregarLogoSegura(logoFoto?: string): Promise<Image | null> {
@@ -780,23 +859,45 @@ function criarDesenhadorCenaRubi(params: {
 
     // Logo tipográfica limpa e grande para qualquer outra empresa sem imagem anexada
     const maxW = largura - 36;
+    const maxH = altura - 28;
     const nomeUpper = comercioNome.toUpperCase();
-    let fontSz = modo === 'destaque' ? 46 : 30;
-    while (fontSz > 20) {
-      ctx.font = `bold ${fontSz}px "${FONT_FAMILY}", sans-serif`;
-      if (ctx.measureText(nomeUpper).width <= maxW) break;
-      fontSz -= 2;
-    }
+    const ajusteLogo = ajustarTextoEmCaixa(ctx, {
+      texto: nomeUpper,
+      larguraMax: maxW,
+      alturaMax: maxH,
+      fontMax: modo === 'destaque' ? 46 : 30,
+      fontMin: 14,
+      maxLinhas: modo === 'destaque' ? 2 : 2,
+      lineHeightRatio: 1.15,
+    });
     ctx.fillStyle = '#FFFFFF';
-    ctx.font = `bold ${fontSz}px "${FONT_FAMILY}", sans-serif`;
+    ctx.font = `bold ${ajusteLogo.fontSize}px "${FONT_FAMILY}", sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    const linhasLogo = quebrarLinhas(ctx, nomeUpper, maxW, modo === 'destaque' ? 2 : 1);
-    const lh = fontSz * 1.15;
-    const yStart = -((linhasLogo.length - 1) * lh) / 2;
-    linhasLogo.forEach((l, i) => ctx.fillText(l, 0, yStart + i * lh));
+    const yStart = -((ajusteLogo.linhas.length - 1) * ajusteLogo.lineHeight) / 2;
+    ajusteLogo.linhas.forEach((l, i) => ctx.fillText(l, 0, yStart + i * ajusteLogo.lineHeight));
 
     ctx.restore();
+  };
+
+  const desenharLinhaUnicaAjustada = (
+    textoLinha: string,
+    cx: number,
+    cy: number,
+    larguraMax: number,
+    fontMax: number,
+    fontMin: number
+  ) => {
+    let fs = fontMax;
+    while (fs > fontMin) {
+      ctx.font = `bold ${fs}px "${FONT_FAMILY}", sans-serif`;
+      if (ctx.measureText(textoLinha).width <= larguraMax) break;
+      fs -= 0.5;
+    }
+    ctx.font = `bold ${fs}px "${FONT_FAMILY}", sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(textoLinha, cx, cy, larguraMax);
   };
 
   const desenharTextoGrandeBloco = (
@@ -804,32 +905,27 @@ function criarDesenhadorCenaRubi(params: {
     cx: number,
     cy: number,
     larguraMax: number,
-    alturaMax: number
+    alturaMax: number,
+    opcoes?: { fontMax?: number; fontMin?: number; maxLinhas?: number; cor?: string }
   ) => {
-    let fontSize = 38;
-    let linhas: string[] = [];
-    let lineHeight = fontSize * 1.3;
+    const ajuste = ajustarTextoEmCaixa(ctx, {
+      texto: textoParte,
+      larguraMax,
+      alturaMax,
+      fontMax: opcoes?.fontMax ?? 38,
+      fontMin: opcoes?.fontMin ?? 14,
+      maxLinhas: opcoes?.maxLinhas ?? 8,
+      lineHeightRatio: 1.28,
+    });
 
-    while (fontSize >= 22) {
-      ctx.font = `bold ${fontSize}px "${FONT_FAMILY}", sans-serif`;
-      lineHeight = Math.round(fontSize * 1.32);
-      const maxLinhas = Math.max(2, Math.floor(alturaMax / lineHeight));
-      linhas = quebrarLinhas(ctx, textoParte, larguraMax, maxLinhas);
-      const tudoCoube =
-        linhas.join(' ').replace(/…$/, '').length >=
-        textoParte.replace(/\s+/g, ' ').trim().length - 2;
-      if (tudoCoube && linhas.length * lineHeight <= alturaMax) break;
-      fontSize -= 2;
-    }
-
-    ctx.fillStyle = '#FFFFFF';
-    ctx.font = `bold ${fontSize}px "${FONT_FAMILY}", sans-serif`;
+    ctx.fillStyle = opcoes?.cor ?? '#FFFFFF';
+    ctx.font = `bold ${ajuste.fontSize}px "${FONT_FAMILY}", sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    const totalH = linhas.length * lineHeight;
-    const topY = cy - totalH / 2 + lineHeight / 2;
-    linhas.forEach((linha, idx) => {
-      ctx.fillText(linha, cx, topY + idx * lineHeight);
+    const totalH = ajuste.linhas.length * ajuste.lineHeight;
+    const topY = cy - totalH / 2 + ajuste.lineHeight / 2;
+    ajuste.linhas.forEach((linha, idx) => {
+      ctx.fillText(linha, cx, topY + idx * ajuste.lineHeight);
     });
   };
 
@@ -867,19 +963,34 @@ function criarDesenhadorCenaRubi(params: {
     ctx.arc(70, 820 - shift, 150, 0, Math.PI * 2);
     ctx.fill();
 
-    // Selo superior limpo
-    desenharRetanguloArredondado(ctx, 36, 40, W - 72, 42, 21);
+    // Selo superior limpo (nunca corta na direita; diminui fonte ou quebra em 2 linhas centralizadas)
+    const textoTopo = ehIndaNews
+      ? 'INDA NEWS - PORTAL DE INDAIATUBA'
+      : `${comercioNome.toUpperCase()} - INDAIATUBA`;
+    const ajusteTopo = ajustarTextoEmCaixa(ctx, {
+      texto: textoTopo,
+      larguraMax: W - 92,
+      alturaMax: 46,
+      fontMax: 16,
+      fontMin: 11,
+      maxLinhas: 2,
+      lineHeightRatio: 1.2,
+    });
+    const topoPillH = ajusteTopo.linhas.length > 1 ? 54 : 42;
+    const topoPillY = 36;
+    desenharRetanguloArredondado(ctx, 28, topoPillY, W - 56, topoPillH, 21);
     ctx.fillStyle = '#FACC15';
     ctx.fill();
     ctx.fillStyle = '#0B3D24';
-    ctx.font = `bold 17px "${FONT_FAMILY}", sans-serif`;
+    ctx.font = `bold ${ajusteTopo.fontSize}px "${FONT_FAMILY}", sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(
-      ehIndaNews ? 'INDA NEWS · PORTAL DE INDAIATUBA' : `${comercioNome.toUpperCase().slice(0, 26)} · INDAIATUBA`,
-      W / 2,
-      61
-    );
+    const topoCenterY = topoPillY + topoPillH / 2;
+    const topoStartY =
+      topoCenterY - ((ajusteTopo.linhas.length - 1) * ajusteTopo.lineHeight) / 2;
+    ajusteTopo.linhas.forEach((linha, i) => {
+      ctx.fillText(linha, W / 2, topoStartY + i * ajusteTopo.lineHeight);
+    });
 
     // Cena 1 (0 - 1.6s): Logo GRANDE e limpa da empresa + Título
     if (elapsedMs < 1600) {
@@ -887,7 +998,7 @@ function criarDesenhadorCenaRubi(params: {
       const alpha1 = easeOutCubic(elapsedMs / 400);
       desenharLogoGrandeLimpa({
         cx: W / 2,
-        cy: 300,
+        cy: 296,
         largura: 468,
         altura: 204,
         alpha: alpha1,
@@ -899,7 +1010,7 @@ function criarDesenhadorCenaRubi(params: {
       const slideY = (1 - alphaSub) * 28;
       ctx.save();
       ctx.globalAlpha = alphaSub;
-      desenharRetanguloArredondado(ctx, 36, 452 + slideY, W - 72, 165, 24);
+      desenharRetanguloArredondado(ctx, 32, 446 + slideY, W - 64, 184, 24);
       ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
       ctx.fill();
       ctx.lineWidth = 2.5;
@@ -909,9 +1020,10 @@ function criarDesenhadorCenaRubi(params: {
       desenharTextoGrandeBloco(
         titulo || comercioNome,
         W / 2,
-        534 + slideY,
-        W - 116,
-        130
+        538 + slideY,
+        W - 108,
+        152,
+        { fontMax: 34, fontMin: 15, maxLinhas: 4 }
       );
       ctx.restore();
     }
@@ -941,37 +1053,59 @@ function criarDesenhadorCenaRubi(params: {
 
       ctx.save();
       ctx.globalAlpha = anim;
-      desenharRetanguloArredondado(ctx, 32, 228 + offsetY, W - 64, 540, 30);
+      desenharRetanguloArredondado(ctx, 30, 224 + offsetY, W - 60, 548, 30);
       ctx.fillStyle = 'rgba(15, 23, 42, 0.84)';
       ctx.fill();
       ctx.lineWidth = 4;
       ctx.strokeStyle = '#FACC15';
       ctx.stroke();
 
+      let tituloFimY = 244 + offsetY;
       if (titulo) {
-        desenharRetanguloArredondado(ctx, 64, 254 + offsetY, W - 128, 42, 14);
+        const ajusteTitulo = ajustarTextoEmCaixa(ctx, {
+          texto: titulo.toUpperCase(),
+          larguraMax: W - 116,
+          alturaMax: 72,
+          fontMax: 17,
+          fontMin: 12,
+          maxLinhas: 3,
+          lineHeightRatio: 1.24,
+        });
+        const pillTituloH = Math.max(42, ajusteTitulo.linhas.length * ajusteTitulo.lineHeight + 16);
+        const pillTituloY = 244 + offsetY;
+        desenharRetanguloArredondado(ctx, 46, pillTituloY, W - 92, pillTituloH, 16);
         ctx.fillStyle = 'rgba(250, 204, 21, 0.16)';
         ctx.fill();
         ctx.fillStyle = '#FACC15';
-        ctx.font = `bold 18px "${FONT_FAMILY}", sans-serif`;
+        ctx.font = `bold ${ajusteTitulo.fontSize}px "${FONT_FAMILY}", sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(titulo.toUpperCase().slice(0, 38), W / 2, 275 + offsetY);
+        const tituloCenterY = pillTituloY + pillTituloH / 2;
+        const tituloStartY =
+          tituloCenterY - ((ajusteTitulo.linhas.length - 1) * ajusteTitulo.lineHeight) / 2;
+        ajusteTitulo.linhas.forEach((linha, i) => {
+          ctx.fillText(linha, W / 2, tituloStartY + i * ajusteTitulo.lineHeight);
+        });
+        tituloFimY = pillTituloY + pillTituloH + 14;
       }
+
+      const fundoDotsY = qtdPartes > 1 ? 720 + offsetY : 752 + offsetY;
+      const areaTextoH = Math.max(220, fundoDotsY - tituloFimY);
+      const areaTextoCy = tituloFimY + areaTextoH / 2;
 
       desenharTextoGrandeBloco(
         parteAtual,
         W / 2,
-        518 + offsetY,
-        W - 112,
-        395
+        areaTextoCy,
+        W - 104,
+        areaTextoH - 16
       );
 
       if (qtdPartes > 1) {
         const dotStart = W / 2 - ((qtdPartes - 1) * 26) / 2;
         for (let i = 0; i < qtdPartes; i += 1) {
           ctx.beginPath();
-          ctx.arc(dotStart + i * 26, 738 + offsetY, i === idxParte ? 7 : 5, 0, Math.PI * 2);
+          ctx.arc(dotStart + i * 26, 742 + offsetY, i === idxParte ? 7 : 5, 0, Math.PI * 2);
           ctx.fillStyle = i === idxParte ? '#FACC15' : 'rgba(255,255,255,0.35)';
           ctx.fill();
         }
@@ -993,10 +1127,7 @@ function criarDesenhadorCenaRubi(params: {
       });
 
       ctx.fillStyle = '#FDE68A';
-      ctx.font = `bold 22px "${FONT_FAMILY}", sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('CONHEÇA NOSSOS PLANOS', W / 2, 232);
+      desenharLinhaUnicaAjustada('CONHEÇA NOSSOS PLANOS', W / 2, 232, W - 72, 22, 15);
 
       // Card 1: PLANO OURO - 6 MESES
       const animOuro = easeOutBack(localMs / 520);
@@ -1016,21 +1147,16 @@ function criarDesenhadorCenaRubi(params: {
       ctx.stroke();
 
       ctx.fillStyle = '#FFFFFF';
-      ctx.font = `bold 38px "${FONT_FAMILY}", sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('PLANO OURO', 0, -48);
+      desenharLinhaUnicaAjustada('PLANO OURO', 0, -48, 420, 38, 24);
 
       desenharRetanguloArredondado(ctx, -145, -8, 290, 56, 16);
       ctx.fillStyle = '#FACC15';
       ctx.fill();
       ctx.fillStyle = '#0F172A';
-      ctx.font = `bold 30px "${FONT_FAMILY}", sans-serif`;
-      ctx.fillText('6 MESES', 0, 20);
+      desenharLinhaUnicaAjustada('6 MESES', 0, 20, 260, 30, 20);
 
       ctx.fillStyle = '#FDE68A';
-      ctx.font = `bold 18px "${FONT_FAMILY}", sans-serif`;
-      ctx.fillText('Anúncios com IA em Indaiatuba', 0, 76);
+      desenharLinhaUnicaAjustada('Anúncios com IA em Indaiatuba', 0, 76, 420, 18, 12);
       ctx.restore();
 
       // Card 2: PLANO RUBI - 12 MESES
@@ -1051,21 +1177,16 @@ function criarDesenhadorCenaRubi(params: {
       ctx.stroke();
 
       ctx.fillStyle = '#FFFFFF';
-      ctx.font = `bold 38px "${FONT_FAMILY}", sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('PLANO RUBI', 0, -48);
+      desenharLinhaUnicaAjustada('PLANO RUBI', 0, -48, 420, 38, 24);
 
       desenharRetanguloArredondado(ctx, -145, -8, 290, 56, 16);
       ctx.fillStyle = '#FACC15';
       ctx.fill();
       ctx.fillStyle = '#881337';
-      ctx.font = `bold 30px "${FONT_FAMILY}", sans-serif`;
-      ctx.fillText('12 MESES', 0, 20);
+      desenharLinhaUnicaAjustada('12 MESES', 0, 20, 260, 30, 20);
 
       ctx.fillStyle = '#FFE4E6';
-      ctx.font = `bold 18px "${FONT_FAMILY}", sans-serif`;
-      ctx.fillText('Vídeos, Catálogo e Anúncios completos', 0, 76);
+      desenharLinhaUnicaAjustada('Vídeos, Catálogo e Anúncios completos', 0, 76, 420, 18, 12);
       ctx.restore();
     }
 
@@ -1102,43 +1223,34 @@ function criarDesenhadorCenaRubi(params: {
       ctx.stroke();
 
       ctx.fillStyle = '#FFFFFF';
-      ctx.font = `bold 50px "${FONT_FAMILY}", sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('CADASTRE-SE', 0, exibirWhatsapp ? -54 : -64);
+      desenharLinhaUnicaAjustada('CADASTRE-SE', 0, exibirWhatsapp ? -54 : -64, 424, 50, 30);
 
       ctx.fillStyle = '#FACC15';
-      ctx.font = `bold 52px "${FONT_FAMILY}", sans-serif`;
-      ctx.fillText('E DIVULGUE', 0, exibirWhatsapp ? 16 : 10);
+      desenharLinhaUnicaAjustada('E DIVULGUE', 0, exibirWhatsapp ? 16 : 10, 424, 52, 30);
 
       const subCta =
         preco && preco.toLowerCase() !== 'condição especial'
-          ? `${preco.slice(0, 28)} · Indaiatuba`
+          ? `${preco} · Indaiatuba`
           : 'Sua empresa em destaque em Indaiatuba';
-      let fontSubCta = 18;
-      while (fontSubCta > 13) {
-        ctx.font = `bold ${fontSubCta}px "${FONT_FAMILY}", sans-serif`;
-        if (ctx.measureText(subCta).width <= 420) break;
-        fontSubCta -= 0.5;
-      }
       ctx.fillStyle = '#ECFDF5';
-      ctx.font = `bold ${fontSubCta}px "${FONT_FAMILY}", sans-serif`;
-      ctx.fillText(subCta, 0, exibirWhatsapp ? 88 : 96);
+      desenharTextoGrandeBloco(subCta, 0, exibirWhatsapp ? 88 : 96, 420, 62, {
+        fontMax: 18,
+        fontMin: 12,
+        maxLinhas: 2,
+        cor: '#ECFDF5',
+      });
       ctx.restore();
 
       if (exibirWhatsapp && whatsapp) {
         ctx.save();
-        desenharRetanguloArredondado(ctx, 56, 650, W - 112, 66, 20);
+        desenharRetanguloArredondado(ctx, 48, 650, W - 96, 66, 20);
         ctx.fillStyle = '#FFFFFF';
         ctx.fill();
         ctx.lineWidth = 3;
         ctx.strokeStyle = '#16A34A';
         ctx.stroke();
         ctx.fillStyle = '#065F46';
-        ctx.font = `bold 24px "${FONT_FAMILY}", sans-serif`;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(`WhatsApp: ${whatsapp.slice(0, 22)}`, W / 2, 683);
+        desenharLinhaUnicaAjustada(`WhatsApp: ${whatsapp}`, W / 2, 683, W - 128, 24, 14);
         ctx.restore();
       }
     }
