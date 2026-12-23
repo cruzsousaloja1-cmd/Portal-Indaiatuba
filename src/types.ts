@@ -52,6 +52,9 @@ export interface ServicoAutonomo {
   whatsapp: string;
   precoAPartir?: string;
   foto?: string;
+  fotos?: string[];
+  videoUrl?: string;
+  videoDuracaoSeg?: number;
   planoDestaque: PlanoDestaqueServico;
   statusAprovacao: 'pendente' | 'aprovado' | 'rejeitado';
   contatosWhatsapp?: number;

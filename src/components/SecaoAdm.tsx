@@ -1,11 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  Camera,
   Check,
   CheckCircle2,
   Coins,
   Copy,
   Crown,
   Eye,
+  Film,
   Gift,
   Handshake,
   KeyRound,
@@ -57,6 +59,10 @@ import {
 import { SecaoAdmCapaInicio, SecaoAdmNoticias } from './SecaoAdmNoticias';
 import { SecaoAdmVideosRubi } from './SecaoAdmVideosRubi';
 import { BarraVoltar } from './SecoesInternas';
+import {
+  EditorMidiaServico,
+  normalizarFotosServicoCliente,
+} from './ServicoMidiaEditor';
 
 interface RateioPontoAdmItem {
   id: string;
@@ -418,6 +424,72 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
   const [pagamentoModo, setPagamentoModo] = useState<'pagamento' | 'bonus'>('pagamento');
 
   const [planosEdit, setPlanosEdit] = useState<PlanoConfigItem[]>([]);
+  const [servicoEditandoMidia, setServicoEditandoMidia] = useState<ServicoAutonomo | null>(null);
+  const [editMidiaFotos, setEditMidiaFotos] = useState<string[]>([]);
+  const [editMidiaVideoUrl, setEditMidiaVideoUrl] = useState<string>('');
+  const [editMidiaVideoDuracao, setEditMidiaVideoDuracao] = useState<number | undefined>(undefined);
+  const [editMidiaRemoverVideo, setEditMidiaRemoverVideo] = useState<boolean>(false);
+  const [salvandoMidiaServico, setSalvandoMidiaServico] = useState<boolean>(false);
+  const [erroMidiaServico, setErroMidiaServico] = useState<string>('');
+
+  const abrirEditorMidiaServico = (srv: ServicoAutonomo) => {
+    setServicoEditandoMidia(srv);
+    setEditMidiaFotos(normalizarFotosServicoCliente(srv));
+    setEditMidiaVideoUrl(srv.videoUrl || '');
+    setEditMidiaVideoDuracao(srv.videoDuracaoSeg);
+    setEditMidiaRemoverVideo(false);
+    setErroMidiaServico('');
+  };
+
+  const salvarMidiaServicoAdm = async () => {
+    if (!servicoEditandoMidia || !tokenAdm) return;
+    setSalvandoMidiaServico(true);
+    setErroMidiaServico('');
+    setMensagemAcao('');
+    setErroAcao('');
+    try {
+      const resp = await fetch(
+        `/api/adm/servicos/${encodeURIComponent(servicoEditandoMidia.id)}/midia`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${tokenAdm}`,
+          },
+          body: JSON.stringify({
+            fotos: editMidiaFotos,
+            foto: editMidiaFotos[0] || '',
+            videoUrl: editMidiaRemoverVideo ? '' : editMidiaVideoUrl,
+            videoDuracaoSeg: editMidiaRemoverVideo ? null : editMidiaVideoDuracao ?? null,
+            removerVideo: editMidiaRemoverVideo,
+          }),
+        }
+      );
+      if (resp.status === 401) {
+        onTokenChange('');
+        return;
+      }
+      const payload = (await resp.json().catch(() => ({}))) as ResumoAdm & {
+        erro?: string;
+      };
+      if (!resp.ok) {
+        setErroMidiaServico(
+          payload.erro || 'Não foi possível salvar fotos e vídeo deste serviço.'
+        );
+        return;
+      }
+      setResumo(payload);
+      setMensagemAcao(
+        `Fotos e vídeo de ${servicoEditandoMidia.nome} atualizados na hora.`
+      );
+      setServicoEditandoMidia(null);
+      onPortalAtualizado();
+    } catch {
+      setErroMidiaServico('Falha de conexão ao salvar fotos e vídeo. Tente novamente.');
+    } finally {
+      setSalvandoMidiaServico(false);
+    }
+  };
   const [cupomComercioId, setCupomComercioId] = useState('');
   const [cupomTitulo, setCupomTitulo] = useState('');
   const [cupomPrecoAntigo, setCupomPrecoAntigo] = useState('');
@@ -3261,6 +3333,23 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                                 {srv.precoAPartir ? ` · A partir de ${srv.precoAPartir}` : ''}
                               </p>
                               <p className="text-sm text-slate-800">{srv.descricao}</p>
+                              <div className="flex flex-wrap items-center gap-2 pt-1 text-xs font-bold text-slate-700">
+                                <span className="inline-flex items-center gap-1">
+                                  <Camera className="w-3.5 h-3.5 text-[#123366]" />
+                                  <span>
+                                    {normalizarFotosServicoCliente(srv).length} de 4 fotos
+                                  </span>
+                                </span>
+                                {srv.videoUrl && (
+                                  <span className="inline-flex items-center gap-1 text-emerald-800">
+                                    <Film className="w-3.5 h-3.5" />
+                                    <span>
+                                      Vídeo
+                                      {srv.videoDuracaoSeg ? ` (${srv.videoDuracaoSeg}s)` : ''}
+                                    </span>
+                                  </span>
+                                )}
+                              </div>
                             </div>
                           </div>
 
@@ -3293,6 +3382,15 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                             <option value="ouro">Destaque Ouro</option>
                             <option value="rubi">Destaque Rubi</option>
                           </select>
+
+                          <button
+                            type="button"
+                            onClick={() => abrirEditorMidiaServico(srv)}
+                            className="min-h-[40px] px-3.5 rounded-xl bg-[#123366] hover:bg-[#0F2D5C] text-white text-xs sm:text-sm font-black inline-flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <Camera className="w-4 h-4 shrink-0" />
+                            <span>Editar fotos e vídeo</span>
+                          </button>
 
                           {statusSrv === 'aprovado' ? (
                             <button
@@ -4737,6 +4835,95 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {servicoEditandoMidia && (
+        <div
+          className="fixed inset-0 z-[110] bg-slate-950/75 backdrop-blur-[2px] flex items-center justify-center p-3"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Editar fotos e vídeo de ${servicoEditandoMidia.nome}`}
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !salvandoMidiaServico) {
+              setServicoEditandoMidia(null);
+            }
+          }}
+        >
+          <div className="w-full max-w-2xl max-h-[92vh] rounded-2xl bg-white shadow-2xl border border-slate-200 flex flex-col overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-slate-200 flex items-start justify-between gap-3 shrink-0">
+              <div className="min-w-0">
+                <h3 className="text-lg font-black text-slate-950 truncate">
+                  Editar fotos e vídeo — {servicoEditandoMidia.nome}
+                </h3>
+                <p className="text-xs font-semibold text-slate-600">
+                  {servicoEditandoMidia.profissao === 'Outro'
+                    ? 'Outros'
+                    : servicoEditandoMidia.profissao}{' '}
+                  · Atualize até 4 fotos (escolha a capa) e 1 vídeo de até 60 segundos sem recadastrar.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={salvandoMidiaServico}
+                onClick={() => setServicoEditandoMidia(null)}
+                aria-label="Fechar editor"
+                className="w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-900 flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-50"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-5 overflow-y-auto flex-1 space-y-4">
+              <EditorMidiaServico
+                fotos={editMidiaFotos}
+                onFotosChange={setEditMidiaFotos}
+                videoUrl={editMidiaRemoverVideo ? '' : editMidiaVideoUrl}
+                videoDuracaoSeg={editMidiaRemoverVideo ? undefined : editMidiaVideoDuracao}
+                onVideoChange={(url, dur) => {
+                  if (!url) {
+                    setEditMidiaVideoUrl('');
+                    setEditMidiaVideoDuracao(undefined);
+                    setEditMidiaRemoverVideo(true);
+                  } else {
+                    setEditMidiaVideoUrl(url);
+                    setEditMidiaVideoDuracao(dur);
+                    setEditMidiaRemoverVideo(false);
+                  }
+                }}
+                desabilitado={salvandoMidiaServico}
+                compacto
+              />
+
+              {erroMidiaServico && (
+                <div
+                  role="alert"
+                  className="p-3 rounded-xl bg-red-50 border border-red-300 text-red-900 text-sm font-bold"
+                >
+                  {erroMidiaServico}
+                </div>
+              )}
+            </div>
+
+            <div className="px-5 py-3.5 border-t border-slate-200 bg-slate-50 flex flex-wrap items-center justify-end gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={salvandoMidiaServico}
+                onClick={() => setServicoEditandoMidia(null)}
+                className="min-h-[44px] px-4 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-900 text-sm font-bold cursor-pointer disabled:opacity-50"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={salvandoMidiaServico}
+                onClick={() => void salvarMidiaServicoAdm()}
+                className="min-h-[44px] px-5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-black cursor-pointer disabled:opacity-60"
+              >
+                {salvandoMidiaServico ? 'Salvando fotos e vídeo...' : 'Salvar fotos e vídeo'}
+              </button>
+            </div>
           </div>
         </div>
       )}

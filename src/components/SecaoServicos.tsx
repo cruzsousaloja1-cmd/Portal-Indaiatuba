@@ -1,13 +1,17 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ArrowRight,
+  Camera,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Crown,
+  Film,
   MapPin,
   MessageCircle,
   Search,
   Sparkles,
-  Upload,
   Wrench,
   X,
 } from 'lucide-react';
@@ -17,6 +21,10 @@ import {
   type ServicoAutonomo,
 } from '../types';
 import { BarraVoltar } from './SecoesInternas';
+import {
+  EditorMidiaServico,
+  normalizarFotosServicoCliente,
+} from './ServicoMidiaEditor';
 
 export const MENSAGEM_WHATSAPP_SERVICO =
   'Olá, vi seu serviço no Portal Comercial de Indaiatuba';
@@ -61,6 +69,263 @@ export function ordenarServicosPublicos(lista: ServicoAutonomo[]): ServicoAutono
   });
 }
 
+interface ModalPerfilServicoProps {
+  servico: ServicoAutonomo;
+  onFechar: () => void;
+}
+
+const ModalPerfilServico: React.FC<ModalPerfilServicoProps> = ({
+  servico,
+  onFechar,
+}) => {
+  const fotos = useMemo(() => normalizarFotosServicoCliente(servico), [servico]);
+  const [indiceFoto, setIndiceFoto] = useState(0);
+  const [fotosComErro, setFotosComErro] = useState<Record<string, boolean>>({});
+  const touchStartXRef = useRef<number | null>(null);
+  const destaque = ehDestaque(servico);
+
+  const indiceSeguro = fotos.length > 0 ? Math.min(indiceFoto, fotos.length - 1) : 0;
+  const fotoAtual = fotos[indiceSeguro];
+
+  const irAnterior = useCallback(() => {
+    if (fotos.length <= 1) return;
+    setIndiceFoto((prev) => (prev - 1 + fotos.length) % fotos.length);
+  }, [fotos.length]);
+
+  const irProxima = useCallback(() => {
+    if (fotos.length <= 1) return;
+    setIndiceFoto((prev) => (prev + 1) % fotos.length);
+  }, [fotos.length]);
+
+  useEffect(() => {
+    const aoTecla = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onFechar();
+      if (e.key === 'ArrowLeft') irAnterior();
+      if (e.key === 'ArrowRight') irProxima();
+    };
+    window.addEventListener('keydown', aoTecla);
+    return () => window.removeEventListener('keydown', aoTecla);
+  }, [onFechar, irAnterior, irProxima]);
+
+  const aoTouchStart = (e: React.TouchEvent) => {
+    touchStartXRef.current = e.touches[0]?.clientX ?? null;
+  };
+
+  const aoTouchEnd = (e: React.TouchEvent) => {
+    if (touchStartXRef.current === null || fotos.length <= 1) return;
+    const endX = e.changedTouches[0]?.clientX ?? touchStartXRef.current;
+    const delta = endX - touchStartXRef.current;
+    touchStartXRef.current = null;
+    if (delta > 45) irAnterior();
+    else if (delta < -45) irProxima();
+  };
+
+  const conteudo = (
+    <div
+      className="fixed inset-0 z-[120] bg-slate-950/75 backdrop-blur-[2px] flex items-center justify-center p-2.5 sm:p-4"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onFechar();
+      }}
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Perfil de ${servico.nome}`}
+    >
+      <div className="w-full max-w-2xl max-h-[92vh] rounded-2xl bg-white shadow-2xl border border-slate-200 flex flex-col overflow-hidden">
+        {/* Cabeçalho */}
+        <div className="px-4 py-3 border-b border-slate-200 flex items-start justify-between gap-3 shrink-0">
+          <div className="min-w-0 space-y-0.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-extrabold uppercase tracking-wide text-[#123366]">
+                {servico.profissao === 'Outro' ? 'Outros' : servico.profissao}
+              </span>
+              {destaque && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-400 text-slate-950 text-[11px] font-black">
+                  <Crown className="w-3 h-3" />
+                  <span>{rotuloDestaque(servico)}</span>
+                </span>
+              )}
+            </div>
+            <h3 className="text-lg sm:text-xl font-black text-slate-950 leading-tight truncate">
+              {servico.nome}
+            </h3>
+          </div>
+          <button
+            type="button"
+            onClick={onFechar}
+            aria-label="Fechar perfil"
+            className="w-10 h-10 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-900 flex items-center justify-center shrink-0 cursor-pointer"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Corpo rolável */}
+        <div className="overflow-y-auto flex-1 p-4 space-y-4">
+          {/* Galeria de fotos deslizando */}
+          <div className="space-y-2.5">
+            <div
+              className="relative aspect-[4/3] w-full rounded-xl bg-slate-900 overflow-hidden select-none"
+              onTouchStart={aoTouchStart}
+              onTouchEnd={aoTouchEnd}
+            >
+              {fotoAtual && !fotosComErro[fotoAtual] ? (
+                <img
+                  src={fotoAtual}
+                  alt={`${servico.nome} - foto ${indiceSeguro + 1}`}
+                  referrerPolicy="no-referrer"
+                  draggable={false}
+                  onError={() =>
+                    setFotosComErro((prev) => ({ ...prev, [fotoAtual]: true }))
+                  }
+                  className="w-full h-full object-contain bg-slate-950"
+                />
+              ) : (
+                <div className="w-full h-full bg-gradient-to-br from-[#123366] to-[#064E3B] text-amber-200 flex flex-col items-center justify-center gap-2">
+                  <Wrench className="w-12 h-12" />
+                  <span className="text-xs font-bold text-white/90">
+                    Sem foto disponível
+                  </span>
+                </div>
+              )}
+
+              {fotos.length > 1 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={irAnterior}
+                    aria-label="Foto anterior"
+                    className="absolute left-2 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-slate-950/70 hover:bg-slate-950 text-white flex items-center justify-center cursor-pointer shadow-md"
+                  >
+                    <ChevronLeft className="w-5 h-5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={irProxima}
+                    aria-label="Próxima foto"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-slate-950/70 hover:bg-slate-950 text-white flex items-center justify-center cursor-pointer shadow-md"
+                  >
+                    <ChevronRight className="w-5 h-5" />
+                  </button>
+                  <span className="absolute bottom-2.5 right-2.5 px-2.5 py-1 rounded-lg bg-slate-950/75 text-white text-xs font-black tabular-nums">
+                    {indiceSeguro + 1} / {fotos.length}
+                  </span>
+                </>
+              )}
+            </div>
+
+            {fotos.length > 1 && (
+              <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                {fotos.map((src, idx) => (
+                  <button
+                    key={`thumb-srv-${idx}-${src.slice(-12)}`}
+                    type="button"
+                    onClick={() => setIndiceFoto(idx)}
+                    aria-label={`Ver foto ${idx + 1}`}
+                    className={`w-16 h-12 rounded-lg overflow-hidden shrink-0 cursor-pointer transition-all ${
+                      idx === indiceSeguro
+                        ? 'ring-2 ring-amber-400 border border-amber-500 opacity-100'
+                        : 'border border-slate-300 opacity-70 hover:opacity-100'
+                    }`}
+                  >
+                    <img
+                      src={src}
+                      alt={`Miniatura ${idx + 1}`}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Vídeo do trabalho (play com som só ao tocar) */}
+          {servico.videoUrl && (
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-sm font-black text-slate-900 inline-flex items-center gap-1.5">
+                  <Film className="w-4 h-4 text-[#123366]" />
+                  <span>Vídeo do trabalho</span>
+                </p>
+                {servico.videoDuracaoSeg && (
+                  <span className="text-xs font-bold text-slate-600 tabular-nums">
+                    {servico.videoDuracaoSeg}s
+                  </span>
+                )}
+              </div>
+              <div className="rounded-xl overflow-hidden bg-black border border-slate-300">
+                <video
+                  src={servico.videoUrl}
+                  controls
+                  playsInline
+                  preload="metadata"
+                  className="w-full max-h-[320px] object-contain bg-black"
+                />
+              </div>
+              <p className="text-[11px] font-semibold text-slate-500">
+                Toque no play para assistir ao vídeo com som.
+              </p>
+            </div>
+          )}
+
+          {/* Informações */}
+          <div className="space-y-3 pt-1">
+            {servico.descricao && (
+              <div className="space-y-1">
+                <p className="text-xs font-extrabold uppercase tracking-wide text-slate-500">
+                  Descrição do serviço
+                </p>
+                <p className="text-sm sm:text-base text-slate-800 whitespace-pre-line leading-relaxed">
+                  {servico.descricao}
+                </p>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-0.5">
+                <p className="text-[11px] font-extrabold uppercase tracking-wide text-slate-500">
+                  Bairros atendidos
+                </p>
+                <p className="text-sm font-bold text-slate-900 inline-flex items-start gap-1.5">
+                  <MapPin className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+                  <span>{servico.bairros}</span>
+                </p>
+              </div>
+
+              {servico.precoAPartir && (
+                <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 space-y-0.5">
+                  <p className="text-[11px] font-extrabold uppercase tracking-wide text-emerald-800">
+                    Preço a partir de
+                  </p>
+                  <p className="text-base font-black text-emerald-900 tabular-nums">
+                    {servico.precoAPartir}
+                  </p>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Rodapé com botão WhatsApp */}
+        <div className="px-4 py-3 border-t border-slate-200 bg-slate-50 shrink-0">
+          <button
+            type="button"
+            onClick={() => abrirWhatsappServico(servico)}
+            className="w-full min-h-[48px] px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm sm:text-base font-black inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer transition-colors"
+          >
+            <MessageCircle className="w-5 h-5 shrink-0" />
+            <span>Chamar no WhatsApp</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+
+  return typeof document !== 'undefined'
+    ? createPortal(conteudo, document.body)
+    : conteudo;
+};
+
 interface CardServicoPublicoProps {
   servico: ServicoAutonomo;
   className?: string;
@@ -73,76 +338,121 @@ export const CardServicoPublico: React.FC<CardServicoPublicoProps> = ({
   compacto = false,
 }) => {
   const [erroFoto, setErroFoto] = useState(false);
+  const [perfilAberto, setPerfilAberto] = useState(false);
   const destaque = ehDestaque(servico);
-  const temFoto = Boolean(servico.foto) && !erroFoto;
+  const fotos = useMemo(() => normalizarFotosServicoCliente(servico), [servico]);
+  const fotoCapa = fotos[0] || servico.foto;
+  const temFoto = Boolean(fotoCapa) && !erroFoto;
+  const temVideo = Boolean(servico.videoUrl);
 
   return (
-    <article
-      className={`rounded-2xl bg-white overflow-hidden flex flex-col justify-between ${
-        destaque
-          ? 'border-2 border-amber-400 shadow-md'
-          : 'border border-slate-200/90 shadow-sm'
-      } ${className}`}
-    >
-      <div className={`relative ${compacto ? 'aspect-[16/10]' : 'aspect-[4/3]'} w-full bg-slate-100 overflow-hidden shrink-0`}>
-        {temFoto ? (
-          <img
-            src={servico.foto}
-            alt={`${servico.nome} - ${servico.profissao}`}
-            draggable={false}
-            referrerPolicy="no-referrer"
-            onError={() => setErroFoto(true)}
-            className="w-full h-full object-cover"
-          />
-        ) : (
-          <div className="w-full h-full bg-gradient-to-br from-[#123366] to-[#064E3B] text-amber-200 flex flex-col items-center justify-center gap-1">
-            <Wrench className="w-10 h-10" />
-          </div>
-        )}
-        {destaque && (
-          <span className="absolute top-2.5 left-2.5 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-400 text-slate-950 text-[11px] font-black shadow-sm">
-            <Crown className="w-3.5 h-3.5 shrink-0" />
-            <span>{rotuloDestaque(servico)}</span>
-          </span>
-        )}
-      </div>
-
-      <div className="p-3.5 flex flex-col flex-1 justify-between gap-3">
-        <div className="space-y-1 min-w-0">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <p className="text-[11px] font-extrabold uppercase tracking-wide text-[#123366] truncate">
-              {servico.profissao}
-            </p>
-          </div>
-          <h3 className="text-base font-black text-slate-950 leading-snug truncate">
-            {servico.nome}
-          </h3>
-          <p className="text-xs font-semibold text-slate-600 inline-flex items-center gap-1 min-w-0">
-            <MapPin className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
-            <span className="truncate">{servico.bairros}</span>
-          </p>
-          {!compacto && servico.descricao && (
-            <p className="text-xs sm:text-sm text-slate-700 leading-snug line-clamp-2 pt-0.5">
-              {servico.descricao}
-            </p>
+    <>
+      <article
+        onClick={() => setPerfilAberto(true)}
+        role="button"
+        tabIndex={0}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            setPerfilAberto(true);
+          }
+        }}
+        className={`rounded-2xl bg-white overflow-hidden flex flex-col justify-between cursor-pointer transition-shadow hover:shadow-md ${
+          destaque
+            ? 'border-2 border-amber-400 shadow-md'
+            : 'border border-slate-200/90 shadow-sm'
+        } ${className}`}
+      >
+        <div
+          className={`relative ${compacto ? 'aspect-[16/10]' : 'aspect-[4/3]'} w-full bg-slate-100 overflow-hidden shrink-0`}
+        >
+          {temFoto ? (
+            <img
+              src={fotoCapa}
+              alt={`${servico.nome} - ${servico.profissao}`}
+              draggable={false}
+              referrerPolicy="no-referrer"
+              onError={() => setErroFoto(true)}
+              className="w-full h-full object-cover"
+            />
+          ) : (
+            <div className="w-full h-full bg-gradient-to-br from-[#123366] to-[#064E3B] text-amber-200 flex flex-col items-center justify-center gap-1">
+              <Wrench className="w-10 h-10" />
+            </div>
           )}
-          {servico.precoAPartir && (
-            <p className="text-xs sm:text-sm font-extrabold text-emerald-700 tabular-nums pt-0.5">
-              A partir de {servico.precoAPartir}
-            </p>
+          {destaque && (
+            <span className="absolute top-2.5 left-2.5 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-400 text-slate-950 text-[11px] font-black shadow-sm">
+              <Crown className="w-3.5 h-3.5 shrink-0" />
+              <span>{rotuloDestaque(servico)}</span>
+            </span>
+          )}
+          {(fotos.length > 0 || temVideo) && (
+            <div className="absolute bottom-2 right-2 flex items-center gap-1.5">
+              {fotos.length > 0 && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-950/75 text-white text-[11px] font-black tabular-nums shadow-xs">
+                  <Camera className="w-3 h-3 shrink-0" />
+                  <span>
+                    {fotos.length} {fotos.length === 1 ? 'foto' : 'fotos'}
+                  </span>
+                </span>
+              )}
+              {temVideo && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-950/75 text-white text-[11px] font-black shadow-xs">
+                  <Film className="w-3 h-3 shrink-0" />
+                  <span>Vídeo</span>
+                </span>
+              )}
+            </div>
           )}
         </div>
 
-        <button
-          type="button"
-          onClick={() => abrirWhatsappServico(servico)}
-          className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-black inline-flex items-center justify-center gap-1.5 shadow-xs cursor-pointer transition-colors whitespace-nowrap"
-        >
-          <MessageCircle className="w-4 h-4 shrink-0" />
-          <span>Chamar no WhatsApp</span>
-        </button>
-      </div>
-    </article>
+        <div className="p-3.5 flex flex-col flex-1 justify-between gap-3">
+          <div className="space-y-1 min-w-0">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <p className="text-[11px] font-extrabold uppercase tracking-wide text-[#123366] truncate">
+                {servico.profissao === 'Outro' ? 'Outros' : servico.profissao}
+              </p>
+            </div>
+            <h3 className="text-base font-black text-slate-950 leading-snug truncate">
+              {servico.nome}
+            </h3>
+            <p className="text-xs font-semibold text-slate-600 inline-flex items-center gap-1 min-w-0">
+              <MapPin className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+              <span className="truncate">{servico.bairros}</span>
+            </p>
+            {!compacto && servico.descricao && (
+              <p className="text-xs sm:text-sm text-slate-700 leading-snug line-clamp-2 pt-0.5">
+                {servico.descricao}
+              </p>
+            )}
+            {servico.precoAPartir && (
+              <p className="text-xs sm:text-sm font-extrabold text-emerald-700 tabular-nums pt-0.5">
+                A partir de {servico.precoAPartir}
+              </p>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              abrirWhatsappServico(servico);
+            }}
+            className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-black inline-flex items-center justify-center gap-1.5 shadow-xs cursor-pointer transition-colors whitespace-nowrap"
+          >
+            <MessageCircle className="w-4 h-4 shrink-0" />
+            <span>Chamar no WhatsApp</span>
+          </button>
+        </div>
+      </article>
+
+      {perfilAberto && (
+        <ModalPerfilServico
+          servico={servico}
+          onFechar={() => setPerfilAberto(false)}
+        />
+      )}
+    </>
   );
 };
 
@@ -574,9 +884,11 @@ export const SecaoOferecerServico: React.FC<SecaoOferecerServicoProps> = ({
     !tokenUsuario || ehMonetizador ? '' : whatsappInicial || ''
   );
   const [precoAPartir, setPrecoAPartir] = useState('');
-  const [foto, setFoto] = useState(
-    !tokenUsuario || ehMonetizador ? '' : fotoInicial || ''
+  const [fotos, setFotos] = useState<string[]>(
+    !tokenUsuario || ehMonetizador ? [] : fotoInicial ? [fotoInicial] : []
   );
+  const [videoUrl, setVideoUrl] = useState('');
+  const [videoDuracaoSeg, setVideoDuracaoSeg] = useState<number | undefined>(undefined);
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState('');
   const [sucesso, setSucesso] = useState('');
@@ -602,36 +914,6 @@ export const SecaoOferecerServico: React.FC<SecaoOferecerServicoProps> = ({
   useEffect(() => {
     void carregarMeusServicos();
   }, [carregarMeusServicos]);
-
-  const lerFotoArquivo = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if (file.size > 4 * 1024 * 1024) {
-      setErro('Escolha uma imagem menor que 4 MB.');
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => {
-      const src = String(reader.result || '');
-      const img = new Image();
-      img.onload = () => {
-        const max = 900;
-        const escala = Math.min(1, max / Math.max(img.width, img.height));
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.max(1, Math.round(img.width * escala));
-        canvas.height = Math.max(1, Math.round(img.height * escala));
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-          setFoto(canvas.toDataURL('image/jpeg', 0.82));
-        } else {
-          setFoto(src);
-        }
-      };
-      img.src = src;
-    };
-    reader.readAsDataURL(file);
-  };
 
   const enviar = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -674,7 +956,10 @@ export const SecaoOferecerServico: React.FC<SecaoOferecerServicoProps> = ({
           bairros: bairros.trim(),
           whatsapp: whatsapp.trim(),
           precoAPartir: precoAPartir.trim() || undefined,
-          foto: foto.trim() || undefined,
+          foto: fotos[0] || undefined,
+          fotos: fotos.length > 0 ? fotos : undefined,
+          videoUrl: videoUrl || undefined,
+          videoDuracaoSeg: videoUrl ? videoDuracaoSeg : undefined,
           semVinculoConta: !usarContaAtual,
         }),
       });
@@ -692,16 +977,18 @@ export const SecaoOferecerServico: React.FC<SecaoOferecerServicoProps> = ({
       setDescricao('');
       setBairros('');
       setPrecoAPartir('');
+      setFotos([]);
+      setVideoUrl('');
+      setVideoDuracaoSeg(undefined);
       if (!usarContaAtual) {
         setNome('');
         setWhatsapp('');
-        setFoto('');
       }
       if (usarContaAtual) {
         await carregarMeusServicos();
       }
     } catch {
-      setErro('Erro de conexão. Tente novamente.');
+      setErro('Erro de conexão ao enviar fotos e vídeo. Tente novamente.');
     } finally {
       setEnviando(false);
     }
@@ -726,7 +1013,9 @@ export const SecaoOferecerServico: React.FC<SecaoOferecerServicoProps> = ({
                 setSemVinculoConta(true);
                 setNome('');
                 setWhatsapp('');
-                setFoto('');
+                setFotos([]);
+                setVideoUrl('');
+                setVideoDuracaoSeg(undefined);
               }}
               className={`min-h-[38px] px-3 rounded-xl text-xs sm:text-sm font-black cursor-pointer transition-colors ${
                 semVinculoConta
@@ -742,7 +1031,7 @@ export const SecaoOferecerServico: React.FC<SecaoOferecerServicoProps> = ({
                 setSemVinculoConta(false);
                 setNome(nomeInicial || '');
                 setWhatsapp(whatsappInicial || '');
-                setFoto(fotoInicial || '');
+                setFotos(fotoInicial ? [fotoInicial] : []);
               }}
               className={`min-h-[38px] px-3 rounded-xl text-xs sm:text-sm font-black cursor-pointer transition-colors ${
                 !semVinculoConta
@@ -792,44 +1081,18 @@ export const SecaoOferecerServico: React.FC<SecaoOferecerServicoProps> = ({
           Cadastrar serviço
         </h2>
 
-        {/* Foto */}
-        <div className="space-y-2">
-          <label className="block text-sm font-bold text-slate-800">
-            Foto do profissional ou trabalho (opcional)
-          </label>
-          <div className="flex flex-wrap items-center gap-3">
-            {foto ? (
-              <img
-                src={foto}
-                alt="Prévia da foto"
-                className="w-20 h-20 rounded-xl object-cover border border-slate-300 shrink-0"
-              />
-            ) : (
-              <div className="w-20 h-20 rounded-xl bg-slate-100 border border-dashed border-slate-300 flex items-center justify-center text-slate-400 shrink-0">
-                <Wrench className="w-7 h-7" />
-              </div>
-            )}
-            <label className="min-h-[44px] px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-900 text-sm font-bold inline-flex items-center gap-2 cursor-pointer">
-              <Upload className="w-4 h-4" />
-              <span>Enviar foto</span>
-              <input
-                type="file"
-                accept="image/*"
-                onChange={lerFotoArquivo}
-                className="sr-only"
-              />
-            </label>
-            {foto && (
-              <button
-                type="button"
-                onClick={() => setFoto('')}
-                className="text-xs font-bold text-red-700 hover:underline cursor-pointer"
-              >
-                Remover foto
-              </button>
-            )}
-          </div>
-        </div>
+        {/* Fotos (até 4 + capa) e vídeo opcional (até 60s) */}
+        <EditorMidiaServico
+          fotos={fotos}
+          onFotosChange={setFotos}
+          videoUrl={videoUrl}
+          videoDuracaoSeg={videoDuracaoSeg}
+          onVideoChange={(url, dur) => {
+            setVideoUrl(url);
+            setVideoDuracaoSeg(dur);
+          }}
+          desabilitado={enviando}
+        />
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
@@ -945,7 +1208,11 @@ export const SecaoOferecerServico: React.FC<SecaoOferecerServicoProps> = ({
           disabled={enviando}
           className="w-full min-h-[50px] px-5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-base font-black cursor-pointer disabled:opacity-60"
         >
-          {enviando ? 'Enviando...' : 'Enviar serviço grátis (aguarda aprovação)'}
+          {enviando
+            ? fotos.length > 0 || videoUrl
+              ? 'Enviando fotos e vídeo...'
+              : 'Enviando...'
+            : 'Enviar serviço grátis (aguarda aprovação)'}
         </button>
       </form>
 

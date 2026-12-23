@@ -2834,41 +2834,168 @@ async function startServer() {
     return reg.servicos;
   };
 
-  const converterRowParaServico = (row: ServicoSupabaseRow): ServicoAutonomo => ({
-    id: String(row.id),
-    usuarioId: row.usuario_id ? String(row.usuario_id) : undefined,
-    nome: String(row.nome || ''),
-    profissao: String(row.profissao || 'Outro'),
-    descricao: String(row.descricao || ''),
-    bairros: String(row.bairros || ''),
-    whatsapp: String(row.whatsapp || ''),
-    precoAPartir: row.preco_a_partir ? String(row.preco_a_partir) : undefined,
-    foto: row.foto ? String(row.foto) : undefined,
-    planoDestaque:
-      row.plano_destaque === 'ouro' || row.plano_destaque === 'rubi'
-        ? row.plano_destaque
-        : 'basico',
-    statusAprovacao:
-      row.status_aprovacao === 'aprovado' || row.status_aprovacao === 'rejeitado'
-        ? row.status_aprovacao
-        : 'pendente',
-    contatosWhatsapp: Math.max(0, Number(row.contatos_whatsapp || 0)),
-    criadoEm: String(row.criado_em || new Date().toISOString()),
-  });
+  const urlFotoSegura = (valor: unknown): string | undefined => {
+    if (typeof valor !== 'string') return undefined;
+    const limpo = valor.trim();
+    if (!limpo) return undefined;
+    if (limpo.startsWith('data:image/') && limpo.length < 3_500_000) return limpo;
+    if (/^https?:\/\//i.test(limpo) && limpo.length < 1500) return limpo;
+    return undefined;
+  };
 
-  const sanitizarServicoPublico = (s: ServicoAutonomo): ServicoAutonomo => ({
-    id: s.id,
-    nome: s.nome,
-    profissao: s.profissao,
-    descricao: s.descricao,
-    bairros: s.bairros,
-    whatsapp: s.whatsapp,
-    precoAPartir: s.precoAPartir,
-    foto: s.foto,
-    planoDestaque: s.planoDestaque,
-    statusAprovacao: s.statusAprovacao,
-    criadoEm: s.criadoEm,
-  });
+  const normalizarFotosServico = (
+    fotosRaw: unknown,
+    fotoLegacyRaw?: unknown
+  ): string[] => {
+    const lista: string[] = [];
+    if (Array.isArray(fotosRaw)) {
+      for (const item of fotosRaw) {
+        const valida = urlFotoSegura(item);
+        if (valida && !lista.includes(valida)) {
+          lista.push(valida);
+          if (lista.length >= 4) break;
+        }
+      }
+    }
+    const capaLegacy = urlFotoSegura(fotoLegacyRaw);
+    if (lista.length === 0 && capaLegacy) {
+      lista.push(capaLegacy);
+    } else if (capaLegacy && lista.includes(capaLegacy) && lista[0] !== capaLegacy) {
+      return [capaLegacy, ...lista.filter((f) => f !== capaLegacy)].slice(0, 4);
+    }
+    return lista.slice(0, 4);
+  };
+
+  const normalizarDuracaoVideoServico = (valor: unknown): number | undefined => {
+    const n = Number(valor);
+    if (!Number.isFinite(n) || n <= 0) return undefined;
+    return Math.round(n);
+  };
+
+  const processarVideoServico = async (
+    videoRaw: unknown,
+    duracaoRaw: unknown,
+    servicoId: string
+  ): Promise<
+    { ok: true; videoUrl?: string; videoDuracaoSeg?: number } | { ok: false; erro: string }
+  > => {
+    if (videoRaw === undefined || videoRaw === null || videoRaw === '') {
+      return { ok: true, videoUrl: undefined, videoDuracaoSeg: undefined };
+    }
+    if (typeof videoRaw !== 'string') {
+      return { ok: false, erro: 'Formato de vídeo inválido.' };
+    }
+    const limpo = videoRaw.trim();
+    if (!limpo) {
+      return { ok: true, videoUrl: undefined, videoDuracaoSeg: undefined };
+    }
+    const duracao = normalizarDuracaoVideoServico(duracaoRaw);
+    if (typeof duracao === 'number' && duracao > 60) {
+      return {
+        ok: false,
+        erro: `O vídeo tem ${duracao} segundos. O limite é de até 60 segundos.`,
+      };
+    }
+    if (/^https?:\/\//i.test(limpo) && limpo.length < 2000) {
+      return {
+        ok: true,
+        videoUrl: limpo,
+        videoDuracaoSeg: duracao && duracao <= 60 ? duracao : undefined,
+      };
+    }
+    const matchData = /^data:(video\/[a-z0-9.+-]+);base64,([a-z0-9+/=\s]+)$/i.exec(limpo);
+    if (!matchData) {
+      return {
+        ok: false,
+        erro: 'Formato de vídeo não suportado. Envie um vídeo MP4 ou WebM de até 60 segundos.',
+      };
+    }
+    const mimeType = matchData[1].toLowerCase();
+    const base64Clean = matchData[2].replace(/\s+/g, '');
+    const buffer = Buffer.from(base64Clean, 'base64');
+    if (buffer.length < 128) {
+      return { ok: false, erro: 'O arquivo de vídeo está vazio ou inválido.' };
+    }
+    if (buffer.length > 26 * 1024 * 1024) {
+      return {
+        ok: false,
+        erro: 'O vídeo é muito grande (máximo 25 MB). Envie um vídeo mais curto.',
+      };
+    }
+    if (!supabaseAtivo()) {
+      return {
+        ok: false,
+        erro: 'Armazenamento de vídeo indisponível no momento (Supabase não configurado).',
+      };
+    }
+    const uploadRes = await uploadVideoRubiStorageSupabase({
+      comercioId: 'servicos',
+      videoId: `srv-${servicoId}-${Date.now()}`,
+      buffer,
+      mimeType,
+    });
+    if (!uploadRes.ok) {
+      return {
+        ok: false,
+        erro: uploadRes.erro || 'Não foi possível enviar o vídeo agora. Tente novamente.',
+      };
+    }
+    return {
+      ok: true,
+      videoUrl: uploadRes.publicUrl,
+      videoDuracaoSeg: duracao && duracao <= 60 ? duracao : undefined,
+    };
+  };
+
+  const converterRowParaServico = (row: ServicoSupabaseRow): ServicoAutonomo => {
+    const fotosNorm = normalizarFotosServico(row.fotos, row.foto);
+    const capa = fotosNorm[0] || (row.foto ? String(row.foto) : undefined);
+    const dur = normalizarDuracaoVideoServico(row.video_duracao_seg);
+    return {
+      id: String(row.id),
+      usuarioId: row.usuario_id ? String(row.usuario_id) : undefined,
+      nome: String(row.nome || ''),
+      profissao: String(row.profissao || 'Outro'),
+      descricao: String(row.descricao || ''),
+      bairros: String(row.bairros || ''),
+      whatsapp: String(row.whatsapp || ''),
+      precoAPartir: row.preco_a_partir ? String(row.preco_a_partir) : undefined,
+      foto: capa,
+      fotos: fotosNorm.length > 0 ? fotosNorm : undefined,
+      videoUrl: row.video_url ? String(row.video_url) : undefined,
+      videoDuracaoSeg: row.video_url && dur && dur <= 60 ? dur : undefined,
+      planoDestaque:
+        row.plano_destaque === 'ouro' || row.plano_destaque === 'rubi'
+          ? row.plano_destaque
+          : 'basico',
+      statusAprovacao:
+        row.status_aprovacao === 'aprovado' || row.status_aprovacao === 'rejeitado'
+          ? row.status_aprovacao
+          : 'pendente',
+      contatosWhatsapp: Math.max(0, Number(row.contatos_whatsapp || 0)),
+      criadoEm: String(row.criado_em || new Date().toISOString()),
+    };
+  };
+
+  const sanitizarServicoPublico = (s: ServicoAutonomo): ServicoAutonomo => {
+    const fotosNorm = normalizarFotosServico(s.fotos, s.foto);
+    return {
+      id: s.id,
+      nome: s.nome,
+      profissao: s.profissao,
+      descricao: s.descricao,
+      bairros: s.bairros,
+      whatsapp: s.whatsapp,
+      precoAPartir: s.precoAPartir,
+      foto: fotosNorm[0] || s.foto,
+      fotos: fotosNorm.length > 0 ? fotosNorm : undefined,
+      videoUrl: s.videoUrl,
+      videoDuracaoSeg: s.videoUrl ? s.videoDuracaoSeg : undefined,
+      planoDestaque: s.planoDestaque,
+      statusAprovacao: s.statusAprovacao,
+      criadoEm: s.criadoEm,
+    };
+  };
 
   const ordenarServicos = (lista: ServicoAutonomo[]): ServicoAutonomo[] =>
     [...lista].sort((a, b) => {
@@ -2886,15 +3013,6 @@ async function startServer() {
     const remotos = remotosRows.map(converterRowParaServico);
     (dbCache as unknown as { servicos?: ServicoAutonomo[] }).servicos = remotos;
     return remotos;
-  };
-
-  const urlFotoSegura = (valor: unknown): string | undefined => {
-    if (typeof valor !== 'string') return undefined;
-    const limpo = valor.trim();
-    if (!limpo) return undefined;
-    if (limpo.startsWith('data:image/') && limpo.length < 3_500_000) return limpo;
-    if (/^https?:\/\//i.test(limpo) && limpo.length < 1500) return limpo;
-    return undefined;
   };
 
   const listarServicosAprovadosPublico = async (): Promise<ServicoAutonomo[]> => {
@@ -2996,8 +3114,19 @@ async function startServer() {
   });
 
   app.post('/api/servicos', async (req, res) => {
-    const { nome, profissao, descricao, bairros, whatsapp, precoAPartir, foto, semVinculoConta } =
-      req.body ?? {};
+    const {
+      nome,
+      profissao,
+      descricao,
+      bairros,
+      whatsapp,
+      precoAPartir,
+      foto,
+      fotos,
+      videoUrl,
+      videoDuracaoSeg,
+      semVinculoConta,
+    } = req.body ?? {};
     const sessao = semVinculoConta === true ? null : extrairSessaoUsuario(req);
     const nomeLimpo = typeof nome === 'string' ? nome.trim().slice(0, 100) : '';
     const profissaoLimpa =
@@ -3010,7 +3139,8 @@ async function startServer() {
     const whatsLimpo = typeof whatsapp === 'string' ? whatsapp.trim().slice(0, 30) : '';
     const precoLimpo =
       typeof precoAPartir === 'string' ? precoAPartir.trim().slice(0, 40) : '';
-    const fotoLimpa = urlFotoSegura(foto);
+    const fotosNorm = normalizarFotosServico(fotos, foto);
+    const fotoCapa = fotosNorm[0] || undefined;
 
     if (nomeLimpo.length < 2) {
       return res.status(400).json({ erro: 'Informe seu nome ou nome do serviço.' });
@@ -3029,8 +3159,14 @@ async function startServer() {
       return res.status(400).json({ erro: 'Informe um WhatsApp válido com DDD.' });
     }
 
+    const novoId = `srv-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+    const videoRes = await processarVideoServico(videoUrl, videoDuracaoSeg, novoId);
+    if (!videoRes.ok) {
+      return res.status(400).json({ erro: videoRes.erro });
+    }
+
     const novo: ServicoAutonomo = {
-      id: `srv-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      id: novoId,
       usuarioId: sessao?.usuarioId || undefined,
       nome: nomeLimpo,
       profissao: profissaoLimpa,
@@ -3038,7 +3174,10 @@ async function startServer() {
       bairros: bairrosLimpo,
       whatsapp: whatsLimpo,
       precoAPartir: precoLimpo || undefined,
-      foto: fotoLimpa,
+      foto: fotoCapa,
+      fotos: fotosNorm.length > 0 ? fotosNorm : undefined,
+      videoUrl: videoRes.videoUrl,
+      videoDuracaoSeg: videoRes.videoDuracaoSeg,
       planoDestaque: 'basico',
       statusAprovacao: 'pendente',
       contatosWhatsapp: 0,
@@ -3056,12 +3195,18 @@ async function startServer() {
         whatsapp: novo.whatsapp,
         preco_a_partir: novo.precoAPartir || null,
         foto: novo.foto || null,
+        fotos: fotosNorm.length > 0 ? fotosNorm : null,
+        video_url: novo.videoUrl || null,
+        video_duracao_seg: novo.videoDuracaoSeg || null,
         plano_destaque: 'basico',
         status_aprovacao: 'pendente',
         contatos_whatsapp: 0,
         criado_em: novo.criadoEm,
       });
       if (!saveRes.ok) {
+        if (novo.videoUrl) {
+          void excluirVideoRubiStorageSupabase(novo.videoUrl);
+        }
         return res.status(502).json({
           erro: saveRes.erro || 'Não foi possível salvar seu serviço no banco agora.',
         });
@@ -13306,14 +13451,112 @@ Regras obrigatórias:
     }
   });
 
+  app.post('/api/adm/servicos/:id/midia', exigirAdmin, async (req, res) => {
+    try {
+      const id = String(req.params.id || '').trim();
+      if (!id) {
+        return res.status(400).json({ erro: 'ID do serviço inválido.' });
+      }
+      const { fotos, foto, videoUrl, videoDuracaoSeg, removerVideo } = req.body ?? {};
+      const lista = obterListaServicosLocal();
+      const local = lista.find((s) => s.id === id);
+      const remoto = supabaseAtivo() ? await buscarServicoPorIdSupabase(id) : null;
+
+      if (!remoto && !local) {
+        return res.status(404).json({ erro: 'Serviço não encontrado.' });
+      }
+
+      const videoAnterior = remoto?.video_url || local?.videoUrl || undefined;
+      const fotosNorm = normalizarFotosServico(fotos, foto);
+      const fotoCapa = fotosNorm[0] || undefined;
+
+      let novoVideoUrl: string | undefined = videoAnterior;
+      let novaDuracao: number | undefined =
+        normalizarDuracaoVideoServico(
+          remoto?.video_duracao_seg ?? local?.videoDuracaoSeg
+        );
+
+      if (removerVideo === true || videoUrl === null || videoUrl === '') {
+        novoVideoUrl = undefined;
+        novaDuracao = undefined;
+      } else if (typeof videoUrl === 'string' && videoUrl.trim()) {
+        const videoLimpo = videoUrl.trim();
+        if (videoLimpo === videoAnterior) {
+          novoVideoUrl = videoAnterior;
+          const durInformada = normalizarDuracaoVideoServico(videoDuracaoSeg);
+          if (durInformada && durInformada <= 60) novaDuracao = durInformada;
+        } else {
+          const proc = await processarVideoServico(videoLimpo, videoDuracaoSeg, id);
+          if (!proc.ok) {
+            return res.status(400).json({ erro: proc.erro });
+          }
+          novoVideoUrl = proc.videoUrl;
+          novaDuracao = proc.videoDuracaoSeg;
+        }
+      }
+
+      if (supabaseAtivo()) {
+        const resSupa = await atualizarServicoSupabase(id, {
+          foto: fotoCapa || null,
+          fotos: fotosNorm.length > 0 ? fotosNorm : [],
+          video_url: novoVideoUrl || null,
+          video_duracao_seg: novoVideoUrl && novaDuracao ? novaDuracao : null,
+        });
+        if (!resSupa.ok) {
+          return res.status(502).json({
+            erro: resSupa.erro || 'Não foi possível atualizar fotos e vídeo no Supabase.',
+          });
+        }
+      }
+
+      if (videoAnterior && videoAnterior !== novoVideoUrl) {
+        void excluirVideoRubiStorageSupabase(videoAnterior);
+      }
+
+      if (local) {
+        local.foto = fotoCapa;
+        local.fotos = fotosNorm.length > 0 ? fotosNorm : undefined;
+        local.videoUrl = novoVideoUrl;
+        local.videoDuracaoSeg = novoVideoUrl ? novaDuracao : undefined;
+        saveDb(dbCache);
+      } else if (remoto) {
+        const atualizado = converterRowParaServico({
+          ...remoto,
+          foto: fotoCapa || null,
+          fotos: fotosNorm.length > 0 ? fotosNorm : null,
+          video_url: novoVideoUrl || null,
+          video_duracao_seg: novoVideoUrl && novaDuracao ? novaDuracao : null,
+        });
+        lista.unshift(atualizado);
+        saveDb(dbCache);
+      }
+
+      return res.json(await montarResumoAdm());
+    } catch (err) {
+      return res.status(500).json({
+        erro: err instanceof Error ? err.message : 'Erro ao salvar fotos e vídeo do serviço.',
+      });
+    }
+  });
+
   app.delete('/api/adm/servicos/:id', exigirAdmin, async (req, res) => {
     const id = String(req.params.id || '').trim();
     const reg = dbCache as unknown as { servicos?: ServicoAutonomo[] };
+    const alvoLocal = Array.isArray(reg.servicos)
+      ? reg.servicos.find((s) => s.id === id)
+      : undefined;
+    if (alvoLocal?.videoUrl) {
+      void excluirVideoRubiStorageSupabase(alvoLocal.videoUrl);
+    }
     if (Array.isArray(reg.servicos)) {
       reg.servicos = reg.servicos.filter((s) => s.id !== id);
       saveDb(dbCache);
     }
     if (supabaseAtivo()) {
+      const remoto = await buscarServicoPorIdSupabase(id);
+      if (remoto?.video_url) {
+        void excluirVideoRubiStorageSupabase(remoto.video_url);
+      }
       await excluirServicoSupabase(id);
     }
     return res.json(await montarResumoAdm());

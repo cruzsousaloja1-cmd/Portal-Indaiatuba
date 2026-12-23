@@ -1770,6 +1770,9 @@ export interface ServicoSupabaseRow {
   whatsapp: string;
   preco_a_partir?: string | null;
   foto?: string | null;
+  fotos?: string[] | null;
+  video_url?: string | null;
+  video_duracao_seg?: number | null;
   plano_destaque?: 'basico' | 'ouro' | 'rubi' | null;
   status_aprovacao?: 'pendente' | 'aprovado' | 'rejeitado' | null;
   contatos_whatsapp?: number | null;
@@ -1783,6 +1786,22 @@ function erroTabelaServicosAusente(mensagem?: string): boolean {
     m.includes('schema cache') ||
     m.includes('does not exist')
   );
+}
+
+function normalizarFotosRow(fotosRaw: unknown, fotoLegacy: string | null): string[] {
+  const lista: string[] = [];
+  if (Array.isArray(fotosRaw)) {
+    for (const item of fotosRaw) {
+      if (typeof item === 'string' && item.trim() && !lista.includes(item.trim())) {
+        lista.push(item.trim());
+        if (lista.length >= 4) break;
+      }
+    }
+  }
+  if (lista.length === 0 && fotoLegacy && fotoLegacy.trim()) {
+    lista.push(fotoLegacy.trim());
+  }
+  return lista;
 }
 
 function rowPublicacaoParaServico(row: Record<string, unknown>): ServicoSupabaseRow | null {
@@ -1802,6 +1821,17 @@ function rowPublicacaoParaServico(row: Record<string, unknown>): ServicoSupabase
     (typeof row.titulo === 'string' && row.titulo) ||
     '';
   if (!nome) return null;
+  const fotoLegacy =
+    typeof meta.foto === 'string' && meta.foto.trim()
+      ? meta.foto.trim()
+      : typeof row.midia_url === 'string' && row.midia_url.trim()
+        ? row.midia_url.trim()
+        : null;
+  const fotosNorm = normalizarFotosRow(meta.fotos, fotoLegacy);
+  const capaFinal = fotosNorm[0] || fotoLegacy || null;
+  const durRaw = Number(meta.video_duracao_seg);
+  const videoDur =
+    Number.isFinite(durRaw) && durRaw > 0 && durRaw <= 60 ? Math.round(durRaw) : null;
   return {
     id,
     usuario_id: typeof meta.usuario_id === 'string' ? meta.usuario_id : null,
@@ -1821,12 +1851,13 @@ function rowPublicacaoParaServico(row: Record<string, unknown>): ServicoSupabase
     whatsapp: typeof meta.whatsapp === 'string' ? meta.whatsapp : '',
     preco_a_partir:
       typeof meta.preco_a_partir === 'string' ? meta.preco_a_partir : null,
-    foto:
-      typeof meta.foto === 'string'
-        ? meta.foto
-        : typeof row.midia_url === 'string' && row.midia_url
-          ? row.midia_url
-          : null,
+    foto: capaFinal,
+    fotos: fotosNorm.length > 0 ? fotosNorm : null,
+    video_url:
+      typeof meta.video_url === 'string' && meta.video_url.trim()
+        ? meta.video_url.trim()
+        : null,
+    video_duracao_seg: videoDur,
     plano_destaque:
       meta.plano_destaque === 'ouro' || meta.plano_destaque === 'rubi'
         ? meta.plano_destaque
@@ -1846,6 +1877,13 @@ function rowPublicacaoParaServico(row: Record<string, unknown>): ServicoSupabase
 }
 
 function servicoParaRowPublicacao(row: ServicoSupabaseRow): Record<string, unknown> {
+  const fotosNorm = normalizarFotosRow(row.fotos, row.foto || null);
+  const capaFinal = fotosNorm[0] || row.foto || null;
+  const durRaw = Number(row.video_duracao_seg);
+  const videoDur =
+    row.video_url && Number.isFinite(durRaw) && durRaw > 0 && durRaw <= 60
+      ? Math.round(durRaw)
+      : null;
   const payload = {
     id: row.id,
     usuario_id: row.usuario_id || null,
@@ -1855,7 +1893,10 @@ function servicoParaRowPublicacao(row: ServicoSupabaseRow): Record<string, unkno
     bairros: row.bairros,
     whatsapp: row.whatsapp,
     preco_a_partir: row.preco_a_partir || null,
-    foto: row.foto || null,
+    foto: capaFinal,
+    fotos: fotosNorm,
+    video_url: row.video_url || null,
+    video_duracao_seg: videoDur,
     plano_destaque: row.plano_destaque || 'basico',
     status_aprovacao: row.status_aprovacao || 'pendente',
     contatos_whatsapp: Math.max(0, Number(row.contatos_whatsapp || 0)),
@@ -1869,8 +1910,8 @@ function servicoParaRowPublicacao(row: ServicoSupabaseRow): Record<string, unkno
     endereco: row.bairros.slice(0, 200),
     titulo: row.nome.slice(0, 160),
     texto: row.descricao.slice(0, 800),
-    midia_tipo: row.foto ? 'imagem' : 'nenhuma',
-    midia_url: row.foto || null,
+    midia_tipo: capaFinal ? 'imagem' : 'nenhuma',
+    midia_url: capaFinal,
     video_roteiro: [JSON.stringify(payload)],
     criado_em: payload.criado_em,
   };
