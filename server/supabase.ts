@@ -1776,6 +1776,125 @@ export interface ServicoSupabaseRow {
   criado_em: string;
 }
 
+function erroTabelaServicosAusente(mensagem?: string): boolean {
+  const m = String(mensagem || '').toLowerCase();
+  return (
+    m.includes('could not find the table') ||
+    m.includes('schema cache') ||
+    m.includes('does not exist')
+  );
+}
+
+function rowPublicacaoParaServico(row: Record<string, unknown>): ServicoSupabaseRow | null {
+  const id = typeof row.id === 'string' ? row.id : '';
+  if (!id) return null;
+  let meta: Partial<ServicoSupabaseRow> = {};
+  if (Array.isArray(row.video_roteiro) && typeof row.video_roteiro[0] === 'string') {
+    try {
+      const parsed = JSON.parse(row.video_roteiro[0]);
+      if (parsed && typeof parsed === 'object') meta = parsed as Partial<ServicoSupabaseRow>;
+    } catch {
+      meta = {};
+    }
+  }
+  const nome =
+    (typeof meta.nome === 'string' && meta.nome) ||
+    (typeof row.titulo === 'string' && row.titulo) ||
+    '';
+  if (!nome) return null;
+  return {
+    id,
+    usuario_id: typeof meta.usuario_id === 'string' ? meta.usuario_id : null,
+    nome,
+    profissao:
+      (typeof meta.profissao === 'string' && meta.profissao) ||
+      (typeof row.categoria === 'string' && row.categoria) ||
+      'Outro',
+    descricao:
+      (typeof meta.descricao === 'string' && meta.descricao) ||
+      (typeof row.texto === 'string' && row.texto) ||
+      '',
+    bairros:
+      (typeof meta.bairros === 'string' && meta.bairros) ||
+      (typeof row.endereco === 'string' && row.endereco) ||
+      '',
+    whatsapp: typeof meta.whatsapp === 'string' ? meta.whatsapp : '',
+    preco_a_partir:
+      typeof meta.preco_a_partir === 'string' ? meta.preco_a_partir : null,
+    foto:
+      typeof meta.foto === 'string'
+        ? meta.foto
+        : typeof row.midia_url === 'string' && row.midia_url
+          ? row.midia_url
+          : null,
+    plano_destaque:
+      meta.plano_destaque === 'ouro' || meta.plano_destaque === 'rubi'
+        ? meta.plano_destaque
+        : 'basico',
+    status_aprovacao:
+      meta.status_aprovacao === 'aprovado' || meta.status_aprovacao === 'rejeitado'
+        ? meta.status_aprovacao
+        : 'pendente',
+    contatos_whatsapp: Math.max(0, Number(meta.contatos_whatsapp || 0)),
+    criado_em:
+      typeof meta.criado_em === 'string' && meta.criado_em
+        ? meta.criado_em
+        : typeof row.criado_em === 'string' && row.criado_em
+          ? row.criado_em
+          : new Date().toISOString(),
+  };
+}
+
+function servicoParaRowPublicacao(row: ServicoSupabaseRow): Record<string, unknown> {
+  const payload = {
+    id: row.id,
+    usuario_id: row.usuario_id || null,
+    nome: row.nome,
+    profissao: row.profissao,
+    descricao: row.descricao,
+    bairros: row.bairros,
+    whatsapp: row.whatsapp,
+    preco_a_partir: row.preco_a_partir || null,
+    foto: row.foto || null,
+    plano_destaque: row.plano_destaque || 'basico',
+    status_aprovacao: row.status_aprovacao || 'pendente',
+    contatos_whatsapp: Math.max(0, Number(row.contatos_whatsapp || 0)),
+    criado_em: row.criado_em || new Date().toISOString(),
+  };
+  return {
+    id: row.id,
+    tipo: 'servico_autonomo',
+    autor_nome: row.nome.slice(0, 120),
+    categoria: row.profissao.slice(0, 80),
+    endereco: row.bairros.slice(0, 200),
+    titulo: row.nome.slice(0, 160),
+    texto: row.descricao.slice(0, 800),
+    midia_tipo: row.foto ? 'imagem' : 'nenhuma',
+    midia_url: row.foto || null,
+    video_roteiro: [JSON.stringify(payload)],
+    criado_em: payload.criado_em,
+  };
+}
+
+async function listarServicosFallbackPublicacoes(): Promise<ServicoSupabaseRow[] | null> {
+  if (!supabaseAdmin) return null;
+  const { data, error } = await supabaseAdmin
+    .from('publicacoes')
+    .select('id, tipo, autor_nome, categoria, endereco, titulo, texto, midia_tipo, midia_url, video_roteiro, criado_em')
+    .eq('tipo', 'servico_autonomo')
+    .order('criado_em', { ascending: true });
+  if (error || !Array.isArray(data)) {
+    if (error) registrarAvisoSupabase('listarServicosFallback', error.message);
+    return null;
+  }
+  const lista: ServicoSupabaseRow[] = [];
+  for (const r of data) {
+    const s = rowPublicacaoParaServico(r as Record<string, unknown>);
+    if (s) lista.push(s);
+  }
+  return lista;
+}
+
 export async function listarServicosSupabase(): Promise<ServicoSupabaseRow[] | null> {
   if (!supabaseAdmin) return null;
   try {
@@ -1783,10 +1902,14 @@ export async function listarServicosSupabase(): Promise<ServicoSupabaseRow[] | n
       .from('servicos')
       .select('*')
       .order('criado_em', { ascending: true });
-    if (error || !Array.isArray(data)) {
-      if (error) registrarAvisoSupabase('listarServicos', error.message);
+    if (error) {
+      if (erroTabelaServicosAusente(error.message)) {
+        return await listarServicosFallbackPublicacoes();
+      }
+      registrarAvisoSupabase('listarServicos', error.message);
       return null;
     }
+    if (!Array.isArray(data)) return null;
     return data as ServicoSupabaseRow[];
   } catch {
     return null;
@@ -1803,10 +1926,18 @@ export async function listarServicosPorUsuarioSupabase(
       .select('*')
       .eq('usuario_id', usuarioId)
       .order('criado_em', { ascending: false });
-    if (error || !Array.isArray(data)) {
-      if (error) registrarAvisoSupabase('listarServicosPorUsuario', error.message);
+    if (error) {
+      if (erroTabelaServicosAusente(error.message)) {
+        const todos = await listarServicosFallbackPublicacoes();
+        if (!todos) return null;
+        return todos
+          .filter((s) => s.usuario_id === usuarioId)
+          .sort((a, b) => (Date.parse(b.criado_em) || 0) - (Date.parse(a.criado_em) || 0));
+      }
+      registrarAvisoSupabase('listarServicosPorUsuario', error.message);
       return null;
     }
+    if (!Array.isArray(data)) return null;
     return data as ServicoSupabaseRow[];
   } catch {
     return null;
@@ -1823,7 +1954,20 @@ export async function buscarServicoPorIdSupabase(
       .select('*')
       .eq('id', id)
       .maybeSingle();
-    if (error || !data) return null;
+    if (error) {
+      if (erroTabelaServicosAusente(error.message)) {
+        const { data: pubData, error: pubErr } = await supabaseAdmin
+          .from('publicacoes')
+          .select('id, tipo, autor_nome, categoria, endereco, titulo, texto, midia_tipo, midia_url, video_roteiro, criado_em')
+          .eq('tipo', 'servico_autonomo')
+          .eq('id', id)
+          .maybeSingle();
+        if (pubErr || !pubData) return null;
+        return rowPublicacaoParaServico(pubData as Record<string, unknown>);
+      }
+      return null;
+    }
+    if (!data) return null;
     return data as ServicoSupabaseRow;
   } catch {
     return null;
@@ -1841,6 +1985,16 @@ export async function salvarServicoSupabase(
       .from('servicos')
       .upsert(row, { onConflict: 'id' });
     if (error) {
+      if (erroTabelaServicosAusente(error.message)) {
+        const { error: pubErr } = await supabaseAdmin
+          .from('publicacoes')
+          .upsert(servicoParaRowPublicacao(row), { onConflict: 'id' });
+        if (pubErr) {
+          registrarAvisoSupabase('salvarServicoFallback', pubErr.message);
+          return { ok: false, erro: traduzirErroSupabase(pubErr.message) };
+        }
+        return { ok: true };
+      }
       registrarAvisoSupabase('salvarServico', error.message);
       return { ok: false, erro: traduzirErroSupabase(error.message) };
     }
@@ -1867,6 +2021,19 @@ export async function atualizarServicoSupabase(
       .eq('id', id)
       .select('id');
     if (error) {
+      if (erroTabelaServicosAusente(error.message)) {
+        const atual = await buscarServicoPorIdSupabase(id);
+        if (!atual) return { ok: true, linhas: 0 };
+        const mesclado: ServicoSupabaseRow = { ...atual, ...campos };
+        const { error: pubErr } = await supabaseAdmin
+          .from('publicacoes')
+          .upsert(servicoParaRowPublicacao(mesclado), { onConflict: 'id' });
+        if (pubErr) {
+          registrarAvisoSupabase('atualizarServicoFallback', pubErr.message);
+          return { ok: false, linhas: 0, erro: traduzirErroSupabase(pubErr.message) };
+        }
+        return { ok: true, linhas: 1 };
+      }
       registrarAvisoSupabase('atualizarServico', error.message);
       return { ok: false, linhas: 0, erro: traduzirErroSupabase(error.message) };
     }
@@ -1888,14 +2055,8 @@ export async function incrementarContatoWhatsappServicoSupabase(
     const atual = await buscarServicoPorIdSupabase(id);
     if (!atual) return null;
     const novoTotal = Math.max(0, Number(atual.contatos_whatsapp || 0)) + 1;
-    const { error } = await supabaseAdmin
-      .from('servicos')
-      .update({ contatos_whatsapp: novoTotal })
-      .eq('id', id);
-    if (error) {
-      registrarAvisoSupabase('incrementarContatoWhatsappServico', error.message);
-      return null;
-    }
+    const res = await atualizarServicoSupabase(id, { contatos_whatsapp: novoTotal });
+    if (!res.ok) return null;
     return novoTotal;
   } catch {
     return null;
@@ -1911,6 +2072,18 @@ export async function excluirServicoSupabase(
   try {
     const { error } = await supabaseAdmin.from('servicos').delete().eq('id', id);
     if (error) {
+      if (erroTabelaServicosAusente(error.message)) {
+        const { error: pubErr } = await supabaseAdmin
+          .from('publicacoes')
+          .delete()
+          .eq('tipo', 'servico_autonomo')
+          .eq('id', id);
+        if (pubErr) {
+          registrarAvisoSupabase('excluirServicoFallback', pubErr.message);
+          return { ok: false, erro: traduzirErroSupabase(pubErr.message) };
+        }
+        return { ok: true };
+      }
       registrarAvisoSupabase('excluirServico', error.message);
       return { ok: false, erro: traduzirErroSupabase(error.message) };
     }
@@ -3234,6 +3407,7 @@ const TIPOS_INTERNOS_PUBLICACOES = new Set([
   'noticia_real',
   'config_noticias',
   'config_capa',
+  'servico_autonomo',
 ]);
 
 export interface ConfigNoticiasSupabase {

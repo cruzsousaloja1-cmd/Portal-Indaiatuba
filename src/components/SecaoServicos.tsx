@@ -431,7 +431,7 @@ export const SecaoServicos: React.FC<SecaoServicosProps> = ({
             onClick={onOferecerServico}
             className="min-h-[42px] px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-black cursor-pointer whitespace-nowrap"
           >
-            Oferecer serviço
+            Quero cadastrar meu serviço
           </button>
         }
       />
@@ -473,7 +473,7 @@ export const SecaoServicos: React.FC<SecaoServicosProps> = ({
                   : 'bg-white border border-slate-200 text-slate-800 hover:bg-slate-50'
               }`}
             >
-              {cat}
+              {cat === 'Outro' ? 'Outros' : cat}
             </button>
           );
         })}
@@ -526,7 +526,7 @@ export const SecaoServicos: React.FC<SecaoServicosProps> = ({
               onClick={onOferecerServico}
               className="min-h-[44px] px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-black cursor-pointer"
             >
-              Oferecer meu serviço
+              Quero cadastrar meu serviço
             </button>
           </div>
         </div>
@@ -543,6 +543,7 @@ export const SecaoServicos: React.FC<SecaoServicosProps> = ({
 
 interface SecaoOferecerServicoProps {
   tokenUsuario: string;
+  ehMonetizador?: boolean;
   nomeInicial: string;
   whatsappInicial: string;
   fotoInicial?: string;
@@ -553,6 +554,7 @@ interface SecaoOferecerServicoProps {
 
 export const SecaoOferecerServico: React.FC<SecaoOferecerServicoProps> = ({
   tokenUsuario,
+  ehMonetizador = false,
   nomeInicial,
   whatsappInicial,
   fotoInicial,
@@ -560,13 +562,21 @@ export const SecaoOferecerServico: React.FC<SecaoOferecerServicoProps> = ({
   onVerPlanos,
   onEntrarConta,
 }) => {
-  const [nome, setNome] = useState(nomeInicial || '');
+  // Se já for Monetizador, começa separado por padrão para não misturar saldo nem pontos
+  const [semVinculoConta, setSemVinculoConta] = useState<boolean>(
+    !tokenUsuario || ehMonetizador
+  );
+  const [nome, setNome] = useState(!tokenUsuario || ehMonetizador ? '' : nomeInicial || '');
   const [profissao, setProfissao] = useState<string>(CATEGORIAS_SERVICO[0]);
   const [descricao, setDescricao] = useState('');
   const [bairros, setBairros] = useState('');
-  const [whatsapp, setWhatsapp] = useState(whatsappInicial || '');
+  const [whatsapp, setWhatsapp] = useState(
+    !tokenUsuario || ehMonetizador ? '' : whatsappInicial || ''
+  );
   const [precoAPartir, setPrecoAPartir] = useState('');
-  const [foto, setFoto] = useState(fotoInicial || '');
+  const [foto, setFoto] = useState(
+    !tokenUsuario || ehMonetizador ? '' : fotoInicial || ''
+  );
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState('');
   const [sucesso, setSucesso] = useState('');
@@ -627,10 +637,6 @@ export const SecaoOferecerServico: React.FC<SecaoOferecerServicoProps> = ({
     e.preventDefault();
     setErro('');
     setSucesso('');
-    if (!tokenUsuario) {
-      setErro('Entre na sua conta para cadastrar um serviço.');
-      return;
-    }
     const whatsDigitos = whatsapp.replace(/\D/g, '');
     if (nome.trim().length < 2) {
       setErro('Informe seu nome ou nome do seu serviço.');
@@ -651,12 +657,16 @@ export const SecaoOferecerServico: React.FC<SecaoOferecerServicoProps> = ({
 
     setEnviando(true);
     try {
+      const usarContaAtual = Boolean(tokenUsuario && !semVinculoConta);
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+      };
+      if (usarContaAtual) {
+        headers.Authorization = `Bearer ${tokenUsuario}`;
+      }
       const resp = await fetch('/api/servicos', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${tokenUsuario}`,
-        },
+        headers,
         body: JSON.stringify({
           nome: nome.trim(),
           profissao,
@@ -665,6 +675,7 @@ export const SecaoOferecerServico: React.FC<SecaoOferecerServicoProps> = ({
           whatsapp: whatsapp.trim(),
           precoAPartir: precoAPartir.trim() || undefined,
           foto: foto.trim() || undefined,
+          semVinculoConta: !usarContaAtual,
         }),
       });
       const data = (await resp.json().catch(() => ({}))) as {
@@ -676,12 +687,19 @@ export const SecaoOferecerServico: React.FC<SecaoOferecerServicoProps> = ({
         return;
       }
       setSucesso(
-        'Serviço enviado com sucesso! Ele está como pendente e aparecerá no Portal assim que for aprovado pelo ADM.'
+        'Serviço enviado com sucesso! Ele está como pendente e aparecerá na lista de Serviços com botão Chamar no WhatsApp assim que for aprovado pelo ADM.'
       );
       setDescricao('');
       setBairros('');
       setPrecoAPartir('');
-      await carregarMeusServicos();
+      if (!usarContaAtual) {
+        setNome('');
+        setWhatsapp('');
+        setFoto('');
+      }
+      if (usarContaAtual) {
+        await carregarMeusServicos();
+      }
     } catch {
       setErro('Erro de conexão. Tente novamente.');
     } finally {
@@ -689,31 +707,61 @@ export const SecaoOferecerServico: React.FC<SecaoOferecerServicoProps> = ({
     }
   };
 
-  if (!tokenUsuario) {
-    return (
-      <div className="max-w-2xl mx-auto px-3 sm:px-4 pt-3 space-y-4">
-        <BarraVoltar titulo="Oferecer meu serviço" onVoltar={onVoltar} />
-        <div className="rounded-2xl bg-white border border-slate-200 p-6 text-center space-y-3 shadow-sm">
-          <Wrench className="w-10 h-10 text-[#123366] mx-auto" />
-          <h2 className="text-xl font-black text-slate-950">Entre na sua conta</h2>
-          <p className="text-sm text-slate-600">
-            Para cadastrar seu serviço gratuitamente e acompanhar os contatos recebidos no WhatsApp, entre ou faça seu cadastro.
-          </p>
-          <button
-            type="button"
-            onClick={onEntrarConta}
-            className="min-h-[46px] px-5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-black cursor-pointer"
-          >
-            Entrar ou Cadastrar
-          </button>
-        </div>
-      </div>
-    );
-  }
-
   return (
     <div className="max-w-3xl mx-auto px-3 sm:px-4 pt-3 space-y-5">
-      <BarraVoltar titulo="Oferecer meu serviço" onVoltar={onVoltar} />
+      <BarraVoltar titulo="Cadastrar meu serviço" onVoltar={onVoltar} />
+
+      {ehMonetizador && tokenUsuario && (
+        <div className="rounded-2xl bg-blue-50 border border-blue-200 p-4 space-y-2.5">
+          <p className="text-sm font-black text-[#0F2D5C]">
+            Cadastro de serviço separado do Monetizador
+          </p>
+          <p className="text-xs sm:text-sm text-slate-700 leading-snug">
+            Você continua logado no Monetizador, mas o serviço abaixo não mistura saldo nem pontos.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setSemVinculoConta(true);
+                setNome('');
+                setWhatsapp('');
+                setFoto('');
+              }}
+              className={`min-h-[38px] px-3 rounded-xl text-xs sm:text-sm font-black cursor-pointer transition-colors ${
+                semVinculoConta
+                  ? 'bg-[#123366] text-white'
+                  : 'bg-white border border-slate-300 text-slate-800 hover:bg-slate-50'
+              }`}
+            >
+              Cadastrar com outra conta / contato
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSemVinculoConta(false);
+                setNome(nomeInicial || '');
+                setWhatsapp(whatsappInicial || '');
+                setFoto(fotoInicial || '');
+              }}
+              className={`min-h-[38px] px-3 rounded-xl text-xs sm:text-sm font-black cursor-pointer transition-colors ${
+                !semVinculoConta
+                  ? 'bg-[#123366] text-white'
+                  : 'bg-white border border-slate-300 text-slate-800 hover:bg-slate-50'
+              }`}
+            >
+              Usar meu nome e WhatsApp atuais
+            </button>
+            <button
+              type="button"
+              onClick={onEntrarConta}
+              className="min-h-[38px] px-3 rounded-xl bg-white border border-slate-300 text-slate-800 hover:bg-slate-100 text-xs sm:text-sm font-bold cursor-pointer"
+            >
+              Entrar com outra conta
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Regra de pagamento */}
       <div className="rounded-2xl bg-gradient-to-r from-emerald-50 to-amber-50 border border-emerald-300 p-4 space-y-1.5">
@@ -811,7 +859,7 @@ export const SecaoOferecerServico: React.FC<SecaoOferecerServicoProps> = ({
             >
               {CATEGORIAS_SERVICO.map((p) => (
                 <option key={p} value={p}>
-                  {p}
+                  {p === 'Outro' ? 'Outros' : p}
                 </option>
               ))}
             </select>
@@ -901,64 +949,68 @@ export const SecaoOferecerServico: React.FC<SecaoOferecerServicoProps> = ({
         </button>
       </form>
 
-      {/* Meus serviços cadastrados (somente para o dono vê contatos recebidos) */}
-      <section className="rounded-2xl bg-white border border-slate-200 p-5 shadow-sm space-y-3">
-        <h3 className="text-lg font-black text-slate-950">Meus Serviços Cadastrados</h3>
-        {carregandoMeus ? (
-          <p className="text-sm font-semibold text-slate-600">Carregando...</p>
-        ) : meusServicos.length === 0 ? (
-          <p className="text-sm text-slate-600">
-            Você ainda não cadastrou nenhum serviço.
-          </p>
-        ) : (
-          <div className="divide-y divide-slate-200 rounded-xl border border-slate-200 overflow-hidden">
-            {meusServicos.map((s) => (
-              <div key={s.id} className="p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                <div className="space-y-0.5 min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <p className="text-base font-black text-slate-950">{s.nome}</p>
-                    <span className="text-xs font-extrabold text-[#123366]">{s.profissao}</span>
-                    {ehDestaque(s) && (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-300 text-slate-950 text-[11px] font-black">
-                        <Crown className="w-3 h-3" />
-                        <span>{rotuloDestaque(s)}</span>
+      {/* Meus serviços cadastrados (somente para quem está logado na própria conta) */}
+      {Boolean(tokenUsuario) && !semVinculoConta && (
+        <section className="rounded-2xl bg-white border border-slate-200 p-5 shadow-sm space-y-3">
+          <h3 className="text-lg font-black text-slate-950">Meus Serviços Cadastrados</h3>
+          {carregandoMeus ? (
+            <p className="text-sm font-semibold text-slate-600">Carregando...</p>
+          ) : meusServicos.length === 0 ? (
+            <p className="text-sm text-slate-600">
+              Você ainda não cadastrou nenhum serviço.
+            </p>
+          ) : (
+            <div className="divide-y divide-slate-200 rounded-xl border border-slate-200 overflow-hidden">
+              {meusServicos.map((s) => (
+                <div key={s.id} className="p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                  <div className="space-y-0.5 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="text-base font-black text-slate-950">{s.nome}</p>
+                      <span className="text-xs font-extrabold text-[#123366]">
+                        {s.profissao === 'Outro' ? 'Outros' : s.profissao}
                       </span>
-                    )}
+                      {ehDestaque(s) && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-300 text-slate-950 text-[11px] font-black">
+                          <Crown className="w-3 h-3" />
+                          <span>{rotuloDestaque(s)}</span>
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs font-semibold text-slate-600">{s.bairros}</p>
                   </div>
-                  <p className="text-xs font-semibold text-slate-600">{s.bairros}</p>
-                </div>
 
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  <span
-                    className={`px-2.5 py-1 rounded-lg text-xs font-black ${
-                      s.statusAprovacao === 'aprovado'
-                        ? 'bg-emerald-100 text-emerald-900'
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <span
+                      className={`px-2.5 py-1 rounded-lg text-xs font-black ${
+                        s.statusAprovacao === 'aprovado'
+                          ? 'bg-emerald-100 text-emerald-900'
+                          : s.statusAprovacao === 'rejeitado'
+                          ? 'bg-red-100 text-red-900'
+                          : 'bg-amber-100 text-amber-950'
+                      }`}
+                    >
+                      {s.statusAprovacao === 'aprovado'
+                        ? 'Aprovado'
                         : s.statusAprovacao === 'rejeitado'
-                        ? 'bg-red-100 text-red-900'
-                        : 'bg-amber-100 text-amber-950'
-                    }`}
-                  >
-                    {s.statusAprovacao === 'aprovado'
-                      ? 'Aprovado'
-                      : s.statusAprovacao === 'rejeitado'
-                      ? 'Recusado'
-                      : 'Pendente'}
-                  </span>
-                  <span className="px-2.5 py-1 rounded-lg bg-[#123366] text-white text-xs font-black tabular-nums inline-flex items-center gap-1">
-                    <MessageCircle className="w-3.5 h-3.5" />
-                    <span>
-                      {Number(s.contatosWhatsapp || 0)}{' '}
-                      {Number(s.contatosWhatsapp || 0) === 1
-                        ? 'contato recebido'
-                        : 'contatos recebidos'}
+                        ? 'Recusado'
+                        : 'Pendente'}
                     </span>
-                  </span>
+                    <span className="px-2.5 py-1 rounded-lg bg-[#123366] text-white text-xs font-black tabular-nums inline-flex items-center gap-1">
+                      <MessageCircle className="w-3.5 h-3.5" />
+                      <span>
+                        {Number(s.contatosWhatsapp || 0)}{' '}
+                        {Number(s.contatosWhatsapp || 0) === 1
+                          ? 'contato recebido'
+                          : 'contatos recebidos'}
+                      </span>
+                    </span>
+                  </div>
                 </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
     </div>
   );
 };

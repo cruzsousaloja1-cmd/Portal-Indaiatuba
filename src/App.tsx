@@ -2130,48 +2130,49 @@ export default function App() {
         case 'inicio':
           setFiltroCategoriaNoticia(null);
           setBuscaPortal('');
-          setSecaoAtiva('inicio');
-          window.scrollTo({ top: 0, behavior: 'smooth' });
+          abrirSecao('inicio');
           break;
         case 'empresas':
-          setSecaoAtiva('comercios');
-          window.scrollTo({ top: 0, behavior: 'smooth' });
+          abrirSecao('comercios');
           break;
         case 'vagas':
+          setBuscaPortal('');
           setFiltroCategoriaNoticia('Empregos');
-          setSecaoAtiva('inicio');
+          abrirSecao('inicio');
           rolarParaElemento('secao-noticias-home');
           break;
         case 'eventos':
+          setBuscaPortal('');
           setFiltroCategoriaNoticia('Cultura');
-          setSecaoAtiva('inicio');
+          abrirSecao('inicio');
           rolarParaElemento('secao-noticias-home');
           break;
         case 'noticias':
+          setBuscaPortal('');
           setFiltroCategoriaNoticia(null);
-          setSecaoAtiva('inicio');
+          abrirSecao('inicio');
           rolarParaElemento('secao-noticias-home');
           break;
         case 'cupons':
           irParaCupomDoDia();
           break;
         case 'servicos':
-          setSecaoAtiva('servicos');
-          window.scrollTo({ top: 0, behavior: 'smooth' });
+          abrirSecao('servicos');
           break;
         case 'classificados':
-          setSecaoAtiva('inicio');
+          setBuscaPortal('');
+          setFiltroCategoriaNoticia(null);
+          abrirSecao('inicio');
           rolarParaElemento('feed-portal');
           break;
         case 'turismo':
           setFiltroCategoriaNoticia(null);
           setBuscaPortal('Parque');
-          setSecaoAtiva('inicio');
+          abrirSecao('inicio');
           rolarParaElemento('secao-noticias-home');
           break;
         case 'voz_do_povo':
-          setSecaoAtiva('voz_do_povo');
-          window.scrollTo({ top: 0, behavior: 'smooth' });
+          abrirSecao('voz_do_povo');
           break;
       }
     },
@@ -2665,8 +2666,8 @@ export default function App() {
                 onOferecerServico={() => abrirSecao('oferecer_servico')}
               />
 
-              {/* Cupom do Dia (só aparece se houver cupom real configurado no ADM) */}
-              {dados.cupomConfig?.comercioId && (
+              {/* Cupom do Dia (mostra cupom ativo ou aviso quando acessado via botão Cupons) */}
+              {dados.cupomConfig?.comercioId ? (
                 <CupomDoDiaCard
                   comercios={dados.comercios}
                   cupomConfig={dados.cupomConfig}
@@ -2677,6 +2678,21 @@ export default function App() {
                   onResgatar={resgatarCupomDoDia}
                   onVerComercio={(comercio) => setComercioModal(comercio)}
                 />
+              ) : (
+                categoriaFaixaAtiva === 'cupons' && (
+                  <section
+                    id="secao-cupom-do-dia"
+                    aria-label="Cupons de Indaiatuba"
+                    className="rounded-2xl bg-amber-50 border border-amber-300 p-5 text-center space-y-1.5 scroll-mt-24"
+                  >
+                    <h2 className="text-lg sm:text-xl font-black text-amber-950">
+                      Cupons do Dia
+                    </h2>
+                    <p className="text-sm font-medium text-amber-900">
+                      Nenhum cupom ativo no momento. Volte em breve para conferir novas ofertas de Indaiatuba.
+                    </p>
+                  </section>
+                )
               )}
 
               {/* Sorteio Relâmpago (só aparece se houver sorteio real configurado no ADM) */}
@@ -2874,19 +2890,13 @@ export default function App() {
 
         {secaoAtiva === 'oferecer_servico' && (
           <SecaoOferecerServico
+            key={`${tokenUsuario || 'anon'}-${monetizador ? 'mon' : 'usr'}`}
             tokenUsuario={tokenUsuario}
+            ehMonetizador={Boolean(tokenUsuario && monetizador)}
             nomeInicial={contaAtiva?.nome || ''}
             whatsappInicial={contaAtiva?.whatsapp || ''}
             fotoInicial={contaAtiva?.foto}
-            onVoltar={() =>
-              abrirSecao(
-                usuarioLogado
-                  ? monetizador
-                    ? 'monetizar'
-                    : 'cadastro'
-                  : 'servicos'
-              )
-            }
+            onVoltar={() => abrirSecao('servicos')}
             onVerPlanos={() => abrirSecao('planos')}
             onEntrarConta={() => abrirSecao('cadastro_escolha')}
           />

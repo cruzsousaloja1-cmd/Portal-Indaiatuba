@@ -2996,12 +2996,9 @@ async function startServer() {
   });
 
   app.post('/api/servicos', async (req, res) => {
-    const sessao = extrairSessaoUsuario(req);
-    if (!sessao?.usuarioId) {
-      return res.status(401).json({ erro: 'Faça login para cadastrar seu serviço.' });
-    }
-    const { nome, profissao, descricao, bairros, whatsapp, precoAPartir, foto } =
+    const { nome, profissao, descricao, bairros, whatsapp, precoAPartir, foto, semVinculoConta } =
       req.body ?? {};
+    const sessao = semVinculoConta === true ? null : extrairSessaoUsuario(req);
     const nomeLimpo = typeof nome === 'string' ? nome.trim().slice(0, 100) : '';
     const profissaoLimpa =
       typeof profissao === 'string' &&
@@ -3034,7 +3031,7 @@ async function startServer() {
 
     const novo: ServicoAutonomo = {
       id: `srv-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
-      usuarioId: sessao.usuarioId,
+      usuarioId: sessao?.usuarioId || undefined,
       nome: nomeLimpo,
       profissao: profissaoLimpa,
       descricao: descLimpa,
@@ -3048,12 +3045,8 @@ async function startServer() {
       criadoEm: new Date().toISOString(),
     };
 
-    const lista = obterListaServicosLocal();
-    lista.unshift(novo);
-    saveDb(dbCache);
-
     if (supabaseAtivo()) {
-      await salvarServicoSupabase({
+      const saveRes = await salvarServicoSupabase({
         id: novo.id,
         usuario_id: novo.usuarioId || null,
         nome: novo.nome,
@@ -3068,7 +3061,16 @@ async function startServer() {
         contatos_whatsapp: 0,
         criado_em: novo.criadoEm,
       });
+      if (!saveRes.ok) {
+        return res.status(502).json({
+          erro: saveRes.erro || 'Não foi possível salvar seu serviço no banco agora.',
+        });
+      }
     }
+
+    const lista = obterListaServicosLocal();
+    lista.unshift(novo);
+    saveDb(dbCache);
 
     return res.status(201).json({ servico: novo });
   });
