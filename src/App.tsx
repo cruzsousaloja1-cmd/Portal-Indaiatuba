@@ -3536,6 +3536,9 @@ export default function App() {
             case 'abrir_monetizar':
               abrirSecao('monetizar');
               break;
+            case 'abrir_meu_saldo':
+              abrirSecao('meu_saldo');
+              break;
             case 'abrir_representante':
               abrirSecao('painel_representante');
               break;

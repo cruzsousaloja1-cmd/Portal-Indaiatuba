@@ -5,6 +5,7 @@ import {
   Coins,
   Crown,
   Loader2,
+  MapPin,
   Newspaper,
   Phone,
   RefreshCw,
@@ -12,6 +13,7 @@ import {
   Store,
   Tag,
   UserCheck,
+  Wallet,
   Wrench,
   X,
 } from 'lucide-react';
@@ -25,6 +27,7 @@ import {
   buscarPorPerguntaLivreLocal,
   resolverRegraLocalDinho,
   type AcaoDinho,
+  type LugarPublicoDinho,
   type TipoAcaoDinho,
 } from '../utils/dinhoRegras';
 
@@ -34,6 +37,7 @@ interface MensagemDinho {
   texto: string;
   comercios?: Comercio[];
   servicos?: ServicoAutonomo[];
+  lugares?: LugarPublicoDinho[];
   acoes?: AcaoDinho[];
 }
 
@@ -217,6 +221,8 @@ function renderIconeAcao(tipo: TipoAcaoDinho) {
       return <UserCheck className="w-4 h-4 shrink-0" />;
     case 'abrir_monetizar':
       return <Coins className="w-4 h-4 shrink-0" />;
+    case 'abrir_meu_saldo':
+      return <Wallet className="w-4 h-4 shrink-0" />;
     case 'abrir_representante':
       return <Briefcase className="w-4 h-4 shrink-0" />;
     case 'abrir_cupom':
@@ -396,6 +402,7 @@ export const DinhoChat: React.FC<DinhoChatProps> = ({
           texto: regraDireta.resposta,
           comercios: recomendadosComercios,
           servicos: recomendadosServicos,
+          lugares: regraDireta.lugares || [],
           acoes: regraDireta.acoes,
         },
       ]);
@@ -429,6 +436,7 @@ export const DinhoChat: React.FC<DinhoChatProps> = ({
         resposta?: string;
         comerciosIds?: string[];
         servicosIds?: string[];
+        lugares?: LugarPublicoDinho[];
         acoes?: AcaoDinho[];
         erro?: string;
       };
@@ -450,6 +458,7 @@ export const DinhoChat: React.FC<DinhoChatProps> = ({
           texto: dados.resposta || 'Encontrei estas opções em Indaiatuba para você.',
           comercios: recomendadosComercios,
           servicos: recomendadosServicos,
+          lugares: Array.isArray(dados.lugares) ? dados.lugares : [],
           acoes: Array.isArray(dados.acoes) ? dados.acoes : [],
         },
       ]);
@@ -637,6 +646,42 @@ export const DinhoChat: React.FC<DinhoChatProps> = ({
                             <span>Chamar no WhatsApp</span>
                           </a>
                         </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {msg.lugares && msg.lugares.length > 0 && (
+                  <div className="mt-2 space-y-2 w-full">
+                    {msg.lugares.map((lugar) => (
+                      <div
+                        key={lugar.id}
+                        className="flex flex-col gap-2 p-3 rounded-xl border border-sky-200 bg-sky-50/70"
+                      >
+                        <div className="min-w-0 space-y-0.5">
+                          <p className="text-xs text-sky-900 font-bold">{lugar.categoria}</p>
+                          <p className="text-sm font-extrabold text-slate-950 break-words">
+                            {lugar.nome}
+                          </p>
+                          <p className="text-xs font-semibold text-slate-800 break-words">
+                            {lugar.endereco}
+                          </p>
+                          <p className="text-xs text-slate-700 break-words">{lugar.bairro}</p>
+                          {lugar.horario && (
+                            <p className="text-[11px] text-slate-600 break-words">
+                              {lugar.horario}
+                            </p>
+                          )}
+                        </div>
+                        <a
+                          href={lugar.urlMapa}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="min-h-[38px] inline-flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg bg-sky-700 hover:bg-sky-800 text-white text-xs font-bold"
+                        >
+                          <MapPin className="w-3.5 h-3.5 shrink-0" />
+                          <span>Como chegar (Mapa)</span>
+                        </a>
                       </div>
                     ))}
                   </div>

@@ -5419,6 +5419,7 @@ async function startServer() {
         resposta: regraDireta.resposta,
         comerciosIds: regraDireta.comerciosIds,
         servicosIds: regraDireta.servicosIds,
+        lugares: regraDireta.lugares || [],
         acoes: regraDireta.acoes,
         origem: 'local',
       });

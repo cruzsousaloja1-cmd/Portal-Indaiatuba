@@ -7,6 +7,7 @@ export type TipoAcaoDinho =
   | 'abrir_servicos'
   | 'abrir_painel_profissional'
   | 'abrir_monetizar'
+  | 'abrir_meu_saldo'
   | 'abrir_representante'
   | 'abrir_empresas'
   | 'abrir_cupom'
@@ -17,6 +18,17 @@ export interface AcaoDinho {
   tipo: TipoAcaoDinho;
   rotulo: string;
   destaque?: 'primario' | 'ouro' | 'roxo' | 'esmeralda';
+}
+
+export interface LugarPublicoDinho {
+  id: string;
+  nome: string;
+  categoria: string;
+  endereco: string;
+  bairro: string;
+  horario?: string;
+  urlMapa: string;
+  palavrasChave: string[];
 }
 
 export interface PlanoResumoDinho {
@@ -31,6 +43,7 @@ export interface RespostaRegraDinho {
   resposta: string;
   comerciosIds: string[];
   servicosIds: string[];
+  lugares?: LugarPublicoDinho[];
   acoes: AcaoDinho[];
   intencao: string;
 }
@@ -40,6 +53,106 @@ export interface ContextoBuscaDinho {
   servicos?: ServicoAutonomo[];
   planosConfig?: PlanoResumoDinho[];
 }
+
+export const LUGARES_PUBLICOS_INDAIATUBA: LugarPublicoDinho[] = [
+  {
+    id: 'upa-morada-do-sol',
+    nome: 'UPA 24h – Jardim Morada do Sol',
+    categoria: 'Saúde Pública',
+    endereco: 'Av. Eng. Fábio Roberto Barnabé, 6020',
+    bairro: 'Jardim Morada do Sol (CEP 13348-455)',
+    horario: 'Atendimento 24 horas',
+    urlMapa:
+      'https://www.google.com/maps/search/?api=1&query=UPA+24h+Av+Eng+Fabio+Roberto+Barnabe+6020+Indaiatuba+SP',
+    palavrasChave: ['upa', 'upa 24h', 'pronto atendimento', 'morada do sol'],
+  },
+  {
+    id: 'haoc-matriz',
+    nome: 'Hospital Augusto de Oliveira Camargo (HAOC) – Matriz',
+    categoria: 'Hospital',
+    endereco: 'Av. Francisco de Paula Leite, 399',
+    bairro: 'Jardim Santa Cruz (CEP 13344-115)',
+    horario: 'Tel: (19) 3801-8200',
+    urlMapa:
+      'https://www.google.com/maps/search/?api=1&query=HAOC+Av+Francisco+de+Paula+Leite+399+Indaiatuba+SP',
+    palavrasChave: ['hospital', 'haoc', 'augusto de oliveira camargo', 'maternidade'],
+  },
+  {
+    id: 'haoc-ps',
+    nome: 'HAOC – Pronto-Socorro / Urgência',
+    categoria: 'Hospital / Pronto-Socorro',
+    endereco: 'Av. Nove de Dezembro, 70',
+    bairro: 'Jardim Pedroso (CEP 13343-060)',
+    horario: 'Urgência e emergência',
+    urlMapa:
+      'https://www.google.com/maps/search/?api=1&query=HAOC+Pronto+Socorro+Av+Nove+de+Dezembro+70+Indaiatuba+SP',
+    palavrasChave: ['hospital', 'haoc', 'pronto socorro', 'urgencia', 'emergencia'],
+  },
+  {
+    id: 'prefeitura-indaiatuba',
+    nome: 'Prefeitura Municipal de Indaiatuba',
+    categoria: 'Órgão Público',
+    endereco: 'Av. Eng. Fábio Roberto Barnabé, 2800',
+    bairro: 'Jardim Esplanada II (CEP 13331-900)',
+    horario: 'Segunda a sexta, das 8h às 17h · Tel: (19) 3834-9000',
+    urlMapa:
+      'https://www.google.com/maps/search/?api=1&query=Prefeitura+Municipal+Av+Eng+Fabio+Roberto+Barnabe+2800+Indaiatuba+SP',
+    palavrasChave: ['prefeitura', 'paco municipal', 'prefeitura municipal'],
+  },
+  {
+    id: 'camara-indaiatuba',
+    nome: 'Câmara Municipal de Indaiatuba (Palácio Votura)',
+    categoria: 'Órgão Público',
+    endereco: 'Rua Humaitá, 1167',
+    bairro: 'Centro (CEP 13339-140)',
+    horario: 'Segunda a sexta, das 8h às 17h · Tel: (19) 3885-7700',
+    urlMapa:
+      'https://www.google.com/maps/search/?api=1&query=Camara+Municipal+Rua+Humaita+1167+Indaiatuba+SP',
+    palavrasChave: ['camara', 'camara municipal', 'palacio votura', 'vereadores'],
+  },
+  {
+    id: 'rodoviaria-indaiatuba',
+    nome: 'Terminal Rodoviário de Indaiatuba (Ver. Maurílio Gonçalves Pinto)',
+    categoria: 'Transporte',
+    endereco: 'Rua dos Indaiás, 1791',
+    bairro: 'Jardim Belo Horizonte (CEP 13342-120)',
+    urlMapa:
+      'https://www.google.com/maps/search/?api=1&query=Terminal+Rodoviario+Rua+dos+Indaias+1791+Indaiatuba+SP',
+    palavrasChave: ['rodoviaria', 'terminal rodoviario', 'onibus'],
+  },
+  {
+    id: 'parque-ecologico',
+    nome: 'Parque Ecológico de Indaiatuba (Pref. Dr. Clain Ferrari)',
+    categoria: 'Lazer / Parque',
+    endereco: 'Av. Eng. Fábio Roberto Barnabé',
+    bairro: 'Parque linear (corta vários bairros de Indaiatuba)',
+    urlMapa:
+      'https://www.google.com/maps/search/?api=1&query=Parque+Ecologico+Indaiatuba+SP',
+    palavrasChave: ['parque', 'parque ecologico', 'clain ferrari', 'raia de remo'],
+  },
+  {
+    id: 'feira-noturna-terca',
+    nome: 'Feira Livre Noturna (Terça-feira)',
+    categoria: 'Feira Livre',
+    endereco: 'Rua Martinho Lutero, s/nº (Estacionamento do Parque Ecológico)',
+    bairro: 'Jardim Paulista / Jardim Paulistano',
+    horario: 'Terças-feiras, das 17h às 23h',
+    urlMapa:
+      'https://www.google.com/maps/search/?api=1&query=Rua+Martinho+Lutero+Indaiatuba+SP',
+    palavrasChave: ['feira', 'feira livre', 'feira noturna', 'feira de terca'],
+  },
+  {
+    id: 'feira-noturna-barco',
+    nome: 'Feira Livre Noturna do Barco (Quarta-feira)',
+    categoria: 'Feira Livre',
+    endereco: 'Av. Eng. Fábio Roberto Barnabé (Estacionamento do Parque Ecológico)',
+    bairro: 'Jardim do Vale 2 (próximo ao Parque da Criança / Barco)',
+    horario: 'Quartas-feiras, das 17h às 23h',
+    urlMapa:
+      'https://www.google.com/maps/search/?api=1&query=Parque+da+Crianca+Barco+Av+Eng+Fabio+Roberto+Barnabe+Indaiatuba+SP',
+    palavrasChave: ['feira', 'feira livre', 'feira noturna', 'feira do barco', 'feira de quarta'],
+  },
+];
 
 export function normalizarTextoDinho(valor: string): string {
   return (valor || '')
@@ -90,6 +203,8 @@ const PALAVRAS_IGNORADAS = new Set([
   'procuro',
   'busco',
   'onde',
+  'fica',
+  'endereco',
   'qual',
   'quais',
   'como',
@@ -200,6 +315,12 @@ function buscarItensPorTermos(
   return { comercios: comerciosEncontrados, servicos: servicosEncontrados };
 }
 
+function buscarLugaresPublicos(norm: string): LugarPublicoDinho[] {
+  return LUGARES_PUBLICOS_INDAIATUBA.filter((lugar) =>
+    contemAlgum(norm, lugar.palavrasChave)
+  );
+}
+
 export function buscarPorPerguntaLivreLocal(
   pergunta: string,
   contexto: ContextoBuscaDinho
@@ -272,6 +393,88 @@ export function resolverRegraLocalDinho(
 
   const precos = obterPrecosPlanos(contexto.planosConfig);
 
+  // 1) Lugares públicos oficiais de Indaiatuba (lista fixa verificada)
+  const lugaresEncontrados = buscarLugaresPublicos(norm);
+  const perguntaEndereco = contemAlgum(norm, [
+    'onde fica',
+    'endereco',
+    'como chegar',
+    'localizacao',
+    'qual rua',
+    'qual o endereco',
+    'mapa',
+  ]);
+  const falaLugarPublicoNaoCadastrado =
+    perguntaEndereco &&
+    contemAlgum(norm, [
+      'poupatempo',
+      'delegacia',
+      'forum',
+      'cartorio',
+      'estadio',
+      'biblioteca',
+      'teatro',
+      'museu',
+      'cemiterio',
+      'correio',
+      'correios',
+      'inss',
+      'detran',
+      'ubs',
+      'posto de saude',
+      'escola',
+      'creche',
+      'praca',
+      'aeroporto',
+      'shopping',
+      'bosque',
+    ]);
+
+  if (lugaresEncontrados.length > 0) {
+    return {
+      resposta:
+        lugaresEncontrados.length === 1
+          ? `Aqui está o endereço oficial de ${lugaresEncontrados[0].nome}. Toque em Como chegar para abrir no mapa.`
+          : `Encontrei ${lugaresEncontrados.length} endereços oficiais em Indaiatuba. Toque em Como chegar para abrir no mapa.`,
+      comerciosIds: [],
+      servicosIds: [],
+      lugares: lugaresEncontrados,
+      acoes: [
+        {
+          id: 'ver-noticias-local',
+          tipo: 'abrir_noticias',
+          rotulo: 'Ver Notícias',
+          destaque: 'primario',
+        },
+      ],
+      intencao: 'lugar_publico',
+    };
+  }
+
+  if (falaLugarPublicoNaoCadastrado) {
+    const consultaLimpa = encodeURIComponent(`${pergunta.trim()} Indaiatuba SP`);
+    return {
+      resposta:
+        'Esse endereço ainda não está na minha lista oficial fixa de Indaiatuba, e eu não invento endereço. Toque em Como chegar para pesquisar direto no mapa.',
+      comerciosIds: [],
+      servicosIds: [],
+      lugares: [
+        {
+          id: 'mapa-busca-indaiatuba',
+          nome: 'Pesquisar local no mapa',
+          categoria: 'Mapa de Indaiatuba',
+          endereco: pergunta.trim(),
+          bairro: 'Indaiatuba - SP',
+          urlMapa: `https://www.google.com/maps/search/?api=1&query=${consultaLimpa}`,
+          palavrasChave: [],
+        },
+      ],
+      acoes: [],
+      intencao: 'lugar_publico_mapa',
+    };
+  }
+
+  // 2) Divulgar / cadastrar serviço profissional (antes do painel profissional!)
   const falaDivulgarServico =
     contemAlgum(norm, [
       'cadastrar servico',
@@ -287,7 +490,7 @@ export function resolverRegraLocalDinho(
       'servico autonomo',
       'profissional autonomo',
     ]) ||
-    (contemAlgum(norm, ['divulgar', 'cadastrar', 'anunciar', 'oferecer', 'colocar']) &&
+    (contemAlgum(norm, ['divulgar', 'cadastrar', 'anunciar', 'oferecer', 'colocar', 'postar']) &&
       contemAlgum(norm, [
         'servico',
         'servicos',
@@ -305,14 +508,14 @@ export function resolverRegraLocalDinho(
   if (falaDivulgarServico) {
     return {
       resposta:
-        'Para divulgar seu trabalho em Serviços, clique em Quero cadastrar meu serviço. Você informa nome, categoria, WhatsApp, bairro, descrição, foto redonda, até 4 fotos do trabalho e vídeo opcional de até 60 segundos. Após aprovação do ADM, seu card já aparece com botão Chamar no WhatsApp.',
+        'O cadastro em Serviços é grátis! Você envia foto redonda do profissional, até 4 fotos do seu trabalho, vídeo opcional de até 60 segundos, WhatsApp, bairro e descrição. Depois da aprovação do ADM, seu anúncio já aparece com botão Chamar no WhatsApp.',
       comerciosIds: [],
       servicosIds: [],
       acoes: [
         {
           id: 'cad-servico',
           tipo: 'cadastrar_servico',
-          rotulo: 'Quero cadastrar meu serviço',
+          rotulo: 'Cadastrar serviço',
           destaque: 'roxo',
         },
         {
@@ -326,6 +529,7 @@ export function resolverRegraLocalDinho(
     };
   }
 
+  // 3) Painel do profissional já cadastrado
   const falaPainelProfissional = contemAlgum(norm, [
     'meu servico',
     'painel profissional',
@@ -353,7 +557,7 @@ export function resolverRegraLocalDinho(
         {
           id: 'cad-servico-prof',
           tipo: 'cadastrar_servico',
-          rotulo: 'Quero cadastrar meu serviço',
+          rotulo: 'Cadastrar serviço',
           destaque: 'primario',
         },
       ],
@@ -361,6 +565,74 @@ export function resolverRegraLocalDinho(
     };
   }
 
+  // 4) Vantagens / postar / vale a pena / divulgar no Portal (visão completa!)
+  const falaVantagensPostar = contemAlgum(norm, [
+    'vantagem',
+    'vantagens',
+    'beneficio',
+    'beneficios',
+    'vale a pena',
+    'por que anunciar',
+    'porque anunciar',
+    'por que divulgar',
+    'porque divulgar',
+    'por que postar',
+    'porque postar',
+    'postar no portal',
+    'postar aqui',
+    'quero postar',
+    'como postar',
+    'ganho postando',
+    'ganhar postando',
+    'o que ganha',
+    'o que eu ganho',
+  ]);
+  const falaDivulgarGenerico =
+    contemAlgum(norm, ['quero divulgar', 'como divulgar', 'como faco para divulgar', 'quero anunciar', 'como anunciar']) &&
+    !contemAlgum(norm, ['comercio', 'empresa', 'loja', 'ouro', 'rubi', 'pix', 'cartao', 'pagar', 'preco', 'valor', 'quanto custa']);
+
+  if (falaVantagensPostar || falaDivulgarGenerico) {
+    return {
+      resposta:
+        `Veja as vantagens de participar e postar no Portal Comercial de Indaiatuba:\n` +
+        `• Comércio Plano Ouro (${precos.ouroParcelado} ou ${precos.ouroPix} no Pix): anúncio com foto, banner com IA (até 10/mês), vitrine, destaque e WhatsApp direto.\n` +
+        `• Comércio Plano Rubi (${precos.rubiParcelado} ou ${precos.rubiPix} no Pix): tudo do Ouro + vídeo com IA (até 30/mês), catálogo completo e selo verificado.\n` +
+        `• Serviço Profissional: grátis, com foto redonda, até 4 fotos do trabalho e vídeo opcional de até 60s.\n` +
+        `• Monetizador: ganha pontos postando, comentando, com visualizações e indicações (saldo no fechamento do mês).\n` +
+        `• Representante: ganha 30% na primeira venda e 10% na renovação dos planos Ouro e Rubi.`,
+      comerciosIds: [],
+      servicosIds: [],
+      acoes: [
+        {
+          id: 'vant-comercio',
+          tipo: 'cadastrar_comercio',
+          rotulo: 'Cadastrar comércio',
+          destaque: 'ouro',
+        },
+        {
+          id: 'vant-servico',
+          tipo: 'cadastrar_servico',
+          rotulo: 'Cadastrar serviço',
+          destaque: 'roxo',
+        },
+        {
+          id: 'vant-monetizar',
+          tipo: 'abrir_monetizar',
+          rotulo: 'Quero monetizar',
+          destaque: 'esmeralda',
+        },
+        {
+          id: 'vant-rep',
+          tipo: 'abrir_representante',
+          rotulo: 'Ser representante',
+          destaque: 'primario',
+        },
+      ],
+      intencao: 'vantagens_portal',
+    };
+  }
+
+  // 5) Representante / comissão (antes de preço para não misturar)
   const falaRepresentante = contemAlgum(norm, [
     'representante',
     'vender plano',
@@ -375,7 +647,10 @@ export function resolverRegraLocalDinho(
   if (falaRepresentante) {
     return {
       resposta:
-        'Você pode acompanhar suas vendas, comissões e links exclusivos direto no Painel do Representante. Clique no botão abaixo para abrir agora.',
+        'Representantes do Portal ganham 30% de comissão na primeira venda e 10% na renovação dos planos:\n' +
+        '• Plano Ouro: R$89,82 na 1ª venda e R$29,94 na renovação.\n' +
+        '• Plano Rubi: R$179,64 na 1ª venda e R$59,88 na renovação.\n' +
+        'Acesse o Painel do Representante para ver seu código, vendas e comissões.',
       comerciosIds: [],
       servicosIds: [],
       acoes: [
@@ -390,6 +665,7 @@ export function resolverRegraLocalDinho(
     };
   }
 
+  // 6) Monetizar, pontos, saque e saldo (regra real do Portal)
   const falaMonetizar = contemAlgum(norm, [
     'monetizar',
     'monetizador',
@@ -398,41 +674,65 @@ export function resolverRegraLocalDinho(
     'fazer dinheiro',
     'ganhar pontos',
     'meus pontos',
+    'pontos',
     'meu saldo',
-    'sacar pix',
-    'saque pix',
+    'saldo',
+    'sacar',
+    'saque',
     'compartilhe e ganhe',
     'compartilhar e ganhar',
     'quero monetizar',
   ]);
-  if (falaMonetizar) {
+  if (falaMonetizar && !contemAlgum(norm, ['plano ouro', 'plano rubi', 'pagar plano'])) {
     return {
       resposta:
-        'Para ganhar dinheiro compartilhando publicações e cumprindo missões, abra a área do Monetizador. Lá você acompanha seus pontos e o saldo disponível.',
+        'Como funciona a monetização no Portal:\n' +
+        '• 1ª postagem do dia: 50 pontos.\n' +
+        '• 1º comentário do dia: 10 pontos.\n' +
+        '• Visualizações válidas: 20 pontos a cada 100 visualizações (sem contar repetidas da própria pessoa).\n' +
+        '• Indicação: 200 pontos quando o amigo indicado se cadastra e publica pela 1ª vez.\n' +
+        '• Saque via Pix: somente no fechamento do mês, com mínimo de R$20,00 (abaixo disso acumula para o próximo mês).',
       comerciosIds: [],
       servicosIds: [],
       acoes: [
         {
+          id: 'abrir-meu-saldo',
+          tipo: 'abrir_meu_saldo',
+          rotulo: 'Meu Saldo',
+          destaque: 'esmeralda',
+        },
+        {
           id: 'abrir-monetizador',
           tipo: 'abrir_monetizar',
-          rotulo: 'Abrir Monetizador',
-          destaque: 'esmeralda',
+          rotulo: 'Quero monetizar',
+          destaque: 'primario',
         },
       ],
       intencao: 'monetizar',
     };
   }
 
-  const falaDivulgarComercio = contemAlgum(norm, [
+  // 7) Preço, plano, Ouro, Rubi, pagar, Pix, cartão (sem inventar desconto!)
+  const falaPlanosPrecos = contemAlgum(norm, [
+    'preco',
+    'precos',
+    'plano',
+    'planos',
+    'ouro',
+    'rubi',
+    'pagar',
+    'pagamento',
+    'pix',
+    'cartao',
+    'quanto custa',
+    'valor',
+    'valores',
+    'mensalidade',
     'divulgar',
     'divulgacao',
     'anunciar',
     'anuncio',
     'anuncios',
-    'plano ouro',
-    'plano rubi',
-    'planos',
-    'quanto custa',
     'sou comercio',
     'cadastrar comercio',
     'cadastrar meu comercio',
@@ -443,61 +743,35 @@ export function resolverRegraLocalDinho(
     'aparecer no portal',
     'quero vender',
   ]);
-  if (falaDivulgarComercio) {
-    const pediuSoComercio = contemAlgum(norm, [
-      'comercio',
-      'empresa',
-      'loja',
-      'negocio',
-      'ouro',
-      'rubi',
-      'plano',
-      'planos',
-    ]);
-    const resumo =
-      `Para divulgar seu comércio no Portal Comercial de Indaiatuba, temos dois planos em Sou Comércio:\n` +
-      `• Plano Ouro (${precos.ouroDuracao}): ${precos.ouroParcelado} ou ${precos.ouroPix} no Pix — vitrine oficial, destaque, criação de banners com IA (até 10/mês) e botão WhatsApp.\n` +
-      `• Plano Rubi (${precos.rubiDuracao}): ${precos.rubiParcelado} ou ${precos.rubiPix} no Pix — tudo do Ouro, catálogo completo, selo verificado e até 30 vídeos com IA por mês.`;
-
-    const complemento = pediuSoComercio
-      ? ''
-      : ' Se você presta serviços autônomos (pedreiro, pintor, eletricista, diarista e outros), também pode cadastrar seu serviço.';
-
-    const acoes: AcaoDinho[] = [
-      {
-        id: 'cad-comercio',
-        tipo: 'cadastrar_comercio',
-        rotulo: 'Cadastrar meu comércio',
-        destaque: 'ouro',
-      },
-      {
-        id: 'abrir-planos',
-        tipo: 'abrir_planos',
-        rotulo: 'Sou Comércio (Ouro e Rubi)',
-        destaque: 'primario',
-      },
-    ];
-    if (!pediuSoComercio) {
-      acoes.push({
-        id: 'cad-servico-alt',
-        tipo: 'cadastrar_servico',
-        rotulo: 'Quero cadastrar meu serviço',
-        destaque: 'roxo',
-      });
-    }
-
+  if (falaPlanosPrecos) {
     return {
-      resposta: resumo + complemento,
+      resposta:
+        `Preços oficiais dos planos do Portal Comercial de Indaiatuba (pagamento via Pix ou cartão, sem desconto promocional fora do que está no Portal):\n` +
+        `• Plano Ouro (${precos.ouroDuracao}): ${precos.ouroParcelado} no cartão ou ${precos.ouroPix} no Pix — anúncio com foto, banners com IA (até 10/mês), destaque e WhatsApp.\n` +
+        `• Plano Rubi (${precos.rubiDuracao}): ${precos.rubiParcelado} no cartão ou ${precos.rubiPix} no Pix — tudo do Ouro + catálogo completo, selo verificado e até 30 vídeos com IA por mês.`,
       comerciosIds: [],
       servicosIds: [],
-      acoes,
-      intencao: 'divulgar_comercio',
+      acoes: [
+        {
+          id: 'ver-planos',
+          tipo: 'abrir_planos',
+          rotulo: 'Ver planos',
+          destaque: 'primario',
+        },
+        {
+          id: 'cad-comercio',
+          tipo: 'cadastrar_comercio',
+          rotulo: 'Cadastrar comércio',
+          destaque: 'ouro',
+        },
+      ],
+      intencao: 'planos_precos',
     };
   }
 
-  const falaCorrida = contemAlgum(norm, [
+  // 8) Pedir corrida / entregas / mobilidade
+  const falaEspecificoCorrida = contemAlgum(norm, [
     'corrida',
-    'pedir corrida',
     'uber',
     '99',
     'taxi',
@@ -510,26 +784,8 @@ export function resolverRegraLocalDinho(
     'transporte',
     'frete',
     'race',
-    'viagem',
-    'levar',
-    'buscar',
   ]);
-  const falaEspecificoCorrida =
-    contemAlgum(norm, [
-      'corrida',
-      'uber',
-      'taxi',
-      'mototaxi',
-      'motoboy',
-      'entrega',
-      'entregas',
-      'mobilidade',
-      'motorista',
-      'transporte',
-      'frete',
-      'race',
-    ]);
-  if (falaCorrida && falaEspecificoCorrida) {
+  if (falaEspecificoCorrida) {
     const encontrados = buscarItensPorTermos(
       ['mobilidade', 'corrida', 'entrega', 'motoboy', 'transporte', 'frete', 'race', 'taxi', 'moto'],
       contexto.comercios || [],
@@ -538,7 +794,7 @@ export function resolverRegraLocalDinho(
     const achou = encontrados.comercios.length > 0 || encontrados.servicos.length > 0;
     return {
       resposta: achou
-        ? 'Encontrei opções de corrida, mobilidade e entregas em Indaiatuba. Toque em WhatsApp para chamar direto ou abra o anúncio.'
+        ? 'Encontrei opções de corrida, mobilidade e entregas cadastradas em Indaiatuba. Toque em WhatsApp para chamar direto ou abra o anúncio.'
         : 'Para pedir corrida ou entrega em Indaiatuba, confira os comércios e motoristas disponíveis em Empresas ou Serviços.',
       comerciosIds: encontrados.comercios.map((c) => c.id),
       servicosIds: encontrados.servicos.map((s) => s.id),
@@ -560,6 +816,7 @@ export function resolverRegraLocalDinho(
     };
   }
 
+  // 9) Buscar profissional / categoria de serviço
   const falaBuscarServico = contemAlgum(norm, [
     'pedreiro',
     'servente',
@@ -591,8 +848,8 @@ export function resolverRegraLocalDinho(
     return {
       resposta:
         encontrados.servicos.length > 0
-          ? `Encontrei ${encontrados.servicos.length} profissional(is) em Indaiatuba. Você também pode ver a lista completa em Serviços.`
-          : 'Você pode encontrar pedreiros, pintores, eletricistas, encanadores, diaristas, mecânicos e outros profissionais direto na aba Serviços.',
+          ? `Encontrei ${encontrados.servicos.length} profissional(is) cadastrados em Indaiatuba. Você também pode ver a lista completa em Serviços.`
+          : 'Você pode encontrar pedreiros, pintores, eletricistas, encanadores, diaristas, mecânicos e outros profissionais cadastrados na aba Serviços.',
       comerciosIds: encontrados.comercios.map((c) => c.id),
       servicosIds: encontrados.servicos.map((s) => s.id),
       acoes: [
@@ -605,7 +862,7 @@ export function resolverRegraLocalDinho(
         {
           id: 'cad-servico-cat',
           tipo: 'cadastrar_servico',
-          rotulo: 'Quero cadastrar meu serviço',
+          rotulo: 'Cadastrar serviço',
           destaque: 'primario',
         },
       ],
@@ -613,10 +870,22 @@ export function resolverRegraLocalDinho(
     };
   }
 
-  if (contemAlgum(norm, ['cupom', 'cupons', 'promocao', 'promocoes', 'desconto', 'sorteio', 'oferta', 'ofertas'])) {
+  // 10) Promoções / cupons / sorteios
+  if (
+    contemAlgum(norm, [
+      'cupom',
+      'cupons',
+      'promocao',
+      'promocoes',
+      'desconto',
+      'sorteio',
+      'oferta',
+      'ofertas',
+    ])
+  ) {
     return {
       resposta:
-        'As ofertas e cupons ativos do dia estão reunidos no Cupom do Dia. Toque abaixo para conferir agora.',
+        'As promoções e cupons ativos do dia estão reunidos no Cupom do Dia. Toque abaixo para conferir agora.',
       comerciosIds: [],
       servicosIds: [],
       acoes: [
@@ -637,7 +906,19 @@ export function resolverRegraLocalDinho(
     };
   }
 
-  if (contemAlgum(norm, ['noticia', 'noticias', 'tempo real', 'transito', 'prefeitura', 'defesa civil', 'guarda civil', 'saae', 'acontecendo'])) {
+  // 11) Notícias / tempo real
+  if (
+    contemAlgum(norm, [
+      'noticia',
+      'noticias',
+      'tempo real',
+      'transito',
+      'defesa civil',
+      'guarda civil',
+      'saae',
+      'acontecendo',
+    ])
+  ) {
     return {
       resposta:
         'As notícias oficiais e atualizadas de Indaiatuba ficam na seção Notícias. Clique abaixo para ler.',
@@ -655,10 +936,11 @@ export function resolverRegraLocalDinho(
     };
   }
 
+  // 12) Empresas / lojas / comércios / catálogo
   if (contemAlgum(norm, ['empresa', 'empresas', 'comercio', 'comercios', 'loja', 'lojas', 'catalogo'])) {
     return {
       resposta:
-        'Você pode explorar todas as lojas e comércios aprovados de Indaiatuba na seção Empresas, ou divulgar o seu negócio nos planos Ouro e Rubi.',
+        'Você pode explorar todas as lojas e comércios aprovados de Indaiatuba na seção Empresas, ou cadastrar o seu nos planos Ouro e Rubi.',
       comerciosIds: [],
       servicosIds: [],
       acoes: [
@@ -671,7 +953,7 @@ export function resolverRegraLocalDinho(
         {
           id: 'cad-comercio-emp',
           tipo: 'cadastrar_comercio',
-          rotulo: 'Cadastrar meu comércio',
+          rotulo: 'Cadastrar comércio',
           destaque: 'ouro',
         },
       ],
@@ -679,6 +961,7 @@ export function resolverRegraLocalDinho(
     };
   }
 
+  // 13) Saudações e menu rápido
   const ehSaudacao = contemAlgum(norm, [
     'oi',
     'ola',
@@ -696,32 +979,32 @@ export function resolverRegraLocalDinho(
   if (ehSaudacao && norm.split(' ').length <= 5) {
     return {
       resposta:
-        'Olá! Posso ajudar você a divulgar seu comércio ou serviço, ganhar com monetização, acessar o painel do representante, pedir corrida ou encontrar empresas em Indaiatuba. Escolha um atalho abaixo ou me pergunte:',
+        'Olá! Posso explicar as vantagens e planos do Portal, como monetizar, comissão de representante, endereços oficiais de Indaiatuba (UPA, HAOC, Prefeitura, Câmara, rodoviária, parque e feira), pedir corrida ou encontrar empresas e profissionais. Escolha um atalho ou me pergunte:',
       comerciosIds: [],
       servicosIds: [],
       acoes: [
         {
           id: 'atalho-comercio',
-          tipo: 'abrir_planos',
-          rotulo: 'Sou Comércio (Ouro e Rubi)',
+          tipo: 'cadastrar_comercio',
+          rotulo: 'Cadastrar comércio',
           destaque: 'ouro',
         },
         {
           id: 'atalho-servico',
           tipo: 'cadastrar_servico',
-          rotulo: 'Quero cadastrar meu serviço',
+          rotulo: 'Cadastrar serviço',
           destaque: 'roxo',
         },
         {
           id: 'atalho-monetizar',
           tipo: 'abrir_monetizar',
-          rotulo: 'Abrir Monetizador',
+          rotulo: 'Quero monetizar',
           destaque: 'esmeralda',
         },
         {
           id: 'atalho-rep',
           tipo: 'abrir_representante',
-          rotulo: 'Painel do Representante',
+          rotulo: 'Ser representante',
           destaque: 'primario',
         },
       ],
