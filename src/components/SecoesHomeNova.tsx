@@ -1394,3 +1394,146 @@ export const CarrosselComerciosHome: React.FC<CarrosselComerciosHomeProps> = ({
     </section>
   );
 };
+
+interface SecaoVideosRubiFeedHomeProps {
+  comercios: Comercio[];
+  onVerComercio: (comercio: Comercio) => void;
+}
+
+export const SecaoVideosRubiFeedHome: React.FC<SecaoVideosRubiFeedHomeProps> = ({
+  comercios,
+  onVerComercio,
+}) => {
+  const comerciosComVideo = useMemo(() => {
+    return comercios
+      .filter((c) => {
+        const v = c.videoRubi;
+        if (!v || v.videoInvalido) return false;
+        const u = (v.streamUrl || v.videoUrl || '').trim();
+        if (
+          !u ||
+          u.toLowerCase().startsWith('blob:') ||
+          u.toLowerCase().includes('/api/planos/video-rubi/')
+        ) {
+          return false;
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        const ta =
+          Date.parse(a.videoRubi?.publicadoEm || a.videoRubi?.criadoEm || '') || 0;
+        const tb =
+          Date.parse(b.videoRubi?.publicadoEm || b.videoRubi?.criadoEm || '') || 0;
+        return tb - ta;
+      });
+  }, [comercios]);
+
+  if (comerciosComVideo.length === 0) return null;
+
+  return (
+    <div className="w-full space-y-4 my-2">
+      {comerciosComVideo.map((comercio) => {
+        const video = comercio.videoRubi!;
+        const srcVideo = (video.streamUrl || video.videoUrl || '').trim();
+        const [mudo, setMudo] = useState(true);
+        const [pausado, setPausado] = useState(false);
+        const videoRef = useRef<HTMLVideoElement | null>(null);
+
+        return (
+          <div
+            key={comercio.id || comercio.nome}
+            className="w-full max-w-lg mx-auto rounded-3xl bg-slate-950 border border-rose-500/60 shadow-xl overflow-hidden relative group"
+          >
+            {/* Top Bar Overlays */}
+            <div className="absolute top-3 left-3 right-3 z-30 flex items-center justify-between pointer-events-none">
+              <span className="px-3 py-1 rounded-xl bg-rose-700/90 backdrop-blur-md text-white text-xs font-black shadow-md inline-flex items-center gap-1.5 pointer-events-auto">
+                <Gem className="w-4 h-4 text-amber-300 shrink-0" />
+                <span>Plano Rubi</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  const proximo = !mudo;
+                  setMudo(proximo);
+                  const el = videoRef.current;
+                  if (el) {
+                    el.muted = proximo;
+                    if (!proximo) el.volume = 1;
+                  }
+                }}
+                className="px-3 py-1.5 rounded-xl bg-black/70 hover:bg-black/90 backdrop-blur-md text-white text-xs font-bold shadow-md inline-flex items-center gap-1.5 cursor-pointer pointer-events-auto transition-colors"
+              >
+                {mudo ? (
+                  <>
+                    <VolumeX className="w-4 h-4 text-rose-300 shrink-0" />
+                    <span>Sem som</span>
+                  </>
+                ) : (
+                  <>
+                    <Gem className="w-4 h-4 text-emerald-300 shrink-0" />
+                    <span>Som ligado</span>
+                  </>
+                )}
+              </button>
+            </div>
+
+            {/* Video Container (9:16 vertical ratio) */}
+            <div
+              className="relative aspect-[9/16] w-full bg-black flex items-center justify-center cursor-pointer"
+              onClick={() => {
+                const el = videoRef.current;
+                if (!el) return;
+                if (el.paused) {
+                  el.play().catch(() => {});
+                  setPausado(false);
+                } else {
+                  el.pause();
+                  setPausado(true);
+                }
+              }}
+            >
+              <video
+                ref={videoRef}
+                src={srcVideo}
+                poster={video.posterUrl}
+                autoPlay
+                muted
+                loop
+                playsInline
+                preload="metadata"
+                className="w-full h-full object-contain bg-black"
+              />
+
+              {pausado && (
+                <div className="absolute inset-0 bg-black/40 flex items-center justify-center pointer-events-none">
+                  <div className="w-16 h-16 rounded-full bg-white/20 backdrop-blur-md flex items-center justify-center text-white font-black text-xl">
+                    ▶
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Bottom Bar Overlays - Company Name Button */}
+            <div className="absolute bottom-3 left-3 right-3 z-30 flex items-center justify-between pointer-events-none">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onVerComercio(comercio);
+                }}
+                className="px-4 py-2 rounded-xl bg-black/80 hover:bg-black text-white text-xs sm:text-sm font-black shadow-lg backdrop-blur-md inline-flex items-center gap-2 cursor-pointer pointer-events-auto border border-white/20 transition-all hover:scale-105 active:scale-95"
+              >
+                <Store className="w-4 h-4 text-amber-300 shrink-0" />
+                <span className="truncate max-w-[200px] sm:max-w-[300px]">{comercio.nome}</span>
+                <span className="text-[10px] text-amber-300 font-extrabold uppercase bg-rose-900/60 px-1.5 py-0.5 rounded">
+                  Ver página
+                </span>
+              </button>
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+};
+

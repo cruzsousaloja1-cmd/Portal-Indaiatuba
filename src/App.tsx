@@ -65,6 +65,7 @@ import {
   CarrosselComerciosHome,
   FaixaCategoriasHome,
   SecaoNoticiasHome,
+  SecaoVideosRubiFeedHome,
   type AcaoCategoriaHome,
 } from './components/SecoesHomeNova';
 import { SecaoAcontecendoAgora } from './components/TempoRealIA';
@@ -2556,7 +2557,15 @@ export default function App() {
         />
 
         {secaoAtiva === 'inicio' && (
-          <div className="w-full">
+          <div className="w-full space-y-4">
+            {/* Feed de Vídeos do Plano Rubi (sem moldura, 9:16 vertical, grande, selo Rubi, botão som, nome da empresa) */}
+            <div className="w-full px-2 sm:px-4 pt-4">
+              <SecaoVideosRubiFeedHome
+                comercios={empresasDestaque}
+                onVerComercio={(comercio) => setComercioModal(comercio)}
+              />
+            </div>
+
             {/* Capa de Indaiatuba trocável no ADM (foto ou vídeo) */}
             <CapaInicioHero
               capa={capaInicio || dados.capaInicio}
@@ -2574,17 +2583,6 @@ export default function App() {
             />
 
             <div className="max-w-6xl mx-auto px-3 sm:px-4 pt-5 space-y-6">
-              {/* Empresas em Destaque (carrossel horizontal contínuo suave) no topo logo após os botões */}
-              <CarrosselComerciosHome
-                titulo="Empresas em Destaque"
-                subtitulo="Guia comercial"
-                itens={empresasDestaque}
-                tipo="empresas"
-                velocidadePxSeg={32}
-                onVerComercio={(comercio) => setComercioModal(comercio)}
-                onVerTodos={() => aoSelecionarCategoriaHome('empresas')}
-                onAnunciar={() => abrirSecao('planos')}
-              />
 
               {/* Banner carrossel grande com setas dos lados para Planos Ouro e Rubi (somente para quem ainda não é assinante) */}
               {!meuPlano?.planoAtivo && (
