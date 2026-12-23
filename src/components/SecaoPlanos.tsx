@@ -669,6 +669,29 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
     ? meuPlano?.planoAtivo || planoVerificadoSessao || null
     : null;
 
+  const vencimentoAtivoTexto = (() => {
+    if (!planoAtivoEfetivo) return '';
+    const vencIso = meuPlano?.dataVencimento || meuPlano?.pedidoAtual?.vencimentoEm;
+    if (vencIso) {
+      const dt = new Date(vencIso);
+      if (!Number.isNaN(dt.getTime())) return dt.toLocaleDateString('pt-BR');
+    }
+    const baseIso =
+      meuPlano?.dataInicio ||
+      meuPlano?.pedidoAtual?.ativadoEm ||
+      meuPlano?.pedidoAtual?.criadoEm;
+    if (baseIso) {
+      const dt = new Date(baseIso);
+      if (!Number.isNaN(dt.getTime())) {
+        dt.setMonth(dt.getMonth() + (planoAtivoEfetivo === 'rubi' ? 12 : 6));
+        return dt.toLocaleDateString('pt-BR');
+      }
+    }
+    return '';
+  })();
+
+  const botoesCriacaoBloqueadosComercio = ehComercioSessao && !planoAtivoEfetivo;
+
   useEffect(() => {
     setPlanoVerificadoSessao(ehComercioSessao ? meuPlano?.planoAtivo || null : null);
   }, [ehComercioSessao, meuPlano?.planoAtivo, contaAtiva?.id, tokenUsuario]);
@@ -1943,11 +1966,11 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
               </p>
             </div>
             {planoAtivoEfetivo === 'rubi' ? (
-              <span className="px-2.5 py-0.5 rounded-md bg-rose-700 text-white text-xs font-black uppercase">
+              <span className="px-2.5 py-0.5 rounded-md bg-emerald-700 text-white text-xs font-black uppercase">
                 Plano Rubi Ativo
               </span>
             ) : planoAtivoEfetivo === 'ouro' ? (
-              <span className="px-2.5 py-0.5 rounded-md bg-amber-400 text-slate-950 text-xs font-black uppercase">
+              <span className="px-2.5 py-0.5 rounded-md bg-emerald-700 text-white text-xs font-black uppercase">
                 Plano Ouro Ativo
               </span>
             ) : planoPendenteTipo === 'rubi' ? (
@@ -1961,25 +1984,27 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
             ) : null}
           </div>
         )}
-        {ehComercioSessao && meuPlano?.planoAtivo ? (
-          meuPlano.planoAtivo === 'rubi' ? (
-            <div className="rounded-3xl bg-white border-2 border-rose-500 p-5 sm:p-6 shadow-md space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-rose-100 pb-3.5">
+        {ehComercioSessao && planoAtivoEfetivo ? (
+          planoAtivoEfetivo === 'rubi' ? (
+            <div className="rounded-3xl bg-white border-2 border-emerald-500 p-5 sm:p-6 shadow-md space-y-4">
+              <div className="rounded-2xl bg-emerald-50 border-2 border-emerald-500 p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
-                  <div className="w-12 h-12 rounded-2xl bg-rose-700 text-white flex items-center justify-center shrink-0 shadow-sm">
-                    <Gem className="w-6 h-6 text-amber-300" />
+                  <div className="w-11 h-11 rounded-2xl bg-emerald-700 text-white flex items-center justify-center shrink-0 shadow-sm">
+                    <CheckCircle2 className="w-6 h-6" />
                   </div>
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
-                      <p className="text-lg sm:text-xl font-black text-slate-950">
-                        Central Rubi · Recursos Exclusivos
+                      <p className="text-base sm:text-lg font-black text-emerald-950">
+                        Seu plano Rubi está ativo
                       </p>
-                      <span className="px-2.5 py-0.5 rounded-full text-xs font-black bg-rose-600 text-white">
+                      <span className="px-2.5 py-0.5 rounded-full text-xs font-black bg-emerald-700 text-white uppercase">
                         Ativo
                       </span>
                     </div>
-                    <p className="text-xs sm:text-sm text-slate-600 font-medium">
-                      Toque em qualquer botão abaixo para criar materiais ou gerenciar seus vídeos:
+                    <p className="text-xs sm:text-sm text-emerald-900 font-bold">
+                      {vencimentoAtivoTexto
+                        ? `Vencimento: ${vencimentoAtivoTexto}`
+                        : 'Validade: 12 meses a partir da ativação'}
                     </p>
                   </div>
                 </div>
@@ -1987,7 +2012,7 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                   className={`px-3.5 py-2 rounded-xl border-2 text-sm font-black tabular-nums ${
                     atingiuLimiteVideos
                       ? 'bg-red-50 border-red-400 text-red-900'
-                      : 'bg-rose-50 border-rose-300 text-rose-950'
+                      : 'bg-white border-emerald-400 text-emerald-950'
                   }`}
                 >
                   Vídeos este mês: {videosEsteMes} de {limiteVideosMes}
@@ -2096,14 +2121,19 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
               )}
             </div>
           ) : (
-            <div className="rounded-2xl bg-emerald-50 border-2 border-emerald-600 p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3 shadow-xs">
+            <div className="rounded-2xl bg-emerald-50 border-2 border-emerald-500 p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3 shadow-xs">
               <div className="flex items-start gap-3">
                 <CheckCircle2 className="w-6 h-6 text-emerald-700 shrink-0 mt-0.5" />
                 <div>
                   <p className="text-base sm:text-lg font-black text-emerald-950">
-                    Plano Ouro Ativo
+                    Seu plano Ouro está ativo
                   </p>
-                  <p className="text-sm text-emerald-900 font-medium">
+                  <p className="text-xs sm:text-sm text-emerald-900 font-bold">
+                    {vencimentoAtivoTexto
+                      ? `Vencimento: ${vencimentoAtivoTexto}`
+                      : 'Validade: 6 meses a partir da ativação'}
+                  </p>
+                  <p className="text-sm text-emerald-900 font-medium mt-0.5">
                     Seu comércio já pode usar Criar banner com IA e Criar imagem com IA direto no formulário de anúncio.
                   </p>
                 </div>
@@ -2289,12 +2319,19 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
 
                 <div className="p-5 sm:p-6 pt-0 space-y-3">
                   {ehComercioSessao && planoAtivoEfetivo === 'rubi' && ehRubi && (
-                    <div className="rounded-xl bg-rose-50 border-2 border-rose-500 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-xs sm:text-sm font-black text-rose-950 inline-flex items-center gap-1.5">
-                        <CheckCircle2 className="w-4 h-4 text-rose-700 shrink-0" />
-                        <span>Seu plano atual · Ativo</span>
-                      </span>
-                      <span className="text-xs font-black text-rose-800 tabular-nums">
+                    <div className="rounded-xl bg-emerald-50 border-2 border-emerald-500 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                      <div className="space-y-0.5">
+                        <span className="text-xs sm:text-sm font-black text-emerald-950 inline-flex items-center gap-1.5">
+                          <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+                          <span>Seu plano Rubi está ativo</span>
+                        </span>
+                        {vencimentoAtivoTexto && (
+                          <p className="text-[11px] sm:text-xs font-bold text-emerald-800">
+                            Vencimento: {vencimentoAtivoTexto}
+                          </p>
+                        )}
+                      </div>
+                      <span className="text-xs font-black text-emerald-900 tabular-nums">
                         Vídeos: {videosEsteMes} de {limiteVideosMes} · Banners IA: {bannersEsteMes} de {limiteBannersMes}
                       </span>
                     </div>
@@ -2308,12 +2345,19 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                     </div>
                   )}
                   {ehComercioSessao && planoAtivoEfetivo === 'ouro' && !ehRubi && (
-                    <div className="rounded-xl bg-amber-50 border-2 border-amber-500 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-xs sm:text-sm font-black text-slate-950 inline-flex items-center gap-1.5">
-                        <CheckCircle2 className="w-4 h-4 text-amber-700 shrink-0" />
-                        <span>Seu plano atual · Ativo</span>
-                      </span>
-                      <span className="text-xs font-black text-amber-900 tabular-nums">
+                    <div className="rounded-xl bg-emerald-50 border-2 border-emerald-500 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                      <div className="space-y-0.5">
+                        <span className="text-xs sm:text-sm font-black text-emerald-950 inline-flex items-center gap-1.5">
+                          <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+                          <span>Seu plano Ouro está ativo</span>
+                        </span>
+                        {vencimentoAtivoTexto && (
+                          <p className="text-[11px] sm:text-xs font-bold text-emerald-800">
+                            Vencimento: {vencimentoAtivoTexto}
+                          </p>
+                        )}
+                      </div>
+                      <span className="text-xs font-black text-emerald-900 tabular-nums">
                         Banners com IA: {bannersEsteMes} de {limiteBannersMes}
                       </span>
                     </div>
@@ -2341,12 +2385,12 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                         type="button"
                         onClick={() => abrirModalIAComPlano(plano, 'anuncio')}
                         className={`min-h-[48px] px-3 py-2 rounded-xl text-sm font-black inline-flex items-center justify-center gap-1.5 shadow-sm cursor-pointer transition-colors ${
-                          planoPendenteTipo
+                          botoesCriacaoBloqueadosComercio
                             ? 'bg-slate-200 hover:bg-slate-300 text-slate-700 border border-slate-300'
                             : 'bg-amber-400 hover:bg-amber-500 text-slate-950'
                         }`}
                       >
-                        {planoPendenteTipo ? (
+                        {botoesCriacaoBloqueadosComercio ? (
                           <Lock className="w-4 h-4 shrink-0 text-amber-700" />
                         ) : (
                           <Sparkles className="w-4 h-4 shrink-0" />
@@ -2357,12 +2401,12 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                         type="button"
                         onClick={() => abrirModalIAComPlano(plano, 'video')}
                         className={`min-h-[48px] px-3 py-2 rounded-xl text-sm font-black inline-flex items-center justify-center gap-1.5 shadow-sm cursor-pointer transition-colors ${
-                          planoPendenteTipo || (ehComercioSessao && planoAtivoEfetivo === 'ouro')
+                          botoesCriacaoBloqueadosComercio || (ehComercioSessao && planoAtivoEfetivo === 'ouro')
                             ? 'bg-slate-200 hover:bg-slate-300 text-slate-700 border border-slate-300'
                             : 'bg-rose-700 hover:bg-rose-800 text-white'
                         }`}
                       >
-                        {planoPendenteTipo ? (
+                        {botoesCriacaoBloqueadosComercio ? (
                           <Lock className="w-4 h-4 shrink-0 text-amber-700" />
                         ) : ehComercioSessao && planoAtivoEfetivo === 'ouro' ? (
                           <Lock className="w-4 h-4 shrink-0 text-rose-700" />
@@ -2379,12 +2423,12 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                         type="button"
                         onClick={() => abrirModalIAComPlano(plano, 'catalogo')}
                         className={`min-h-[48px] px-3 py-2 rounded-xl text-sm font-black inline-flex items-center justify-center gap-1.5 shadow-sm cursor-pointer transition-colors ${
-                          planoPendenteTipo || (ehComercioSessao && planoAtivoEfetivo === 'ouro')
+                          botoesCriacaoBloqueadosComercio || (ehComercioSessao && planoAtivoEfetivo === 'ouro')
                             ? 'bg-slate-200 hover:bg-slate-300 text-slate-700 border border-slate-300'
                             : 'bg-slate-900 hover:bg-slate-800 text-white'
                         }`}
                       >
-                        {planoPendenteTipo ? (
+                        {botoesCriacaoBloqueadosComercio ? (
                           <Lock className="w-4 h-4 shrink-0 text-amber-700" />
                         ) : ehComercioSessao && planoAtivoEfetivo === 'ouro' ? (
                           <Lock className="w-4 h-4 shrink-0 text-rose-700" />
@@ -2405,12 +2449,12 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                       type="button"
                       onClick={() => abrirModalIAComPlano(plano, 'anuncio')}
                       className={`w-full min-h-[50px] px-4 py-2.5 rounded-xl text-base sm:text-lg font-black inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer transition-colors ${
-                        planoPendenteTipo
+                        botoesCriacaoBloqueadosComercio
                           ? 'bg-slate-200 hover:bg-slate-300 text-slate-700 border border-slate-300'
                           : 'bg-amber-400 hover:bg-amber-500 text-slate-950'
                       }`}
                     >
-                      {planoPendenteTipo ? (
+                      {botoesCriacaoBloqueadosComercio ? (
                         <Lock className="w-5 h-5 shrink-0 text-amber-700" />
                       ) : (
                         <Sparkles className="w-5 h-5 shrink-0" />

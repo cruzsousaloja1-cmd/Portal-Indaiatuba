@@ -606,6 +606,7 @@ export interface PedidoPlano {
   usuarioId?: string;
   representanteCodigo?: string;
   status?: StatusPedidoPlano;
+  pago?: boolean;
   catalogo?: CatalogoItem[];
   anuncioGerado?: AnuncioPlanoGerado | null;
   videoGerado?: VideoRubiGerado | null;
@@ -613,12 +614,15 @@ export interface PedidoPlano {
   loginCriado?: string;
   criadoEm: string;
   ativadoEm?: string;
+  vencimentoEm?: string;
   atualizadoEm?: string;
 }
 
 export interface MeuPlanoStatus {
   pedidoAtual: PedidoPlano | null;
   planoAtivo: 'ouro' | 'rubi' | null;
+  dataInicio?: string;
+  dataVencimento?: string;
   catalogo: CatalogoItem[];
   videoGerado?: VideoRubiGerado | null;
   videosNoMes?: number;

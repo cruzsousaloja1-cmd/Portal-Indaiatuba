@@ -184,6 +184,8 @@ interface ItemPlanoEAcessoAdm {
   detalhePagamento: string;
   whatsapp: string;
   criadoEm: string;
+  ativadoEm?: string;
+  vencimentoEm?: string;
   status: 'ativo' | 'pendente' | 'cancelado';
   temLogin: boolean;
   loginCriado?: string;
@@ -1256,6 +1258,8 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
         detalhePagamento: `${ped.formaPagamento === 'pix' ? 'Pix' : 'Cartão'} · ${ped.valor}`,
         whatsapp: ped.whatsapp || comMatch?.whatsapp || '-',
         criadoEm: ped.criadoEm,
+        ativadoEm: ped.ativadoEm,
+        vencimentoEm: ped.vencimentoEm,
         status: statusNorm,
         temLogin: Boolean(ped.temLogin || comMatch?.temLogin),
         loginCriado: ped.loginCriado || comMatch?.loginCriado,
@@ -1276,6 +1280,13 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
       );
       if (jaTemPedidoMesmoPlano) continue;
 
+      const dtVencFallback = (() => {
+        const dt = new Date(com.criadoEm || Date.now());
+        if (Number.isNaN(dt.getTime())) return undefined;
+        dt.setMonth(dt.getMonth() + (com.planoDestaque === 'rubi' ? 12 : 6));
+        return dt.toISOString();
+      })();
+
       itens.push({
         chave: `comercio-${com.id}-${com.planoDestaque}`,
         origem: 'comercio',
@@ -1286,6 +1297,8 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
         detalhePagamento: 'Plano ativo na tabela de empresas',
         whatsapp: com.whatsapp || '-',
         criadoEm: com.criadoEm,
+        ativadoEm: com.criadoEm,
+        vencimentoEm: dtVencFallback,
         status: 'ativo',
         temLogin: Boolean(com.temLogin),
         loginCriado: com.loginCriado,
@@ -2885,6 +2898,16 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                                 {item.origem === 'pedido' ? 'Data do pedido:' : 'Cadastro/ativação:'}{' '}
                                 {dataFormatada}
                               </p>
+                              {ehAtivo && (
+                                <p className="text-xs text-emerald-800 font-bold">
+                                  Início:{' '}
+                                  {formatarDataStatusAdm(item.ativadoEm || item.criadoEm) || dataFormatada}
+                                  {' · '}
+                                  Vencimento:{' '}
+                                  {formatarDataStatusAdm(item.vencimentoEm) ||
+                                    (item.planoTipo === 'rubi' ? '12 meses' : '6 meses')}
+                                </p>
+                              )}
                               <p className="font-bold text-slate-800">
                                 Status:{' '}
                                 <span

@@ -3053,14 +3053,60 @@ export interface PedidoPlanoSupabaseRow {
   video_gerado?: Record<string, unknown> | null;
   criado_em: string;
   ativado_em?: string | null;
+  vencimento_em?: string | null;
   atualizado_em?: string | null;
+}
+
+const COLUNAS_OPCIONAIS_PEDIDOS_PLANOS = new Set([
+  'pago',
+  'vencimento_em',
+  'anuncio_gerado',
+  'video_gerado',
+  'representante_codigo',
+  'plano_tipo',
+]);
+
+function extrairColunaAusentePedidosPlanos(mensagem?: string): string | null {
+  if (!mensagem) return null;
+  const m1 = mensagem.match(/Could not find the '([a-z0-9_]+)' column of 'pedidos_planos'/i);
+  if (m1?.[1]) return m1[1];
+  const m2 = mensagem.match(/column "?([a-z0-9_]+)"? of relation "?pedidos_planos"? does not exist/i);
+  if (m2?.[1]) return m2[1];
+  const m3 = mensagem.match(/column pedidos_planos\.([a-z0-9_]+) does not exist/i);
+  if (m3?.[1]) return m3[1];
+  return null;
 }
 
 export const listarPedidosPlanosSupabase = () =>
   listarTabelaGenericaSupabase<PedidoPlanoSupabaseRow>('pedidos_planos', 'criado_em');
 
-export const salvarPedidoPlanoSupabase = (row: PedidoPlanoSupabaseRow) =>
-  upsertTabelaGenericaSupabase('pedidos_planos', row as unknown as Record<string, unknown>);
+export async function salvarPedidoPlanoSupabase(
+  row: PedidoPlanoSupabaseRow
+): Promise<{ ok: boolean; erro?: string }> {
+  if (!supabaseAdmin) return { ok: false, erro: 'Supabase sem chave de administração.' };
+  try {
+    const payload: Record<string, unknown> = { ...(row as unknown as Record<string, unknown>) };
+    for (let tentativa = 0; tentativa < 6; tentativa++) {
+      const { error } = await supabaseAdmin
+        .from('pedidos_planos')
+        .upsert(payload, { onConflict: 'id' });
+      if (!error) return { ok: true };
+      const colAusente = extrairColunaAusentePedidosPlanos(error.message);
+      if (colAusente && COLUNAS_OPCIONAIS_PEDIDOS_PLANOS.has(colAusente) && colAusente in payload) {
+        delete payload[colAusente];
+        continue;
+      }
+      registrarAvisoSupabase('upsert:pedidos_planos', error.message);
+      return { ok: false, erro: traduzirErroSupabase(error.message) };
+    }
+    return { ok: false, erro: 'Não foi possível salvar pedido de plano no Supabase.' };
+  } catch (err) {
+    return {
+      ok: false,
+      erro: traduzirErroSupabase(err instanceof Error ? err.message : 'Erro desconhecido'),
+    };
+  }
+}
 
 export async function atualizarPedidoPlanoSupabase(
   id: string,
@@ -3068,16 +3114,28 @@ export async function atualizarPedidoPlanoSupabase(
 ): Promise<{ ok: boolean; linhas?: number; erro?: string }> {
   if (!supabaseAdmin) return { ok: false, linhas: 0, erro: 'Supabase sem chave de administração.' };
   try {
-    const { data, error } = await supabaseAdmin
-      .from('pedidos_planos')
-      .update(campos)
-      .eq('id', id)
-      .select('id');
-    if (error) {
+    const payload: Record<string, unknown> = { ...(campos as Record<string, unknown>) };
+    for (let tentativa = 0; tentativa < 6; tentativa++) {
+      if (Object.keys(payload).length === 0) {
+        return { ok: true, linhas: 1 };
+      }
+      const { data, error } = await supabaseAdmin
+        .from('pedidos_planos')
+        .update(payload)
+        .eq('id', id)
+        .select('id');
+      if (!error) {
+        return { ok: true, linhas: Array.isArray(data) ? data.length : 0 };
+      }
+      const colAusente = extrairColunaAusentePedidosPlanos(error.message);
+      if (colAusente && COLUNAS_OPCIONAIS_PEDIDOS_PLANOS.has(colAusente) && colAusente in payload) {
+        delete payload[colAusente];
+        continue;
+      }
       registrarAvisoSupabase('update:pedidos_planos', error.message);
       return { ok: false, linhas: 0, erro: traduzirErroSupabase(error.message) };
     }
-    return { ok: true, linhas: Array.isArray(data) ? data.length : 0 };
+    return { ok: false, linhas: 0, erro: 'Não foi possível atualizar pedido de plano no Supabase.' };
   } catch (err) {
     return {
       ok: false,

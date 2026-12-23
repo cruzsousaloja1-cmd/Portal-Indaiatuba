@@ -6319,16 +6319,37 @@ Regras obrigatórias:
         }
       }
 
+      const statusAprovacaoAlvo = usuarioIdAlvo
+        ? await obterStatusAprovacaoConta(usuarioIdAlvo)
+        : undefined;
+      if (statusAprovacaoAlvo === 'pendente' || statusAprovacaoAlvo === 'rejeitado') {
+        return res.status(403).json({
+          erro:
+            statusAprovacaoAlvo === 'rejeitado'
+              ? 'Cadastro recusado pelo ADM. Criação bloqueada.'
+              : 'Seu cadastro ainda está pendente de aprovação do ADM.',
+        });
+      }
+
       const meuPlano = await obterMeuPlanoUsuario({
         usuarioId: userSupa?.id || usuarioIdAlvo,
         whatsapp: whatsappUsuario,
       });
 
       const pedidoEfetivo = meuPlano.pedidoAtual || pedidoAtivoMatch;
-      const planoSelecionado: 'ouro' | 'rubi' =
+      const planoAtivoReal =
         meuPlano.planoAtivo ||
-        (pedidoAtivoMatch ? identificarPlanoTipo(pedidoAtivoMatch.plano) : null) ||
-        (body.plano === 'rubi' ? 'rubi' : 'ouro');
+        (pedidoAtivoMatch && !usuarioIdAlvo
+          ? identificarPlanoTipo(pedidoAtivoMatch.plano)
+          : null);
+
+      if (!planoAtivoReal) {
+        return res.status(403).json({
+          erro: 'Seu plano ainda está pendente ou inativo. Aguarde a aprovação do ADM para publicar anúncios.',
+        });
+      }
+
+      const planoSelecionado: 'ouro' | 'rubi' = planoAtivoReal;
 
       const bannerParaVitrine = bannerEmpresas || bannerStatus;
       const textoPublicado = chamadaWhatsapp
@@ -6505,6 +6526,25 @@ Regras obrigatórias:
       ? 'rubi'
       : 'ouro';
 
+  const calcularVencimentoPlanoIso = (
+    inicioIso: string | undefined | null,
+    plano: 'ouro' | 'rubi'
+  ): string => {
+    const base = inicioIso ? new Date(inicioIso) : new Date();
+    const dt = Number.isNaN(base.getTime()) ? new Date() : new Date(base.getTime());
+    dt.setMonth(dt.getMonth() + (plano === 'rubi' ? 12 : 6));
+    return dt.toISOString();
+  };
+
+  const ehNomeIndaNews = (nome?: string | null): boolean =>
+    String(nome || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/\s+/g, ' ')
+      .trim()
+      .includes('inda news');
+
   const converterRowParaPedidoPlano = (row: PedidoPlanoSupabaseRow): PedidoPlano => {
     const anuncioObj =
       row.anuncio_gerado && typeof row.anuncio_gerado === 'object'
@@ -6518,13 +6558,23 @@ Regras obrigatórias:
       anuncioObj?.videoRubi && typeof anuncioObj.videoRubi === 'object'
         ? (anuncioObj.videoRubi as unknown as VideoRubiGerado)
         : null;
+    const planoTipo: 'ouro' | 'rubi' =
+      row.plano_tipo === 'rubi' || row.plano_tipo === 'ouro'
+        ? row.plano_tipo
+        : identificarPlanoTipo(row.plano);
+    const statusNorm = normalizarStatusPedidoPlano(row.status);
+    const ativadoEmFinal =
+      row.ativado_em ||
+      (statusNorm === 'ativo' ? row.atualizado_em || row.criado_em : undefined);
+    const vencimentoEmFinal =
+      row.vencimento_em ||
+      (statusNorm === 'ativo'
+        ? calcularVencimentoPlanoIso(ativadoEmFinal || row.criado_em, planoTipo)
+        : undefined);
     return {
       id: row.id,
       plano: row.plano,
-      planoTipo:
-        row.plano_tipo === 'rubi' || row.plano_tipo === 'ouro'
-          ? row.plano_tipo
-          : identificarPlanoTipo(row.plano),
+      planoTipo,
       formaPagamento: row.forma_pagamento === 'cartao' ? 'cartao' : 'pix',
       valor: row.valor,
       nomeComercio: row.nome_comercio,
@@ -6532,14 +6582,16 @@ Regras obrigatórias:
       comercioId: row.comercio_id || undefined,
       usuarioId: row.usuario_id || undefined,
       representanteCodigo: row.representante_codigo || undefined,
-      status: normalizarStatusPedidoPlano(row.status),
+      status: statusNorm,
+      pago: row.pago === true || statusNorm === 'ativo',
       catalogo: Array.isArray(row.catalogo) ? (row.catalogo as CatalogoItem[]) : [],
       anuncioGerado: row.anuncio_gerado
         ? (row.anuncio_gerado as unknown as AnuncioPlanoGerado)
         : undefined,
       videoGerado: videoDireto || videoEmAnuncio || undefined,
       criadoEm: row.criado_em,
-      ativadoEm: row.ativado_em || undefined,
+      ativadoEm: ativadoEmFinal || undefined,
+      vencimentoEm: vencimentoEmFinal || undefined,
       atualizadoEm: row.atualizado_em || undefined,
     };
   };
@@ -6553,8 +6605,16 @@ Regras obrigatórias:
     if (!Array.isArray(remotosRows)) {
       return [...locais].sort((a, b) => (Date.parse(b.criadoEm) || 0) - (Date.parse(a.criadoEm) || 0));
     }
+    const locaisMap = new Map(locais.map((l) => [l.id, l]));
     const ordenados = remotosRows
-      .map(converterRowParaPedidoPlano)
+      .map((row) => {
+        const conv = converterRowParaPedidoPlano(row);
+        const loc = locaisMap.get(conv.id);
+        return {
+          ...conv,
+          vencimentoEm: conv.vencimentoEm || loc?.vencimentoEm,
+        };
+      })
       .sort((a, b) => (Date.parse(b.criadoEm) || 0) - (Date.parse(a.criadoEm) || 0));
     (dbCache as unknown as { pedidosPlanos?: PedidoPlano[] }).pedidosPlanos = ordenados.slice(0, 200);
     return ordenados;
@@ -6602,6 +6662,17 @@ Regras obrigatórias:
         ehTextoPlanoRubi(ativoMaisRecente.planoTipo) || ehTextoPlanoRubi(ativoMaisRecente.plano)
           ? 'rubi'
           : 'ouro';
+      const dataInicio =
+        ativoMaisRecente.ativadoEm || ativoMaisRecente.atualizadoEm || ativoMaisRecente.criadoEm;
+      const dataVencimento =
+        ativoMaisRecente.vencimentoEm || calcularVencimentoPlanoIso(dataInicio, planoAtivo);
+      const pedidoNormalizado: PedidoPlano = {
+        ...ativoMaisRecente,
+        status: 'ativo',
+        pago: true,
+        ativadoEm: dataInicio,
+        vencimentoEm: dataVencimento,
+      };
       const catalogoSalvo =
         planoAtivo === 'rubi'
           ? (Array.isArray(ativoMaisRecente.catalogo) && ativoMaisRecente.catalogo.length > 0
@@ -6616,8 +6687,10 @@ Regras obrigatórias:
             null
           : null;
       return {
-        pedidoAtual: ativoMaisRecente,
+        pedidoAtual: pedidoNormalizado,
         planoAtivo,
+        dataInicio,
+        dataVencimento,
         catalogo: catalogoSalvo,
         videoGerado: videoSalvo,
       };
@@ -6713,6 +6786,352 @@ Regras obrigatórias:
     };
   };
 
+  const obterStatusAprovacaoConta = async (
+    usuarioId?: string
+  ): Promise<'pendente' | 'aprovado' | 'rejeitado' | ''> => {
+    const uid = String(usuarioId || '').trim();
+    if (!uid) return '';
+    const comLocal = dbCache.comercios.find((c) => c.id === uid);
+    const monLocal = obterListaMonetizadores().find((m) => m.id === uid);
+    let st = comLocal?.statusAprovacao || monLocal?.statusAprovacao || '';
+    if (supabaseAtivo()) {
+      const uSupa = await buscarUsuarioPorIdSupabase(uid);
+      if (uSupa?.status_aprovacao) {
+        st = uSupa.status_aprovacao;
+      }
+    }
+    return st === 'aprovado' || st === 'pendente' || st === 'rejeitado' ? st : '';
+  };
+
+  const ativarPlanosParaComercioAprovado = async (params: {
+    comercioId: string;
+    usuarioRow?: UsuarioSupabaseRow | null;
+    comercioLocal?: Comercio;
+    agoraIso?: string;
+    forcarRubiSeIndaNews?: boolean;
+  }): Promise<{ alterado: boolean; planoAtivado?: 'ouro' | 'rubi' }> => {
+    const cid = String(params.comercioId || '').trim();
+    if (!cid) return { alterado: false };
+    const agoraIso = params.agoraIso || new Date().toISOString();
+
+    let uSupa = params.usuarioRow || null;
+    if (!uSupa && supabaseAtivo()) {
+      uSupa = await buscarUsuarioPorIdSupabase(cid);
+    }
+    const comLocal = params.comercioLocal || dbCache.comercios.find((c) => c.id === cid);
+    const statusConta = uSupa?.status_aprovacao || comLocal?.statusAprovacao || '';
+    if (statusConta !== 'aprovado') {
+      return { alterado: false };
+    }
+
+    const nomeRef = (uSupa?.nome || comLocal?.nome || '').trim();
+    const whatsRef = (uSupa?.whatsapp || comLocal?.whatsapp || '').trim();
+    const nomeLower = nomeRef.toLowerCase();
+    const whatsDig = normalizarDigitsWhatsapp(whatsRef);
+    const ehIndaNews = Boolean(params.forcarRubiSeIndaNews && ehNomeIndaNews(nomeRef));
+
+    const todosPedidos = await listarTodosPedidosPlanosSincronizados();
+    const pedidosMatch = todosPedidos.filter((p) => {
+      if (p.comercioId === cid || p.usuarioId === cid) return true;
+      const semVinculoDeOutraConta =
+        (!p.comercioId && !p.usuarioId) ||
+        (ehIndaNews && ehNomeIndaNews(p.nomeComercio));
+      if (!semVinculoDeOutraConta) return false;
+      if (whatsDig.length >= 8 && normalizarDigitsWhatsapp(p.whatsapp) === whatsDig) return true;
+      if (nomeLower && (p.nomeComercio || '').trim().toLowerCase() === nomeLower) return true;
+      return false;
+    });
+
+    const reg = dbCache as unknown as { pedidosPlanos?: PedidoPlano[] };
+    if (!Array.isArray(reg.pedidosPlanos)) reg.pedidosPlanos = [];
+
+    let alterado = false;
+    let maiorPlanoAtivado: 'ouro' | 'rubi' | undefined =
+      comLocal?.planoDestaque === 'rubi' || comLocal?.planoDestaque === 'ouro'
+        ? comLocal.planoDestaque
+        : undefined;
+
+    for (const ped of pedidosMatch) {
+      const stAtual = normalizarStatusPedidoPlano(ped.status);
+      if (stAtual === 'recusado') continue;
+
+      const planoAtualPed: 'ouro' | 'rubi' =
+        ehTextoPlanoRubi(ped.planoTipo) || ehTextoPlanoRubi(ped.plano) ? 'rubi' : 'ouro';
+      const precisaUpgradeIndaNews = ehIndaNews && planoAtualPed !== 'rubi';
+      const precisaAtivar = stAtual === 'aguardando_pagamento';
+      const precisaPagoOuVencimento = !ped.pago || !ped.ativadoEm || !ped.vencimentoEm;
+      const precisaVincular = ped.comercioId !== cid || !ped.usuarioId;
+
+      if (!precisaAtivar && !precisaUpgradeIndaNews && !precisaPagoOuVencimento && !precisaVincular) {
+        maiorPlanoAtivado = escolherMaiorPlano(maiorPlanoAtivado, planoAtualPed);
+        continue;
+      }
+
+      const planoFinal: 'ouro' | 'rubi' = ehIndaNews ? 'rubi' : planoAtualPed;
+      const planoNomeFinal =
+        planoFinal === 'rubi'
+          ? ehTextoPlanoRubi(ped.plano)
+            ? ped.plano
+            : 'PLANO RUBI'
+          : ped.plano || 'PLANO OURO';
+      const valorFinal =
+        planoFinal === 'rubi' && precisaUpgradeIndaNews
+          ? 'R$598,80'
+          : ped.valor || (planoFinal === 'rubi' ? 'R$598,80' : 'R$299,40');
+      const inicioIso = ped.ativadoEm || ped.criadoEm || agoraIso;
+      const vencimentoIso =
+        !precisaUpgradeIndaNews && ped.vencimentoEm
+          ? ped.vencimentoEm
+          : calcularVencimentoPlanoIso(inicioIso, planoFinal);
+
+      if (supabaseAtivo()) {
+        const camposUpdate: Partial<PedidoPlanoSupabaseRow> = {
+          comercio_id: cid,
+          usuario_id: ped.usuarioId || cid,
+          plano: planoNomeFinal,
+          plano_tipo: planoFinal,
+          valor: valorFinal,
+          status: 'ativo',
+          pago: true,
+          ativado_em: inicioIso,
+          vencimento_em: vencimentoIso,
+          atualizado_em: agoraIso,
+        };
+        const resSupa = await atualizarPedidoPlanoSupabase(ped.id, camposUpdate);
+        if (resSupa.ok && (resSupa.linhas ?? 0) === 0) {
+          await salvarPedidoPlanoSupabase({
+            id: ped.id,
+            comercio_id: cid,
+            usuario_id: ped.usuarioId || cid,
+            nome_comercio: ped.nomeComercio || nomeRef || 'Comércio',
+            whatsapp: ped.whatsapp || whatsRef || '',
+            plano: planoNomeFinal,
+            plano_tipo: planoFinal,
+            valor: valorFinal,
+            forma_pagamento: ped.formaPagamento || 'pix',
+            representante_codigo: ped.representanteCodigo || uSupa?.representante_codigo || null,
+            status: 'ativo',
+            pago: true,
+            catalogo: ped.catalogo || [],
+            criado_em: ped.criadoEm || inicioIso,
+            ativado_em: inicioIso,
+            vencimento_em: vencimentoIso,
+            atualizado_em: agoraIso,
+          });
+        }
+      }
+
+      let pedLocal = reg.pedidosPlanos.find((lp) => lp.id === ped.id);
+      if (!pedLocal) {
+        pedLocal = { ...ped };
+        reg.pedidosPlanos.unshift(pedLocal);
+      }
+      pedLocal.comercioId = cid;
+      pedLocal.usuarioId = pedLocal.usuarioId || cid;
+      pedLocal.plano = planoNomeFinal;
+      pedLocal.planoTipo = planoFinal;
+      pedLocal.valor = valorFinal;
+      pedLocal.status = 'ativo';
+      pedLocal.pago = true;
+      pedLocal.ativadoEm = inicioIso;
+      pedLocal.vencimentoEm = vencimentoIso;
+      pedLocal.atualizadoEm = agoraIso;
+
+      maiorPlanoAtivado = escolherMaiorPlano(maiorPlanoAtivado, planoFinal);
+      alterado = true;
+
+      if (precisaAtivar) {
+        const repCodigo = pedLocal.representanteCodigo || uSupa?.representante_codigo || undefined;
+        const indicadoPor = uSupa?.indicado_por || undefined;
+        let comissaoRepGerada = false;
+        if (repCodigo) {
+          const comissoesExistentes = await listarTodasComissoesSincronizadas();
+          const jaTemComissao = comissoesExistentes.some((c) => c.pedidoPlanoId === pedLocal.id);
+          if (jaTemComissao) {
+            comissaoRepGerada = true;
+          } else {
+            const comissaoRep = await gerarComissaoParaVendaPlano({
+              representanteCodigo: repCodigo,
+              comercioId: cid,
+              comercioNome: pedLocal.nomeComercio || nomeRef,
+              pedidoPlanoId: pedLocal.id,
+              plano: planoFinal,
+            });
+            comissaoRepGerada = Boolean(comissaoRep);
+          }
+        }
+        if (!comissaoRepGerada && indicadoPor) {
+          const todosBonus = await listarTodosBonusComercioSincronizados();
+          const jaTemBonus = todosBonus.some(
+            (b) => b.pedidoPlanoId === pedLocal.id || b.comercioId === cid
+          );
+          if (!jaTemBonus) {
+            await gerarBonusComercioPorIndicacao({
+              indicadorCodigo: indicadoPor,
+              comercioId: cid,
+              comercioNome: pedLocal.nomeComercio || nomeRef,
+              pedidoPlanoId: pedLocal.id,
+              plano: planoFinal,
+            });
+          }
+        }
+      }
+    }
+
+    const precisaCriarRubiIndaNews = ehIndaNews && maiorPlanoAtivado !== 'rubi';
+    const precisaCriarDeDestaque =
+      pedidosMatch.length === 0 &&
+      (comLocal?.planoDestaque === 'rubi' || comLocal?.planoDestaque === 'ouro');
+
+    if (precisaCriarRubiIndaNews || precisaCriarDeDestaque) {
+      const planoNovo: 'ouro' | 'rubi' = ehIndaNews
+        ? 'rubi'
+        : comLocal?.planoDestaque === 'rubi'
+          ? 'rubi'
+          : 'ouro';
+      const inicioIso = uSupa?.data_cadastro || comLocal?.criadoEm || agoraIso;
+      const vencimentoIso = calcularVencimentoPlanoIso(inicioIso, planoNovo);
+      const novoPed: PedidoPlano = {
+        id: `ped-aprov-${cid}`,
+        plano: planoNovo === 'rubi' ? 'PLANO RUBI' : 'PLANO OURO',
+        planoTipo: planoNovo,
+        formaPagamento: 'pix',
+        valor: planoNovo === 'rubi' ? 'R$598,80' : 'R$299,40',
+        nomeComercio: nomeRef || 'Comércio',
+        whatsapp: whatsRef || 'Indaiatuba',
+        comercioId: cid,
+        usuarioId: cid,
+        representanteCodigo: uSupa?.representante_codigo || comLocal?.representanteCodigo || undefined,
+        status: 'ativo',
+        pago: true,
+        catalogo: [],
+        criadoEm: inicioIso,
+        ativadoEm: inicioIso,
+        vencimentoEm: vencimentoIso,
+        atualizadoEm: agoraIso,
+      };
+      if (supabaseAtivo()) {
+        await salvarPedidoPlanoSupabase({
+          id: novoPed.id,
+          comercio_id: cid,
+          usuario_id: cid,
+          nome_comercio: novoPed.nomeComercio,
+          whatsapp: novoPed.whatsapp,
+          plano: novoPed.plano,
+          plano_tipo: planoNovo,
+          valor: novoPed.valor,
+          forma_pagamento: 'pix',
+          representante_codigo: novoPed.representanteCodigo || null,
+          status: 'ativo',
+          pago: true,
+          catalogo: [],
+          criado_em: inicioIso,
+          ativado_em: inicioIso,
+          vencimento_em: vencimentoIso,
+          atualizado_em: agoraIso,
+        });
+      }
+      reg.pedidosPlanos = [novoPed, ...reg.pedidosPlanos.filter((lp) => lp.id !== novoPed.id)].slice(
+        0,
+        200
+      );
+      maiorPlanoAtivado = escolherMaiorPlano(maiorPlanoAtivado, planoNovo);
+      alterado = true;
+    }
+
+    if (comLocal && maiorPlanoAtivado) {
+      comLocal.statusAprovacao = 'aprovado';
+      if (comLocal.planoDestaque !== maiorPlanoAtivado) {
+        comLocal.planoDestaque = maiorPlanoAtivado;
+        alterado = true;
+      }
+    }
+
+    if (alterado) {
+      saveDb(dbCache);
+    }
+
+    return { alterado, planoAtivado: maiorPlanoAtivado };
+  };
+
+  let reconciliacaoPlanosPromise: Promise<void> | null = null;
+  const reconciliarPlanosComerciosAprovados = async (): Promise<void> => {
+    if (reconciliacaoPlanosPromise) return reconciliacaoPlanosPromise;
+    reconciliacaoPlanosPromise = (async () => {
+      try {
+        const agoraIso = new Date().toISOString();
+        const usuariosSupa = supabaseAtivo() ? await listarUsuariosSupabase() : null;
+        const pedidosTodos = await listarTodosPedidosPlanosSincronizados();
+
+        const aprovadosMap = new Map<
+          string,
+          { id: string; usuarioRow?: UsuarioSupabaseRow | null; comercioLocal?: Comercio }
+        >();
+
+        for (const c of dbCache.comercios) {
+          if (c.statusAprovacao === 'aprovado') {
+            aprovadosMap.set(c.id, { id: c.id, comercioLocal: c });
+          }
+        }
+        if (Array.isArray(usuariosSupa)) {
+          for (const u of usuariosSupa) {
+            if ((u.tipo === 'Comercio' || u.tipo === 'Colunista') && u.status_aprovacao === 'aprovado') {
+              const prev = aprovadosMap.get(u.id);
+              aprovadosMap.set(u.id, {
+                id: u.id,
+                usuarioRow: u,
+                comercioLocal: prev?.comercioLocal || dbCache.comercios.find((c) => c.id === u.id),
+              });
+            }
+          }
+        }
+
+        for (const entry of aprovadosMap.values()) {
+          const nome = (entry.usuarioRow?.nome || entry.comercioLocal?.nome || '').trim();
+          const whatsDig = normalizarDigitsWhatsapp(
+            entry.usuarioRow?.whatsapp || entry.comercioLocal?.whatsapp || ''
+          );
+          const nomeLower = nome.toLowerCase();
+          const ehIndaNews = ehNomeIndaNews(nome);
+          const temPendente = pedidosTodos.some((p) => {
+            const st = normalizarStatusPedidoPlano(p.status);
+            if (st !== 'aguardando_pagamento') return false;
+            if (p.comercioId === entry.id || p.usuarioId === entry.id) return true;
+            if (!p.comercioId && !p.usuarioId) {
+              if (whatsDig.length >= 8 && normalizarDigitsWhatsapp(p.whatsapp) === whatsDig) return true;
+              if (nomeLower && (p.nomeComercio || '').trim().toLowerCase() === nomeLower) return true;
+            }
+            return false;
+          });
+          const indaNewsSemRubiAtivo =
+            ehIndaNews &&
+            !pedidosTodos.some(
+              (p) =>
+                normalizarStatusPedidoPlano(p.status) === 'ativo' &&
+                (ehTextoPlanoRubi(p.planoTipo) || ehTextoPlanoRubi(p.plano)) &&
+                (p.comercioId === entry.id ||
+                  p.usuarioId === entry.id ||
+                  ehNomeIndaNews(p.nomeComercio))
+            );
+          if (temPendente || indaNewsSemRubiAtivo) {
+            await ativarPlanosParaComercioAprovado({
+              comercioId: entry.id,
+              usuarioRow: entry.usuarioRow,
+              comercioLocal: entry.comercioLocal,
+              agoraIso,
+              forcarRubiSeIndaNews: true,
+            });
+          }
+        }
+      } catch (err) {
+        console.warn('[planos] Aviso ao reconciliar comércios aprovados:', err);
+      } finally {
+        reconciliacaoPlanosPromise = null;
+      }
+    })();
+    return reconciliacaoPlanosPromise;
+  };
+
   app.get(['/api/planos/meu', '/api/planos/meu-plano'], async (req, res) => {
     try {
       res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
@@ -6723,6 +7142,7 @@ Regras obrigatórias:
       let whatsappUsuario = '';
       let nomeUsuario = '';
       let statusAprovacaoConta = '';
+      let usuarioSupaRow: UsuarioSupabaseRow | null = null;
       let comLocal = dbCache.comercios.find((c) => c.id === sessao.usuarioId);
       const monLocal = obterListaMonetizadores().find((m) => m.id === sessao.usuarioId);
       whatsappUsuario = comLocal?.whatsapp || monLocal?.whatsapp || '';
@@ -6732,6 +7152,7 @@ Regras obrigatórias:
       if (supabaseAtivo()) {
         const uSupa = await buscarUsuarioPorIdSupabase(sessao.usuarioId);
         if (uSupa) {
+          usuarioSupaRow = uSupa;
           whatsappUsuario = uSupa.whatsapp || whatsappUsuario;
           nomeUsuario = uSupa.nome || nomeUsuario;
           if (uSupa.status_aprovacao) {
@@ -6740,11 +7161,39 @@ Regras obrigatórias:
         }
       }
 
+      if (statusAprovacaoConta === 'aprovado') {
+        await ativarPlanosParaComercioAprovado({
+          comercioId: sessao.usuarioId,
+          usuarioRow: usuarioSupaRow,
+          comercioLocal: comLocal,
+          forcarRubiSeIndaNews: true,
+        });
+        comLocal = dbCache.comercios.find((c) => c.id === sessao.usuarioId) || comLocal;
+      }
+
       const status = await obterMeuPlanoUsuario({
         usuarioId: sessao.usuarioId,
         whatsapp: whatsappUsuario,
         nomeComercio: nomeUsuario,
       });
+
+      // Quem ainda não foi aprovado pelo ADM (pendente ou recusado) continua estritamente trancado
+      if (statusAprovacaoConta === 'pendente' || statusAprovacaoConta === 'rejeitado') {
+        const pedidoSeguro =
+          status.pedidoAtual && normalizarStatusPedidoPlano(status.pedidoAtual.status) === 'ativo'
+            ? {
+                ...status.pedidoAtual,
+                status: statusAprovacaoConta === 'rejeitado' ? ('recusado' as const) : ('aguardando_pagamento' as const),
+                pago: false,
+              }
+            : status.pedidoAtual;
+        return res.json({
+          pedidoAtual: pedidoSeguro,
+          planoAtivo: null,
+          catalogo: [],
+          videoGerado: null,
+        });
+      }
 
       const statusPedidoAtual = status.pedidoAtual
         ? normalizarStatusPedidoPlano(status.pedidoAtual.status)
@@ -6769,7 +7218,9 @@ Regras obrigatórias:
 
       if (ehComercioAprovado && comLocal) {
         const planoComercio =
-          comLocal.planoDestaque === 'rubi' || comLocal.planoDestaque === 'ouro'
+          ehNomeIndaNews(comLocal.nome || nomeUsuario)
+            ? 'rubi'
+            : comLocal.planoDestaque === 'rubi' || comLocal.planoDestaque === 'ouro'
             ? comLocal.planoDestaque
             : null;
         const planoResolvido = escolherMaiorPlano(
@@ -6809,6 +7260,14 @@ Regras obrigatórias:
         status.planoAtivo &&
         (!status.pedidoAtual || normalizarStatusPedidoPlano(status.pedidoAtual.status) !== 'ativo')
       ) {
+        const inicioIso =
+          status.pedidoAtual?.ativadoEm ||
+          comLocal?.criadoEm ||
+          status.pedidoAtual?.criadoEm ||
+          new Date().toISOString();
+        const vencimentoIso =
+          status.pedidoAtual?.vencimentoEm ||
+          calcularVencimentoPlanoIso(inicioIso, status.planoAtivo);
         status.pedidoAtual = {
           id: status.pedidoAtual?.id || `plano-ativo-${sessao.usuarioId}`,
           plano: status.planoAtivo === 'rubi' ? 'Plano Rubi' : 'Plano Ouro',
@@ -6820,14 +7279,33 @@ Regras obrigatórias:
           comercioId: sessao.usuarioId,
           usuarioId: sessao.usuarioId,
           status: 'ativo',
+          pago: true,
           catalogo: status.catalogo,
           videoGerado: status.videoGerado,
-          criadoEm: comLocal?.criadoEm || status.pedidoAtual?.criadoEm || new Date().toISOString(),
-          ativadoEm: status.pedidoAtual?.ativadoEm || comLocal?.criadoEm || new Date().toISOString(),
+          criadoEm: comLocal?.criadoEm || status.pedidoAtual?.criadoEm || inicioIso,
+          ativadoEm: inicioIso,
+          vencimentoEm: vencimentoIso,
         };
       }
 
       if (status.planoAtivo) {
+        const inicioFinal =
+          status.dataInicio ||
+          status.pedidoAtual?.ativadoEm ||
+          status.pedidoAtual?.criadoEm ||
+          comLocal?.criadoEm ||
+          new Date().toISOString();
+        const vencimentoFinal =
+          status.dataVencimento ||
+          status.pedidoAtual?.vencimentoEm ||
+          calcularVencimentoPlanoIso(inicioFinal, status.planoAtivo);
+        status.dataInicio = inicioFinal;
+        status.dataVencimento = vencimentoFinal;
+        if (status.pedidoAtual) {
+          status.pedidoAtual.pago = true;
+          status.pedidoAtual.ativadoEm = status.pedidoAtual.ativadoEm || inicioFinal;
+          status.pedidoAtual.vencimentoEm = status.pedidoAtual.vencimentoEm || vencimentoFinal;
+        }
         const cotaBanners = obterCotaBannersMes({
           comercioId: sessao.usuarioId,
           usuarioId: sessao.usuarioId,
@@ -6867,6 +7345,19 @@ Regras obrigatórias:
     comercioNome: string;
     whatsapp: string;
   }) => {
+    if (!params.sessaoUsuarioId) {
+      const errAcesso = new Error('Faça login com sua conta de Comércio para usar o Plano Rubi.') as Error & { statusCode?: number };
+      errAcesso.statusCode = 401;
+      throw errAcesso;
+    }
+
+    const statusAprov = await obterStatusAprovacaoConta(params.sessaoUsuarioId);
+    if (statusAprov === 'pendente' || statusAprov === 'rejeitado') {
+      const errLock = new Error('Seu cadastro ainda está pendente de aprovação do ADM.') as Error & { statusCode?: number };
+      errLock.statusCode = 403;
+      throw errLock;
+    }
+
     const todos = await listarTodosPedidosPlanosSincronizados();
     const digitos = normalizarDigitsWhatsapp(params.whatsapp);
     const nomeLower = params.comercioNome.trim().toLowerCase();
@@ -6921,8 +7412,22 @@ Regras obrigatórias:
       }
     }
 
+    const comLocalSessao = dbCache.comercios.find((c) => c.id === params.sessaoUsuarioId);
+    const temRubiAtivo =
+      (pedidoAlvo &&
+        normalizarStatusPedidoPlano(pedidoAlvo.status) === 'ativo' &&
+        (ehTextoPlanoRubi(pedidoAlvo.planoTipo) || ehTextoPlanoRubi(pedidoAlvo.plano))) ||
+      (statusAprov === 'aprovado' && comLocalSessao?.planoDestaque === 'rubi');
+
+    if (!temRubiAtivo) {
+      const errLock = new Error('Recurso exclusivo para Comércio aprovado com Plano Rubi ativo.') as Error & { statusCode?: number };
+      errLock.statusCode = 403;
+      throw errLock;
+    }
+
     const agoraIso = new Date().toISOString();
     if (!pedidoAlvo) {
+      const vencimentoIso = calcularVencimentoPlanoIso(agoraIso, 'rubi');
       const novoPedido: PedidoPlano = {
         id: `ped-rubi-${Date.now()}`,
         plano: 'PLANO RUBI',
@@ -6931,12 +7436,14 @@ Regras obrigatórias:
         valor: 'R$598,80',
         nomeComercio: params.comercioNome || userMatch?.nome || 'Comércio Rubi',
         whatsapp: params.whatsapp || userMatch?.whatsapp || 'Não informado',
-        comercioId: userMatch?.id || params.comercioIdBody || undefined,
+        comercioId: userMatch?.id || params.comercioIdBody || params.sessaoUsuarioId || undefined,
         usuarioId: params.sessaoUsuarioId || userMatch?.id || undefined,
         status: 'ativo',
+        pago: true,
         catalogo: [],
         criadoEm: agoraIso,
         ativadoEm: agoraIso,
+        vencimentoEm: vencimentoIso,
         atualizadoEm: agoraIso,
       };
       if (supabaseAtivo()) {
@@ -6955,6 +7462,7 @@ Regras obrigatórias:
           catalogo: [],
           criado_em: agoraIso,
           ativado_em: agoraIso,
+          vencimento_em: vencimentoIso,
           atualizado_em: agoraIso,
         };
         const resIns = await salvarPedidoPlanoSupabase(rowInsert);
@@ -7089,7 +7597,11 @@ Regras obrigatórias:
         comercios: dbCache.comercios,
       });
     } catch (err) {
-      return res.status(500).json({
+      const statusHttp =
+        err && typeof err === 'object' && typeof (err as { statusCode?: number }).statusCode === 'number'
+          ? (err as { statusCode: number }).statusCode
+          : 500;
+      return res.status(statusHttp).json({
         erro: err instanceof Error ? err.message : 'Erro ao salvar catálogo no Supabase.',
       });
     }
@@ -8198,6 +8710,33 @@ Regras obrigatórias:
         });
       }
 
+      if (!sessao?.usuarioId) {
+        return res.status(401).json({
+          erro: 'Entre com sua conta de Comércio aprovada para gerar vídeos no Plano Rubi.',
+        });
+      }
+      const stAprovVideo = await obterStatusAprovacaoConta(sessao.usuarioId);
+      if (stAprovVideo === 'pendente' || stAprovVideo === 'rejeitado') {
+        return res.status(403).json({
+          erro: 'Seu cadastro ainda está pendente de aprovação do ADM.',
+        });
+      }
+      const meuPlanoVideo = await obterMeuPlanoUsuario({
+        usuarioId: sessao.usuarioId,
+        whatsapp,
+        nomeComercio: comercioNome,
+      });
+      const comLocalVideo = dbCache.comercios.find((c) => c.id === sessao.usuarioId);
+      const ehRubiPermitido =
+        meuPlanoVideo.planoAtivo === 'rubi' ||
+        (stAprovVideo === 'aprovado' &&
+          (comLocalVideo?.planoDestaque === 'rubi' || ehNomeIndaNews(comLocalVideo?.nome)));
+      if (!ehRubiPermitido) {
+        return res.status(403).json({
+          erro: 'Gerar vídeo é exclusivo para Comércio aprovado com Plano Rubi ativo.',
+        });
+      }
+
       const cota = await obterCotaVideosRubiMes({
         comercioId: String(body.comercioId || '').trim() || undefined,
         usuarioId: sessao?.usuarioId,
@@ -8405,7 +8944,11 @@ Regras obrigatórias:
         publicacoesRemovidas: Array.from(publicacoesParaExcluir),
       });
     } catch (err) {
-      return res.status(500).json({
+      const statusHttp =
+        err && typeof err === 'object' && typeof (err as { statusCode?: number }).statusCode === 'number'
+          ? (err as { statusCode: number }).statusCode
+          : 500;
+      return res.status(statusHttp).json({
         erro: err instanceof Error ? err.message : 'Erro ao excluir vídeo Rubi.',
       });
     }
@@ -9556,6 +10099,12 @@ Regras obrigatórias:
         const uSupa = await buscarUsuarioPorIdSupabase(sessao.usuarioId);
         whatsappUsuario = uSupa?.whatsapp || '';
       }
+      const stAprovCriativo = await obterStatusAprovacaoConta(sessao.usuarioId);
+      if (stAprovCriativo === 'pendente' || stAprovCriativo === 'rejeitado') {
+        return res.status(403).json({
+          erro: 'Seu cadastro ainda está pendente de aprovação do ADM.',
+        });
+      }
       const meuPlano = await obterMeuPlanoUsuario({
         usuarioId: sessao.usuarioId,
         whatsapp: whatsappUsuario,
@@ -9789,6 +10338,12 @@ Regras: NÃO repita o nome do comércio "${nome}" no título, no subtítulo ou n
         const uSupa = await buscarUsuarioPorIdSupabase(sessao.usuarioId);
         whatsappUsuario = uSupa?.whatsapp || whatsappUsuario;
         nomeUsuario = uSupa?.nome || nomeUsuario;
+      }
+      const stAprovBanner = await obterStatusAprovacaoConta(sessao.usuarioId);
+      if (stAprovBanner === 'pendente' || stAprovBanner === 'rejeitado') {
+        return res.status(403).json({
+          erro: 'Seu cadastro ainda está pendente de aprovação do ADM.',
+        });
       }
       const meuPlano = await obterMeuPlanoUsuario({
         usuarioId: sessao.usuarioId,
@@ -10210,11 +10765,13 @@ Regras obrigatórias:
         data_cadastro: agoraIso,
       };
 
-      const resUsuario = await salvarUsuarioSupabase(usuarioRow);
-      if (!resUsuario.ok) {
-        return res.status(502).json({
-          erro: resUsuario.erro || 'Não foi possível salvar o cadastro do comércio no Supabase.',
-        });
+      if (supabaseAtivo()) {
+        const resUsuario = await salvarUsuarioSupabase(usuarioRow);
+        if (!resUsuario.ok) {
+          return res.status(502).json({
+            erro: resUsuario.erro || 'Não foi possível salvar o cadastro do comércio no Supabase.',
+          });
+        }
       }
 
       const pedido: PedidoPlano = {
@@ -10229,6 +10786,7 @@ Regras obrigatórias:
         usuarioId: comercioId,
         representanteCodigo: repCodPedido,
         status: 'aguardando_pagamento',
+        pago: false,
         catalogo: [],
         criadoEm: agoraIso,
       };
@@ -10250,13 +10808,10 @@ Regras obrigatórias:
           catalogo: [],
           criado_em: pedido.criadoEm,
           ativado_em: null,
+          vencimento_em: null,
           atualizado_em: agoraIso,
         };
-        let resPed = await salvarPedidoPlanoSupabase(dadosLinha);
-        if (!resPed.ok && resPed.erro?.toLowerCase().includes('pago')) {
-          const { pago: _omit, ...semPago } = dadosLinha;
-          resPed = await salvarPedidoPlanoSupabase(semPago);
-        }
+        const resPed = await salvarPedidoPlanoSupabase(dadosLinha);
         if (!resPed.ok) {
           return res.status(400).json({
             erro:
@@ -11576,11 +12131,25 @@ Regras obrigatórias:
     if (!Array.isArray(reg.pedidosPlanos)) {
       reg.pedidosPlanos = [];
     }
-    return reg.pedidosPlanos.map((p) => ({
-      ...p,
-      planoTipo: p.planoTipo || identificarPlanoTipo(p.plano),
-      status: normalizarStatusPedidoPlano(p.status),
-    }));
+    return reg.pedidosPlanos.map((p) => {
+      const planoTipo = p.planoTipo || identificarPlanoTipo(p.plano);
+      const statusNorm = normalizarStatusPedidoPlano(p.status);
+      const ativadoEmFinal =
+        p.ativadoEm || (statusNorm === 'ativo' ? p.atualizadoEm || p.criadoEm : undefined);
+      const vencimentoEmFinal =
+        p.vencimentoEm ||
+        (statusNorm === 'ativo'
+          ? calcularVencimentoPlanoIso(ativadoEmFinal || p.criadoEm, planoTipo)
+          : undefined);
+      return {
+        ...p,
+        planoTipo,
+        status: statusNorm,
+        pago: Boolean(p.pago) || statusNorm === 'ativo',
+        ...(ativadoEmFinal ? { ativadoEm: ativadoEmFinal } : {}),
+        ...(vencimentoEmFinal ? { vencimentoEm: vencimentoEmFinal } : {}),
+      };
+    });
   };
 
   const obterListaPagamentos = (): PagamentoMonetizador[] => {
@@ -11595,6 +12164,8 @@ Regras obrigatórias:
     if (garantirDiaAtualSorteio()) {
       saveDb(dbCache);
     }
+
+    await reconciliarPlanosComerciosAprovados();
 
     let comerciosAdm: Comercio[] = dbCache.comercios.map((c) => ({
       ...c,
@@ -13820,7 +14391,9 @@ Regras obrigatórias:
       }
 
       if (tipo === 'comercio') {
-        const comercio = dbCache.comercios.find((c) => c.id === id);
+        const agoraIso = new Date().toISOString();
+        let comercio = dbCache.comercios.find((c) => c.id === id);
+        let usuarioSupaApos: UsuarioSupabaseRow | null = null;
         if (supabaseAtivo()) {
           const resSupa = await atualizarUsuarioSupabaseResultado(id, {
             status_aprovacao: status,
@@ -13841,17 +14414,81 @@ Regras obrigatórias:
               return res.status(404).json({ erro: 'Comércio não encontrado no Supabase.' });
             }
           }
+          usuarioSupaApos = await buscarUsuarioPorIdSupabase(id);
         } else if (!comercio) {
           return res.status(404).json({ erro: 'Comércio não encontrado.' });
+        }
+
+        if (!comercio && usuarioSupaApos) {
+          comercio = converterRowParaComercio(usuarioSupaApos);
+          dbCache.comercios.unshift(comercio);
         }
 
         if (comercio) {
           comercio.statusAprovacao = status;
           if (status === 'aprovado') {
             addTempoReal(`Cadastro aprovado no Portal: ${comercio.nome}`);
+          } else {
+            comercio.planoDestaque = undefined;
           }
           saveDb(dbCache);
         }
+
+        if (status === 'aprovado') {
+          await ativarPlanosParaComercioAprovado({
+            comercioId: id,
+            usuarioRow: usuarioSupaApos,
+            comercioLocal: comercio,
+            agoraIso,
+            forcarRubiSeIndaNews: true,
+          });
+        } else {
+          const todosPedidos = await listarTodosPedidosPlanosSincronizados();
+          const dig = normalizarDigitsWhatsapp(comercio?.whatsapp || usuarioSupaApos?.whatsapp || '');
+          const nomeL = (comercio?.nome || usuarioSupaApos?.nome || '').trim().toLowerCase();
+          const pedidosRel = todosPedidos.filter(
+            (p) =>
+              p.comercioId === id ||
+              p.usuarioId === id ||
+              (!p.comercioId &&
+                !p.usuarioId &&
+                ((dig.length >= 8 && normalizarDigitsWhatsapp(p.whatsapp) === dig) ||
+                  (nomeL && (p.nomeComercio || '').trim().toLowerCase() === nomeL)))
+          );
+          const regPed = dbCache as unknown as { pedidosPlanos?: PedidoPlano[] };
+          if (!Array.isArray(regPed.pedidosPlanos)) regPed.pedidosPlanos = [];
+          const novoStatusPed = status === 'rejeitado' ? 'recusado' : 'aguardando_pagamento';
+          for (const p of pedidosRel) {
+            if (normalizarStatusPedidoPlano(p.status) === 'ativo') {
+              if (supabaseAtivo()) {
+                await atualizarPedidoPlanoSupabase(p.id, {
+                  status: novoStatusPed,
+                  pago: false,
+                  ativado_em: null,
+                  vencimento_em: null,
+                  atualizado_em: agoraIso,
+                });
+              }
+              const lp = regPed.pedidosPlanos.find((x) => x.id === p.id);
+              if (lp) {
+                lp.status = novoStatusPed;
+                lp.pago = false;
+                lp.ativadoEm = undefined;
+                lp.vencimentoEm = undefined;
+                lp.atualizadoEm = agoraIso;
+              }
+              const todasCom = await listarTodasComissoesSincronizadas();
+              for (const com of todasCom.filter((c) => c.pedidoPlanoId === p.id)) {
+                if (supabaseAtivo()) await excluirComissaoRepresentanteSupabase(com.id);
+                const locaisCom = obterComissoesLocal();
+                const idx = locaisCom.findIndex((l) => l.id === com.id);
+                if (idx >= 0) locaisCom.splice(idx, 1);
+              }
+            }
+          }
+          saveDb(dbCache);
+        }
+
         return res.json(await montarResumoAdm());
       }
 
@@ -14153,6 +14790,11 @@ Regras obrigatórias:
       }
 
       const agoraIso = new Date().toISOString();
+      const planoNormPed = identificarPlanoTipo(pedido.plano);
+      const vencimentoIso =
+        statusNorm === 'ativo'
+          ? calcularVencimentoPlanoIso(agoraIso, planoNormPed)
+          : null;
       const statusBanco =
         status === 'cancelado' ? 'cancelado' : statusNorm;
       const pagoBanco = statusNorm === 'ativo';
@@ -14161,13 +14803,11 @@ Regras obrigatórias:
           status: statusBanco,
           pago: pagoBanco,
           atualizado_em: agoraIso,
-          ...(statusNorm === 'ativo' ? { ativado_em: agoraIso } : {}),
+          ...(statusNorm === 'ativo'
+            ? { ativado_em: agoraIso, vencimento_em: vencimentoIso }
+            : {}),
         };
-        let resSupa = await atualizarPedidoPlanoSupabase(id, camposUpdate);
-        if (!resSupa.ok && resSupa.erro?.toLowerCase().includes('pago')) {
-          const { pago: _omit, ...semPago } = camposUpdate;
-          resSupa = await atualizarPedidoPlanoSupabase(id, semPago);
-        }
+        const resSupa = await atualizarPedidoPlanoSupabase(id, camposUpdate);
         if (!resSupa.ok) {
           return res.status(400).json({
             erro: resSupa.erro || 'Erro ao atualizar pedido de plano no Supabase.',
@@ -14181,7 +14821,7 @@ Regras obrigatórias:
             nome_comercio: pedido.nomeComercio,
             whatsapp: pedido.whatsapp,
             plano: pedido.plano,
-            plano_tipo: pedido.planoTipo || identificarPlanoTipo(pedido.plano),
+            plano_tipo: pedido.planoTipo || planoNormPed,
             valor: pedido.valor,
             forma_pagamento: pedido.formaPagamento,
             representante_codigo: pedido.representanteCodigo || null,
@@ -14190,13 +14830,10 @@ Regras obrigatórias:
             catalogo: pedido.catalogo || [],
             criado_em: pedido.criadoEm,
             ativado_em: statusNorm === 'ativo' ? agoraIso : pedido.ativadoEm || null,
+            vencimento_em: statusNorm === 'ativo' ? vencimentoIso : pedido.vencimentoEm || null,
             atualizado_em: agoraIso,
           };
-          let reSave = await salvarPedidoPlanoSupabase(linhaCompleta);
-          if (!reSave.ok && reSave.erro?.toLowerCase().includes('pago')) {
-            const { pago: _omit, ...semPago } = linhaCompleta;
-            reSave = await salvarPedidoPlanoSupabase(semPago);
-          }
+          const reSave = await salvarPedidoPlanoSupabase(linhaCompleta);
           if (!reSave.ok) {
             return res.status(400).json({
               erro: reSave.erro || 'Não foi possível salvar atualização do pedido no Supabase.',
@@ -14215,9 +14852,13 @@ Regras obrigatórias:
         reg.pedidosPlanos.unshift(pedidoLocal);
       }
       pedidoLocal.status = statusNorm;
+      pedidoLocal.pago = pagoBanco;
       pedidoLocal.atualizadoEm = agoraIso;
       if (statusNorm === 'ativo') {
         pedidoLocal.ativadoEm = agoraIso;
+        pedidoLocal.vencimentoEm = vencimentoIso || undefined;
+      } else {
+        pedidoLocal.vencimentoEm = undefined;
       }
       saveDb(dbCache);
 
@@ -14236,6 +14877,8 @@ Regras obrigatórias:
           comId = comId || comLocal.id;
           repCodigo = repCodigo || comLocal.representanteCodigo || undefined;
           pedidoLocal.comercioId = pedidoLocal.comercioId || comLocal.id;
+          comLocal.statusAprovacao = 'aprovado';
+          comLocal.planoDestaque = escolherMaiorPlano(comLocal.planoDestaque, planoNorm);
         }
         if (supabaseAtivo()) {
           const usuariosSupa = await listarUsuariosSupabase();
@@ -14254,6 +14897,14 @@ Regras obrigatórias:
             if (!pedidoLocal.usuarioId) {
               pedidoLocal.usuarioId = encontrado.id;
             }
+            if (
+              (encontrado.tipo === 'Comercio' || encontrado.tipo === 'Colunista') &&
+              encontrado.status_aprovacao !== 'aprovado'
+            ) {
+              await atualizarUsuarioSupabaseResultado(encontrado.id, {
+                status_aprovacao: 'aprovado',
+              });
+            }
             await atualizarPedidoPlanoSupabase(id, {
               comercio_id: pedidoLocal.comercioId || null,
               usuario_id: pedidoLocal.usuarioId || null,
@@ -14267,14 +14918,19 @@ Regras obrigatórias:
 
         let comissaoRepGerada = false;
         if (repCodigo) {
-          const comissaoRep = await gerarComissaoParaVendaPlano({
-            representanteCodigo: repCodigo,
-            comercioId: comId || pedidoLocal.id,
-            comercioNome: pedidoLocal.nomeComercio,
-            pedidoPlanoId: pedidoLocal.id,
-            plano: planoNorm,
-          });
-          comissaoRepGerada = Boolean(comissaoRep);
+          const todasComExist = await listarTodasComissoesSincronizadas();
+          if (todasComExist.some((c) => c.pedidoPlanoId === pedidoLocal.id)) {
+            comissaoRepGerada = true;
+          } else {
+            const comissaoRep = await gerarComissaoParaVendaPlano({
+              representanteCodigo: repCodigo,
+              comercioId: comId || pedidoLocal.id,
+              comercioNome: pedidoLocal.nomeComercio,
+              pedidoPlanoId: pedidoLocal.id,
+              plano: planoNorm,
+            });
+            comissaoRepGerada = Boolean(comissaoRep);
+          }
         }
         // Regra: Bônus Comércio só vale se NÃO houver representante aprovado na venda
         if (!comissaoRepGerada && indicadoPorCodigo) {
@@ -18339,6 +18995,7 @@ Regras obrigatórias:
   const port = Number(process.env.PORT) || 3000;
   httpServer.listen(port, '0.0.0.0', () => {
     console.log(`INDA NEWS — Portal de Indaiatuba ativo na porta ${port}`);
+    void reconciliarPlanosComerciosAprovados().catch(() => {});
     if (supabaseAtivo()) {
       void garantirBucketVideosRubiSupabase().then((res) => {
         console.log('[storage] videos-rubi:', res.ok ? 'OK' : res.erro);

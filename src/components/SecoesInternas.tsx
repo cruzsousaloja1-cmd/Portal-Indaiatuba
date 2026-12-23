@@ -1311,11 +1311,21 @@ export const TelaCadastro: React.FC<{
 
             {meuPlano?.planoAtivo ? (() => {
               const ehRubiAtivo = meuPlano.planoAtivo === 'rubi';
-              const dataBaseIso =
-                meuPlano.pedidoAtual?.ativadoEm || meuPlano.pedidoAtual?.criadoEm || '';
+              const dataInicioIso =
+                meuPlano.dataInicio ||
+                meuPlano.pedidoAtual?.ativadoEm ||
+                meuPlano.pedidoAtual?.criadoEm ||
+                '';
+              const dataVencIso =
+                meuPlano.dataVencimento || meuPlano.pedidoAtual?.vencimentoEm || '';
               let validadeTexto = '';
-              if (dataBaseIso) {
-                const dt = new Date(dataBaseIso);
+              if (dataVencIso) {
+                const dtVenc = new Date(dataVencIso);
+                if (!Number.isNaN(dtVenc.getTime())) {
+                  validadeTexto = dtVenc.toLocaleDateString('pt-BR');
+                }
+              } else if (dataInicioIso) {
+                const dt = new Date(dataInicioIso);
                 if (!Number.isNaN(dt.getTime())) {
                   dt.setMonth(dt.getMonth() + (ehRubiAtivo ? 12 : 6));
                   validadeTexto = dt.toLocaleDateString('pt-BR');
@@ -1326,54 +1336,36 @@ export const TelaCadastro: React.FC<{
               const bannersMes = Number(meuPlano.bannersNoMes ?? 0);
               const limiteBanners = Number(meuPlano.limiteBannersMes ?? (ehRubiAtivo ? 30 : 10));
               return (
-                <div
-                  className={`p-4 rounded-2xl bg-white border-2 space-y-3.5 shadow-xs ${
-                    ehRubiAtivo ? 'border-rose-500' : 'border-amber-500'
-                  }`}
-                >
+                <div className="p-4 rounded-2xl bg-emerald-50 border-2 border-emerald-500 space-y-3.5 shadow-xs">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="flex items-start gap-2.5">
-                      <div
-                        className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
-                          ehRubiAtivo
-                            ? 'bg-rose-700 text-amber-300'
-                            : 'bg-amber-400 text-slate-950'
-                        }`}
-                      >
-                        {ehRubiAtivo ? (
-                          <Gem className="w-5 h-5" />
-                        ) : (
-                          <Crown className="w-5 h-5" />
-                        )}
+                      <div className="w-10 h-10 rounded-xl bg-emerald-700 text-white flex items-center justify-center shrink-0">
+                        <CheckCircle2 className="w-5 h-5" />
                       </div>
                       <div className="space-y-0.5">
                         <div className="flex flex-wrap items-center gap-2">
-                          <p className="text-base sm:text-lg font-black text-slate-950">
-                            {ehRubiAtivo ? 'Plano Rubi Ativo' : 'Plano Ouro Ativo'}
+                          <p className="text-base sm:text-lg font-black text-emerald-950">
+                            {ehRubiAtivo
+                              ? 'Seu plano Rubi está ativo'
+                              : 'Seu plano Ouro está ativo'}
                           </p>
-                          <span
-                            className={`px-2 py-0.5 rounded-md text-[11px] font-black uppercase ${
-                              ehRubiAtivo
-                                ? 'bg-rose-600 text-white'
-                                : 'bg-amber-400 text-slate-950'
-                            }`}
-                          >
+                          <span className="px-2 py-0.5 rounded-md text-[11px] font-black uppercase bg-emerald-700 text-white">
                             Ativo
                           </span>
                         </div>
-                        <p className="text-xs sm:text-sm text-slate-700 font-semibold">
+                        <p className="text-xs sm:text-sm text-emerald-900 font-bold">
                           {validadeTexto
-                            ? `Validade: até ${validadeTexto}`
+                            ? `Vencimento: ${validadeTexto}`
                             : ehRubiAtivo
                             ? 'Validade: 12 meses a partir da ativação'
                             : 'Validade: 6 meses a partir da ativação'}
                         </p>
                         {ehRubiAtivo ? (
-                          <p className="text-xs sm:text-sm font-black text-rose-800 tabular-nums">
+                          <p className="text-xs sm:text-sm font-black text-emerald-800 tabular-nums">
                             Vídeos: {videosMes} de {limiteMes} · Banners IA: {bannersMes} de {limiteBanners}
                           </p>
                         ) : (
-                          <p className="text-xs sm:text-sm font-black text-amber-800 tabular-nums">
+                          <p className="text-xs sm:text-sm font-black text-emerald-800 tabular-nums">
                             Banners IA: {bannersMes} de {limiteBanners} no mês
                           </p>
                         )}
