@@ -434,6 +434,57 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
   const [editMidiaRemoverVideo, setEditMidiaRemoverVideo] = useState<boolean>(false);
   const [salvandoMidiaServico, setSalvandoMidiaServico] = useState<boolean>(false);
   const [erroMidiaServico, setErroMidiaServico] = useState<string>('');
+  const [servicoRedefinirSenha, setServicoRedefinirSenha] = useState<ServicoAutonomo | null>(null);
+  const [novaSenhaServico, setNovaSenhaServico] = useState<string>('');
+  const [salvandoSenhaServico, setSalvandoSenhaServico] = useState<boolean>(false);
+  const [erroSenhaServico, setErroSenhaServico] = useState<string>('');
+
+  const salvarRedefinirSenhaServico = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!servicoRedefinirSenha || !tokenAdm) return;
+    setErroSenhaServico('');
+    if (novaSenhaServico.length < 6) {
+      setErroSenhaServico('A nova senha deve ter pelo menos 6 caracteres.');
+      return;
+    }
+    setSalvandoSenhaServico(true);
+    setMensagemAcao('');
+    setErroAcao('');
+    try {
+      const resp = await fetch(
+        `/api/adm/servicos/${encodeURIComponent(servicoRedefinirSenha.id)}/redefinir-senha`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${tokenAdm}`,
+          },
+          body: JSON.stringify({ novaSenha: novaSenhaServico }),
+        }
+      );
+      if (resp.status === 401) {
+        onTokenChange('');
+        return;
+      }
+      const payload = (await resp.json().catch(() => ({}))) as ResumoAdm & {
+        erro?: string;
+      };
+      if (!resp.ok) {
+        setErroSenhaServico(payload.erro || 'Não foi possível redefinir a senha.');
+        return;
+      }
+      setResumo(payload);
+      setMensagemAcao(
+        `Senha de acesso de ${servicoRedefinirSenha.nome} redefinida com sucesso.`
+      );
+      setServicoRedefinirSenha(null);
+      setNovaSenhaServico('');
+    } catch {
+      setErroSenhaServico('Falha de conexão ao redefinir a senha.');
+    } finally {
+      setSalvandoSenhaServico(false);
+    }
+  };
 
   const abrirEditorMidiaServico = (srv: ServicoAutonomo) => {
     setServicoEditandoMidia(srv);
@@ -3361,15 +3412,34 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                                     </span>
                                   </span>
                                 )}
+                                {srv.pausado && (
+                                  <span className="px-2 py-0.5 rounded-md bg-slate-800 text-white text-[11px] font-black">
+                                    Pausado
+                                  </span>
+                                )}
+                                <span className="text-slate-600">
+                                  · {srv.temSenha ? 'Com senha' : 'Sem senha (1º acesso)'}
+                                </span>
                               </div>
                             </div>
                           </div>
 
-                          <div className="px-3 py-1.5 rounded-xl bg-[#123366] text-white text-xs sm:text-sm font-black tabular-nums shrink-0">
-                            {Number(srv.contatosWhatsapp || 0)}{' '}
-                            {Number(srv.contatosWhatsapp || 0) === 1
-                              ? 'contato WhatsApp'
-                              : 'contatos WhatsApp'}
+                          <div className="flex flex-col items-end gap-1.5 shrink-0">
+                            <div className="px-3 py-1.5 rounded-xl bg-[#123366] text-white text-xs sm:text-sm font-black tabular-nums">
+                              {Number(srv.contatosWhatsapp || 0)}{' '}
+                              {Number(srv.contatosWhatsapp || 0) === 1
+                                ? 'contato WhatsApp'
+                                : 'contatos WhatsApp'}
+                            </div>
+                            <div className="px-2.5 py-1 rounded-lg bg-white/90 border border-slate-300 text-slate-800 text-[11px] font-black tabular-nums inline-flex items-center gap-1">
+                              <Eye className="w-3.5 h-3.5 text-[#123366]" />
+                              <span>
+                                {Number(srv.visualizacoes || 0)}{' '}
+                                {Number(srv.visualizacoes || 0) === 1
+                                  ? 'visualização'
+                                  : 'visualizações'}
+                              </span>
+                            </div>
                           </div>
                         </div>
 
@@ -3402,6 +3472,19 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                           >
                             <Camera className="w-4 h-4 shrink-0" />
                             <span>Editar fotos e vídeo</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setServicoRedefinirSenha(srv);
+                              setNovaSenhaServico('');
+                              setErroSenhaServico('');
+                            }}
+                            className="min-h-[40px] px-3.5 rounded-xl bg-white hover:bg-slate-100 border border-slate-300 text-slate-900 text-xs sm:text-sm font-black inline-flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <KeyRound className="w-4 h-4 shrink-0" />
+                            <span>Redefinir senha</span>
                           </button>
 
                           {statusSrv === 'aprovado' ? (
@@ -4943,6 +5026,94 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                 {salvandoMidiaServico ? 'Salvando fotos e vídeo...' : 'Salvar fotos e vídeo'}
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {servicoRedefinirSenha && (
+        <div
+          className="fixed inset-0 z-[110] bg-slate-950/75 backdrop-blur-[2px] flex items-center justify-center p-3"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Redefinir senha de ${servicoRedefinirSenha.nome}`}
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !salvandoSenhaServico) {
+              setServicoRedefinirSenha(null);
+            }
+          }}
+        >
+          <div className="w-full max-w-md rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-slate-200 flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <h3 className="text-lg font-black text-slate-950 truncate">
+                  Redefinir senha — {servicoRedefinirSenha.nome}
+                </h3>
+                <p className="text-xs font-semibold text-slate-600">
+                  Login do profissional: {servicoRedefinirSenha.whatsapp}
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={salvandoSenhaServico}
+                onClick={() => setServicoRedefinirSenha(null)}
+                aria-label="Fechar"
+                className="w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-900 flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-50"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={salvarRedefinirSenhaServico} className="p-5 space-y-4">
+              <div>
+                <label
+                  htmlFor="adm-nova-senha-srv"
+                  className="block text-sm font-bold text-slate-800 mb-1"
+                >
+                  Nova senha (mínimo 6 caracteres)
+                </label>
+                <input
+                  id="adm-nova-senha-srv"
+                  type="text"
+                  required
+                  minLength={6}
+                  autoFocus
+                  value={novaSenhaServico}
+                  onChange={(e) => setNovaSenhaServico(e.target.value)}
+                  placeholder="Ex: 123456"
+                  className="w-full min-h-[46px] px-3.5 rounded-xl border border-slate-300 text-sm sm:text-base text-slate-950"
+                />
+                <p className="text-[11px] text-slate-600 mt-1">
+                  Ao salvar, eventuais sessões abertas desse profissional serão desconectadas para usar a nova senha.
+                </p>
+              </div>
+
+              {erroSenhaServico && (
+                <div
+                  role="alert"
+                  className="p-3 rounded-xl bg-red-50 border border-red-300 text-red-900 text-sm font-bold"
+                >
+                  {erroSenhaServico}
+                </div>
+              )}
+
+              <div className="flex flex-wrap justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={salvandoSenhaServico}
+                  onClick={() => setServicoRedefinirSenha(null)}
+                  className="min-h-[44px] px-4 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-900 text-sm font-bold cursor-pointer disabled:opacity-50"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={salvandoSenhaServico}
+                  className="min-h-[44px] px-5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-black cursor-pointer disabled:opacity-60"
+                >
+                  {salvandoSenhaServico ? 'Salvando...' : 'Salvar nova senha'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

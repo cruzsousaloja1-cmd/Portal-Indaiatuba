@@ -1776,7 +1776,10 @@ export interface ServicoSupabaseRow {
   video_duracao_seg?: number | null;
   plano_destaque?: 'basico' | 'ouro' | 'rubi' | null;
   status_aprovacao?: 'pendente' | 'aprovado' | 'rejeitado' | null;
+  pausado?: boolean | null;
+  visualizacoes?: number | null;
   contatos_whatsapp?: number | null;
+  senha_hash?: string | null;
   criado_em: string;
 }
 
@@ -1871,7 +1874,13 @@ function rowPublicacaoParaServico(row: Record<string, unknown>): ServicoSupabase
       meta.status_aprovacao === 'aprovado' || meta.status_aprovacao === 'rejeitado'
         ? meta.status_aprovacao
         : 'pendente',
+    pausado: Boolean(meta.pausado),
+    visualizacoes: Math.max(0, Number(meta.visualizacoes || 0)),
     contatos_whatsapp: Math.max(0, Number(meta.contatos_whatsapp || 0)),
+    senha_hash:
+      typeof meta.senha_hash === 'string' && meta.senha_hash.trim()
+        ? meta.senha_hash.trim()
+        : null,
     criado_em:
       typeof meta.criado_em === 'string' && meta.criado_em
         ? meta.criado_em
@@ -1908,7 +1917,13 @@ function servicoParaRowPublicacao(row: ServicoSupabaseRow): Record<string, unkno
     video_duracao_seg: videoDur,
     plano_destaque: row.plano_destaque || 'basico',
     status_aprovacao: row.status_aprovacao || 'pendente',
+    pausado: Boolean(row.pausado),
+    visualizacoes: Math.max(0, Number(row.visualizacoes || 0)),
     contatos_whatsapp: Math.max(0, Number(row.contatos_whatsapp || 0)),
+    senha_hash:
+      typeof row.senha_hash === 'string' && row.senha_hash.trim()
+        ? row.senha_hash.trim()
+        : null,
     criado_em: row.criado_em || new Date().toISOString(),
   };
   return {
@@ -2106,6 +2121,22 @@ export async function incrementarContatoWhatsappServicoSupabase(
     if (!atual) return null;
     const novoTotal = Math.max(0, Number(atual.contatos_whatsapp || 0)) + 1;
     const res = await atualizarServicoSupabase(id, { contatos_whatsapp: novoTotal });
+    if (!res.ok) return null;
+    return novoTotal;
+  } catch {
+    return null;
+  }
+}
+
+export async function incrementarVisualizacaoServicoSupabase(
+  id: string
+): Promise<number | null> {
+  if (!supabaseAdmin || !id) return null;
+  try {
+    const atual = await buscarServicoPorIdSupabase(id);
+    if (!atual) return null;
+    const novoTotal = Math.max(0, Number(atual.visualizacoes || 0)) + 1;
+    const res = await atualizarServicoSupabase(id, { visualizacoes: novoTotal });
     if (!res.ok) return null;
     return novoTotal;
   } catch {

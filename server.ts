@@ -54,6 +54,7 @@ import {
   buscarServicoPorIdSupabase,
   excluirServicoSupabase,
   incrementarContatoWhatsappServicoSupabase,
+  incrementarVisualizacaoServicoSupabase,
   listarServicosPorUsuarioSupabase,
   listarServicosSupabase,
   salvarServicoSupabase,
@@ -1986,6 +1987,158 @@ async function startServer() {
     saveDb(dbCache);
   };
 
+  type SessaoPersistenteProfissional = {
+    hash: string;
+    servicoId: string;
+    exp: number;
+  };
+
+  const PROFISSIONAL_SESSION_SECRET =
+    process.env.PROFISSIONAL_SESSION_SECRET ||
+    crypto
+      .createHmac('sha256', USER_SESSION_SECRET)
+      .update('profissional_servico_v1')
+      .digest('hex');
+
+  const obterListaSessoesProfissionais = (): SessaoPersistenteProfissional[] => {
+    const reg = dbCache as unknown as {
+      sessoesProfissionais?: SessaoPersistenteProfissional[];
+    };
+    if (!Array.isArray(reg.sessoesProfissionais)) {
+      reg.sessoesProfissionais = [];
+    }
+    return reg.sessoesProfissionais;
+  };
+
+  const obterMapaSenhasProfissionaisLocal = (): Record<string, string> => {
+    const reg = dbCache as unknown as {
+      senhasProfissionaisLocal?: Record<string, string>;
+    };
+    if (!reg.senhasProfissionaisLocal || typeof reg.senhasProfissionaisLocal !== 'object') {
+      reg.senhasProfissionaisLocal = {};
+    }
+    return reg.senhasProfissionaisLocal;
+  };
+
+  const criarTokenProfissional = (servicoId: string): string => {
+    const agora = Date.now();
+    const exp = agora + 14 * 24 * 60 * 60 * 1000;
+    const payload = Buffer.from(
+      JSON.stringify({
+        role: 'profissional_servico',
+        sid: servicoId,
+        iat: agora,
+        exp,
+        nonce: crypto.randomBytes(12).toString('base64url'),
+      })
+    ).toString('base64url');
+    const sig = crypto
+      .createHmac('sha256', PROFISSIONAL_SESSION_SECRET)
+      .update(payload)
+      .digest('base64url');
+    const token = `${payload}.${sig}`;
+    const hash = crypto.createHash('sha256').update(token).digest('hex');
+    const reg = dbCache as unknown as {
+      sessoesProfissionais?: SessaoPersistenteProfissional[];
+    };
+    reg.sessoesProfissionais = [
+      { hash, servicoId, exp },
+      ...obterListaSessoesProfissionais().filter((s) => s.exp > agora && s.hash !== hash),
+    ].slice(0, 500);
+    saveDb(dbCache);
+    return token;
+  };
+
+  const extrairTokenProfissional = (req: express.Request): string => {
+    const xProf =
+      typeof req.headers['x-profissional-token'] === 'string'
+        ? req.headers['x-profissional-token'].trim()
+        : '';
+    if (xProf) return xProf;
+    const authHeader = req.headers.authorization || '';
+    return authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  };
+
+  const extrairSessaoProfissional = (
+    req: express.Request
+  ): { servicoId: string } | null => {
+    const token = extrairTokenProfissional(req);
+    if (!token) return null;
+    const hash = crypto.createHash('sha256').update(token).digest('hex');
+    const persistida = obterListaSessoesProfissionais().find(
+      (s) => s.hash === hash && s.exp > Date.now()
+    );
+    if (!persistida) {
+      return null;
+    }
+    const partes = token.split('.');
+    if (partes.length !== 2) return null;
+    const [payload, sig] = partes;
+    if (!payload || !sig) return null;
+    const esperado = crypto
+      .createHmac('sha256', PROFISSIONAL_SESSION_SECRET)
+      .update(payload)
+      .digest('base64url');
+    const bufA = Buffer.from(sig);
+    const bufB = Buffer.from(esperado);
+    if (bufA.length !== bufB.length || !crypto.timingSafeEqual(bufA, bufB)) {
+      return null;
+    }
+    try {
+      const decoded = JSON.parse(Buffer.from(payload, 'base64url').toString('utf-8')) as {
+        role?: string;
+        sid?: string;
+        exp?: number;
+      };
+      if (
+        decoded.role === 'profissional_servico' &&
+        decoded.sid === persistida.servicoId &&
+        typeof decoded.exp === 'number' &&
+        decoded.exp > Date.now()
+      ) {
+        return { servicoId: persistida.servicoId };
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  };
+
+  const revogarTokenProfissional = (req: express.Request) => {
+    const token = extrairTokenProfissional(req);
+    if (!token) return;
+    const hash = crypto.createHash('sha256').update(token).digest('hex');
+    const reg = dbCache as unknown as {
+      sessoesProfissionais?: SessaoPersistenteProfissional[];
+    };
+    reg.sessoesProfissionais = obterListaSessoesProfissionais().filter(
+      (s) => s.hash !== hash
+    );
+    saveDb(dbCache);
+  };
+
+  const revogarTodasSessoesProfissional = (servicoId: string) => {
+    const reg = dbCache as unknown as {
+      sessoesProfissionais?: SessaoPersistenteProfissional[];
+    };
+    reg.sessoesProfissionais = obterListaSessoesProfissionais().filter(
+      (s) => s.servicoId !== servicoId
+    );
+    saveDb(dbCache);
+  };
+
+  const exigirProfissional: express.RequestHandler = (req, res, next) => {
+    const sessao = extrairSessaoProfissional(req);
+    if (!sessao?.servicoId) {
+      return res.status(401).json({
+        erro: 'Sessão de profissional inválida ou expirada. Entre novamente com WhatsApp e senha.',
+      });
+    }
+    (req as express.Request & { sessaoProfissional?: { servicoId: string } }).sessaoProfissional =
+      sessao;
+    return next();
+  };
+
   app.get('/api/supabase/status', (_req, res) => {
     res.json(obterStatusSupabase());
   });
@@ -2974,7 +3127,13 @@ async function startServer() {
         row.status_aprovacao === 'aprovado' || row.status_aprovacao === 'rejeitado'
           ? row.status_aprovacao
           : 'pendente',
+      pausado: Boolean(row.pausado),
+      visualizacoes: Math.max(0, Number(row.visualizacoes || 0)),
       contatosWhatsapp: Math.max(0, Number(row.contatos_whatsapp || 0)),
+      temSenha: Boolean(
+        (typeof row.senha_hash === 'string' && row.senha_hash.trim()) ||
+          obterMapaSenhasProfissionaisLocal()[String(row.id)]
+      ),
       criadoEm: String(row.criado_em || new Date().toISOString()),
     };
   };
@@ -3025,7 +3184,7 @@ async function startServer() {
     return ordenarServicos(
       remotosRows
         .map(converterRowParaServico)
-        .filter((s) => s.statusAprovacao === 'aprovado')
+        .filter((s) => s.statusAprovacao === 'aprovado' && !s.pausado)
     ).map(sanitizarServicoPublico);
   };
 
@@ -3129,6 +3288,8 @@ async function startServer() {
       fotos,
       videoUrl,
       videoDuracaoSeg,
+      senha,
+      confirmarSenha,
       semVinculoConta,
     } = req.body ?? {};
     const sessao = semVinculoConta === true ? null : extrairSessaoUsuario(req);
@@ -3141,8 +3302,11 @@ async function startServer() {
     const descLimpa = typeof descricao === 'string' ? descricao.trim().slice(0, 800) : '';
     const bairrosLimpo = typeof bairros === 'string' ? bairros.trim().slice(0, 200) : '';
     const whatsLimpo = typeof whatsapp === 'string' ? whatsapp.trim().slice(0, 30) : '';
+    const whatsDigitos = normalizarDigitsWhatsapp(whatsLimpo);
     const precoLimpo =
       typeof precoAPartir === 'string' ? precoAPartir.trim().slice(0, 40) : '';
+    const senhaStr = typeof senha === 'string' ? senha : '';
+    const confirmarStr = typeof confirmarSenha === 'string' ? confirmarSenha : '';
     const fotoProfLimpa = urlFotoSegura(fotoProfissional);
     const fotosNorm = normalizarFotosServico(fotos, foto);
     const fotoCapa = fotosNorm[0] || undefined;
@@ -3160,8 +3324,32 @@ async function startServer() {
         .status(400)
         .json({ erro: 'Informe os bairros que atende em Indaiatuba.' });
     }
-    if (whatsLimpo.replace(/\D/g, '').length < 10) {
+    if (whatsDigitos.length < 10) {
       return res.status(400).json({ erro: 'Informe um WhatsApp válido com DDD.' });
+    }
+    if (senhaStr.length < 6) {
+      return res
+        .status(400)
+        .json({ erro: 'Crie uma senha com pelo menos 6 caracteres para acessar seu serviço.' });
+    }
+    if (senhaStr !== confirmarStr) {
+      return res.status(400).json({ erro: 'A confirmação de senha não confere.' });
+    }
+
+    // Evita dois profissionais com o mesmo WhatsApp de login
+    const todosExistentes = supabaseAtivo()
+      ? (await listarServicosSupabase()) || []
+      : [];
+    const duplicadoRemoto = todosExistentes.some(
+      (s) => normalizarDigitsWhatsapp(s.whatsapp) === whatsDigitos
+    );
+    const duplicadoLocal = obterListaServicosLocal().some(
+      (s) => normalizarDigitsWhatsapp(s.whatsapp) === whatsDigitos
+    );
+    if (duplicadoRemoto || duplicadoLocal) {
+      return res.status(409).json({
+        erro: 'Já existe um serviço cadastrado com este WhatsApp. Entre em Conta > Sou Profissional, Meu Serviço.',
+      });
     }
 
     const novoId = `srv-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
@@ -3169,6 +3357,8 @@ async function startServer() {
     if (!videoRes.ok) {
       return res.status(400).json({ erro: videoRes.erro });
     }
+
+    const senhaHash = hashSenha(senhaStr);
 
     const novo: ServicoAutonomo = {
       id: novoId,
@@ -3186,7 +3376,10 @@ async function startServer() {
       videoDuracaoSeg: videoRes.videoDuracaoSeg,
       planoDestaque: 'basico',
       statusAprovacao: 'pendente',
+      pausado: false,
+      visualizacoes: 0,
       contatosWhatsapp: 0,
+      temSenha: true,
       criadoEm: new Date().toISOString(),
     };
 
@@ -3207,7 +3400,10 @@ async function startServer() {
         video_duracao_seg: novo.videoDuracaoSeg || null,
         plano_destaque: 'basico',
         status_aprovacao: 'pendente',
+        pausado: false,
+        visualizacoes: 0,
         contatos_whatsapp: 0,
+        senha_hash: senhaHash,
         criado_em: novo.criadoEm,
       });
       if (!saveRes.ok) {
@@ -3220,6 +3416,8 @@ async function startServer() {
       }
     }
 
+    const senhasLocal = obterMapaSenhasProfissionaisLocal();
+    senhasLocal[novo.id] = senhaHash;
     const lista = obterListaServicosLocal();
     lista.unshift(novo);
     saveDb(dbCache);
@@ -3250,6 +3448,418 @@ async function startServer() {
     }
 
     return res.json({ ok: true });
+  });
+
+  app.post('/api/servicos/:id/visualizacao', async (req, res) => {
+    const id = String(req.params.id || '').trim();
+    if (!id) return res.status(400).json({ erro: 'ID inválido.' });
+
+    const lista = obterListaServicosLocal();
+    const local = lista.find((s) => s.id === id);
+    if (local && local.statusAprovacao === 'aprovado' && !local.pausado) {
+      local.visualizacoes = Math.max(0, Number(local.visualizacoes || 0)) + 1;
+      saveDb(dbCache);
+    }
+
+    if (supabaseAtivo()) {
+      const remoto = await buscarServicoPorIdSupabase(id);
+      if (remoto && remoto.status_aprovacao === 'aprovado' && !remoto.pausado) {
+        const novoTotal = await incrementarVisualizacaoServicoSupabase(id);
+        if (typeof novoTotal === 'number' && local) {
+          local.visualizacoes = novoTotal;
+          saveDb(dbCache);
+        }
+      }
+    }
+
+    return res.json({ ok: true });
+  });
+
+  // =========================================================================
+  // ÁREA ISOLADA DO PROFISSIONAL DE SERVIÇOS (WhatsApp + senha)
+  // Nunca acessa ADM, comércio, representante ou monetizador.
+  // =========================================================================
+  const buscarServicoRowPorWhatsapp = async (
+    whatsDigitos: string
+  ): Promise<{ row: ServicoSupabaseRow | null; local: ServicoAutonomo | undefined }> => {
+    if (supabaseAtivo()) {
+      const rows = await listarServicosSupabase();
+      if (Array.isArray(rows)) {
+        const match = rows.find(
+          (r) => normalizarDigitsWhatsapp(r.whatsapp) === whatsDigitos
+        );
+        if (match) {
+          const local = obterListaServicosLocal().find((s) => s.id === match.id);
+          return { row: match, local };
+        }
+      }
+    }
+    const localOnly = obterListaServicosLocal().find(
+      (s) => normalizarDigitsWhatsapp(s.whatsapp) === whatsDigitos
+    );
+    return { row: null, local: localOnly };
+  };
+
+  app.post('/api/profissional/login', async (req, res) => {
+    try {
+      const { whatsapp, senha } = req.body ?? {};
+      const whatsDigitos = normalizarDigitsWhatsapp(
+        typeof whatsapp === 'string' ? whatsapp : ''
+      );
+      const senhaStr = typeof senha === 'string' ? senha : '';
+      if (whatsDigitos.length < 10) {
+        return res.status(400).json({ erro: 'Informe o WhatsApp cadastrado com DDD.' });
+      }
+      if (!senhaStr) {
+        return res.status(400).json({ erro: 'Informe sua senha.' });
+      }
+
+      const { row, local } = await buscarServicoRowPorWhatsapp(whatsDigitos);
+      const servicoId = row?.id || local?.id;
+      if (!servicoId) {
+        return res.status(401).json({ erro: 'WhatsApp ou senha inválidos.' });
+      }
+
+      const hashArmazenado =
+        (typeof row?.senha_hash === 'string' && row.senha_hash.trim()) ||
+        obterMapaSenhasProfissionaisLocal()[servicoId] ||
+        '';
+      if (!hashArmazenado) {
+        return res.status(403).json({
+          precisaCriarSenha: true,
+          erro: 'Este cadastro ainda não tem senha. Toque em "Esqueci ou criar senha" para criar seu primeiro acesso.',
+        });
+      }
+
+      if (!verificarSenha(senhaStr, hashArmazenado)) {
+        return res.status(401).json({ erro: 'WhatsApp ou senha inválidos.' });
+      }
+
+      const token = criarTokenProfissional(servicoId);
+      const servico = row ? converterRowParaServico(row) : local!;
+      return res.json({ token, servico });
+    } catch (err) {
+      return res.status(500).json({
+        erro: err instanceof Error ? err.message : 'Erro ao entrar no painel.',
+      });
+    }
+  });
+
+  app.post('/api/profissional/primeiro-acesso', async (req, res) => {
+    try {
+      const { whatsapp, senha, confirmarSenha } = req.body ?? {};
+      const whatsDigitos = normalizarDigitsWhatsapp(
+        typeof whatsapp === 'string' ? whatsapp : ''
+      );
+      const senhaStr = typeof senha === 'string' ? senha : '';
+      const confirmarStr = typeof confirmarSenha === 'string' ? confirmarSenha : '';
+
+      if (whatsDigitos.length < 10) {
+        return res.status(400).json({ erro: 'Informe o WhatsApp cadastrado com DDD.' });
+      }
+      if (senhaStr.length < 6) {
+        return res.status(400).json({ erro: 'A senha precisa ter pelo menos 6 caracteres.' });
+      }
+      if (senhaStr !== confirmarStr) {
+        return res.status(400).json({ erro: 'A confirmação de senha não confere.' });
+      }
+
+      const { row, local } = await buscarServicoRowPorWhatsapp(whatsDigitos);
+      const servicoId = row?.id || local?.id;
+      if (!servicoId) {
+        return res.status(404).json({
+          erro: 'Não encontramos nenhum serviço cadastrado com este WhatsApp.',
+        });
+      }
+
+      const hashExistente =
+        (typeof row?.senha_hash === 'string' && row.senha_hash.trim()) ||
+        obterMapaSenhasProfissionaisLocal()[servicoId] ||
+        '';
+      if (hashExistente) {
+        return res.status(403).json({
+          erro: 'Este serviço já possui senha cadastrada. Por segurança, peça ao ADM para redefinir sua senha no card.',
+        });
+      }
+
+      const novoHash = hashSenha(senhaStr);
+      if (supabaseAtivo()) {
+        const upRes = await atualizarServicoSupabase(servicoId, {
+          senha_hash: novoHash,
+        });
+        if (!upRes.ok) {
+          return res.status(502).json({
+            erro: upRes.erro || 'Não foi possível salvar sua senha no banco agora.',
+          });
+        }
+      }
+      obterMapaSenhasProfissionaisLocal()[servicoId] = novoHash;
+      if (local) local.temSenha = true;
+      saveDb(dbCache);
+
+      const token = criarTokenProfissional(servicoId);
+      const servicoAtualizado = row
+        ? converterRowParaServico({ ...row, senha_hash: novoHash })
+        : { ...local!, temSenha: true };
+
+      return res.json({ token, servico: servicoAtualizado });
+    } catch (err) {
+      return res.status(500).json({
+        erro: err instanceof Error ? err.message : 'Erro ao criar senha.',
+      });
+    }
+  });
+
+  app.post('/api/profissional/sair', (req, res) => {
+    revogarTokenProfissional(req);
+    return res.json({ ok: true });
+  });
+
+  app.get('/api/profissional/meu-servico', exigirProfissional, async (req, res) => {
+    const sessao = (
+      req as express.Request & { sessaoProfissional?: { servicoId: string } }
+    ).sessaoProfissional!;
+    const id = sessao.servicoId;
+
+    if (supabaseAtivo()) {
+      const row = await buscarServicoPorIdSupabase(id);
+      if (row) {
+        return res.json({ servico: converterRowParaServico(row) });
+      }
+    }
+    const local = obterListaServicosLocal().find((s) => s.id === id);
+    if (!local) {
+      return res.status(404).json({ erro: 'Serviço não encontrado.' });
+    }
+    return res.json({ servico: local });
+  });
+
+  app.post('/api/profissional/meu-servico', exigirProfissional, async (req, res) => {
+    try {
+      const sessao = (
+        req as express.Request & { sessaoProfissional?: { servicoId: string } }
+      ).sessaoProfissional!;
+      const id = sessao.servicoId;
+
+      const lista = obterListaServicosLocal();
+      const local = lista.find((s) => s.id === id);
+      const remoto = supabaseAtivo() ? await buscarServicoPorIdSupabase(id) : null;
+      if (!remoto && !local) {
+        return res.status(404).json({ erro: 'Serviço não encontrado.' });
+      }
+
+      const atual = remoto ? converterRowParaServico(remoto) : local!;
+      const {
+        nome,
+        profissao,
+        descricao,
+        bairros,
+        whatsapp,
+        precoAPartir,
+        fotoProfissional,
+        fotos,
+        foto,
+        videoUrl,
+        videoDuracaoSeg,
+        removerVideo,
+      } = req.body ?? {};
+
+      const nomeLimpo =
+        typeof nome === 'string' ? nome.trim().slice(0, 100) : atual.nome;
+      const profissaoLimpa =
+        typeof profissao === 'string' &&
+        (CATEGORIAS_SERVICO as readonly string[]).includes(profissao.trim())
+          ? profissao.trim()
+          : atual.profissao;
+      const descLimpa =
+        typeof descricao === 'string' ? descricao.trim().slice(0, 800) : atual.descricao;
+      const bairrosLimpo =
+        typeof bairros === 'string' ? bairros.trim().slice(0, 200) : atual.bairros;
+      const whatsLimpo =
+        typeof whatsapp === 'string' ? whatsapp.trim().slice(0, 30) : atual.whatsapp;
+      const whatsDigitos = normalizarDigitsWhatsapp(whatsLimpo);
+      const precoLimpo =
+        typeof precoAPartir === 'string'
+          ? precoAPartir.trim().slice(0, 40)
+          : atual.precoAPartir || '';
+
+      if (nomeLimpo.length < 2) {
+        return res.status(400).json({ erro: 'Informe seu nome ou nome do serviço.' });
+      }
+      if (descLimpa.length < 10) {
+        return res
+          .status(400)
+          .json({ erro: 'Descreva o que você faz com pelo menos 10 caracteres.' });
+      }
+      if (bairrosLimpo.length < 3) {
+        return res
+          .status(400)
+          .json({ erro: 'Informe os bairros que atende em Indaiatuba.' });
+      }
+      if (whatsDigitos.length < 10) {
+        return res.status(400).json({ erro: 'Informe um WhatsApp válido com DDD.' });
+      }
+
+      const whatsAtualDigitos = normalizarDigitsWhatsapp(atual.whatsapp);
+      if (whatsDigitos !== whatsAtualDigitos) {
+        const todosRows = supabaseAtivo() ? (await listarServicosSupabase()) || [] : [];
+        const conflitoRemoto = todosRows.some(
+          (r) => r.id !== id && normalizarDigitsWhatsapp(r.whatsapp) === whatsDigitos
+        );
+        const conflitoLocal = lista.some(
+          (s) => s.id !== id && normalizarDigitsWhatsapp(s.whatsapp) === whatsDigitos
+        );
+        if (conflitoRemoto || conflitoLocal) {
+          return res.status(409).json({
+            erro: 'Este WhatsApp já está sendo usado por outro serviço cadastrado.',
+          });
+        }
+      }
+
+      const novaFotoProfissional =
+        fotoProfissional === undefined
+          ? atual.fotoProfissional
+          : fotoProfissional === null || fotoProfissional === ''
+            ? undefined
+            : urlFotoSegura(fotoProfissional);
+
+      const fotosNorm = normalizarFotosServico(fotos, foto);
+      const fotoCapa = fotosNorm[0] || undefined;
+
+      const videoAnterior = atual.videoUrl;
+      let novoVideoUrl: string | undefined = videoAnterior;
+      let novaDuracao: number | undefined = atual.videoDuracaoSeg;
+
+      if (removerVideo === true || videoUrl === null || videoUrl === '') {
+        novoVideoUrl = undefined;
+        novaDuracao = undefined;
+      } else if (typeof videoUrl === 'string' && videoUrl.trim()) {
+        const videoLimpo = videoUrl.trim();
+        if (videoLimpo === videoAnterior) {
+          novoVideoUrl = videoAnterior;
+          const durInformada = normalizarDuracaoVideoServico(videoDuracaoSeg);
+          if (durInformada && durInformada <= 60) novaDuracao = durInformada;
+        } else {
+          const proc = await processarVideoServico(videoLimpo, videoDuracaoSeg, id);
+          if (!proc.ok) {
+            return res.status(400).json({ erro: proc.erro });
+          }
+          novoVideoUrl = proc.videoUrl;
+          novaDuracao = proc.videoDuracaoSeg;
+        }
+      }
+
+      // Regra de aprovação:
+      // Troca de foto, vídeo, descrição, bairros e preço de aprovado entra na hora.
+      // Troca de nome, profissão ou WhatsApp volta para Pendente para ADM conferir.
+      const camposSensiveisMudaram: string[] = [];
+      if (nomeLimpo !== atual.nome.trim()) camposSensiveisMudaram.push('nome');
+      if (profissaoLimpa !== atual.profissao.trim()) camposSensiveisMudaram.push('profissão');
+      if (whatsDigitos !== whatsAtualDigitos) camposSensiveisMudaram.push('WhatsApp');
+
+      const voltouPendente =
+        camposSensiveisMudaram.length > 0 && atual.statusAprovacao === 'aprovado';
+      const novoStatus: 'pendente' | 'aprovado' | 'rejeitado' = voltouPendente
+        ? 'pendente'
+        : atual.statusAprovacao;
+
+      if (supabaseAtivo()) {
+        const upRes = await atualizarServicoSupabase(id, {
+          nome: nomeLimpo,
+          profissao: profissaoLimpa,
+          descricao: descLimpa,
+          bairros: bairrosLimpo,
+          whatsapp: whatsLimpo,
+          preco_a_partir: precoLimpo || null,
+          foto_profissional: novaFotoProfissional || null,
+          foto: fotoCapa || null,
+          fotos: fotosNorm.length > 0 ? fotosNorm : [],
+          video_url: novoVideoUrl || null,
+          video_duracao_seg: novoVideoUrl && novaDuracao ? novaDuracao : null,
+          status_aprovacao: novoStatus,
+        });
+        if (!upRes.ok) {
+          return res.status(502).json({
+            erro: upRes.erro || 'Não foi possível salvar as alterações agora.',
+          });
+        }
+      }
+
+      if (videoAnterior && videoAnterior !== novoVideoUrl) {
+        void excluirVideoRubiStorageSupabase(videoAnterior);
+      }
+
+      const atualizado: ServicoAutonomo = {
+        ...atual,
+        nome: nomeLimpo,
+        profissao: profissaoLimpa,
+        descricao: descLimpa,
+        bairros: bairrosLimpo,
+        whatsapp: whatsLimpo,
+        precoAPartir: precoLimpo || undefined,
+        fotoProfissional: novaFotoProfissional,
+        foto: fotoCapa,
+        fotos: fotosNorm.length > 0 ? fotosNorm : undefined,
+        videoUrl: novoVideoUrl,
+        videoDuracaoSeg: novoVideoUrl ? novaDuracao : undefined,
+        statusAprovacao: novoStatus,
+      };
+
+      if (local) {
+        Object.assign(local, atualizado);
+      } else {
+        lista.unshift(atualizado);
+      }
+      saveDb(dbCache);
+
+      return res.json({
+        servico: atualizado,
+        voltouPendente,
+        camposAlterados: camposSensiveisMudaram,
+      });
+    } catch (err) {
+      return res.status(500).json({
+        erro: err instanceof Error ? err.message : 'Erro ao salvar alterações.',
+      });
+    }
+  });
+
+  app.post('/api/profissional/meu-servico/pausar', exigirProfissional, async (req, res) => {
+    try {
+      const sessao = (
+        req as express.Request & { sessaoProfissional?: { servicoId: string } }
+      ).sessaoProfissional!;
+      const id = sessao.servicoId;
+      const pausadoNovo = Boolean(req.body?.pausado);
+
+      const lista = obterListaServicosLocal();
+      const local = lista.find((s) => s.id === id);
+      const remoto = supabaseAtivo() ? await buscarServicoPorIdSupabase(id) : null;
+      if (!remoto && !local) {
+        return res.status(404).json({ erro: 'Serviço não encontrado.' });
+      }
+
+      if (supabaseAtivo()) {
+        const upRes = await atualizarServicoSupabase(id, { pausado: pausadoNovo });
+        if (!upRes.ok) {
+          return res.status(502).json({
+            erro: upRes.erro || 'Não foi possível atualizar a visibilidade do serviço.',
+          });
+        }
+      }
+
+      const atual = remoto ? converterRowParaServico(remoto) : local!;
+      const atualizado: ServicoAutonomo = { ...atual, pausado: pausadoNovo };
+      if (local) local.pausado = pausadoNovo;
+      else lista.unshift(atualizado);
+      saveDb(dbCache);
+
+      return res.json({ servico: atualizado });
+    } catch (err) {
+      return res.status(500).json({
+        erro: err instanceof Error ? err.message : 'Erro ao pausar/reativar serviço.',
+      });
+    }
   });
 
   app.get('/api/publicacoes/minhas', async (req, res) => {
@@ -13565,6 +14175,46 @@ Regras obrigatórias:
     }
   });
 
+  app.post('/api/adm/servicos/:id/redefinir-senha', exigirAdmin, async (req, res) => {
+    try {
+      const id = String(req.params.id || '').trim();
+      const novaSenha = typeof req.body?.novaSenha === 'string' ? req.body.novaSenha : '';
+      if (!id) {
+        return res.status(400).json({ erro: 'ID do serviço inválido.' });
+      }
+      if (novaSenha.length < 6) {
+        return res.status(400).json({ erro: 'A nova senha deve ter pelo menos 6 caracteres.' });
+      }
+
+      const lista = obterListaServicosLocal();
+      const local = lista.find((s) => s.id === id);
+      const remoto = supabaseAtivo() ? await buscarServicoPorIdSupabase(id) : null;
+      if (!remoto && !local) {
+        return res.status(404).json({ erro: 'Serviço não encontrado.' });
+      }
+
+      const novoHash = hashSenha(novaSenha);
+      if (supabaseAtivo()) {
+        const upRes = await atualizarServicoSupabase(id, { senha_hash: novoHash });
+        if (!upRes.ok) {
+          return res.status(502).json({
+            erro: upRes.erro || 'Não foi possível redefinir a senha no Supabase.',
+          });
+        }
+      }
+      obterMapaSenhasProfissionaisLocal()[id] = novoHash;
+      if (local) local.temSenha = true;
+      revogarTodasSessoesProfissional(id);
+      saveDb(dbCache);
+
+      return res.json(await montarResumoAdm());
+    } catch (err) {
+      return res.status(500).json({
+        erro: err instanceof Error ? err.message : 'Erro ao redefinir senha.',
+      });
+    }
+  });
+
   app.delete('/api/adm/servicos/:id', exigirAdmin, async (req, res) => {
     const id = String(req.params.id || '').trim();
     const reg = dbCache as unknown as { servicos?: ServicoAutonomo[] };
@@ -13576,8 +14226,10 @@ Regras obrigatórias:
     }
     if (Array.isArray(reg.servicos)) {
       reg.servicos = reg.servicos.filter((s) => s.id !== id);
-      saveDb(dbCache);
     }
+    delete obterMapaSenhasProfissionaisLocal()[id];
+    revogarTodasSessoesProfissional(id);
+    saveDb(dbCache);
     if (supabaseAtivo()) {
       const remoto = await buscarServicoPorIdSupabase(id);
       if (remoto?.video_url) {

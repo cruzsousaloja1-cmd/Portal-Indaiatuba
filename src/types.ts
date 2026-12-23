@@ -58,7 +58,10 @@ export interface ServicoAutonomo {
   videoDuracaoSeg?: number;
   planoDestaque: PlanoDestaqueServico;
   statusAprovacao: 'pendente' | 'aprovado' | 'rejeitado';
+  pausado?: boolean;
+  visualizacoes?: number;
   contatosWhatsapp?: number;
+  temSenha?: boolean;
   criadoEm: string;
 }
 
@@ -157,6 +160,7 @@ export type SecaoAtiva =
   | 'comercios'
   | 'servicos'
   | 'oferecer_servico'
+  | 'painel_profissional'
   | 'seja_representante'
   | 'painel_representante'
   | 'criador_local'

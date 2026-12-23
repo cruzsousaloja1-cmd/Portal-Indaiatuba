@@ -29,6 +29,7 @@ import { SecaoEditarCadastro } from './components/SecaoEditarCadastro';
 import { SecaoMeuSaldo } from './components/SecaoMeuSaldo';
 import { SecaoMonetizar, type TopGanhadorItem } from './components/SecaoMonetizar';
 import { SecaoPlanos } from './components/SecaoPlanos';
+import { SecaoPainelProfissional } from './components/SecaoProfissional';
 import { SecaoPainelRepresentante } from './components/SecaoRepresentantes';
 import {
   SecaoCriadorLocal,
@@ -399,6 +400,7 @@ export default function App() {
   const [topGanhadores, setTopGanhadores] = useState<TopGanhadorItem[]>([]);
   const [tokenUsuario, setTokenUsuario] = useState<string>('');
   const [tokenAdm, setTokenAdm] = useState<string>('');
+  const [tokenProfissional, setTokenProfissional] = useState<string>('');
   const [temSessaoRepresentante, setTemSessaoRepresentante] = useState<boolean>(() => {
     try {
       return Boolean((localStorage.getItem('portal_indaiatuba_rep_token_v1') || '').trim());
@@ -2902,6 +2904,18 @@ export default function App() {
           />
         )}
 
+        {secaoAtiva === 'painel_profissional' && (
+          <SecaoPainelProfissional
+            tokenProfissional={tokenProfissional}
+            onTokenChange={setTokenProfissional}
+            onVoltar={() => abrirSecao(tokenProfissional ? 'servicos' : 'cadastro_escolha')}
+            onPortalAtualizado={() => {
+              void carregarDadosPortal();
+            }}
+            onIrCadastrarServico={() => abrirSecao('oferecer_servico')}
+          />
+        )}
+
         {(secaoAtiva === 'painel_representante' || secaoAtiva === 'seja_representante') && (
           <SecaoPainelRepresentante
             key={repPainelNonce}
@@ -3215,6 +3229,7 @@ export default function App() {
             onVoltar={() => abrirSecao('inicio')}
             onEscolherMonetizar={() => abrirSecao('monetizar')}
             onEscolherComercio={() => abrirSecao('planos')}
+            onEscolherProfissional={() => abrirSecao('painel_profissional')}
           />
         )}
 
@@ -3315,6 +3330,7 @@ export default function App() {
             }}
             onCadastrosZerados={() => {
               sairConta();
+              setTokenProfissional('');
               try {
                 localStorage.removeItem(CHAVE_CACHE_PORTAL);
                 localStorage.removeItem(CHAVE_CUPOM_RESGATE);
@@ -3376,6 +3392,7 @@ export default function App() {
               onVoltar={() => abrirSecao('inicio')}
               onEscolherMonetizar={() => abrirSecao('monetizar')}
               onEscolherComercio={() => abrirSecao('planos')}
+              onEscolherProfissional={() => abrirSecao('painel_profissional')}
             />
           ))}
       </main>
@@ -3437,13 +3454,16 @@ export default function App() {
                   ? monetizador
                     ? 'monetizar'
                     : 'cadastro'
-                  : 'cadastro_escolha'
+                  : tokenProfissional
+                    ? 'painel_profissional'
+                    : 'cadastro_escolha'
               )
             }
             className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-colors ${
               secaoAtiva === 'monetizar' ||
               secaoAtiva === 'cadastro' ||
-              secaoAtiva === 'cadastro_escolha'
+              secaoAtiva === 'cadastro_escolha' ||
+              secaoAtiva === 'painel_profissional'
                 ? 'text-[#123366]'
                 : 'text-slate-600 hover:text-slate-950'
             }`}
@@ -3453,7 +3473,8 @@ export default function App() {
               className={`text-[11px] leading-tight whitespace-nowrap ${
                 secaoAtiva === 'monetizar' ||
                 secaoAtiva === 'cadastro' ||
-                secaoAtiva === 'cadastro_escolha'
+                secaoAtiva === 'cadastro_escolha' ||
+                secaoAtiva === 'painel_profissional'
                   ? 'font-black underline underline-offset-4'
                   : 'font-semibold'
               }`}

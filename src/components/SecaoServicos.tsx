@@ -355,16 +355,24 @@ export const CardServicoPublico: React.FC<CardServicoPublicoProps> = ({
   const temFoto = Boolean(fotoCapa) && !erroFoto;
   const temVideo = Boolean(servico.videoUrl);
 
+  const abrirPerfil = () => {
+    setPerfilAberto(true);
+    void fetch(`/api/servicos/${encodeURIComponent(servico.id)}/visualizacao`, {
+      method: 'POST',
+      keepalive: true,
+    }).catch(() => undefined);
+  };
+
   return (
     <>
       <article
-        onClick={() => setPerfilAberto(true)}
+        onClick={abrirPerfil}
         role="button"
         tabIndex={0}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
-            setPerfilAberto(true);
+            abrirPerfil();
           }
         }}
         className={`rounded-2xl bg-white overflow-hidden flex flex-col justify-between cursor-pointer transition-shadow hover:shadow-md ${
@@ -908,6 +916,8 @@ export const SecaoOferecerServico: React.FC<SecaoOferecerServicoProps> = ({
   const [fotos, setFotos] = useState<string[]>([]);
   const [videoUrl, setVideoUrl] = useState('');
   const [videoDuracaoSeg, setVideoDuracaoSeg] = useState<number | undefined>(undefined);
+  const [senha, setSenha] = useState('');
+  const [confirmarSenha, setConfirmarSenha] = useState('');
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState('');
   const [sucesso, setSucesso] = useState('');
@@ -955,6 +965,14 @@ export const SecaoOferecerServico: React.FC<SecaoOferecerServicoProps> = ({
       setErro('Informe um número de WhatsApp válido com DDD.');
       return;
     }
+    if (senha.length < 6) {
+      setErro('Crie uma senha com pelo menos 6 caracteres para acessar seu serviço depois.');
+      return;
+    }
+    if (senha !== confirmarSenha) {
+      setErro('A confirmação de senha não confere.');
+      return;
+    }
 
     setEnviando(true);
     try {
@@ -980,6 +998,8 @@ export const SecaoOferecerServico: React.FC<SecaoOferecerServicoProps> = ({
           fotos: fotos.length > 0 ? fotos : undefined,
           videoUrl: videoUrl || undefined,
           videoDuracaoSeg: videoUrl ? videoDuracaoSeg : undefined,
+          senha,
+          confirmarSenha,
           semVinculoConta: !usarContaAtual,
         }),
       });
@@ -992,7 +1012,7 @@ export const SecaoOferecerServico: React.FC<SecaoOferecerServicoProps> = ({
         return;
       }
       setSucesso(
-        'Serviço enviado com sucesso! Ele está como pendente e aparecerá na lista de Serviços com botão Chamar no WhatsApp assim que for aprovado pelo ADM.'
+        'Serviço enviado com sucesso! Ele está como pendente e aparecerá na lista de Serviços com botão Chamar no WhatsApp assim que for aprovado pelo ADM. Depois, entre em Conta > Sou Profissional, Meu Serviço usando seu WhatsApp e senha.'
       );
       setDescricao('');
       setBairros('');
@@ -1000,6 +1020,8 @@ export const SecaoOferecerServico: React.FC<SecaoOferecerServicoProps> = ({
       setFotos([]);
       setVideoUrl('');
       setVideoDuracaoSeg(undefined);
+      setSenha('');
+      setConfirmarSenha('');
       if (!usarContaAtual) {
         setNome('');
         setWhatsapp('');
@@ -1217,6 +1239,54 @@ export const SecaoOferecerServico: React.FC<SecaoOferecerServicoProps> = ({
               placeholder="Ex: R$ 120,00"
               className="w-full min-h-[46px] px-3.5 rounded-xl border border-slate-300 text-sm sm:text-base text-slate-950"
             />
+          </div>
+        </div>
+
+        {/* Senha de acesso ao painel do profissional */}
+        <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+          <div>
+            <p className="text-sm font-black text-slate-900">
+              Acesso ao seu serviço (login é o WhatsApp cadastrado)
+            </p>
+            <p className="text-xs text-slate-600">
+              Crie uma senha para entrar em Conta &gt; Sou Profissional, Meu Serviço e trocar suas fotos, vídeo e dados quando quiser.
+            </p>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label htmlFor="srv-senha" className="block text-sm font-bold text-slate-800 mb-1">
+                Criar senha *
+              </label>
+              <input
+                id="srv-senha"
+                type="password"
+                required
+                minLength={6}
+                value={senha}
+                onChange={(e) => setSenha(e.target.value)}
+                placeholder="Mínimo 6 caracteres"
+                className="w-full min-h-[46px] px-3.5 rounded-xl border border-slate-300 text-sm sm:text-base text-slate-950 bg-white"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="srv-confirmar-senha"
+                className="block text-sm font-bold text-slate-800 mb-1"
+              >
+                Confirmar senha *
+              </label>
+              <input
+                id="srv-confirmar-senha"
+                type="password"
+                required
+                minLength={6}
+                value={confirmarSenha}
+                onChange={(e) => setConfirmarSenha(e.target.value)}
+                placeholder="Repita a senha"
+                className="w-full min-h-[46px] px-3.5 rounded-xl border border-slate-300 text-sm sm:text-base text-slate-950 bg-white"
+              />
+            </div>
           </div>
         </div>
 
