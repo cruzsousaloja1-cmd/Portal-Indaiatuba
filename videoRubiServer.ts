@@ -934,11 +934,11 @@ function criarDesenhadorCenaRubi(params: {
     const shift = Math.sin(t * Math.PI * 2) * 35;
 
     const bg = ctx.createLinearGradient(0, 0, W, H);
-    if (elapsedMs < 1400) {
+    if (elapsedMs < 1300) {
       bg.addColorStop(0, '#052E16');
       bg.addColorStop(0.55, '#0B3D24');
       bg.addColorStop(1, '#14532D');
-    } else if (elapsedMs < 5000) {
+    } else if (elapsedMs < 4600) {
       bg.addColorStop(0, '#0F172A');
       bg.addColorStop(0.5, '#881337');
       bg.addColorStop(1, '#0B3D24');
@@ -992,10 +992,10 @@ function criarDesenhadorCenaRubi(params: {
       ctx.fillText(linha, W / 2, topoStartY + i * ajusteTopo.lineHeight);
     });
 
-    // Cena 1 (0 - 1.4s): Logo GRANDE e limpa da empresa + Título
-    if (elapsedMs < 1400) {
-      const p1 = easeOutBack(elapsedMs / 650);
-      const alpha1 = easeOutCubic(elapsedMs / 350);
+    // Cena 1 (0 - 1.3s): Logo GRANDE e limpa da empresa + Título
+    if (elapsedMs < 1300) {
+      const p1 = easeOutBack(elapsedMs / 600);
+      const alpha1 = easeOutCubic(elapsedMs / 320);
       desenharLogoGrandeLimpa({
         cx: W / 2,
         cy: 296,
@@ -1006,7 +1006,7 @@ function criarDesenhadorCenaRubi(params: {
         modo: 'destaque',
       });
 
-      const alphaSub = easeOutCubic((elapsedMs - 200) / 420);
+      const alphaSub = easeOutCubic((elapsedMs - 180) / 380);
       const slideY = (1 - alphaSub) * 28;
       ctx.save();
       ctx.globalAlpha = alphaSub;
@@ -1028,10 +1028,10 @@ function criarDesenhadorCenaRubi(params: {
       ctx.restore();
     }
 
-    // Cena 2 (1.4s - 5.0s): Texto do vídeo na tela em partes grandes e legíveis
-    if (elapsedMs >= 1400 && elapsedMs < 5000) {
-      const janelaMs = 3600;
-      const localTotalMs = elapsedMs - 1400;
+    // Cena 2 (1.3s - 4.6s): Texto do vídeo na tela em partes grandes e legíveis
+    if (elapsedMs >= 1300 && elapsedMs < 4600) {
+      const janelaMs = 3300;
+      const localTotalMs = elapsedMs - 1300;
       const qtdPartes = partesExibir.length;
       const msPorParte = janelaMs / qtdPartes;
       const idxParte = Math.min(qtdPartes - 1, Math.floor(localTotalMs / msPorParte));
@@ -1048,7 +1048,7 @@ function criarDesenhadorCenaRubi(params: {
         modo: 'cabecalho',
       });
 
-      const anim = easeOutCubic(localParteMs / 340);
+      const anim = easeOutCubic(localParteMs / 300);
       const offsetY = (1 - anim) * 34;
 
       ctx.save();
@@ -1113,9 +1113,9 @@ function criarDesenhadorCenaRubi(params: {
       ctx.restore();
     }
 
-    // Cena 3 (5.0s - 8.2s = 3.2s juntos!): Dois cards grandes no meio, um embaixo do outro
-    if (elapsedMs >= 5000 && elapsedMs < 8200) {
-      const localMs = elapsedMs - 5000;
+    // Cena 3 (4.6s - 8.2s = 3.6s juntos!): Dois cards grandes no meio, um embaixo do outro
+    if (elapsedMs >= 4600 && elapsedMs < 8200) {
+      const localMs = elapsedMs - 4600;
       const desenharDiamante = (cxDia: number, cyDia: number, tam: number) => {
         ctx.save();
         ctx.translate(cxDia, cyDia);

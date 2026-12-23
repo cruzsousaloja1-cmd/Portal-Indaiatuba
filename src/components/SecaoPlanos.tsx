@@ -484,10 +484,7 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
       setVidWhatsapp((atual) => atual || whatsappComercioLogado);
       setCatWhatsapp((atual) => atual || whatsappComercioLogado);
     }
-    if (fotoComercioLogado) {
-      setVidLogoFoto((atual) => atual || fotoComercioLogado);
-    }
-  }, [nomeComercioLogado, whatsappComercioLogado, fotoComercioLogado]);
+  }, [nomeComercioLogado, whatsappComercioLogado]);
 
   const [pagamentoAberto, setPagamentoAberto] = useState<{
     plano: PlanoInfo;
