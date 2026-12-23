@@ -213,7 +213,7 @@ export const SecaoMeuSaldo: React.FC<SecaoMeuSaldoProps> = ({
       try {
         if (navigator.share) {
           await navigator.share({
-            title: 'Portal Comercial de Indaiatuba',
+            title: 'INDA NEWS — Portal de Indaiatuba',
             text: mensagem,
           });
         }

@@ -69,6 +69,7 @@ import {
   prepararLinksDownloadVideoRubi,
   publicarVideoRubiServidorApi,
 } from '../utils/videoRubiHelper';
+import { IndaNewsLogo } from './IndaNewsLogo';
 import { PainelArquivosRubi } from './PainelArquivosRubi';
 import { BarraVoltar } from './SecoesInternas';
 
@@ -92,7 +93,7 @@ const PLANOS: PlanoInfo[] = [
     parcelado: '6x R$49,90',
     valorPix: 'R$299,40',
     beneficios: [
-      'Cadastro completo na vitrine oficial do Portal Comercial de Indaiatuba',
+      'Cadastro completo na vitrine oficial do INDA NEWS — Portal de Indaiatuba',
       'Criação de banner e imagem com IA para seus anúncios',
       'Destaque no carrossel de Histórias e nos Achados de Indaiatuba',
       'Participação no Cupom do Dia e visibilidade nas buscas do Dinho',
@@ -1203,7 +1204,7 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
       '',
       `📲 ${iaResultado.chamadaWhatsapp}`,
       iaResultado.whatsapp ? `WhatsApp: ${iaResultado.whatsapp}` : '',
-      urlPortal ? `Veja no Portal Comercial de Indaiatuba: ${urlPortal}` : '',
+      urlPortal ? `Veja no INDA NEWS — Portal de Indaiatuba: ${urlPortal}` : '',
     ]
       .filter(Boolean)
       .join('\n');
@@ -4801,28 +4802,30 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
           onClick={() => (!loginComercioEntrando ? setModalLoginComercioAberto(false) : undefined)}
         >
           <div
-            className="w-full max-w-md bg-white rounded-3xl p-6 shadow-2xl border border-slate-200 space-y-5"
+            className="w-full max-w-md bg-white rounded-3xl overflow-hidden shadow-2xl border border-slate-200"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between gap-3 border-b border-slate-200 pb-3">
-              <div className="flex items-center gap-2.5">
-                <div className="w-10 h-10 rounded-2xl bg-amber-400 text-slate-950 flex items-center justify-center shrink-0 shadow-xs">
-                  <Store className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="text-lg font-black text-slate-950">Entrar como Comércio</h3>
-                  <p className="text-xs text-slate-600 font-medium">Acesse sua conta com plano ativo</p>
-                </div>
-              </div>
+            <div className="bg-[#0B3D24] px-5 py-3.5 border-b border-yellow-400/35 flex items-center justify-between gap-3">
+              <IndaNewsLogo tamanho="sm" comFundo={false} mostrarSubtitulo />
               <button
                 type="button"
                 disabled={loginComercioEntrando}
                 onClick={() => setModalLoginComercioAberto(false)}
                 aria-label="Fechar"
-                className="w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center cursor-pointer shrink-0"
+                className="w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer shrink-0"
               >
-                <X className="w-5 h-5 text-slate-800" />
+                <X className="w-5 h-5" />
               </button>
+            </div>
+            <div className="p-6 space-y-5">
+            <div className="flex items-center gap-2.5 border-b border-slate-200 pb-3">
+              <div className="w-10 h-10 rounded-2xl bg-[#FACC15] text-[#0B3D24] flex items-center justify-center shrink-0 shadow-xs">
+                <Store className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-lg font-black text-slate-950">Entrar como Comércio</h3>
+                <p className="text-xs text-slate-600 font-medium">Acesse sua conta com plano ativo</p>
+              </div>
             </div>
 
             <form
@@ -4914,6 +4917,7 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
               >
                 Ainda não tenho conta, ver planos
               </button>
+            </div>
             </div>
           </div>
         </div>

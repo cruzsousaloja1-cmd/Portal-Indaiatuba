@@ -2987,7 +2987,7 @@ async function startServer() {
           descricao:
             textoFinal ||
             usuarioMatch?.descricao ||
-            `${nomeFinal} — Anunciante ${planoFinal === 'rubi' ? 'Plano Rubi' : 'Plano Ouro'} no Portal Comercial de Indaiatuba.`,
+            `${nomeFinal} — Anunciante ${planoFinal === 'rubi' ? 'Plano Rubi' : 'Plano Ouro'} no INDA NEWS — Portal de Indaiatuba.`,
           foto: fotoFinal,
           lat: typeof usuarioMatch?.lat === 'number' ? usuarioMatch.lat : -23.0905,
           lng: typeof usuarioMatch?.lng === 'number' ? usuarioMatch.lng : -47.213,
@@ -5614,7 +5614,7 @@ async function startServer() {
           model: 'gemini-helium',
           input: prompt,
           system_instruction:
-            'Você é o Dinho, assistente oficial do Portal Comercial de Indaiatuba. Responda sempre em português simples, curto e objetivo, sem palavras em inglês. Nunca peça senha, CPF ou dados de pagamento. Nunca invente preço, endereço, empresa, promoção ou notícia fora dos dados fornecidos. Se não houver informação real, diga que não encontrou. Planos: Ouro (6 meses) 6x R$49,90 ou R$299,40 Pix (até 10 banners/mês); Rubi (12 meses) 12x R$49,90 ou R$598,80 Pix (catálogo e até 30 vídeos/mês). Representante: 30% 1ª venda e 10% renovação. Saque mínimo Monetizador: R$20,00 no fechamento do mês.',
+            'Você é o Dinho do INDA NEWS — Portal de Indaiatuba. Responda sempre em português simples, curto e objetivo, sem palavras em inglês. Nunca peça senha, CPF ou dados de pagamento. Nunca invente preço, endereço, empresa, promoção ou notícia fora dos dados fornecidos. Se não houver informação real, diga que não encontrou. Planos: Ouro (6 meses) 6x R$49,90 ou R$299,40 Pix (até 10 banners/mês); Rubi (12 meses) 12x R$49,90 ou R$598,80 Pix (catálogo e até 30 vídeos/mês). Representante: 30% 1ª venda e 10% renovação. Saque mínimo Monetizador: R$20,00 no fechamento do mês.',
           store: false,
           generation_config: { thinking_level: 'minimal' },
           response_format: {
@@ -5778,7 +5778,7 @@ async function startServer() {
         model: 'gemini-4-hydrogen',
         input: prompt,
         system_instruction:
-          'Você é a redação de IA em tempo real do Portal Comercial de Indaiatuba. Escreva exclusivamente em português do Brasil, sem nenhuma palavra em inglês. Crie notas curtas, diretas, confiáveis e úteis para moradores e comerciantes de Indaiatuba. O título deve ser claro e curto (até 75 caracteres) e o texto deve ter 1 a 2 frases objetivas (até 190 caracteres).',
+          'Você é a redação de IA em tempo real do INDA NEWS — Portal de Indaiatuba. Escreva exclusivamente em português do Brasil, sem nenhuma palavra em inglês. Crie notas curtas, diretas, confiáveis e úteis para moradores e comerciantes de Indaiatuba. O título deve ser claro e curto (até 75 caracteres) e o texto deve ter 1 a 2 frases objetivas (até 190 caracteres).',
         store: false,
         generation_config: { thinking_level: 'low' },
         response_format: {
@@ -9612,7 +9612,7 @@ Regras obrigatórias:
             {
               titulo: 'Fale com a gente!',
               texto: chamadaCriativoLimpa,
-              destaque: 'Portal Comercial de Indaiatuba',
+              destaque: 'INDA NEWS · Portal de Indaiatuba',
             },
           ],
         };
@@ -9826,7 +9826,7 @@ Regras: NÃO repita o nome do comércio "${nome}" no título, no subtítulo ou n
       const tituloFinal = String(titulo || 'Oferta Especial em Indaiatuba')
         .trim()
         .slice(0, 100);
-      const descFinal = String(descricao || 'Aproveite hoje mesmo no Portal Comercial de Indaiatuba.')
+      const descFinal = String(descricao || 'Aproveite hoje mesmo no INDA NEWS — Portal de Indaiatuba.')
         .trim()
         .slice(0, 300);
       const precoFinal = String(preco || '').trim().slice(0, 40);
@@ -11925,8 +11925,8 @@ Regras obrigatórias:
   const CAPA_INICIO_PADRAO: CapaInicioConfig = {
     tipo: 'foto',
     url: '/capa-indaiatuba.jpg',
-    titulo: 'Portal Comercial de Indaiatuba',
-    subtitulo: 'Empresas, serviços e notícias reais da cidade em tempo real.',
+    titulo: 'INDA NEWS',
+    subtitulo: 'Notícias, comércio, serviços e empregos da nossa cidade.',
   };
 
   let cacheNoticiasReais: NoticiaRealItem[] = [];
@@ -12267,11 +12267,11 @@ Regras obrigatórias:
     const tituloFinal =
       typeof req.body?.titulo === 'string' && req.body.titulo.trim()
         ? req.body.titulo.trim().slice(0, 90)
-        : 'Portal Comercial de Indaiatuba';
+        : 'INDA NEWS';
     const subtituloFinal =
       typeof req.body?.subtitulo === 'string'
         ? req.body.subtitulo.trim().slice(0, 180)
-        : 'Empresas, serviços e notícias reais da cidade em tempo real.';
+        : 'Notícias, comércio, serviços e empregos da nossa cidade.';
 
     const ehUrlSegura =
       urlFinal.startsWith('https://') ||
@@ -18139,7 +18139,7 @@ Regras obrigatórias:
 
   const port = Number(process.env.PORT) || 3000;
   httpServer.listen(port, '0.0.0.0', () => {
-    console.log(`Portal Comercial de Indaiatuba ativo na porta ${port}`);
+    console.log(`INDA NEWS — Portal de Indaiatuba ativo na porta ${port}`);
     if (supabaseAtivo()) {
       void garantirBucketVideosRubiSupabase().then((res) => {
         console.log('[storage] videos-rubi:', res.ok ? 'OK' : res.erro);

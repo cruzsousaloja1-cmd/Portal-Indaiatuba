@@ -3741,13 +3741,15 @@ export async function carregarCapaInicioSupabase(): Promise<CapaInicioConfig | n
       tipo,
       url: urlSalva,
       titulo:
-        typeof parsed.titulo === 'string' && parsed.titulo.trim()
+        typeof parsed.titulo === 'string' &&
+        parsed.titulo.trim() &&
+        parsed.titulo.trim() !== 'Portal Comercial de Indaiatuba'
           ? parsed.titulo.trim()
-          : 'Portal Comercial de Indaiatuba',
+          : 'INDA NEWS',
       subtitulo:
-        typeof parsed.subtitulo === 'string'
+        typeof parsed.subtitulo === 'string' && parsed.subtitulo.trim()
           ? parsed.subtitulo.trim()
-          : 'Empresas, serviços e notícias reais da cidade em tempo real.',
+          : 'Notícias, comércio, serviços e empregos da nossa cidade.',
       atualizadoEm: typeof parsed.atualizadoEm === 'string' ? parsed.atualizadoEm : undefined,
     };
   } catch {

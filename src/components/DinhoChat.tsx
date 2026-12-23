@@ -295,7 +295,7 @@ export const DinhoChat: React.FC<DinhoChatProps> = ({
       id: 'dinho-inicial',
       papel: 'dinho',
       texto:
-        'Olá! Eu sou o Dinho, seu guia no Portal Comercial de Indaiatuba. Pergunte o que você procura ou toque em um atalho abaixo.',
+        'Olá! Sou o Dinho do INDA NEWS, seu guia em Indaiatuba. Pergunte o que você procura ou toque em um atalho abaixo.',
     },
   ]);
   const [pergunta, setPergunta] = useState('');
@@ -575,15 +575,15 @@ export const DinhoChat: React.FC<DinhoChatProps> = ({
     >
       {aberto && (
         <div className="pointer-events-auto mb-2 w-[calc(100vw-1.5rem)] sm:w-[380px] max-h-[min(74vh,calc(100vh-140px))] bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col">
-          <div className="px-4 py-3 bg-emerald-800 text-white flex items-center justify-between gap-2 shrink-0">
+          <div className="px-4 py-3 bg-[#0B3D24] text-white flex items-center justify-between gap-2 shrink-0 border-b border-yellow-400/35">
             <div className="flex items-center gap-2.5 min-w-0">
               <PersonagemDinho tamanho="avatar" />
               <div className="min-w-0">
                 <p className="text-base font-extrabold tracking-tight leading-tight truncate">
                   Dinho
                 </p>
-                <p className="text-[11px] font-medium text-emerald-100 leading-tight truncate">
-                  Guia do Portal Comercial
+                <p className="text-[11px] font-bold text-[#FACC15] leading-tight truncate">
+                  Sou o Dinho do INDA NEWS
                 </p>
               </div>
             </div>
@@ -659,7 +659,7 @@ export const DinhoChat: React.FC<DinhoChatProps> = ({
                           <a
                             href={formatarWhatsappLink(
                               c.whatsapp,
-                              `Olá! Encontrei ${c.nome} com o Dinho no Portal Comercial de Indaiatuba.`
+                              `Olá! Encontrei ${c.nome} com o Dinho no INDA NEWS — Portal de Indaiatuba.`
                             )}
                             target="_blank"
                             rel="noopener noreferrer"
@@ -704,7 +704,7 @@ export const DinhoChat: React.FC<DinhoChatProps> = ({
                           <a
                             href={formatarWhatsappLink(
                               s.whatsapp,
-                              `Olá ${s.nome}! Encontrei seu serviço com o Dinho no Portal Comercial de Indaiatuba.`
+                              `Olá ${s.nome}! Encontrei seu serviço com o Dinho no INDA NEWS — Portal de Indaiatuba.`
                             )}
                             target="_blank"
                             rel="noopener noreferrer"

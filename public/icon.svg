@@ -1,9 +1,23 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
-  <rect width="512" height="512" rx="112" fill="#064E3B"/>
-  <rect x="32" y="32" width="448" height="448" rx="88" stroke="#F59E0B" stroke-width="10" stroke-opacity="0.45"/>
-  <path d="M132 222L154 146H358L380 222C380 248 358 268 332 268C314 268 298 258 290 244C282 258 266 268 248 268C230 268 214 258 206 244C198 258 182 268 164 268C144 268 132 250 132 222Z" fill="#F59E0B"/>
-  <rect x="152" y="280" width="208" height="106" rx="16" fill="#FFFFFF"/>
-  <rect x="224" y="314" width="64" height="72" rx="8" fill="#064E3B"/>
-  <circle cx="256" cy="108" r="22" fill="#34D399"/>
-  <path d="M256 96V120M244 108H268" stroke="#064E3B" stroke-width="6" stroke-linecap="round"/>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0E4D2D"/>
+      <stop offset="100%" stop-color="#072B19"/>
+    </linearGradient>
+    <linearGradient id="pinGold" x1="176" y1="48" x2="336" y2="296" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFE047"/>
+      <stop offset="100%" stop-color="#F5B800"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="108" fill="url(#bg)"/>
+  <rect x="20" y="20" width="472" height="472" rx="90" stroke="#FACC15" stroke-width="6" stroke-opacity="0.28"/>
+  <!-- Pin de localização amarelo -->
+  <path d="M256 62C196.35 62 148 110.35 148 170C148 248.5 239.2 316.2 248.9 323.1C253.15 326.1 258.85 326.1 263.1 323.1C272.8 316.2 364 248.5 364 170C364 110.35 315.65 62 256 62Z" fill="url(#pinGold)"/>
+  <!-- Círculo interno sutil + Play verde escuro -->
+  <circle cx="256" cy="166" r="56" fill="#0B3D24" fill-opacity="0.14"/>
+  <path d="M236 130C236 125.2 241.3 122.3 245.3 124.9L300.5 160.9C304.2 163.3 304.2 168.7 300.5 171.1L245.3 207.1C241.3 209.7 236 206.8 236 202V130Z" fill="#0B3D24"/>
+  <!-- Linha horizontal: INDA branco + caixinha vermelha NEWS amarelo -->
+  <text x="54" y="422" fill="#FFFFFF" font-family="system-ui, -apple-system, 'Segoe UI', Arial, sans-serif" font-weight="900" font-size="88" letter-spacing="-3">INDA</text>
+  <rect x="278" y="348" width="180" height="90" rx="16" fill="#DC2626"/>
+  <text x="368" y="416" fill="#FACC15" font-family="system-ui, -apple-system, 'Segoe UI', Arial, sans-serif" font-weight="900" font-size="60" text-anchor="middle" letter-spacing="-1">NEWS</text>
 </svg>

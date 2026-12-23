@@ -27,6 +27,7 @@ import {
   type RepresentantePerfil,
   type ResumoPainelRepresentante,
 } from '../types';
+import { IndaNewsLogo } from './IndaNewsLogo';
 import { MaterialRepresentante } from './MaterialRepresentante';
 
 const CHAVE_TOKEN_REPRESENTANTE = 'portal_indaiatuba_rep_token_v1';
@@ -147,7 +148,7 @@ const SecaoCadastroEInformacoesRepresentante: React.FC<
         </div>
 
         <h2 className="text-2xl sm:text-3xl font-black tracking-tight leading-tight">
-          Divulgue o Portal Comercial de Indaiatuba e ganhe comissão
+          Divulgue o INDA NEWS e ganhe comissão
         </h2>
 
         <p className="text-sm sm:text-base text-slate-100 max-w-2xl leading-relaxed">
@@ -533,7 +534,7 @@ export const SecaoPainelRepresentante: React.FC<SecaoPainelRepresentanteProps> =
       : '';
 
   const mensagemWhatsappPrincipal = link
-    ? `Olá! Conheça o Portal Comercial de Indaiatuba. Divulgue sua empresa nos planos Ouro ou Rubi com contato direto no seu WhatsApp, sem comissão sobre vendas. Cadastre seu comércio pelo meu link: ${link}`
+    ? `Olá! Conheça o INDA NEWS — Portal de Indaiatuba. Divulgue sua empresa nos planos Ouro ou Rubi com contato direto no seu WhatsApp, sem comissão sobre vendas. Cadastre seu comércio pelo meu link: ${link}`
     : '';
 
   return (
@@ -573,13 +574,16 @@ export const SecaoPainelRepresentante: React.FC<SecaoPainelRepresentanteProps> =
         )}
       </div>
 
-      <div className="space-y-1">
-        <p className="text-[11px] font-black uppercase tracking-widest text-amber-700">
-          Programa de Representantes
-        </p>
-        <h1 className="text-2xl sm:text-3xl font-black text-slate-950 tracking-tight">
-          Painel do Representante
-        </h1>
+      <div className="rounded-2xl bg-[#0B3D24] border border-yellow-400/35 px-4 sm:px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 shadow-sm">
+        <IndaNewsLogo tamanho="sm" comFundo={false} mostrarSubtitulo />
+        <div className="text-left sm:text-right">
+          <p className="text-[11px] font-black uppercase tracking-widest text-[#FACC15]">
+            Programa de Representantes
+          </p>
+          <h1 className="text-xl sm:text-2xl font-black text-white tracking-tight">
+            Painel do Representante
+          </h1>
+        </div>
       </div>
 
       {carregando && !rep ? (

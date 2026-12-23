@@ -15,6 +15,7 @@ import {
   CATEGORIAS_SERVICO,
   type ServicoAutonomo,
 } from '../types';
+import { IndaNewsLogo } from './IndaNewsLogo';
 import { BarraVoltar } from './SecoesInternas';
 import {
   EditorFotoProfissional,
@@ -388,7 +389,14 @@ export const SecaoPainelProfissional: React.FC<SecaoPainelProfissionalProps> = (
           onVoltar={onVoltar}
         />
 
-        <div className="rounded-2xl bg-white border border-slate-200 p-5 shadow-sm space-y-4">
+        <div className="rounded-2xl bg-white border border-slate-200 overflow-hidden shadow-sm">
+          <div className="bg-[#0B3D24] px-5 py-3.5 border-b border-yellow-400/35 flex items-center justify-between gap-3">
+            <IndaNewsLogo tamanho="sm" comFundo={false} mostrarSubtitulo />
+            <span className="text-[11px] font-bold text-white/90 text-right leading-tight">
+              Área do Profissional
+            </span>
+          </div>
+          <div className="p-5 space-y-4">
           <div className="flex items-center gap-3">
             <div className="w-12 h-12 rounded-2xl bg-purple-700 text-white flex items-center justify-center shrink-0">
               <Wrench className="w-6 h-6" />
@@ -577,6 +585,7 @@ export const SecaoPainelProfissional: React.FC<SecaoPainelProfissionalProps> = (
               </button>
             </form>
           )}
+          </div>
         </div>
       </div>
     );

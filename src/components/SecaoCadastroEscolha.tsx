@@ -1,6 +1,7 @@
 import React from 'react';
 import { ArrowRight, Coins, Crown, Store, User, Wrench } from 'lucide-react';
 import { BarraVoltar } from './SecoesInternas';
+import { IndaNewsLogo, MARCA_SLOGAN } from './IndaNewsLogo';
 
 interface SecaoCadastroEscolhaProps {
   onVoltar: () => void;
@@ -18,12 +19,19 @@ export const SecaoCadastroEscolha: React.FC<SecaoCadastroEscolhaProps> = ({
   return (
     <div className="space-y-6 pb-24">
       <BarraVoltar
-        titulo="Cadastro no Portal"
-        subtitulo="Escolha a melhor opção para você começar agora mesmo"
+        titulo="Conta · INDA NEWS"
+        subtitulo="Portal de Indaiatuba · Escolha a melhor opção para começar"
         onVoltar={onVoltar}
       />
 
       <div className="max-w-5xl mx-auto px-4 sm:px-6 space-y-5">
+        <div className="rounded-2xl bg-[#0B3D24] border border-yellow-400/35 px-5 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 shadow-sm">
+          <IndaNewsLogo tamanho="md" comFundo={false} mostrarSubtitulo />
+          <p className="text-sm font-medium text-white/90 sm:text-right max-w-sm">
+            {MARCA_SLOGAN}
+          </p>
+        </div>
+
         <div className="text-center space-y-1.5">
           <h2 className="text-2xl sm:text-3xl font-black text-slate-950 leading-tight">
             Como você quer se cadastrar?

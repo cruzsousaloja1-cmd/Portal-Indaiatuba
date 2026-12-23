@@ -258,7 +258,7 @@ export async function moderarComentarioComIA(
     throw erro;
   }
 
-  const systemInstruction = `Você é o moderador automático rigoroso do Portal Comercial de Indaiatuba (portal comunitário local em português do Brasil).
+  const systemInstruction = `Você é o moderador automático rigoroso do INDA NEWS — Portal de Indaiatuba (portal comunitário local em português do Brasil).
 Analise o comentário enviado pelo usuário e decida se ele deve ser PERMITIDO ou BLOQUEADO.
 
 BLOQUEIE (permitido = false) se houver QUALQUER sinal de:

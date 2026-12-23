@@ -412,9 +412,9 @@ export const SecaoAdmCapaInicio: React.FC<SecaoAdmCapaInicioProps> = ({
 }) => {
   const [tipo, setTipo] = useState<'foto' | 'video'>('foto');
   const [url, setUrl] = useState('/capa-indaiatuba.jpg');
-  const [titulo, setTitulo] = useState('Portal Comercial de Indaiatuba');
+  const [titulo, setTitulo] = useState('INDA NEWS');
   const [subtitulo, setSubtitulo] = useState(
-    'Empresas, serviços e notícias reais da cidade em tempo real.'
+    'Notícias, comércio, serviços e empregos da nossa cidade.'
   );
   const [salvando, setSalvando] = useState(false);
   const [mensagem, setMensagem] = useState('');
@@ -428,8 +428,12 @@ export const SecaoAdmCapaInicio: React.FC<SecaoAdmCapaInicioProps> = ({
         if (!ativo || !d?.capa) return;
         setTipo(d.capa.tipo === 'video' ? 'video' : 'foto');
         setUrl(d.capa.url || '/capa-indaiatuba.jpg');
-        setTitulo(d.capa.titulo || 'Portal Comercial de Indaiatuba');
-        setSubtitulo(d.capa.subtitulo || '');
+        setTitulo(
+          d.capa.titulo && d.capa.titulo !== 'Portal Comercial de Indaiatuba'
+            ? d.capa.titulo
+            : 'INDA NEWS'
+        );
+        setSubtitulo(d.capa.subtitulo || 'Notícias, comércio, serviços e empregos da nossa cidade.');
       })
       .catch(() => {});
     return () => {

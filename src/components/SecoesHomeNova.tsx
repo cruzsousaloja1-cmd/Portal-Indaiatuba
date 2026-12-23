@@ -363,7 +363,7 @@ export const BannerPlanosCarrossel: React.FC<BannerPlanosCarrosselProps> = ({
 
     lista.push({
       id: 'monetizar',
-      selo: 'Participe do Portal Comercial',
+      selo: 'Participe do INDA NEWS',
       titulo: 'Compartilhe e',
       destaque: 'QUERO MONETIZAR',
       subtitulo: 'Publique, comente com respeito, convide amigos e acompanhe seus pontos na carteira.',

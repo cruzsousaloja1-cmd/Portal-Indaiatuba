@@ -22,6 +22,11 @@ import { AvatarUsuario } from './components/AvatarUsuario';
 import { BotaoInstalarApp } from './components/BotaoInstalarApp';
 import { CapaInicioHero } from './components/CapaInicioHero';
 import { DinhoChat } from './components/DinhoChat';
+import {
+  IndaNewsLogo,
+  MARCA_SLOGAN,
+  MARCA_SUBTITULO,
+} from './components/IndaNewsLogo';
 import { PublicacaoCard } from './components/PublicacaoCard';
 import { SecaoAdm } from './components/SecaoAdm';
 import { SecaoCadastroEscolha } from './components/SecaoCadastroEscolha';
@@ -2230,24 +2235,17 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-slate-100 text-slate-900 flex flex-col">
-      {/* TOPO BRANCO: Logo à esquerda, "Buscar no portal" no meio, perfil e menu de 3 linhas à direita */}
-      <header className="sticky top-0 z-40 bg-white border-b border-slate-200 shadow-xs">
+      {/* TOPO VERDE ESCURO: Logo INDA NEWS à esquerda, "Buscar no portal" no meio, perfil e menu de 3 linhas à direita */}
+      <header className="sticky top-0 z-40 bg-[#0B3D24] border-b border-yellow-400/30 shadow-md">
         <div className="max-w-6xl mx-auto px-2.5 sm:px-4 h-16 flex items-center justify-between gap-2 sm:gap-4">
-          {/* Esquerda: Logo do Portal */}
+          {/* Esquerda: Logo INDA NEWS */}
           <button
             type="button"
             onClick={() => aoSelecionarCategoriaHome('inicio')}
-            aria-label="Portal Comercial de Indaiatuba - Início"
-            className="flex items-center gap-2 shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#123366] rounded-xl"
+            aria-label="INDA NEWS — Portal de Indaiatuba - Início"
+            className="flex items-center shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15] rounded-xl"
           >
-            <img
-              src="/icon.svg"
-              alt="Portal Comercial de Indaiatuba"
-              className="w-10 h-10 rounded-xl shadow-xs shrink-0"
-            />
-            <span className="hidden sm:inline text-base md:text-lg font-black tracking-tight text-[#0F2D5C] whitespace-nowrap font-display">
-              Portal Indaiatuba
-            </span>
+            <IndaNewsLogo tamanho="sm" comFundo={false} />
           </button>
 
           {/* Meio: Campo "Buscar no portal" */}
@@ -2261,9 +2259,9 @@ export default function App() {
                 type="search"
                 value={buscaPortal}
                 onChange={(e) => setBuscaPortal(e.target.value)}
-                placeholder="Buscar no portal"
-                aria-label="Buscar no portal"
-                className="w-full h-11 pl-4 pr-12 rounded-full bg-slate-50 border border-slate-300 text-sm sm:text-base text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-[#16366B] focus:bg-white transition-colors"
+                placeholder="Buscar no INDA NEWS"
+                aria-label="Buscar no INDA NEWS"
+                className="w-full h-10 sm:h-11 pl-3.5 sm:pl-4 pr-12 rounded-full bg-white text-slate-900 placeholder:text-slate-500 text-sm sm:text-base focus:outline-none focus:ring-2 focus:ring-[#FACC15] transition-colors"
               />
               {buscaPortal && (
                 <button
@@ -2278,7 +2276,7 @@ export default function App() {
               <button
                 type="submit"
                 aria-label="Pesquisar"
-                className="absolute right-1.5 w-8 h-8 rounded-full bg-[#16366B] hover:bg-[#0F254A] text-white flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+                className="absolute right-1.5 w-8 h-8 rounded-full bg-[#0B3D24] hover:bg-[#072B19] text-[#FACC15] flex items-center justify-center cursor-pointer shrink-0 transition-colors"
               >
                 <Search className="w-4 h-4" />
               </button>
@@ -2299,7 +2297,7 @@ export default function App() {
                 )
               }
               aria-label={usuarioLogado ? 'Minha conta' : 'Entrar ou cadastrar'}
-              className="w-10 h-10 rounded-full bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-800 flex items-center justify-center cursor-pointer overflow-hidden shrink-0 transition-colors"
+              className="w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 border border-yellow-300/40 text-white flex items-center justify-center cursor-pointer overflow-hidden shrink-0 transition-colors"
             >
               {usuarioLogado && contaAtiva ? (
                 <AvatarUsuario
@@ -2325,7 +2323,7 @@ export default function App() {
                 }
                 setMenuTresPontosAberto((v) => !v);
               }}
-              className="w-10 h-10 rounded-xl hover:bg-slate-100 text-slate-900 flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+              className="w-10 h-10 rounded-xl hover:bg-white/15 text-white flex items-center justify-center cursor-pointer shrink-0 transition-colors"
               aria-label="Menu de seções"
               aria-expanded={menuTresPontosAberto}
             >
@@ -2338,7 +2336,10 @@ export default function App() {
                   className="fixed inset-0 z-40"
                   onClick={() => setMenuTresPontosAberto(false)}
                 />
-                <div className="absolute right-0 top-12 z-50 w-60 max-h-[82vh] overflow-y-auto bg-white border border-slate-200 rounded-2xl shadow-xl py-1.5">
+                <div className="absolute right-0 top-12 z-50 w-64 max-h-[82vh] overflow-y-auto bg-white border border-slate-200 rounded-2xl shadow-xl overflow-x-hidden pb-1.5">
+                  <div className="bg-[#0B3D24] px-4 py-3 border-b border-yellow-400/40">
+                    <IndaNewsLogo tamanho="sm" comFundo={false} mostrarSubtitulo />
+                  </div>
                   <button
                     type="button"
                     onClick={() => {
@@ -3468,8 +3469,16 @@ export default function App() {
       </main>
 
       {/* RODAPÉ */}
-      <footer className="bg-white border-t border-slate-200 py-5 pb-24 px-4 text-center text-sm sm:text-base font-semibold text-slate-700">
-        Portal Comercial de Indaiatuba
+      <footer className="bg-[#0B3D24] border-t border-yellow-400/35 py-7 pb-24 px-4 text-center">
+        <div className="max-w-6xl mx-auto flex flex-col items-center gap-2">
+          <IndaNewsLogo tamanho="md" comFundo={false} />
+          <p className="text-xs font-extrabold uppercase tracking-[0.16em] text-[#FACC15]">
+            {MARCA_SUBTITULO}
+          </p>
+          <p className="text-sm text-white/90 font-medium max-w-md">
+            {MARCA_SLOGAN}
+          </p>
+        </div>
       </footer>
 
       {/* RODAPÉ FIXO: Início, Empresas, Conta, Meu Saldo */}

@@ -219,7 +219,7 @@ function desenharBannerEmpresas(params: ParamsBannerAnuncioPortal): string {
   ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
   ctx.font = '800 22px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
   ctx.textAlign = 'right';
-  ctx.fillText('Portal Comercial de Indaiatuba', largura - 56, 622);
+  ctx.fillText('INDA NEWS · Portal de Indaiatuba', largura - 56, 622);
   ctx.fillStyle = ehRubi ? '#FDE047' : '#FEF08A';
   ctx.font = '700 19px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
   ctx.fillText(limparChamadaWhatsapp(params.chamadaWhatsapp, params.whatsapp), largura - 56, 654);
@@ -360,7 +360,7 @@ function desenharBannerStatusWhatsapp(params: ParamsBannerAnuncioPortal): string
   // Rodapé Portal
   ctx.fillStyle = '#FEF08A';
   ctx.font = '800 23px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-  ctx.fillText('Portal Comercial de Indaiatuba', largura / 2, 1006);
+  ctx.fillText('INDA NEWS · Portal de Indaiatuba', largura / 2, 1006);
 
   ctx.textAlign = 'left';
   return canvas.toDataURL('image/jpeg', 0.9);
@@ -595,11 +595,11 @@ export async function desenharBannerComercioIA(params: ParamsBannerIA): Promise<
   ctx.font = '900 24px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
   ctx.fillText(textoBtn, 114, 593);
 
-  // Rodapé direito: Portal Comercial de Indaiatuba
+  // Rodapé direito: INDA NEWS · Portal de Indaiatuba
   ctx.fillStyle = '#ffffff';
   ctx.font = '800 20px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
   ctx.textAlign = 'right';
-  ctx.fillText('Portal Comercial de Indaiatuba', largura - 48, 578);
+  ctx.fillText('INDA NEWS · Portal de Indaiatuba', largura - 48, 578);
   ctx.fillStyle = ehRubi ? '#fde047' : '#fef08a';
   ctx.font = '700 17px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
   ctx.fillText(limparChamadaWhatsapp(params.chamadaWhatsapp, params.whatsapp || ''), largura - 48, 608);

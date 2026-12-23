@@ -57,6 +57,7 @@ import {
   AbaAdmTarefas,
 } from './SecaoAdmRendaExtra';
 import { SecaoAdmDinho } from './SecaoAdmDinho';
+import { IndaNewsLogo } from './IndaNewsLogo';
 import { SecaoAdmEmpregos } from './SecaoAdmEmpregos';
 import { SecaoAdmCapaInicio, SecaoAdmNoticias } from './SecaoAdmNoticias';
 import { SecaoAdmVideosRubi } from './SecaoAdmVideosRubi';
@@ -1648,8 +1649,13 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
         <div className="max-w-md mx-auto px-4 pt-4">
           <form
             onSubmit={enviarLogin}
-            className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-4"
+            className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm"
           >
+            <div className="bg-[#0B3D24] px-5 py-4 border-b border-yellow-400/35 flex items-center justify-between gap-3">
+              <IndaNewsLogo tamanho="sm" comFundo={false} mostrarSubtitulo />
+              <span className="text-[11px] font-black text-[#FACC15] uppercase tracking-wider">ADM</span>
+            </div>
+            <div className="p-6 space-y-4">
             <div className="flex items-center gap-3">
               <div className="w-11 h-11 rounded-xl bg-slate-100 text-slate-800 flex items-center justify-center shrink-0">
                 <Lock className="w-5 h-5" />
@@ -1694,6 +1700,7 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
             >
               {entrando ? 'Verificando...' : 'Entrar'}
             </button>
+            </div>
           </form>
         </div>
       </div>
@@ -1796,7 +1803,7 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
     <div className="space-y-5 pb-24">
       <BarraVoltar
         titulo="Painel ADM"
-        subtitulo="Administração do Portal Comercial de Indaiatuba"
+        subtitulo="Administração do INDA NEWS — Portal de Indaiatuba"
         onVoltar={onVoltar}
         acaoDireita={
           <div className="flex items-center gap-2">
@@ -3715,7 +3722,7 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
 
                           const whatsDigits = String(rep?.whatsapp || '').replace(/\D/g, '');
                           const urlWhats = whatsDigits
-                            ? `https://wa.me/55${whatsDigits}?text=${encodeURIComponent(`Olá ${repNomeSeguro}, referente ao seu cadastro de Representante (${repCodigoSeguro || 'Portal'}) no Portal Indaiatuba:`)}`
+                            ? `https://wa.me/55${whatsDigits}?text=${encodeURIComponent(`Olá ${repNomeSeguro}, referente ao seu cadastro de Representante (${repCodigoSeguro || 'INDA NEWS'}) no INDA NEWS:`)}`
                             : '';
                           const abertoDetalhe = repDetalheId === repIdSeguro;
 

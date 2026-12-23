@@ -28,15 +28,26 @@ export function baixarCurriculoPDF(
     }
   };
 
-  // Cabeçalho azul institucional
-  doc.setFillColor(18, 51, 102);
-  doc.rect(0, 0, 210, 38, 'F');
+  // Cabeçalho verde escuro INDA NEWS
+  doc.setFillColor(11, 61, 36);
+  doc.rect(0, 0, 210, 40, 'F');
+
+  // Selo INDA NEWS no canto superior direito do PDF
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10.5);
+  doc.setTextColor(255, 255, 255);
+  doc.text('INDA', 166, 11.5);
+  doc.setFillColor(220, 38, 38);
+  doc.roundedRect(176.5, 7, 17.5, 6.2, 1.2, 1.2, 'F');
+  doc.setFontSize(8.2);
+  doc.setTextColor(250, 204, 21);
+  doc.text('NEWS', 185.25, 11.3, { align: 'center' });
 
   let textoX = margem;
   if (dados.fotoUrl && dados.fotoUrl.startsWith('data:image/')) {
     try {
       const formato = dados.fotoUrl.includes('image/png') ? 'PNG' : 'JPEG';
-      doc.addImage(dados.fotoUrl, formato, margem, 6, 26, 26);
+      doc.addImage(dados.fotoUrl, formato, margem, 7, 26, 26);
       textoX = margem + 31;
     } catch {
       // ignora se imagem inválida
@@ -46,7 +57,7 @@ export function baixarCurriculoPDF(
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(18);
-  const nomeLinhas = doc.splitTextToSize(dados.nome || 'Candidato', 210 - textoX - margem);
+  const nomeLinhas = doc.splitTextToSize(dados.nome || 'Candidato', 164 - textoX);
   doc.text(nomeLinhas[0] || 'Candidato', textoX, 16);
 
   doc.setFont('helvetica', 'normal');
@@ -64,18 +75,22 @@ export function baixarCurriculoPDF(
     .filter(Boolean)
     .join('  |  ');
   const contatoQuebrado = doc.splitTextToSize(contatoLinha, 210 - textoX - margem);
-  doc.text(contatoQuebrado.slice(0, 2), textoX, 30);
+  doc.text(contatoQuebrado.slice(0, 2), textoX, 30.5);
 
-  y = 48;
+  // Linha fina amarela abaixo do cabeçalho
+  doc.setFillColor(250, 204, 21);
+  doc.rect(0, 38.6, 210, 1.4, 'F');
+
+  y = 49;
 
   const tituloSecao = (titulo: string) => {
     verificarPagina(14);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(11.5);
-    doc.setTextColor(18, 51, 102);
+    doc.setTextColor(11, 61, 36);
     doc.text(titulo.toUpperCase(), margem, y);
     y += 1.5;
-    doc.setDrawColor(18, 51, 102);
+    doc.setDrawColor(11, 61, 36);
     doc.setLineWidth(0.5);
     doc.line(margem, y, 210 - margem, y);
     y += 6;
@@ -142,7 +157,7 @@ export function baixarCurriculoPDF(
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
   doc.setTextColor(100, 116, 139);
-  doc.text('Currículo gerado pelo Portal Comercial de Indaiatuba', margem, 290);
+  doc.text('Currículo gerado pelo INDA NEWS — Portal de Indaiatuba', margem, 290);
 
   doc.save(gerarNomeArquivoCurriculo(dados.nome));
 }

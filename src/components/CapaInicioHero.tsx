@@ -1,6 +1,11 @@
 import React from 'react';
 import { Briefcase, Newspaper, Search, Store, Wrench, X } from 'lucide-react';
 import type { CapaInicioConfig } from '../types';
+import {
+  IndaNewsLogo,
+  MARCA_NOME,
+  MARCA_SLOGAN,
+} from './IndaNewsLogo';
 
 interface CapaInicioHeroProps {
   capa?: CapaInicioConfig | null;
@@ -16,9 +21,28 @@ interface CapaInicioHeroProps {
 const CAPA_PADRAO: CapaInicioConfig = {
   tipo: 'foto',
   url: '/capa-indaiatuba.jpg',
-  titulo: 'Portal Comercial de Indaiatuba',
-  subtitulo: 'Empresas, serviços e notícias reais da cidade em tempo real.',
+  titulo: MARCA_NOME,
+  subtitulo: MARCA_SLOGAN,
 };
+
+function ehTituloPadrao(titulo?: string): boolean {
+  const t = (titulo || '').trim().toLowerCase();
+  return (
+    !t ||
+    t === 'portal comercial de indaiatuba' ||
+    t === 'portal indaiatuba' ||
+    t === 'inda news'
+  );
+}
+
+function ehSubtituloPadrao(subtitulo?: string): boolean {
+  const s = (subtitulo || '').trim().toLowerCase();
+  return (
+    !s ||
+    s === 'empresas, serviços e notícias reais da cidade em tempo real.' ||
+    s === MARCA_SLOGAN.toLowerCase()
+  );
+}
 
 export const CapaInicioHero: React.FC<CapaInicioHeroProps> = ({
   capa,
@@ -32,11 +56,15 @@ export const CapaInicioHero: React.FC<CapaInicioHeroProps> = ({
 }) => {
   const ativa = capa && capa.url ? capa : CAPA_PADRAO;
   const ehVideo = ativa.tipo === 'video' && Boolean(ativa.url);
+  const temTituloCustom = !ehTituloPadrao(ativa.titulo);
+  const sloganExibido = ehSubtituloPadrao(ativa.subtitulo)
+    ? MARCA_SLOGAN
+    : ativa.subtitulo;
 
   return (
     <section
-      aria-label="Capa de Indaiatuba"
-      className="relative w-full min-h-[290px] sm:min-h-[340px] lg:min-h-[370px] overflow-hidden bg-[#0B234A] flex items-end"
+      aria-label="Capa INDA NEWS — Portal de Indaiatuba"
+      className="relative w-full min-h-[320px] sm:min-h-[380px] lg:min-h-[420px] overflow-hidden bg-[#0B3D24] flex items-end"
     >
       {ehVideo ? (
         <video
@@ -50,28 +78,45 @@ export const CapaInicioHero: React.FC<CapaInicioHeroProps> = ({
       ) : (
         <img
           src={ativa.url}
-          alt={ativa.titulo || 'Indaiatuba'}
+          alt={temTituloCustom ? ativa.titulo : 'INDA NEWS — Portal de Indaiatuba'}
           referrerPolicy="no-referrer"
-          className="absolute inset-0 w-full h-full object-cover"
+          className="absolute inset-0 w-full h-full object-cover object-center"
         />
       )}
 
-      {/* Gradiente para leitura limpa em celular e computador */}
+      {/* Gradiente leve na parte de cima/direita para destacar a foto real da cidade e mais firme atrás do texto */}
       <div
         aria-hidden="true"
-        className="absolute inset-0 bg-gradient-to-t from-[#081A36]/95 via-[#0B234A]/60 to-[#0B234A]/25"
+        className="absolute inset-0 bg-gradient-to-t from-[#062616]/92 via-[#0B3D24]/45 to-[#062616]/12"
+      />
+      <div
+        aria-hidden="true"
+        className="absolute inset-0 bg-gradient-to-r from-[#062616]/72 via-[#0B3D24]/25 to-transparent"
       />
 
-      <div className="relative z-10 w-full max-w-6xl mx-auto px-4 sm:px-6 pt-16 pb-6 sm:pb-8 space-y-4">
-        <div className="max-w-2xl space-y-1.5">
-          <h1 className="text-2xl sm:text-4xl lg:text-[42px] font-black text-white tracking-tight leading-tight drop-shadow-sm">
-            {ativa.titulo || CAPA_PADRAO.titulo}
-          </h1>
-          {ativa.subtitulo && (
-            <p className="text-sm sm:text-base font-medium text-slate-100/95 leading-snug drop-shadow-xs">
-              {ativa.subtitulo}
-            </p>
+      <div className="relative z-10 w-full max-w-6xl mx-auto px-4 sm:px-6 pt-16 sm:pt-24 pb-6 sm:pb-8 space-y-4">
+        <div className="max-w-2xl space-y-2.5">
+          <div className="drop-shadow-[0_6px_18px_rgba(0,0,0,0.45)]">
+            <IndaNewsLogo
+              tamanho="hero"
+              comFundo={false}
+              mostrarSubtitulo
+            />
+          </div>
+
+          {temTituloCustom && (
+            <h1 className="text-xl sm:text-2xl font-black text-white tracking-tight leading-tight drop-shadow-sm">
+              {ativa.titulo}
+            </h1>
           )}
+
+          {!temTituloCustom && (
+            <h1 className="sr-only">INDA NEWS — Portal de Indaiatuba</h1>
+          )}
+
+          <p className="text-sm sm:text-base lg:text-lg font-semibold text-white/95 leading-snug drop-shadow-[0_2px_8px_rgba(0,0,0,0.55)] max-w-xl">
+            {sloganExibido}
+          </p>
         </div>
 
         <form
@@ -84,9 +129,9 @@ export const CapaInicioHero: React.FC<CapaInicioHeroProps> = ({
               type="search"
               value={busca}
               onChange={(e) => onBuscaChange(e.target.value)}
-              placeholder="Buscar empresas, serviços ou notícias..."
-              aria-label="Buscar no portal"
-              className="w-full h-12 sm:h-13 pl-4 pr-14 rounded-2xl bg-white/95 text-slate-950 placeholder:text-slate-500 text-sm sm:text-base font-medium shadow-lg border border-white/60 focus:outline-none focus:ring-2 focus:ring-amber-400"
+              placeholder="Buscar empresas, serviços, notícias ou empregos..."
+              aria-label="Buscar no INDA NEWS"
+              className="w-full h-12 sm:h-13 pl-4 pr-14 rounded-2xl bg-white/95 text-slate-950 placeholder:text-slate-500 text-sm sm:text-base font-medium shadow-xl border border-yellow-300/60 focus:outline-none focus:ring-2 focus:ring-[#FACC15]"
             />
             {busca && (
               <button
@@ -101,18 +146,18 @@ export const CapaInicioHero: React.FC<CapaInicioHeroProps> = ({
             <button
               type="submit"
               aria-label="Pesquisar"
-              className="absolute right-1.5 w-9 h-9 rounded-xl bg-[#16366B] hover:bg-[#0F254A] text-white flex items-center justify-center cursor-pointer transition-colors"
+              className="absolute right-1.5 w-9 h-9 rounded-xl bg-[#0B3D24] hover:bg-[#072B19] text-[#FACC15] flex items-center justify-center cursor-pointer transition-colors"
             >
               <Search className="w-4 h-4" />
             </button>
           </div>
         </form>
 
-        <div className="flex flex-wrap items-center gap-2 sm:gap-3 pt-0.5">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 pt-0.5">
           <button
             type="button"
             onClick={onIrEmpresas}
-            className="min-h-[44px] px-4 sm:px-5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-black inline-flex items-center gap-2 shadow-md cursor-pointer transition-colors"
+            className="min-h-[44px] px-4 sm:px-5 rounded-xl bg-[#FACC15] hover:bg-yellow-300 text-[#0B3D24] text-sm font-black inline-flex items-center gap-2 shadow-md cursor-pointer transition-colors whitespace-nowrap shrink-0"
           >
             <Store className="w-4 h-4 shrink-0" />
             <span>Empresas</span>
@@ -120,31 +165,32 @@ export const CapaInicioHero: React.FC<CapaInicioHeroProps> = ({
           <button
             type="button"
             onClick={onIrServicos}
-            className="min-h-[44px] px-4 sm:px-5 rounded-xl bg-white hover:bg-slate-100 text-[#0F2D5C] text-sm font-black inline-flex items-center gap-2 shadow-md cursor-pointer transition-colors"
+            className="min-h-[44px] px-4 sm:px-5 rounded-xl bg-white hover:bg-slate-100 text-[#0B3D24] text-sm font-black inline-flex items-center gap-2 shadow-md cursor-pointer transition-colors whitespace-nowrap shrink-0"
           >
             <Wrench className="w-4 h-4 shrink-0" />
             <span>Serviços</span>
+          </button>
+          <button
+            type="button"
+            onClick={onIrNoticias}
+            className="min-h-[44px] px-4 sm:px-5 rounded-xl bg-[#0B3D24] hover:bg-[#105331] text-white border border-[#FACC15]/70 text-sm font-black inline-flex items-center gap-2 shadow-md cursor-pointer transition-colors whitespace-nowrap shrink-0"
+          >
+            <Newspaper className="w-4 h-4 text-[#FACC15] shrink-0" />
+            <span>Notícias</span>
           </button>
           {onIrEmpregos && (
             <button
               type="button"
               onClick={onIrEmpregos}
-              className="min-h-[44px] px-4 sm:px-5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-sm font-black inline-flex items-center gap-2 shadow-md cursor-pointer transition-colors"
+              className="min-h-[44px] px-4 sm:px-5 rounded-xl bg-white/95 hover:bg-white text-[#0B3D24] border border-[#FACC15]/80 text-sm font-black inline-flex items-center gap-2 shadow-md cursor-pointer transition-colors whitespace-nowrap shrink-0"
             >
-              <Briefcase className="w-4 h-4 shrink-0" />
+              <Briefcase className="w-4 h-4 text-[#0B3D24] shrink-0" />
               <span>Empregos</span>
             </button>
           )}
-          <button
-            type="button"
-            onClick={onIrNoticias}
-            className="min-h-[44px] px-4 sm:px-5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-sm font-black inline-flex items-center gap-2 shadow-md cursor-pointer transition-colors"
-          >
-            <Newspaper className="w-4 h-4 shrink-0" />
-            <span>Notícias</span>
-          </button>
         </div>
       </div>
     </section>
   );
 };
+

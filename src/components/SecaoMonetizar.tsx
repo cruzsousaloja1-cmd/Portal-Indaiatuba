@@ -39,6 +39,7 @@ import { lerImagemComprimida } from '../utils/midiaHelper';
 import { AvatarUsuario } from './AvatarUsuario';
 import { MinhasPublicacoes } from './MinhasPublicacoes';
 import { PainelArquivosRubi } from './PainelArquivosRubi';
+import { IndaNewsLogo } from './IndaNewsLogo';
 import { BarraVoltar } from './SecoesInternas';
 import type { Publicacao } from '../types';
 
@@ -342,7 +343,7 @@ export const SecaoMonetizar: React.FC<SecaoMonetizarProps> = ({
     try {
       if (navigator.share) {
         await navigator.share({
-          title: 'Portal Comercial de Indaiatuba',
+          title: 'INDA NEWS — Portal de Indaiatuba',
           text: mensagemIndicacao,
         });
       }
@@ -379,8 +380,15 @@ export const SecaoMonetizar: React.FC<SecaoMonetizarProps> = ({
         {!monetizador ? (
           <form
             onSubmit={enviarCadastro}
-            className="bg-white border-2 border-emerald-600 rounded-3xl p-5 sm:p-6 shadow-md space-y-4"
+            className="bg-white border-2 border-[#0B3D24] rounded-3xl overflow-hidden shadow-md"
           >
+            <div className="bg-[#0B3D24] px-5 sm:px-6 py-4 border-b border-yellow-400/40 flex items-center justify-between gap-3">
+              <IndaNewsLogo tamanho="sm" comFundo={false} mostrarSubtitulo />
+              <span className="text-[11px] font-bold text-white/90 text-right leading-tight">
+                Monetizador
+              </span>
+            </div>
+            <div className="p-5 sm:p-6 space-y-4">
             {onLogin && (
               <div className="grid grid-cols-2 gap-2.5">
                 <button
@@ -662,6 +670,7 @@ export const SecaoMonetizar: React.FC<SecaoMonetizarProps> = ({
                 ? 'Entrar na Minha Conta'
                 : 'Cadastrar e Começar a Ganhar'}
             </button>
+            </div>
           </form>
         ) : (
           <div className="space-y-5">

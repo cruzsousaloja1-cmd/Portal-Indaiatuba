@@ -188,7 +188,7 @@ export const SecaoCatalogoComercio: React.FC<SecaoCatalogoComercioProps> = ({
                   <a
                     href={formatarWhatsappLink(
                       whatsappComercio,
-                      `Olá! Estou vendo o catálogo de ${nomeComercio} no Portal Comercial de Indaiatuba.`
+                      `Olá! Estou vendo o catálogo de ${nomeComercio} no INDA NEWS — Portal de Indaiatuba.`
                     )}
                     target="_blank"
                     rel="noopener noreferrer"
