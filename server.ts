@@ -114,7 +114,23 @@ import {
   type ServicoSupabaseRow,
   type TarefaDivulgacaoSupabaseRow,
   type UsuarioSupabaseRow,
+  atualizarFixadaNoticiaSupabase,
+  carregarCapaInicioSupabase,
+  carregarConfigNoticiasSupabase,
+  excluirNoticiaRealSupabase,
+  listarNoticiasReaisSupabase,
+  salvarCapaInicioSupabase,
+  salvarConfigNoticiasSupabase,
+  salvarNoticiasReaisSupabase,
+  type ConfigNoticiasSupabase,
 } from './server/supabase.ts';
+import {
+  FONTES_NOTICIAS_CONFIANCA,
+  INTERVALO_ATUALIZACAO_NOTICIAS_MS,
+  buscarESincronizarNoticiasIndaiatuba,
+  horaAtualHHMMIndaiatuba,
+  normalizarLinkNoticia,
+} from './server/noticiasIndaiatuba.ts';
 import { moderarComentarioComIA } from './server/moderacaoComentarios.ts';
 import {
   BONUS_COMERCIO_VALORES,
@@ -157,6 +173,10 @@ import {
   type PortalData,
   type Publicacao,
   type SorteioRelampagoEstado,
+  type StatusFonteNoticia,
+  type CapaInicioConfig,
+  type NoticiaRealItem,
+  type NoticiasEstadoPublico,
   type TrilhaVideoRubi,
   type VideoRubiGerado,
 } from './src/types.ts';
@@ -2151,6 +2171,13 @@ async function startServer() {
     const mescladas: Publicacao[] = [];
     for (const rem of remotas) {
       if (idsSeedFicticios.has(rem.id) || vistos.has(rem.id)) continue;
+      if (
+        rem.tipo === ('noticia_real' as string) ||
+        rem.tipo === ('config_noticias' as string) ||
+        rem.tipo === ('config_capa' as string)
+      ) {
+        continue;
+      }
       vistos.add(rem.id);
       const local = locaisPorId.get(rem.id);
       mescladas.push({
@@ -2932,6 +2959,8 @@ async function startServer() {
       fundoMonetizacao: obterFundoMonetizacao(),
       topGanhadores: await obterTopGanhadoresComSupabase(),
       servicos: servicosPublicos,
+      noticiasReais: await obterEstadoNoticiasRapido(),
+      capaInicio: await obterCapaInicioAtual(),
       supabaseStatus: obterStatusSupabase(),
     });
   });
@@ -4636,11 +4665,18 @@ async function startServer() {
   app.post('/api/dinho/chat', responderChatDinho);
   app.post('/api/bobi/chat', responderChatDinho);
 
-  app.get('/api/tempo-real-ia', (_req, res) => {
-    res.json({ atualizacoes: [] });
+  app.get('/api/tempo-real-ia', async (_req, res) => {
+    const estado = await obterEstadoNoticiasRapido();
+    res.json({ atualizacoes: [], noticiasReais: estado });
   });
 
-  app.post('/api/tempo-real-ia/atualizar', async (req, res) => {
+  app.post('/api/tempo-real-ia/atualizar', async (_req, res) => {
+    return res.status(410).json({
+      erro: 'As notícias agora são atualizadas automaticamente apenas a partir de fontes oficiais e jornais confiáveis de Indaiatuba.',
+    });
+  });
+
+  app.post('/api/tempo-real-ia/legado-desativado', async (req, res) => {
     const { assunto, categoria } = req.body ?? {};
     if (!aiClient) {
       return res.status(503).json({
@@ -10840,6 +10876,434 @@ Regras obrigatórias:
       return res.status(401).json({ erro: 'Código incorreto' });
     }
     return res.json({ token: criarTokenAdm() });
+  });
+
+  // =========================================================================
+  // NOTÍCIAS REAIS DE INDAIATUBA (FONTES CONFIÁVEIS + ATUALIZAÇÃO 15 MIN)
+  // =========================================================================
+  const CAPA_INICIO_PADRAO: CapaInicioConfig = {
+    tipo: 'foto',
+    url: '/capa-indaiatuba.jpg',
+    titulo: 'Portal Comercial de Indaiatuba',
+    subtitulo: 'Empresas, serviços e notícias reais da cidade em tempo real.',
+  };
+
+  let cacheNoticiasReais: NoticiaRealItem[] = [];
+  let cacheConfigNoticias: ConfigNoticiasSupabase = {
+    ultimaBuscaEm: '',
+    fontesBloqueadas: [],
+    linksExcluidos: [],
+    fontesStatus: undefined,
+    avisoIndisponibilidade: undefined,
+  };
+  let cacheNoticiasCarregadoSupabase = false;
+  let syncNoticiasEmAndamento: Promise<NoticiasEstadoPublico> | null = null;
+  let cacheCapaInicio: CapaInicioConfig | null = null;
+
+  const ordenarNoticiasReais = (lista: NoticiaRealItem[]): NoticiaRealItem[] =>
+    [...lista].sort((a, b) => {
+      const fa = a.fixadaUrgente ? 1 : 0;
+      const fb = b.fixadaUrgente ? 1 : 0;
+      if (fa !== fb) return fb - fa;
+      return (Date.parse(b.dataOriginalIso) || 0) - (Date.parse(a.dataOriginalIso) || 0);
+    });
+
+  const montarFontesStatusPadrao = (cfg: ConfigNoticiasSupabase): StatusFonteNoticia[] => {
+    const bloq = new Set(cfg.fontesBloqueadas || []);
+    const mapa = new Map((cfg.fontesStatus || []).map((f) => [f.id, f]));
+    return FONTES_NOTICIAS_CONFIANCA.map((fonte) => {
+      const salvo = mapa.get(fonte.id);
+      if (bloq.has(fonte.id)) {
+        return {
+          id: fonte.id,
+          nome: fonte.nome,
+          dominio: fonte.dominio,
+          tipo: fonte.tipo,
+          urlFeed: fonte.urlFeed,
+          bloqueada: true,
+          status: 'bloqueada',
+          itensColetados: 0,
+          ultimaTentativaEm: salvo?.ultimaTentativaEm,
+        };
+      }
+      return (
+        salvo || {
+          id: fonte.id,
+          nome: fonte.nome,
+          dominio: fonte.dominio,
+          tipo: fonte.tipo,
+          urlFeed: fonte.urlFeed,
+          bloqueada: false,
+          status: 'ok',
+          itensColetados: 0,
+        }
+      );
+    });
+  };
+
+  const garantirCacheNoticiasCarregado = async (): Promise<void> => {
+    if (cacheNoticiasCarregadoSupabase) return;
+    const localExtra = dbCache as PortalData & {
+      noticiasReaisCache?: NoticiaRealItem[];
+      noticiasControleCache?: ConfigNoticiasSupabase;
+    };
+    if (Array.isArray(localExtra.noticiasReaisCache) && cacheNoticiasReais.length === 0) {
+      cacheNoticiasReais = localExtra.noticiasReaisCache;
+    }
+    if (localExtra.noticiasControleCache && !cacheConfigNoticias.ultimaBuscaEm) {
+      cacheConfigNoticias = {
+        ...cacheConfigNoticias,
+        ...localExtra.noticiasControleCache,
+      };
+    }
+    if (supabaseAtivo()) {
+      const [remotas, cfgSupa] = await Promise.all([
+        listarNoticiasReaisSupabase(),
+        carregarConfigNoticiasSupabase(),
+      ]);
+      if (Array.isArray(remotas)) {
+        cacheNoticiasReais = remotas;
+      }
+      if (cfgSupa) {
+        cacheConfigNoticias = cfgSupa;
+      }
+    }
+    cacheNoticiasCarregadoSupabase = true;
+  };
+
+  const persistirCacheLocalNoticias = () => {
+    const localExtra = dbCache as PortalData & {
+      noticiasReaisCache?: NoticiaRealItem[];
+      noticiasControleCache?: ConfigNoticiasSupabase;
+    };
+    localExtra.noticiasReaisCache = cacheNoticiasReais.slice(0, 120);
+    localExtra.noticiasControleCache = cacheConfigNoticias;
+    saveDb(dbCache);
+  };
+
+  const construirEstadoPublicoNoticias = (): NoticiasEstadoPublico => {
+    const bloq = new Set(cacheConfigNoticias.fontesBloqueadas || []);
+    const excl = new Set(cacheConfigNoticias.linksExcluidos || []);
+    const visiveis = ordenarNoticiasReais(
+      cacheNoticiasReais.filter(
+        (n) =>
+          Boolean(n.linkOriginal) &&
+          Boolean(n.fonteNome) &&
+          !bloq.has(n.fonteId) &&
+          !excl.has(n.linkNormalizado)
+      )
+    );
+    const fontes = montarFontesStatusPadrao(cacheConfigNoticias);
+    const indisponiveis = fontes
+      .filter((f) => f.status === 'indisponivel' && !f.bloqueada)
+      .map((f) => f.nome);
+    const atualizadoEm = cacheConfigNoticias.ultimaBuscaEm || '';
+    return {
+      noticias: visiveis,
+      atualizadoEm,
+      atualizadoHora: atualizadoEm ? horaAtualHHMMIndaiatuba(atualizadoEm) : '',
+      fontesIndisponiveis: indisponiveis,
+      avisoIndisponibilidade:
+        indisponiveis.length > 0
+          ? `Fonte temporariamente indisponível: ${indisponiveis.join(', ')}. Exibindo últimas notícias salvas.`
+          : undefined,
+      fontes,
+    };
+  };
+
+  async function obterEstadoNoticiasRapido(): Promise<NoticiasEstadoPublico> {
+    await garantirCacheNoticiasCarregado();
+    return construirEstadoPublicoNoticias();
+  }
+
+  async function executarSincronizacaoNoticias(forcar = false): Promise<NoticiasEstadoPublico> {
+    await garantirCacheNoticiasCarregado();
+    const ultimaMs = cacheConfigNoticias.ultimaBuscaEm
+      ? Date.parse(cacheConfigNoticias.ultimaBuscaEm) || 0
+      : 0;
+    const vencida = !ultimaMs || Date.now() - ultimaMs >= INTERVALO_ATUALIZACAO_NOTICIAS_MS;
+    const semNoticiasAinda = cacheNoticiasReais.length === 0;
+
+    if (!forcar && !vencida && !semNoticiasAinda) {
+      return construirEstadoPublicoNoticias();
+    }
+
+    if (syncNoticiasEmAndamento) {
+      return syncNoticiasEmAndamento;
+    }
+
+    syncNoticiasEmAndamento = (async () => {
+      try {
+        const bloq = new Set(cacheConfigNoticias.fontesBloqueadas || []);
+        const excl = new Set(cacheConfigNoticias.linksExcluidos || []);
+        const jaSalvos = new Set(cacheNoticiasReais.map((n) => n.linkNormalizado));
+
+        const resultado = await buscarESincronizarNoticiasIndaiatuba({
+          aiClient,
+          linksJaSalvos: jaSalvos,
+          linksExcluidos: excl,
+          fontesBloqueadas: bloq,
+        });
+
+        if (resultado.novasNoticias.length > 0) {
+          if (supabaseAtivo()) {
+            await salvarNoticiasReaisSupabase(resultado.novasNoticias);
+          }
+          const porId = new Map<string, NoticiaRealItem>();
+          for (const n of [...resultado.novasNoticias, ...cacheNoticiasReais]) {
+            if (!porId.has(n.id) && !excl.has(n.linkNormalizado)) {
+              porId.set(n.id, n);
+            }
+          }
+          cacheNoticiasReais = ordenarNoticiasReais(Array.from(porId.values())).slice(0, 120);
+        }
+
+        cacheConfigNoticias = {
+          ultimaBuscaEm: resultado.atualizadoEm,
+          fontesBloqueadas: Array.from(bloq),
+          linksExcluidos: Array.from(excl).slice(-500),
+          fontesStatus: resultado.fontesStatus,
+          avisoIndisponibilidade: resultado.avisoIndisponibilidade,
+        };
+        if (supabaseAtivo()) {
+          await salvarConfigNoticiasSupabase(cacheConfigNoticias);
+        }
+        persistirCacheLocalNoticias();
+        return construirEstadoPublicoNoticias();
+      } catch (err) {
+        console.warn(
+          'Aviso ao sincronizar notícias reais:',
+          err instanceof Error ? err.message : 'erro'
+        );
+        return construirEstadoPublicoNoticias();
+      } finally {
+        syncNoticiasEmAndamento = null;
+      }
+    })();
+
+    return syncNoticiasEmAndamento;
+  }
+
+  async function obterCapaInicioAtual(): Promise<CapaInicioConfig> {
+    if (cacheCapaInicio) return cacheCapaInicio;
+    const localExtra = dbCache as PortalData & { capaInicio?: CapaInicioConfig };
+    if (supabaseAtivo()) {
+      const remota = await carregarCapaInicioSupabase();
+      if (remota && remota.url) {
+        cacheCapaInicio = remota;
+        return remota;
+      }
+    }
+    if (localExtra.capaInicio && localExtra.capaInicio.url) {
+      cacheCapaInicio = localExtra.capaInicio;
+      return localExtra.capaInicio;
+    }
+    return CAPA_INICIO_PADRAO;
+  }
+
+  app.get('/api/noticias', async (_req, res) => {
+    // Atualização forçada livre fica somente no ADM; rota pública respeita o intervalo de 15 minutos
+    const estado = await executarSincronizacaoNoticias(false);
+    return res.json(estado);
+  });
+
+  app.get('/api/capa-inicio', async (_req, res) => {
+    return res.json({ capa: await obterCapaInicioAtual() });
+  });
+
+  app.get('/api/adm/noticias', exigirAdmin, async (_req, res) => {
+    const estado = await obterEstadoNoticiasRapido();
+    return res.json({
+      ...estado,
+      fontesBloqueadas: cacheConfigNoticias.fontesBloqueadas,
+      totalExcluidas: (cacheConfigNoticias.linksExcluidos || []).length,
+    });
+  });
+
+  app.post('/api/adm/noticias/atualizar', exigirAdmin, async (_req, res) => {
+    const estado = await executarSincronizacaoNoticias(true);
+    return res.json({
+      ...estado,
+      fontesBloqueadas: cacheConfigNoticias.fontesBloqueadas,
+      totalExcluidas: (cacheConfigNoticias.linksExcluidos || []).length,
+    });
+  });
+
+  app.delete('/api/adm/noticias/:id', exigirAdmin, async (req, res) => {
+    await garantirCacheNoticiasCarregado();
+    const id = String(req.params.id || '').trim();
+    if (!id) {
+      return res.status(400).json({ erro: 'ID da notícia inválido.' });
+    }
+    const alvo = cacheNoticiasReais.find((n) => n.id === id);
+    if (supabaseAtivo()) {
+      const del = await excluirNoticiaRealSupabase(id);
+      if (!del.ok) {
+        return res.status(502).json({ erro: del.erro || 'Não foi possível excluir no Supabase.' });
+      }
+    }
+    if (alvo?.linkNormalizado) {
+      const norm = normalizarLinkNoticia(alvo.linkNormalizado) || alvo.linkNormalizado;
+      if (!cacheConfigNoticias.linksExcluidos.includes(norm)) {
+        cacheConfigNoticias.linksExcluidos = [...cacheConfigNoticias.linksExcluidos, norm].slice(-500);
+      }
+    }
+    cacheNoticiasReais = cacheNoticiasReais.filter((n) => n.id !== id);
+    if (supabaseAtivo()) {
+      await salvarConfigNoticiasSupabase(cacheConfigNoticias);
+    }
+    persistirCacheLocalNoticias();
+    return res.json({
+      ok: true,
+      ...construirEstadoPublicoNoticias(),
+      fontesBloqueadas: cacheConfigNoticias.fontesBloqueadas,
+      totalExcluidas: cacheConfigNoticias.linksExcluidos.length,
+    });
+  });
+
+  app.post('/api/adm/noticias/:id/fixar', exigirAdmin, async (req, res) => {
+    await garantirCacheNoticiasCarregado();
+    const id = String(req.params.id || '').trim();
+    const idx = cacheNoticiasReais.findIndex((n) => n.id === id);
+    if (idx < 0) {
+      return res.status(404).json({ erro: 'Notícia não encontrada.' });
+    }
+    const atual = cacheNoticiasReais[idx];
+    const fixada =
+      typeof req.body?.fixadaUrgente === 'boolean'
+        ? req.body.fixadaUrgente
+        : !atual.fixadaUrgente;
+    const atualizada: NoticiaRealItem = { ...atual, fixadaUrgente: fixada };
+    if (supabaseAtivo()) {
+      const r = await atualizarFixadaNoticiaSupabase(atualizada);
+      if (!r.ok) {
+        return res.status(502).json({ erro: r.erro || 'Não foi possível atualizar no Supabase.' });
+      }
+    }
+    cacheNoticiasReais[idx] = atualizada;
+    cacheNoticiasReais = ordenarNoticiasReais(cacheNoticiasReais);
+    persistirCacheLocalNoticias();
+    return res.json({
+      ok: true,
+      ...construirEstadoPublicoNoticias(),
+      fontesBloqueadas: cacheConfigNoticias.fontesBloqueadas,
+      totalExcluidas: cacheConfigNoticias.linksExcluidos.length,
+    });
+  });
+
+  app.post('/api/adm/noticias/fontes/bloquear', exigirAdmin, async (req, res) => {
+    await garantirCacheNoticiasCarregado();
+    const fonteId = String(req.body?.fonteId || '').trim();
+    const fonteValida = FONTES_NOTICIAS_CONFIANCA.find((f) => f.id === fonteId);
+    if (!fonteValida) {
+      return res.status(400).json({ erro: 'Fonte não encontrada na lista oficial.' });
+    }
+    const setBloq = new Set(cacheConfigNoticias.fontesBloqueadas || []);
+    const bloquear =
+      typeof req.body?.bloqueada === 'boolean' ? req.body.bloqueada : !setBloq.has(fonteId);
+    if (bloquear) setBloq.add(fonteId);
+    else setBloq.delete(fonteId);
+
+    cacheConfigNoticias = {
+      ...cacheConfigNoticias,
+      fontesBloqueadas: Array.from(setBloq),
+    };
+    if (supabaseAtivo()) {
+      await salvarConfigNoticiasSupabase(cacheConfigNoticias);
+    }
+    persistirCacheLocalNoticias();
+    return res.json({
+      ok: true,
+      ...construirEstadoPublicoNoticias(),
+      fontesBloqueadas: cacheConfigNoticias.fontesBloqueadas,
+      totalExcluidas: cacheConfigNoticias.linksExcluidos.length,
+    });
+  });
+
+  app.post('/api/adm/capa-inicio', exigirAdmin, async (req, res) => {
+    const tipoRaw = req.body?.tipo === 'video' ? 'video' : 'foto';
+    let urlFinal = typeof req.body?.url === 'string' ? req.body.url.trim() : '';
+    const tituloFinal =
+      typeof req.body?.titulo === 'string' && req.body.titulo.trim()
+        ? req.body.titulo.trim().slice(0, 90)
+        : 'Portal Comercial de Indaiatuba';
+    const subtituloFinal =
+      typeof req.body?.subtitulo === 'string'
+        ? req.body.subtitulo.trim().slice(0, 180)
+        : 'Empresas, serviços e notícias reais da cidade em tempo real.';
+
+    const ehUrlSegura =
+      urlFinal.startsWith('https://') ||
+      urlFinal.startsWith('http://') ||
+      urlFinal.startsWith('/') ||
+      (tipoRaw === 'foto' && urlFinal.startsWith('data:image/')) ||
+      (tipoRaw === 'video' && urlFinal.startsWith('data:video/'));
+
+    if (!urlFinal || !ehUrlSegura) {
+      return res.status(400).json({
+        erro:
+          tipoRaw === 'video'
+            ? 'Informe um link https:// de vídeo (.mp4/.webm) ou envie um arquivo de vídeo válido.'
+            : 'Informe um link https:// de foto ou envie uma imagem válida.',
+      });
+    }
+
+    // Se o ADM enviou vídeo em base64 e o Storage do Supabase está ativo, sobe para URL pública permanente
+    if (tipoRaw === 'video' && urlFinal.startsWith('data:video/') && supabaseAtivo()) {
+      try {
+        const idxB64 = urlFinal.indexOf(';base64,');
+        if (idxB64 > 0) {
+          const mime = urlFinal.slice(5, idxB64) || 'video/mp4';
+          const buf = Buffer.from(urlFinal.slice(idxB64 + 8), 'base64');
+          const uploadRes = await uploadVideoRubiStorageSupabase({
+            comercioId: 'capa-inicio',
+            videoId: `capa-${Date.now()}`,
+            buffer: buf,
+            mimeType: mime,
+          });
+          if (uploadRes.ok && uploadRes.publicUrl) {
+            urlFinal = uploadRes.publicUrl;
+          }
+        }
+      } catch {
+        // Mantém fallback seguro
+      }
+    }
+
+    const novaCapa: CapaInicioConfig = {
+      tipo: tipoRaw,
+      url: urlFinal,
+      titulo: tituloFinal,
+      subtitulo: subtituloFinal,
+      atualizadoEm: new Date().toISOString(),
+    };
+
+    if (supabaseAtivo()) {
+      const saved = await salvarCapaInicioSupabase(novaCapa);
+      if (!saved.ok) {
+        return res.status(502).json({
+          erro: saved.erro || 'Não foi possível salvar a capa do Início no Supabase.',
+        });
+      }
+    }
+    cacheCapaInicio = novaCapa;
+    (dbCache as PortalData & { capaInicio?: CapaInicioConfig }).capaInicio = novaCapa;
+    saveDb(dbCache);
+    return res.json({ ok: true, capa: novaCapa });
+  });
+
+  app.post('/api/adm/capa-inicio/restaurar', exigirAdmin, async (_req, res) => {
+    const padrao: CapaInicioConfig = {
+      ...CAPA_INICIO_PADRAO,
+      atualizadoEm: new Date().toISOString(),
+    };
+    if (supabaseAtivo()) {
+      await salvarCapaInicioSupabase(padrao);
+    }
+    cacheCapaInicio = padrao;
+    (dbCache as PortalData & { capaInicio?: CapaInicioConfig }).capaInicio = padrao;
+    saveDb(dbCache);
+    return res.json({ ok: true, capa: padrao });
   });
 
   app.get('/api/adm/resumo', exigirAdmin, async (_req, res) => {

@@ -1,12 +1,16 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type {
+  CapaInicioConfig,
   CategoriaComercio,
+  CategoriaNoticiaReal,
   Comercio,
   CupomDoDiaConfig,
   CupomResgate,
   MonetizadorPerfil,
+  NoticiaRealItem,
   Publicacao,
   SorteioRelampagoEstado,
+  StatusFonteNoticia,
 } from '../src/types.ts';
 
 export const SUPABASE_URL_PADRAO = 'https://pwcrjeypfiskpuywazpr.supabase.co';
@@ -1214,7 +1218,9 @@ export async function listarPublicacoesSupabase(): Promise<Publicacao[] | null> 
         if (fallback.error) registrarAvisoSupabase('listarPublicacoes', fallback.error.message);
         return null;
       }
-      return (fallback.data as unknown as PublicacaoSupabaseRow[]).map(converterRowLeveParaPublicacao);
+      return (fallback.data as unknown as PublicacaoSupabaseRow[])
+        .filter((r) => !TIPOS_INTERNOS_PUBLICACOES.has(String(r?.tipo || '')))
+        .map(converterRowLeveParaPublicacao);
     }
 
     const linhasNaoVideo = resNaoVideo.data as unknown as PublicacaoSupabaseRow[];
@@ -1234,6 +1240,7 @@ export async function listarPublicacoesSupabase(): Promise<Publicacao[] | null> 
     // Permanentes primeiro para que seus links https:// nunca sejam sobrescritos pela consulta leve
     for (const row of [...linhasVideosPerm, ...linhasVideosBase, ...linhasNaoVideo]) {
       if (!row?.id || porId.has(row.id)) continue;
+      if (TIPOS_INTERNOS_PUBLICACOES.has(String(row.tipo || ''))) continue;
       porId.set(row.id, converterRowLeveParaPublicacao(row));
     }
     return Array.from(porId.values()).sort(
@@ -3221,6 +3228,319 @@ export async function zerarTodosCadastrosSupabase(
     tabelasIgnoradasInexistentes,
     apagados,
   };
+}
+
+const TIPOS_INTERNOS_PUBLICACOES = new Set([
+  'noticia_real',
+  'config_noticias',
+  'config_capa',
+]);
+
+export interface ConfigNoticiasSupabase {
+  ultimaBuscaEm: string;
+  fontesBloqueadas: string[];
+  linksExcluidos: string[];
+  fontesStatus?: StatusFonteNoticia[];
+  avisoIndisponibilidade?: string;
+}
+
+const ID_CONFIG_NOTICIAS = 'cfg-noticias-controle';
+const ID_CONFIG_CAPA = 'cfg-capa-inicio';
+
+function parseMetaNoticia(videoRoteiro: unknown): Partial<NoticiaRealItem> {
+  if (!Array.isArray(videoRoteiro) || typeof videoRoteiro[0] !== 'string') return {};
+  try {
+    const parsed = JSON.parse(videoRoteiro[0]);
+    return parsed && typeof parsed === 'object' ? (parsed as Partial<NoticiaRealItem>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function rowParaNoticiaReal(row: Record<string, unknown>): NoticiaRealItem | null {
+  const id = typeof row.id === 'string' ? row.id : '';
+  const titulo = typeof row.titulo === 'string' ? row.titulo.trim() : '';
+  const linkOriginal = typeof row.endereco === 'string' ? row.endereco.trim() : '';
+  if (!id || !titulo || !linkOriginal) return null;
+
+  const meta = parseMetaNoticia(row.video_roteiro);
+  const fonteNome =
+    (typeof meta.fonteNome === 'string' && meta.fonteNome.trim()) ||
+    (typeof row.autor_nome === 'string' && row.autor_nome.trim()) ||
+    'Fonte Oficial';
+  const dataOriginalIso =
+    (typeof meta.dataOriginalIso === 'string' && meta.dataOriginalIso) ||
+    (typeof row.criado_em === 'string' && row.criado_em) ||
+    new Date().toISOString();
+  const linkNormalizado =
+    (typeof meta.linkNormalizado === 'string' && meta.linkNormalizado) || linkOriginal;
+  const fotoUrl =
+    typeof row.midia_url === 'string' && row.midia_url.startsWith('http')
+      ? row.midia_url
+      : typeof meta.fotoUrl === 'string' && meta.fotoUrl.startsWith('http')
+        ? meta.fotoUrl
+        : undefined;
+
+  return {
+    id,
+    titulo,
+    resumo: typeof row.texto === 'string' ? row.texto.trim() : titulo,
+    categoria: (typeof row.categoria === 'string' && row.categoria.trim()
+      ? row.categoria.trim()
+      : 'Cidade') as CategoriaNoticiaReal,
+    fonteId: typeof meta.fonteId === 'string' && meta.fonteId ? meta.fonteId : 'oficial',
+    fonteNome,
+    fonteDominio: typeof meta.fonteDominio === 'string' ? meta.fonteDominio : '',
+    linkOriginal,
+    linkNormalizado,
+    ...(fotoUrl ? { fotoUrl } : {}),
+    dataOriginalIso,
+    dataHoraFormatada:
+      typeof meta.dataHoraFormatada === 'string' && meta.dataHoraFormatada
+        ? meta.dataHoraFormatada
+        : '',
+    horaOriginal: typeof meta.horaOriginal === 'string' ? meta.horaOriginal : '',
+    fixadaUrgente: Boolean(meta.fixadaUrgente),
+    publicadoAutomaticoEm:
+      typeof meta.publicadoAutomaticoEm === 'string'
+        ? meta.publicadoAutomaticoEm
+        : dataOriginalIso,
+  };
+}
+
+export async function listarNoticiasReaisSupabase(): Promise<NoticiaRealItem[] | null> {
+  if (!supabaseAdmin) return null;
+  try {
+    const { data, error } = await supabaseAdmin
+      .from('publicacoes')
+      .select('id, tipo, autor_nome, categoria, endereco, titulo, texto, midia_tipo, midia_url, video_roteiro, criado_em')
+      .eq('tipo', 'noticia_real')
+      .order('criado_em', { ascending: false })
+      .limit(120);
+    if (error || !Array.isArray(data)) {
+      if (error) registrarAvisoSupabase('listarNoticiasReais', error.message);
+      return null;
+    }
+    const itens: NoticiaRealItem[] = [];
+    for (const row of data as Array<Record<string, unknown>>) {
+      const n = rowParaNoticiaReal(row);
+      if (n) itens.push(n);
+    }
+    return itens;
+  } catch {
+    return null;
+  }
+}
+
+export async function salvarNoticiasReaisSupabase(
+  itens: NoticiaRealItem[]
+): Promise<{ ok: boolean; erro?: string }> {
+  if (!supabaseAdmin) return { ok: false, erro: 'Supabase não configurado.' };
+  if (itens.length === 0) return { ok: true };
+  try {
+    const rows = itens.map((n) => ({
+      id: n.id,
+      usuario_id: null,
+      tipo: 'noticia_real',
+      comercio_id: null,
+      autor_nome: n.fonteNome,
+      categoria: n.categoria,
+      profissao: null,
+      bairro: 'Indaiatuba',
+      subtipo_voz: null,
+      whatsapp: null,
+      endereco: n.linkOriginal,
+      titulo: n.titulo,
+      texto: n.resumo,
+      preco_promocao: null,
+      midia_tipo: n.fotoUrl ? 'foto' : 'nenhuma',
+      midia_url: n.fotoUrl || null,
+      video_url: null,
+      video_roteiro: [
+        JSON.stringify({
+          fonteId: n.fonteId,
+          fonteNome: n.fonteNome,
+          fonteDominio: n.fonteDominio,
+          linkNormalizado: n.linkNormalizado,
+          fotoUrl: n.fotoUrl || '',
+          dataOriginalIso: n.dataOriginalIso,
+          dataHoraFormatada: n.dataHoraFormatada,
+          horaOriginal: n.horaOriginal,
+          fixadaUrgente: Boolean(n.fixadaUrgente),
+          publicadoAutomaticoEm: n.publicadoAutomaticoEm,
+        }),
+      ],
+      curtidas: 0,
+      amei: 0,
+      apoiar: 0,
+      visualizacoes: 0,
+      comentarios: [],
+      criado_em: n.dataOriginalIso,
+    }));
+    const { error } = await supabaseAdmin
+      .from('publicacoes')
+      .upsert(rows, { onConflict: 'id' });
+    if (error) {
+      registrarAvisoSupabase('salvarNoticiasReais', error.message);
+      return { ok: false, erro: traduzirErroSupabase(error.message) };
+    }
+    return { ok: true };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Erro desconhecido';
+    return { ok: false, erro: traduzirErroSupabase(msg) };
+  }
+}
+
+export async function excluirNoticiaRealSupabase(
+  id: string
+): Promise<{ ok: boolean; erro?: string }> {
+  return excluirPublicacaoSupabaseResultado(id);
+}
+
+export async function atualizarFixadaNoticiaSupabase(
+  noticia: NoticiaRealItem
+): Promise<{ ok: boolean; erro?: string }> {
+  return salvarNoticiasReaisSupabase([noticia]);
+}
+
+export async function carregarConfigNoticiasSupabase(): Promise<ConfigNoticiasSupabase | null> {
+  if (!supabaseAdmin) return null;
+  try {
+    const { data, error } = await supabaseAdmin
+      .from('publicacoes')
+      .select('id, texto')
+      .eq('id', ID_CONFIG_NOTICIAS)
+      .maybeSingle();
+    if (error || !data || typeof data.texto !== 'string') return null;
+    const parsed = JSON.parse(data.texto) as Partial<ConfigNoticiasSupabase>;
+    return {
+      ultimaBuscaEm: typeof parsed.ultimaBuscaEm === 'string' ? parsed.ultimaBuscaEm : '',
+      fontesBloqueadas: Array.isArray(parsed.fontesBloqueadas)
+        ? parsed.fontesBloqueadas.filter((x): x is string => typeof x === 'string')
+        : [],
+      linksExcluidos: Array.isArray(parsed.linksExcluidos)
+        ? parsed.linksExcluidos.filter((x): x is string => typeof x === 'string')
+        : [],
+      fontesStatus: Array.isArray(parsed.fontesStatus) ? parsed.fontesStatus : undefined,
+      avisoIndisponibilidade:
+        typeof parsed.avisoIndisponibilidade === 'string'
+          ? parsed.avisoIndisponibilidade
+          : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function salvarConfigNoticiasSupabase(
+  cfg: ConfigNoticiasSupabase
+): Promise<boolean> {
+  if (!supabaseAdmin) return false;
+  try {
+    const { error } = await supabaseAdmin.from('publicacoes').upsert(
+      {
+        id: ID_CONFIG_NOTICIAS,
+        usuario_id: null,
+        tipo: 'config_noticias',
+        autor_nome: 'Sistema Notícias',
+        categoria: 'Cidade',
+        titulo: 'Controle de Notícias',
+        texto: JSON.stringify(cfg),
+        midia_tipo: 'nenhuma',
+        curtidas: 0,
+        amei: 0,
+        apoiar: 0,
+        visualizacoes: 0,
+        comentarios: [],
+        criado_em: new Date().toISOString(),
+      },
+      { onConflict: 'id' }
+    );
+    if (error) {
+      registrarAvisoSupabase('salvarConfigNoticias', error.message);
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function carregarCapaInicioSupabase(): Promise<CapaInicioConfig | null> {
+  if (!supabaseAdmin) return null;
+  try {
+    const { data, error } = await supabaseAdmin
+      .from('publicacoes')
+      .select('id, texto, midia_url, video_url')
+      .eq('id', ID_CONFIG_CAPA)
+      .maybeSingle();
+    if (error || !data || typeof data.texto !== 'string') return null;
+    const parsed = JSON.parse(data.texto) as Partial<CapaInicioConfig>;
+    const tipo: 'foto' | 'video' = parsed.tipo === 'video' ? 'video' : 'foto';
+    const urlSalva =
+      (tipo === 'video' && typeof data.video_url === 'string' && data.video_url.trim()) ||
+      (tipo === 'foto' && typeof data.midia_url === 'string' && data.midia_url.trim()) ||
+      (typeof parsed.url === 'string' ? parsed.url.trim() : '');
+    if (!urlSalva) return null;
+    return {
+      tipo,
+      url: urlSalva,
+      titulo:
+        typeof parsed.titulo === 'string' && parsed.titulo.trim()
+          ? parsed.titulo.trim()
+          : 'Portal Comercial de Indaiatuba',
+      subtitulo:
+        typeof parsed.subtitulo === 'string'
+          ? parsed.subtitulo.trim()
+          : 'Empresas, serviços e notícias reais da cidade em tempo real.',
+      atualizadoEm: typeof parsed.atualizadoEm === 'string' ? parsed.atualizadoEm : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function salvarCapaInicioSupabase(
+  capa: CapaInicioConfig
+): Promise<{ ok: boolean; erro?: string }> {
+  if (!supabaseAdmin) return { ok: false, erro: 'Supabase não configurado.' };
+  try {
+    const { error } = await supabaseAdmin.from('publicacoes').upsert(
+      {
+        id: ID_CONFIG_CAPA,
+        usuario_id: null,
+        tipo: 'config_capa',
+        autor_nome: 'Capa do Início',
+        categoria: 'Cidade',
+        titulo: capa.titulo,
+        texto: JSON.stringify({
+          tipo: capa.tipo,
+          url: capa.url.length <= 2000 ? capa.url : '',
+          titulo: capa.titulo,
+          subtitulo: capa.subtitulo,
+          atualizadoEm: capa.atualizadoEm || new Date().toISOString(),
+        }),
+        midia_tipo: capa.tipo === 'video' ? 'video' : 'foto',
+        midia_url: capa.tipo === 'foto' ? capa.url : null,
+        video_url: capa.tipo === 'video' ? capa.url : null,
+        curtidas: 0,
+        amei: 0,
+        apoiar: 0,
+        visualizacoes: 0,
+        comentarios: [],
+        criado_em: capa.atualizadoEm || new Date().toISOString(),
+      },
+      { onConflict: 'id' }
+    );
+    if (error) {
+      registrarAvisoSupabase('salvarCapaInicio', error.message);
+      return { ok: false, erro: traduzirErroSupabase(error.message) };
+    }
+    return { ok: true };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Erro desconhecido';
+    return { ok: false, erro: traduzirErroSupabase(msg) };
+  }
 }
 
 

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowRight,
   Briefcase,
   CalendarDays,
@@ -8,10 +9,13 @@ import {
   Clock,
   Coins,
   Crown,
+  ExternalLink,
   Gem,
   MapPin,
   Megaphone,
   Newspaper,
+  Pin,
+  RefreshCw,
   Store,
   Tag,
   Ticket,
@@ -19,9 +23,10 @@ import {
   X,
 } from 'lucide-react';
 import type {
-  AtualizacaoTempoRealIA,
-  CategoriaTempoRealIA,
+  CategoriaNoticiaReal,
   Comercio,
+  NoticiaRealItem,
+  NoticiasEstadoPublico,
   PlanoConfigItem,
 } from '../types';
 
@@ -528,18 +533,12 @@ interface EstiloNoticia {
   gradiente: string;
 }
 
-const ESTILO_NOTICIA_CATEGORIA: Record<CategoriaTempoRealIA, EstiloNoticia> = {
-  Comércios: {
-    texto: 'text-emerald-700',
-    ponto: 'bg-emerald-600',
-    topo: 'bg-emerald-500',
-    gradiente: 'from-emerald-800 to-teal-700',
-  },
-  Promoções: {
-    texto: 'text-amber-700',
-    ponto: 'bg-amber-600',
-    topo: 'bg-amber-500',
-    gradiente: 'from-amber-600 to-orange-600',
+const ESTILO_NOTICIA_CATEGORIA: Record<CategoriaNoticiaReal, EstiloNoticia> = {
+  Cidade: {
+    texto: 'text-blue-700',
+    ponto: 'bg-blue-600',
+    topo: 'bg-blue-600',
+    gradiente: 'from-blue-800 to-indigo-800',
   },
   Trânsito: {
     texto: 'text-rose-700',
@@ -547,107 +546,96 @@ const ESTILO_NOTICIA_CATEGORIA: Record<CategoriaTempoRealIA, EstiloNoticia> = {
     topo: 'bg-rose-500',
     gradiente: 'from-rose-700 to-red-700',
   },
-  Clima: {
+  Saúde: {
+    texto: 'text-cyan-700',
+    ponto: 'bg-cyan-600',
+    topo: 'bg-cyan-500',
+    gradiente: 'from-cyan-700 to-teal-700',
+  },
+  Educação: {
+    texto: 'text-indigo-700',
+    ponto: 'bg-indigo-600',
+    topo: 'bg-indigo-500',
+    gradiente: 'from-indigo-700 to-blue-800',
+  },
+  Esporte: {
+    texto: 'text-lime-700',
+    ponto: 'bg-lime-600',
+    topo: 'bg-lime-500',
+    gradiente: 'from-lime-700 to-emerald-700',
+  },
+  Cultura: {
     texto: 'text-violet-700',
     ponto: 'bg-violet-600',
     topo: 'bg-violet-500',
-    gradiente: 'from-violet-700 to-indigo-700',
+    gradiente: 'from-violet-700 to-purple-700',
   },
-  Eventos: {
-    texto: 'text-orange-700',
-    ponto: 'bg-orange-600',
-    topo: 'bg-orange-500',
-    gradiente: 'from-orange-600 to-amber-600',
+  Comércio: {
+    texto: 'text-emerald-700',
+    ponto: 'bg-emerald-600',
+    topo: 'bg-emerald-500',
+    gradiente: 'from-emerald-800 to-teal-700',
   },
-  Vagas: {
-    texto: 'text-blue-700',
-    ponto: 'bg-blue-600',
-    topo: 'bg-blue-500',
-    gradiente: 'from-blue-800 to-indigo-800',
-  },
-  Saúde: {
+  Empregos: {
     texto: 'text-teal-700',
     ponto: 'bg-teal-600',
     topo: 'bg-teal-500',
-    gradiente: 'from-teal-700 to-emerald-700',
+    gradiente: 'from-teal-700 to-cyan-700',
   },
   Segurança: {
     texto: 'text-slate-700',
     ponto: 'bg-slate-600',
-    topo: 'bg-slate-500',
+    topo: 'bg-slate-600',
     gradiente: 'from-slate-800 to-slate-700',
-  },
-  Esportes: {
-    texto: 'text-red-700',
-    ponto: 'bg-red-600',
-    topo: 'bg-red-500',
-    gradiente: 'from-red-700 to-rose-700',
-  },
-  'Voz do Povo': {
-    texto: 'text-amber-700',
-    ponto: 'bg-amber-600',
-    topo: 'bg-amber-500',
-    gradiente: 'from-amber-700 to-yellow-600',
   },
 };
 
-function formatarDataNoticia(iso: string, horaFallback: string): string {
-  try {
-    const dt = new Date(iso);
-    if (Number.isNaN(dt.getTime())) return horaFallback;
-    const data = new Intl.DateTimeFormat('pt-BR', {
-      timeZone: 'America/Sao_Paulo',
-      day: '2-digit',
-      month: '2-digit',
-      year: 'numeric',
-    }).format(dt);
-    const hora = new Intl.DateTimeFormat('pt-BR', {
-      timeZone: 'America/Sao_Paulo',
-      hour: '2-digit',
-      minute: '2-digit',
-    }).format(dt);
-    return `${data} às ${hora}`;
-  } catch {
-    return horaFallback;
-  }
-}
-
 interface SecaoNoticiasHomeProps {
-  atualizacoes: AtualizacaoTempoRealIA[];
+  estadoNoticias?: NoticiasEstadoPublico | null;
+  atualizandoNoticias?: boolean;
   filtroTexto: string;
-  filtroCategoria: CategoriaTempoRealIA | null;
+  filtroCategoria: CategoriaNoticiaReal | null;
   onLimparFiltroCategoria: () => void;
   onVerTodas: () => void;
-  onPublicar?: () => void;
 }
 
 export const SecaoNoticiasHome: React.FC<SecaoNoticiasHomeProps> = ({
-  atualizacoes,
+  estadoNoticias,
+  atualizandoNoticias = false,
   filtroTexto,
   filtroCategoria,
   onLimparFiltroCategoria,
   onVerTodas,
-  onPublicar,
 }) => {
-  const [noticiaAberta, setNoticiaAberta] = useState<AtualizacaoTempoRealIA | null>(null);
+  const [noticiaAberta, setNoticiaAberta] = useState<NoticiaRealItem | null>(null);
+  const [fotosComErro, setFotosComErro] = useState<Record<string, boolean>>({});
+
+  const noticias = useMemo(() => estadoNoticias?.noticias || [], [estadoNoticias?.noticias]);
 
   const filtradas = useMemo(() => {
     const termo = filtroTexto.trim().toLowerCase();
-    const ordenadas = [...atualizacoes].sort(
-      (a, b) => new Date(b.criadoEm).getTime() - new Date(a.criadoEm).getTime()
-    );
+    const ordenadas = [...noticias].sort((a, b) => {
+      const fa = a.fixadaUrgente ? 1 : 0;
+      const fb = b.fixadaUrgente ? 1 : 0;
+      if (fa !== fb) return fb - fa;
+      return (Date.parse(b.dataOriginalIso) || 0) - (Date.parse(a.dataOriginalIso) || 0);
+    });
     return ordenadas.filter((item) => {
       if (filtroCategoria && item.categoria !== filtroCategoria) return false;
       if (!termo) return true;
       return (
         item.titulo.toLowerCase().includes(termo) ||
-        item.texto.toLowerCase().includes(termo) ||
-        item.categoria.toLowerCase().includes(termo)
+        item.resumo.toLowerCase().includes(termo) ||
+        item.categoria.toLowerCase().includes(termo) ||
+        item.fonteNome.toLowerCase().includes(termo)
       );
     });
-  }, [atualizacoes, filtroTexto, filtroCategoria]);
+  }, [noticias, filtroTexto, filtroCategoria]);
 
   const visiveis = filtradas.slice(0, 6);
+  const temIndisponibilidade = Boolean(
+    estadoNoticias?.fontesIndisponiveis && estadoNoticias.fontesIndisponiveis.length > 0
+  );
 
   return (
     <section
@@ -657,12 +645,26 @@ export const SecaoNoticiasHome: React.FC<SecaoNoticiasHomeProps> = ({
     >
       <div className="flex items-end justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-[11px] font-extrabold tracking-widest text-amber-700 uppercase">
-            Indaiatuba agora
-          </p>
+          <div className="flex items-center gap-2 flex-wrap">
+            <p className="text-[11px] font-extrabold tracking-widest text-amber-700 uppercase">
+              Fontes oficiais e jornais locais
+            </p>
+            {estadoNoticias?.atualizadoHora && (
+              <span className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-600 tabular-nums">
+                <Clock className="w-3 h-3 shrink-0" />
+                <span>Atualizado às {estadoNoticias.atualizadoHora}</span>
+              </span>
+            )}
+            {atualizandoNoticias && (
+              <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#1A386B]">
+                <RefreshCw className="w-3 h-3 animate-spin shrink-0" />
+                <span>Atualizando...</span>
+              </span>
+            )}
+          </div>
           <div className="flex items-center gap-2 mt-0.5 flex-wrap">
             <h2 className="text-2xl sm:text-3xl font-black text-slate-950 tracking-tight leading-none">
-              Notícias
+              Notícias de Indaiatuba
             </h2>
             {filtroCategoria && (
               <button
@@ -687,112 +689,146 @@ export const SecaoNoticiasHome: React.FC<SecaoNoticiasHomeProps> = ({
         </button>
       </div>
 
+      {temIndisponibilidade && (
+        <div
+          role="status"
+          className="flex items-start gap-2.5 p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 text-xs sm:text-sm font-semibold"
+        >
+          <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+          <div className="min-w-0">
+            <p className="font-extrabold">Fonte temporariamente indisponível</p>
+            <p className="text-amber-900/90">
+              {estadoNoticias?.avisoIndisponibilidade ||
+                `Mantendo as últimas notícias salvas. Indisponível agora: ${estadoNoticias?.fontesIndisponiveis.join(', ')}.`}
+            </p>
+          </div>
+        </div>
+      )}
+
       {visiveis.length === 0 ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
-          {[
-            {
-              id: 'convite-noticia-1',
-              categoria: 'COMUNIDADE',
-              titulo: 'Publique aqui e ganhe pontos',
-              descricao:
-                'Cadastre-se no Portal, compartilhe novidades, promoções e acontecimentos reais de Indaiatuba.',
-            },
-            {
-              id: 'convite-noticia-2',
-              categoria: 'EM DESTAQUE',
-              titulo: 'Publique aqui e ganhe pontos',
-              descricao:
-                'Apenas notícias reais e aprovadas pelo ADM aparecem nesta seção.',
-            },
-          ].map((convite) => (
-            <button
-              key={convite.id}
-              type="button"
-              onClick={onPublicar || onVerTodas}
-              className="text-left bg-white rounded-2xl overflow-hidden shadow-sm border border-dashed border-[#1A386B]/40 hover:border-[#1A386B] hover:shadow-md transition-all flex flex-col cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1A386B]"
-            >
-              <div className="h-1 w-full bg-amber-400 shrink-0" />
-              <div className="p-4 sm:p-5 flex flex-col flex-1 justify-between gap-3">
-                <div className="space-y-1.5">
-                  <div className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wide text-[#1A386B]">
-                    <span className="w-2 h-2 rounded-xs shrink-0 bg-amber-500" aria-hidden="true" />
-                    <span>{convite.categoria}</span>
-                  </div>
-                  <h3 className="text-base sm:text-lg font-black text-slate-950 leading-snug">
-                    {convite.titulo}
-                  </h3>
-                  <p className="text-xs sm:text-sm font-medium text-slate-600 leading-relaxed">
-                    {convite.descricao}
-                  </p>
-                </div>
-                <span className="inline-flex items-center gap-1.5 text-sm font-black text-emerald-700">
-                  <Coins className="w-4 h-4 shrink-0" />
-                  <span>Cadastre-se grátis</span>
-                  <ArrowRight className="w-4 h-4 shrink-0" />
-                </span>
-              </div>
-            </button>
-          ))}
-          {filtroCategoria && (
-            <div className="sm:col-span-2 text-center pt-1">
+        <div className="bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 text-center space-y-2.5 shadow-sm">
+          <div className="w-12 h-12 rounded-2xl bg-slate-100 text-[#1A386B] mx-auto flex items-center justify-center">
+            <Newspaper className="w-6 h-6" />
+          </div>
+          <h3 className="text-base sm:text-lg font-black text-slate-950">
+            {atualizandoNoticias
+              ? 'Buscando notícias reais de Indaiatuba...'
+              : filtroCategoria || filtroTexto.trim()
+                ? 'Nenhuma notícia encontrada para esse filtro.'
+                : 'Nenhuma notícia real carregada ainda.'}
+          </h3>
+          <p className="text-xs sm:text-sm text-slate-600 max-w-md mx-auto">
+            {temIndisponibilidade
+              ? 'Fonte temporariamente indisponível. Nenhuma notícia é inventada — assim que a fonte voltar, ela será publicada automaticamente.'
+              : 'As notícias são buscadas automaticamente de fontes oficiais e jornais locais de Indaiatuba a cada 15 minutos.'}
+          </p>
+          {(filtroCategoria || filtroTexto.trim()) && (
+            <div className="pt-1">
               <button
                 type="button"
                 onClick={onLimparFiltroCategoria}
                 className="min-h-[40px] px-4 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-900 text-sm font-bold cursor-pointer"
               >
-                Limpar filtro ({filtroCategoria})
+                Limpar filtros
               </button>
             </div>
           )}
         </div>
       ) : (
-        <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4 items-stretch">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-4 items-stretch">
           {visiveis.map((item) => {
             const estilo =
-              ESTILO_NOTICIA_CATEGORIA[item.categoria] || ESTILO_NOTICIA_CATEGORIA.Comércios;
+              ESTILO_NOTICIA_CATEGORIA[item.categoria] || ESTILO_NOTICIA_CATEGORIA.Cidade;
+            const mostrarFoto = Boolean(item.fotoUrl && !fotosComErro[item.id]);
 
             return (
               <article
                 key={item.id}
-                className="bg-white rounded-2xl overflow-hidden shadow-sm border border-slate-200/80 flex flex-col h-full hover:shadow-md transition-shadow"
+                className={`bg-white rounded-2xl overflow-hidden shadow-sm flex flex-col h-full hover:shadow-md transition-shadow border ${
+                  item.fixadaUrgente ? 'border-red-400 ring-1 ring-red-200' : 'border-slate-200/80'
+                }`}
               >
                 <button
                   type="button"
                   onClick={() => setNoticiaAberta(item)}
                   className="text-left flex flex-col flex-1 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1A386B] focus-visible:ring-inset"
                 >
-                  <div className={`h-1 w-full ${estilo.topo} shrink-0`} />
                   <div
-                    className={`aspect-[4/3] w-full bg-gradient-to-br ${estilo.gradiente} flex flex-col items-center justify-center gap-1.5 text-white shrink-0 px-3 text-center`}
-                  >
-                    <Newspaper className="w-9 h-9 text-white/90" />
-                    <span className="text-[11px] font-extrabold uppercase tracking-wider text-white/90">
-                      {item.categoria}
-                    </span>
+                    className={`h-1 w-full ${item.fixadaUrgente ? 'bg-red-600' : estilo.topo} shrink-0`}
+                  />
+                  <div className="relative aspect-[16/10] w-full overflow-hidden shrink-0 bg-slate-900">
+                    {mostrarFoto ? (
+                      <img
+                        src={item.fotoUrl}
+                        alt={item.titulo}
+                        referrerPolicy="no-referrer"
+                        onError={() =>
+                          setFotosComErro((prev) => ({ ...prev, [item.id]: true }))
+                        }
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <div
+                        className={`w-full h-full bg-gradient-to-br ${estilo.gradiente} flex flex-col items-center justify-center gap-1.5 text-white px-3 text-center`}
+                      >
+                        <Newspaper className="w-9 h-9 text-white/90" />
+                        <span className="text-[11px] font-extrabold uppercase tracking-wider text-white/90">
+                          {item.fonteNome}
+                        </span>
+                      </div>
+                    )}
+                    {item.fixadaUrgente && (
+                      <span className="absolute top-2 left-2 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-red-600 text-white text-[11px] font-black uppercase shadow-sm">
+                        <Pin className="w-3 h-3 shrink-0" />
+                        <span>Urgente</span>
+                      </span>
+                    )}
                   </div>
 
-                  <div className="p-3 sm:p-3.5 flex flex-col flex-1 justify-between gap-2.5">
+                  <div className="p-3.5 flex flex-col flex-1 justify-between gap-2.5">
                     <div className="space-y-1.5">
-                      <div className={`flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wide ${estilo.texto}`}>
-                        <span className={`w-2 h-2 rounded-xs shrink-0 ${estilo.ponto}`} aria-hidden="true" />
-                        <span className="truncate">{item.categoria}</span>
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <div
+                          className={`flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wide ${estilo.texto}`}
+                        >
+                          <span
+                            className={`w-2 h-2 rounded-xs shrink-0 ${estilo.ponto}`}
+                            aria-hidden="true"
+                          />
+                          <span className="truncate">{item.categoria}</span>
+                        </div>
+                        <span className="text-[11px] font-bold text-slate-600 truncate">
+                          {item.fonteNome}
+                        </span>
                       </div>
                       <h3 className="text-sm sm:text-base font-black text-slate-950 leading-snug line-clamp-3">
                         {item.titulo}
                       </h3>
+                      {item.resumo && (
+                        <p className="text-xs sm:text-[13px] text-slate-600 leading-relaxed line-clamp-3">
+                          {item.resumo}
+                        </p>
+                      )}
                     </div>
 
-                    <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-1 text-[11px] font-semibold text-slate-500">
-                      <span className="inline-flex items-center gap-1 min-w-0 tabular-nums">
-                        <Clock className="w-3.5 h-3.5 shrink-0" />
-                        <span className="truncate">
-                          {formatarDataNoticia(item.criadoEm, item.hora)}
-                        </span>
-                      </span>
-                      <span className="text-[#1A386B] font-extrabold shrink-0">Ler...</span>
+                    <div className="pt-2 border-t border-slate-100 flex items-center gap-1 text-[11px] font-semibold text-slate-500 tabular-nums">
+                      <Clock className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate">{item.dataHoraFormatada}</span>
                     </div>
                   </div>
                 </button>
+
+                <div className="px-3.5 pb-3.5 pt-0 flex items-center justify-between gap-2">
+                  <a
+                    href={item.linkOriginal}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full min-h-[38px] px-3 rounded-xl bg-slate-100 hover:bg-[#1A386B] text-[#1A386B] hover:text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-colors"
+                  >
+                    <span>Ler na fonte</span>
+                    <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                  </a>
+                </div>
               </article>
             );
           })}
@@ -806,54 +842,78 @@ export const SecaoNoticiasHome: React.FC<SecaoNoticiasHomeProps> = ({
           aria-labelledby="titulo-noticia-aberta"
           className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
         >
-          <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto bg-white rounded-t-3xl sm:rounded-3xl border border-slate-200 shadow-2xl p-5 space-y-4">
-            <div className="flex items-start justify-between gap-3">
-              <div className="space-y-1">
-                <span className="text-xs font-extrabold uppercase tracking-wide text-emerald-700">
-                  {noticiaAberta.categoria}
-                </span>
-                <h3
-                  id="titulo-noticia-aberta"
-                  className="text-xl font-black text-slate-950 leading-snug"
-                >
-                  {noticiaAberta.titulo}
-                </h3>
-                <p className="text-xs font-semibold text-slate-500 tabular-nums">
-                  {formatarDataNoticia(noticiaAberta.criadoEm, noticiaAberta.hora)}
-                </p>
+          <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto bg-white rounded-t-3xl sm:rounded-3xl border border-slate-200 shadow-2xl overflow-hidden">
+            {noticiaAberta.fotoUrl && !fotosComErro[noticiaAberta.id] && (
+              <div className="aspect-[16/9] w-full bg-slate-900 overflow-hidden">
+                <img
+                  src={noticiaAberta.fotoUrl}
+                  alt={noticiaAberta.titulo}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover"
+                />
               </div>
-              <button
-                type="button"
-                onClick={() => setNoticiaAberta(null)}
-                aria-label="Fechar notícia"
-                className="w-10 h-10 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center cursor-pointer shrink-0"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
+            )}
+            <div className="p-5 space-y-4">
+              <div className="flex items-start justify-between gap-3">
+                <div className="space-y-1 min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    {noticiaAberta.fixadaUrgente && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-red-600 text-white text-[11px] font-black uppercase">
+                        <Pin className="w-3 h-3" />
+                        <span>Urgente</span>
+                      </span>
+                    )}
+                    <span className="text-xs font-extrabold uppercase tracking-wide text-emerald-700">
+                      {noticiaAberta.categoria}
+                    </span>
+                    <span className="text-xs font-bold text-slate-600">
+                      {noticiaAberta.fonteNome}
+                    </span>
+                  </div>
+                  <h3
+                    id="titulo-noticia-aberta"
+                    className="text-xl font-black text-slate-950 leading-snug"
+                  >
+                    {noticiaAberta.titulo}
+                  </h3>
+                  <p className="text-xs font-semibold text-slate-500 tabular-nums">
+                    {noticiaAberta.dataHoraFormatada}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setNoticiaAberta(null)}
+                  aria-label="Fechar notícia"
+                  className="w-10 h-10 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center cursor-pointer shrink-0"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
 
-            <p className="text-base text-slate-800 leading-relaxed whitespace-pre-wrap">
-              {noticiaAberta.texto}
-            </p>
+              {noticiaAberta.resumo && (
+                <p className="text-base text-slate-800 leading-relaxed whitespace-pre-wrap">
+                  {noticiaAberta.resumo}
+                </p>
+              )}
 
-            <div className="flex flex-wrap gap-2 pt-2 border-t border-slate-100">
-              <button
-                type="button"
-                onClick={() => {
-                  setNoticiaAberta(null);
-                  onVerTodas();
-                }}
-                className="flex-1 min-h-[46px] px-4 rounded-xl bg-[#1A386B] hover:bg-[#12284F] text-white text-sm font-extrabold cursor-pointer"
-              >
-                Ver todas as notícias
-              </button>
-              <button
-                type="button"
-                onClick={() => setNoticiaAberta(null)}
-                className="min-h-[46px] px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-900 text-sm font-bold cursor-pointer"
-              >
-                Fechar
-              </button>
+              <div className="flex flex-wrap gap-2 pt-2 border-t border-slate-100">
+                <a
+                  href={noticiaAberta.linkOriginal}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex-1 min-h-[46px] px-4 rounded-xl bg-[#1A386B] hover:bg-[#12284F] text-white text-sm font-extrabold inline-flex items-center justify-center gap-2"
+                >
+                  <span>Ler na fonte</span>
+                  <ExternalLink className="w-4 h-4 shrink-0" />
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setNoticiaAberta(null)}
+                  className="min-h-[46px] px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-900 text-sm font-bold cursor-pointer"
+                >
+                  Fechar
+                </button>
+              </div>
             </div>
           </div>
         </div>

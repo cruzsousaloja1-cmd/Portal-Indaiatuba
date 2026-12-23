@@ -82,6 +82,68 @@ export interface AtualizacaoTempoRealIA {
   criadoEm: string;
 }
 
+export const CATEGORIAS_NOTICIAS_REAIS = [
+  'Cidade',
+  'Trânsito',
+  'Saúde',
+  'Educação',
+  'Esporte',
+  'Cultura',
+  'Comércio',
+  'Empregos',
+  'Segurança',
+] as const;
+
+export type CategoriaNoticiaReal = (typeof CATEGORIAS_NOTICIAS_REAIS)[number];
+
+export interface NoticiaRealItem {
+  id: string;
+  titulo: string;
+  resumo: string;
+  categoria: CategoriaNoticiaReal;
+  fonteId: string;
+  fonteNome: string;
+  fonteDominio: string;
+  linkOriginal: string;
+  linkNormalizado: string;
+  fotoUrl?: string;
+  dataOriginalIso: string;
+  dataHoraFormatada: string;
+  horaOriginal: string;
+  fixadaUrgente?: boolean;
+  publicadoAutomaticoEm: string;
+}
+
+export interface StatusFonteNoticia {
+  id: string;
+  nome: string;
+  dominio: string;
+  tipo: 'oficial' | 'jornal_local' | 'jornal_regional';
+  urlFeed: string;
+  bloqueada: boolean;
+  status: 'ok' | 'indisponivel' | 'bloqueada';
+  ultimoErro?: string;
+  itensColetados: number;
+  ultimaTentativaEm?: string;
+}
+
+export interface NoticiasEstadoPublico {
+  noticias: NoticiaRealItem[];
+  atualizadoEm: string;
+  atualizadoHora: string;
+  fontesIndisponiveis: string[];
+  avisoIndisponibilidade?: string;
+  fontes: StatusFonteNoticia[];
+}
+
+export interface CapaInicioConfig {
+  tipo: 'foto' | 'video';
+  url: string;
+  titulo: string;
+  subtitulo: string;
+  atualizadoEm?: string;
+}
+
 export type SecaoAtiva =
   | 'inicio'
   | 'monetizar'
@@ -673,6 +735,8 @@ export interface PortalData {
   fundoMonetizacao?: FundoMonetizacaoConfig;
   topGanhadores?: Array<{ id: string; nome: string; cidade: string; saldo: number; foto?: string }>;
   servicos?: ServicoAutonomo[];
+  noticiasReais?: NoticiasEstadoPublico;
+  capaInicio?: CapaInicioConfig;
 }
 
 export function calcularPontosPublicacao(visualizacoes: number): number {

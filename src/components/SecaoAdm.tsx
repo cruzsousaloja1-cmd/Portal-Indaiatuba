@@ -54,6 +54,7 @@ import {
   AbaAdmCriadores,
   AbaAdmTarefas,
 } from './SecaoAdmRendaExtra';
+import { SecaoAdmCapaInicio, SecaoAdmNoticias } from './SecaoAdmNoticias';
 import { SecaoAdmVideosRubi } from './SecaoAdmVideosRubi';
 import { BarraVoltar } from './SecoesInternas';
 
@@ -108,6 +109,8 @@ interface ResumoAdm {
 
 type AbaAdm =
   | 'visitas'
+  | 'noticias'
+  | 'capa_inicio'
   | 'aprovar'
   | 'servicos'
   | 'representantes'
@@ -1541,6 +1544,8 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
 
   const abas: Array<{ id: AbaAdm; rotulo: string }> = [
     { id: 'visitas', rotulo: 'Visitas e Resumo' },
+    { id: 'noticias', rotulo: 'Notícias' },
+    { id: 'capa_inicio', rotulo: 'Capa do Início' },
     { id: 'aprovar', rotulo: `Aprovar Cadastros${pendentesCount > 0 ? ` (${pendentesCount})` : ''}` },
     {
       id: 'servicos',
@@ -1743,7 +1748,11 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                 ? 'Erro ao carregar representantes'
                 : abaAtiva === 'zerar_cadastros'
                   ? 'Erro ao carregar Ferramenta Zerar Cadastros'
-                  : 'Erro ao carregar esta seção do ADM'
+                  : abaAtiva === 'noticias'
+                    ? 'Erro ao carregar Notícias'
+                    : abaAtiva === 'capa_inicio'
+                      ? 'Erro ao carregar Capa do Início'
+                      : 'Erro ao carregar esta seção do ADM'
             }
             onTentarDeNovo={() => void carregarResumo(tokenAdm)}
             onVoltar={() => setAbaAtiva('visitas')}
@@ -3959,6 +3968,20 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                 tokenAdm={tokenAdm}
                 onTokenInvalido={() => onTokenChange('')}
                 onPortalAtualizado={onPortalAtualizado}
+              />
+            )}
+
+            {abaAtiva === 'noticias' && (
+              <SecaoAdmNoticias
+                tokenAdm={tokenAdm}
+                onAtualizarPortal={onPortalAtualizado}
+              />
+            )}
+
+            {abaAtiva === 'capa_inicio' && (
+              <SecaoAdmCapaInicio
+                tokenAdm={tokenAdm}
+                onAtualizarPortal={onPortalAtualizado}
               />
             )}
 

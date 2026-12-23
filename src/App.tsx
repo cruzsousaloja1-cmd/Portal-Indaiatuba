@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { AvatarUsuario } from './components/AvatarUsuario';
 import { BotaoInstalarApp } from './components/BotaoInstalarApp';
+import { CapaInicioHero } from './components/CapaInicioHero';
 import { DinhoChat } from './components/DinhoChat';
 import { PublicacaoCard } from './components/PublicacaoCard';
 import { SecaoAdm } from './components/SecaoAdm';
@@ -66,15 +67,17 @@ import { DADOS_INICIAIS } from './data/seedData';
 import {
   formatarMoedaBRL,
   type AtualizacaoTempoRealIA,
+  type CapaInicioConfig,
   type CatalogoItem,
   type CategoriaComercio,
-  type CategoriaTempoRealIA,
+  type CategoriaNoticiaReal,
   type Comercio,
   type ContaUsuarioSaldo,
   type EstatisticasVisitas,
   type EventoTempoReal,
   type MeuPlanoStatus,
   type MonetizadorPerfil,
+  type NoticiasEstadoPublico,
   type PortalData,
   type SecaoAtiva,
   type SorteioRelampagoEstado,
@@ -337,9 +340,10 @@ export default function App() {
   const [buscaPortal, setBuscaPortal] = useState('');
   const [categoriaFaixaAtiva, setCategoriaFaixaAtiva] = useState<AcaoCategoriaHome>('inicio');
   const [filtroCategoriaNoticia, setFiltroCategoriaNoticia] =
-    useState<CategoriaTempoRealIA | null>(null);
-  const [atualizandoAutoIA, setAtualizandoAutoIA] = useState(false);
-  const [ultimaSincronizacaoIA, setUltimaSincronizacaoIA] = useState('');
+    useState<CategoriaNoticiaReal | null>(null);
+  const [noticiasReais, setNoticiasReais] = useState<NoticiasEstadoPublico | null>(null);
+  const [capaInicio, setCapaInicio] = useState<CapaInicioConfig | null>(null);
+  const [atualizandoNoticias, setAtualizandoNoticias] = useState(false);
   const [visitas, setVisitas] = useState<EstatisticasVisitas>(() => {
     try {
       const raw = localStorage.getItem(CHAVE_VISITAS_CACHE);
@@ -489,6 +493,12 @@ export default function App() {
         }
         if (Array.isArray(remoto.topGanhadores)) {
           setTopGanhadores(remoto.topGanhadores);
+        }
+        if (remoto.noticiasReais) {
+          setNoticiasReais(remoto.noticiasReais);
+        }
+        if (remoto.capaInicio) {
+          setCapaInicio(remoto.capaInicio);
         }
       }
     } catch {
@@ -847,101 +857,37 @@ export default function App() {
     }
   }, []);
 
-  const marcarHoraSincronizacaoIA = useCallback(() => {
-    const agora = new Intl.DateTimeFormat('pt-BR', {
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-    }).format(new Date());
-    setUltimaSincronizacaoIA(agora);
-  }, []);
-
-  const atualizarTempoRealIA = useCallback(
-    (atualizacoes: AtualizacaoTempoRealIA[], tempoReal?: EventoTempoReal[]) => {
-      setDados((prev) => {
-        const atualizado: PortalData = {
-          ...prev,
-          tempoRealIA: atualizacoes,
-          tempoReal: tempoReal || prev.tempoReal,
-        };
-        try {
-          localStorage.setItem(CHAVE_CACHE_PORTAL, JSON.stringify(atualizado));
-        } catch {
-          // ignora limite de armazenamento
-        }
-        return atualizado;
-      });
-    },
-    []
-  );
-
-  const buscarTempoRealIA = useCallback(async () => {
+  const buscarNoticiasReais = useCallback(async () => {
+    if (iaEmAndamentoRef.current) return;
+    iaEmAndamentoRef.current = true;
+    setAtualizandoNoticias(true);
     try {
-      const resp = await fetch('/api/tempo-real-ia');
+      const resp = await fetch('/api/noticias');
       if (!resp.ok) return;
-      const payload = (await resp.json()) as { atualizacoes?: AtualizacaoTempoRealIA[] };
-      if (Array.isArray(payload.atualizacoes)) {
-        atualizarTempoRealIA(payload.atualizacoes);
-        marcarHoraSincronizacaoIA();
+      const payload = (await resp.json()) as NoticiasEstadoPublico;
+      if (payload && Array.isArray(payload.noticias)) {
+        setNoticiasReais(payload);
       }
     } catch {
-      // mantém dados em cache local
+      // mantém últimas notícias salvas
+    } finally {
+      iaEmAndamentoRef.current = false;
+      setAtualizandoNoticias(false);
     }
-  }, [atualizarTempoRealIA, marcarHoraSincronizacaoIA]);
+  }, []);
 
-  const solicitarAtualizacaoIA = useCallback(
-    async (opcoes?: { assunto?: string; categoria?: string; automatico?: boolean }) => {
-      if (iaEmAndamentoRef.current) return {};
-      iaEmAndamentoRef.current = true;
-      if (opcoes?.automatico) setAtualizandoAutoIA(true);
-
-      try {
-        const resp = await fetch('/api/tempo-real-ia/atualizar', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            assunto: opcoes?.assunto || '',
-            categoria: opcoes?.categoria || undefined,
-            automatico: Boolean(opcoes?.automatico),
-          }),
-        });
-        const payload = (await resp.json()) as {
-          atualizacoes?: AtualizacaoTempoRealIA[];
-          tempoReal?: EventoTempoReal[];
-          erro?: string;
-        };
-        if (!resp.ok) {
-          return { erro: payload.erro || 'Não foi possível gerar a atualização agora.' };
-        }
-        if (Array.isArray(payload.atualizacoes)) {
-          atualizarTempoRealIA(payload.atualizacoes, payload.tempoReal);
-          marcarHoraSincronizacaoIA();
-        }
-        return {};
-      } catch {
-        return { erro: 'Erro de conexão ao atualizar Acontecendo Agora.' };
-      } finally {
-        iaEmAndamentoRef.current = false;
-        setAtualizandoAutoIA(false);
-      }
-    },
-    [atualizarTempoRealIA, marcarHoraSincronizacaoIA]
-  );
-
-  // Sincronização automática contínua em tempo real sem recarregar a página
+  // Busca automática de notícias reais ao abrir o app (o servidor respeita o intervalo de 15 min)
   useEffect(() => {
-    marcarHoraSincronizacaoIA();
-
+    void buscarNoticiasReais();
     const intervaloBusca = window.setInterval(() => {
       if (document.visibilityState === 'visible') {
-        buscarTempoRealIA();
+        void buscarNoticiasReais();
       }
-    }, 20000);
-
+    }, 15 * 60 * 1000);
     return () => {
       window.clearInterval(intervaloBusca);
     };
-  }, [buscarTempoRealIA, marcarHoraSincronizacaoIA]);
+  }, [buscarNoticiasReais]);
 
   const curtidasSet = useMemo(() => new Set(reacoes.curtidas), [reacoes.curtidas]);
   const amadasSet = useMemo(() => new Set(reacoes.amadas), [reacoes.amadas]);
@@ -1592,6 +1538,10 @@ export default function App() {
     setSecaoAtiva(secao);
     if (secao === 'inicio') {
       void carregarDadosPortal();
+      void buscarNoticiasReais();
+    }
+    if (secao === 'acontecendo_agora') {
+      void buscarNoticiasReais();
     }
     if (secao === 'meu_saldo' || secao === 'monetizar' || secao === 'cadastro') {
       void atualizarMonetizadorEmMemoria();
@@ -2188,12 +2138,12 @@ export default function App() {
           window.scrollTo({ top: 0, behavior: 'smooth' });
           break;
         case 'vagas':
-          setFiltroCategoriaNoticia('Vagas');
+          setFiltroCategoriaNoticia('Empregos');
           setSecaoAtiva('inicio');
           rolarParaElemento('secao-noticias-home');
           break;
         case 'eventos':
-          setFiltroCategoriaNoticia('Eventos');
+          setFiltroCategoriaNoticia('Cultura');
           setSecaoAtiva('inicio');
           rolarParaElemento('secao-noticias-home');
           break;
@@ -2524,7 +2474,18 @@ export default function App() {
 
         {secaoAtiva === 'inicio' && (
           <div className="w-full">
-            <div className="max-w-6xl mx-auto px-3 sm:px-4 pt-4 space-y-6">
+            {/* Capa de Indaiatuba trocável no ADM (foto ou vídeo) */}
+            <CapaInicioHero
+              capa={capaInicio || dados.capaInicio}
+              busca={buscaPortal}
+              onBuscaChange={setBuscaPortal}
+              onBuscarSubmit={aoEnviarBuscaPortal}
+              onIrEmpresas={() => aoSelecionarCategoriaHome('empresas')}
+              onIrServicos={() => aoSelecionarCategoriaHome('servicos')}
+              onIrNoticias={() => abrirSecao('acontecendo_agora')}
+            />
+
+            <div className="max-w-6xl mx-auto px-3 sm:px-4 pt-5 space-y-6">
               {/* Botão em destaque no topo da página inicial para quem tem Rubi ativo */}
               {meuPlano?.planoAtivo === 'rubi' && (
                 <div className="flex items-center justify-center sm:justify-start">
@@ -2672,9 +2633,10 @@ export default function App() {
                 </section>
               )}
 
-              {/* Seção Notícias com botão "Ver todas" e cards em 2 colunas */}
+              {/* Seção Notícias reais com botão "Ver todas" */}
               <SecaoNoticiasHome
-                atualizacoes={dados.tempoRealIA || []}
+                estadoNoticias={noticiasReais}
+                atualizandoNoticias={atualizandoNoticias}
                 filtroTexto={buscaPortal}
                 filtroCategoria={filtroCategoriaNoticia}
                 onLimparFiltroCategoria={() => {
@@ -2682,7 +2644,6 @@ export default function App() {
                   setCategoriaFaixaAtiva('noticias');
                 }}
                 onVerTodas={() => abrirSecao('acontecendo_agora')}
-                onPublicar={() => abrirSecao(usuarioLogado ? 'anuncio' : 'cadastro_escolha')}
               />
 
               {/* Empresas em Destaque (carrossel horizontal contínuo suave) */}
@@ -2838,13 +2799,10 @@ export default function App() {
 
         {secaoAtiva === 'acontecendo_agora' && (
           <SecaoAcontecendoAgora
-            atualizacoes={dados.tempoRealIA || []}
-            atualizandoAuto={atualizandoAutoIA}
-            ultimaSincronizacao={ultimaSincronizacaoIA}
+            estadoNoticias={noticiasReais}
+            atualizandoAuto={atualizandoNoticias}
             onVoltar={() => abrirSecao('inicio')}
-            onSolicitarAtualizacao={(opcoes) =>
-              solicitarAtualizacaoIA({ ...opcoes, automatico: false })
-            }
+            onAtualizar={buscarNoticiasReais}
           />
         )}
 
