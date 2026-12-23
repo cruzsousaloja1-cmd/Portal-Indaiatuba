@@ -5,12 +5,10 @@
   "tempoRealIA": [],
   "visitas": {
     "onlineAgora": 0,
-    "visitasHoje": 1,
+    "visitasHoje": 0,
     "totalVisitas": 1,
-    "dataHoje": "2026-12-22",
-    "visitantesHojeIds": [
-      "vis-975dea3c-3081-4a88-9d80-2f278037f2d1"
-    ]
+    "dataHoje": "2026-12-23",
+    "visitantesHojeIds": []
   },
   "fundoMonetizacao": {
     "mesReferencia": "2026-12",
@@ -539,5 +537,6 @@
         "ultimaTentativaEm": "2026-12-23T01:00:46.086Z"
       }
     ]
-  }
+  },
+  "senhasProfissionaisLocal": {}
 }
