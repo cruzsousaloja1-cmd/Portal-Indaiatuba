@@ -60,6 +60,8 @@ import { SecaoAdmCapaInicio, SecaoAdmNoticias } from './SecaoAdmNoticias';
 import { SecaoAdmVideosRubi } from './SecaoAdmVideosRubi';
 import { BarraVoltar } from './SecoesInternas';
 import {
+  AvatarProfissional,
+  EditorFotoProfissional,
   EditorMidiaServico,
   normalizarFotosServicoCliente,
 } from './ServicoMidiaEditor';
@@ -425,6 +427,7 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
 
   const [planosEdit, setPlanosEdit] = useState<PlanoConfigItem[]>([]);
   const [servicoEditandoMidia, setServicoEditandoMidia] = useState<ServicoAutonomo | null>(null);
+  const [editMidiaFotoProfissional, setEditMidiaFotoProfissional] = useState<string>('');
   const [editMidiaFotos, setEditMidiaFotos] = useState<string[]>([]);
   const [editMidiaVideoUrl, setEditMidiaVideoUrl] = useState<string>('');
   const [editMidiaVideoDuracao, setEditMidiaVideoDuracao] = useState<number | undefined>(undefined);
@@ -434,6 +437,7 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
 
   const abrirEditorMidiaServico = (srv: ServicoAutonomo) => {
     setServicoEditandoMidia(srv);
+    setEditMidiaFotoProfissional(srv.fotoProfissional || '');
     setEditMidiaFotos(normalizarFotosServicoCliente(srv));
     setEditMidiaVideoUrl(srv.videoUrl || '');
     setEditMidiaVideoDuracao(srv.videoDuracaoSeg);
@@ -457,6 +461,7 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
             Authorization: `Bearer ${tokenAdm}`,
           },
           body: JSON.stringify({
+            fotoProfissional: editMidiaFotoProfissional,
             fotos: editMidiaFotos,
             foto: editMidiaFotos[0] || '',
             videoUrl: editMidiaRemoverVideo ? '' : editMidiaVideoUrl,
@@ -3318,6 +3323,13 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                             )}
                             <div className="min-w-0 space-y-0.5">
                               <div className="flex flex-wrap items-center gap-2">
+                                <AvatarProfissional
+                                  key={`${srv.id}-${srv.fotoProfissional || 'sem-foto'}`}
+                                  nome={srv.nome}
+                                  foto={srv.fotoProfissional}
+                                  tamanho="sm"
+                                  className="ring-1 ring-slate-200"
+                                />
                                 <p className="text-base font-black text-slate-950">{srv.nome}</p>
                                 <span className="text-xs font-extrabold text-[#123366]">
                                   {srv.profissao === 'Outro' ? 'Outros' : srv.profissao}
@@ -4876,6 +4888,13 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
             </div>
 
             <div className="p-5 overflow-y-auto flex-1 space-y-4">
+              <EditorFotoProfissional
+                foto={editMidiaFotoProfissional}
+                onChange={setEditMidiaFotoProfissional}
+                nome={servicoEditandoMidia.nome}
+                desabilitado={salvandoMidiaServico}
+              />
+
               <EditorMidiaServico
                 fotos={editMidiaFotos}
                 onFotosChange={setEditMidiaFotos}

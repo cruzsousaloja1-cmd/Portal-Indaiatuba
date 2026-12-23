@@ -1769,6 +1769,7 @@ export interface ServicoSupabaseRow {
   bairros: string;
   whatsapp: string;
   preco_a_partir?: string | null;
+  foto_profissional?: string | null;
   foto?: string | null;
   fotos?: string[] | null;
   video_url?: string | null;
@@ -1851,6 +1852,10 @@ function rowPublicacaoParaServico(row: Record<string, unknown>): ServicoSupabase
     whatsapp: typeof meta.whatsapp === 'string' ? meta.whatsapp : '',
     preco_a_partir:
       typeof meta.preco_a_partir === 'string' ? meta.preco_a_partir : null,
+    foto_profissional:
+      typeof meta.foto_profissional === 'string' && meta.foto_profissional.trim()
+        ? meta.foto_profissional.trim()
+        : null,
     foto: capaFinal,
     fotos: fotosNorm.length > 0 ? fotosNorm : null,
     video_url:
@@ -1893,6 +1898,10 @@ function servicoParaRowPublicacao(row: ServicoSupabaseRow): Record<string, unkno
     bairros: row.bairros,
     whatsapp: row.whatsapp,
     preco_a_partir: row.preco_a_partir || null,
+    foto_profissional:
+      typeof row.foto_profissional === 'string' && row.foto_profissional.trim()
+        ? row.foto_profissional.trim()
+        : null,
     foto: capaFinal,
     fotos: fotosNorm,
     video_url: row.video_url || null,

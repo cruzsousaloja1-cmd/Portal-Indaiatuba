@@ -51,6 +51,7 @@ export interface ServicoAutonomo {
   bairros: string;
   whatsapp: string;
   precoAPartir?: string;
+  fotoProfissional?: string;
   foto?: string;
   fotos?: string[];
   videoUrl?: string;

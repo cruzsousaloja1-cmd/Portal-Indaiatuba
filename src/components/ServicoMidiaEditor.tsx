@@ -153,6 +153,243 @@ export async function validarVideoServico(
   };
 }
 
+export async function comprimirFotoProfissional(file: File): Promise<string> {
+  if (!file.type.startsWith('image/')) {
+    throw new Error('Escolha apenas arquivos de imagem (JPG, PNG ou WebP).');
+  }
+  if (file.size > MAX_FOTO_RAW_BYTES) {
+    throw new Error('A foto é muito grande. Escolha uma imagem de até 10 MB.');
+  }
+
+  const src = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('Não foi possível ler a imagem selecionada.'));
+    reader.readAsDataURL(file);
+  });
+
+  return new Promise<string>((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const size = Math.min(img.width, img.height);
+        const sx = Math.max(0, Math.floor((img.width - size) / 2));
+        const sy = Math.max(0, Math.floor((img.height - size) / 2));
+        const dimFinal = Math.min(512, Math.max(1, size));
+        const canvas = document.createElement('canvas');
+        canvas.width = dimFinal;
+        canvas.height = dimFinal;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(src);
+          return;
+        }
+        ctx.drawImage(img, sx, sy, size, size, 0, 0, dimFinal, dimFinal);
+        resolve(canvas.toDataURL('image/jpeg', 0.82));
+      } catch {
+        reject(new Error('Falha ao processar a foto do profissional. Tente outra imagem.'));
+      }
+    };
+    img.onerror = () => reject(new Error('Imagem inválida ou corrompida.'));
+    img.src = src;
+  });
+}
+
+const CORES_AVATAR_PROFISSIONAL = [
+  'bg-[#123366] text-white',
+  'bg-emerald-700 text-white',
+  'bg-indigo-700 text-white',
+  'bg-teal-700 text-white',
+  'bg-amber-600 text-white',
+  'bg-rose-700 text-white',
+  'bg-sky-700 text-white',
+  'bg-purple-700 text-white',
+];
+
+function corAvatarPorNome(nome: string): string {
+  const limpo = (nome || '').trim().toUpperCase();
+  if (!limpo) return CORES_AVATAR_PROFISSIONAL[0];
+  let soma = 0;
+  for (let i = 0; i < limpo.length; i += 1) {
+    soma = (soma * 31 + limpo.charCodeAt(i)) >>> 0;
+  }
+  return CORES_AVATAR_PROFISSIONAL[soma % CORES_AVATAR_PROFISSIONAL.length];
+}
+
+function inicialDoNome(nome: string): string {
+  const limpo = (nome || '').trim();
+  if (!limpo) return '?';
+  return limpo.charAt(0).toUpperCase();
+}
+
+interface AvatarProfissionalProps {
+  nome: string;
+  foto?: string;
+  tamanho?: 'sm' | 'md' | 'lg' | 'xl';
+  className?: string;
+}
+
+export const AvatarProfissional: React.FC<AvatarProfissionalProps> = ({
+  nome,
+  foto,
+  tamanho = 'md',
+  className = '',
+}) => {
+  const [erroFoto, setErroFoto] = useState(false);
+
+  const classesTamanho =
+    tamanho === 'sm'
+      ? 'w-9 h-9 text-sm'
+      : tamanho === 'lg'
+        ? 'w-14 h-14 text-xl'
+        : tamanho === 'xl'
+          ? 'w-20 h-20 text-3xl'
+          : 'w-11 h-11 text-base';
+
+  const temFoto = Boolean(foto && foto.trim()) && !erroFoto;
+
+  if (temFoto) {
+    return (
+      <img
+        src={foto}
+        alt={`Foto de ${nome || 'profissional'}`}
+        referrerPolicy="no-referrer"
+        draggable={false}
+        onError={() => setErroFoto(true)}
+        className={`${classesTamanho} rounded-full object-cover border-2 border-white shadow-sm shrink-0 bg-slate-100 ${className}`}
+      />
+    );
+  }
+
+  return (
+    <div
+      aria-label={`Inicial de ${nome || 'profissional'}`}
+      className={`${classesTamanho} rounded-full font-black flex items-center justify-center shrink-0 select-none border-2 border-white shadow-sm ${corAvatarPorNome(nome)} ${className}`}
+    >
+      {inicialDoNome(nome)}
+    </div>
+  );
+};
+
+interface EditorFotoProfissionalProps {
+  foto: string;
+  onChange: (foto: string) => void;
+  nome: string;
+  desabilitado?: boolean;
+}
+
+export const EditorFotoProfissional: React.FC<EditorFotoProfissionalProps> = ({
+  foto,
+  onChange,
+  nome,
+  desabilitado = false,
+}) => {
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const [processando, setProcessando] = useState(false);
+  const [erro, setErro] = useState('');
+
+  const aoSelecionar = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setErro('');
+    setProcessando(true);
+    try {
+      const comprimida = await comprimirFotoProfissional(file);
+      onChange(comprimida);
+    } catch (err) {
+      setErro(
+        err instanceof Error ? err.message : 'Não foi possível carregar a foto.'
+      );
+    } finally {
+      setProcessando(false);
+    }
+  };
+
+  return (
+    <div className="space-y-2.5 pb-4 border-b border-slate-200">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-sm font-black text-slate-900">
+          Foto do profissional (opcional)
+        </span>
+        <span className="text-xs font-bold text-slate-600">
+          1 foto redonda (rosto ou logo)
+        </span>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-4">
+        <AvatarProfissional
+          key={foto || 'sem-foto'}
+          nome={nome}
+          foto={foto || undefined}
+          tamanho="xl"
+          className="ring-2 ring-slate-200"
+        />
+
+        <div className="flex flex-col gap-2 min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              ref={inputRef}
+              type="file"
+              accept="image/*"
+              disabled={desabilitado || processando}
+              onChange={(e) => void aoSelecionar(e)}
+              className="sr-only"
+            />
+            <button
+              type="button"
+              disabled={desabilitado || processando}
+              onClick={() => inputRef.current?.click()}
+              className="min-h-[42px] px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-900 text-sm font-black inline-flex items-center gap-2 cursor-pointer disabled:opacity-50"
+            >
+              {processando ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Processando...</span>
+                </>
+              ) : (
+                <>
+                  <Camera className="w-4 h-4" />
+                  <span>
+                    {foto ? 'Trocar' : 'Adicionar foto do rosto ou logo'}
+                  </span>
+                </>
+              )}
+            </button>
+
+            {foto && (
+              <button
+                type="button"
+                disabled={desabilitado || processando}
+                onClick={() => {
+                  setErro('');
+                  onChange('');
+                }}
+                className="min-h-[42px] px-3.5 py-2 rounded-xl bg-red-50 hover:bg-red-100 border border-red-200 text-red-700 text-sm font-black inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                <Trash2 className="w-4 h-4" />
+                <span>Remover</span>
+              </button>
+            )}
+          </div>
+          <p className="text-xs text-slate-600 leading-snug">
+            Separada das fotos do trabalho. Sem foto, aparece a inicial do seu nome em um círculo colorido.
+          </p>
+        </div>
+      </div>
+
+      {erro && (
+        <div
+          role="alert"
+          className="p-2.5 rounded-xl bg-red-50 border border-red-300 text-red-800 text-xs sm:text-sm font-bold"
+        >
+          {erro}
+        </div>
+      )}
+    </div>
+  );
+};
+
 interface EditorMidiaServicoProps {
   fotos: string[];
   onFotosChange: (fotos: string[]) => void;

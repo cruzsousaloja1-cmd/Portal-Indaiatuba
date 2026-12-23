@@ -2950,6 +2950,7 @@ async function startServer() {
   const converterRowParaServico = (row: ServicoSupabaseRow): ServicoAutonomo => {
     const fotosNorm = normalizarFotosServico(row.fotos, row.foto);
     const capa = fotosNorm[0] || (row.foto ? String(row.foto) : undefined);
+    const fotoProf = urlFotoSegura(row.foto_profissional);
     const dur = normalizarDuracaoVideoServico(row.video_duracao_seg);
     return {
       id: String(row.id),
@@ -2960,6 +2961,7 @@ async function startServer() {
       bairros: String(row.bairros || ''),
       whatsapp: String(row.whatsapp || ''),
       precoAPartir: row.preco_a_partir ? String(row.preco_a_partir) : undefined,
+      fotoProfissional: fotoProf,
       foto: capa,
       fotos: fotosNorm.length > 0 ? fotosNorm : undefined,
       videoUrl: row.video_url ? String(row.video_url) : undefined,
@@ -2987,6 +2989,7 @@ async function startServer() {
       bairros: s.bairros,
       whatsapp: s.whatsapp,
       precoAPartir: s.precoAPartir,
+      fotoProfissional: urlFotoSegura(s.fotoProfissional),
       foto: fotosNorm[0] || s.foto,
       fotos: fotosNorm.length > 0 ? fotosNorm : undefined,
       videoUrl: s.videoUrl,
@@ -3121,6 +3124,7 @@ async function startServer() {
       bairros,
       whatsapp,
       precoAPartir,
+      fotoProfissional,
       foto,
       fotos,
       videoUrl,
@@ -3139,6 +3143,7 @@ async function startServer() {
     const whatsLimpo = typeof whatsapp === 'string' ? whatsapp.trim().slice(0, 30) : '';
     const precoLimpo =
       typeof precoAPartir === 'string' ? precoAPartir.trim().slice(0, 40) : '';
+    const fotoProfLimpa = urlFotoSegura(fotoProfissional);
     const fotosNorm = normalizarFotosServico(fotos, foto);
     const fotoCapa = fotosNorm[0] || undefined;
 
@@ -3174,6 +3179,7 @@ async function startServer() {
       bairros: bairrosLimpo,
       whatsapp: whatsLimpo,
       precoAPartir: precoLimpo || undefined,
+      fotoProfissional: fotoProfLimpa,
       foto: fotoCapa,
       fotos: fotosNorm.length > 0 ? fotosNorm : undefined,
       videoUrl: videoRes.videoUrl,
@@ -3194,6 +3200,7 @@ async function startServer() {
         bairros: novo.bairros,
         whatsapp: novo.whatsapp,
         preco_a_partir: novo.precoAPartir || null,
+        foto_profissional: novo.fotoProfissional || null,
         foto: novo.foto || null,
         fotos: fotosNorm.length > 0 ? fotosNorm : null,
         video_url: novo.videoUrl || null,
@@ -13457,7 +13464,14 @@ Regras obrigatórias:
       if (!id) {
         return res.status(400).json({ erro: 'ID do serviço inválido.' });
       }
-      const { fotos, foto, videoUrl, videoDuracaoSeg, removerVideo } = req.body ?? {};
+      const {
+        fotoProfissional,
+        fotos,
+        foto,
+        videoUrl,
+        videoDuracaoSeg,
+        removerVideo,
+      } = req.body ?? {};
       const lista = obterListaServicosLocal();
       const local = lista.find((s) => s.id === id);
       const remoto = supabaseAtivo() ? await buscarServicoPorIdSupabase(id) : null;
@@ -13465,6 +13479,15 @@ Regras obrigatórias:
       if (!remoto && !local) {
         return res.status(404).json({ erro: 'Serviço não encontrado.' });
       }
+
+      const fotoProfAnterior =
+        urlFotoSegura(remoto?.foto_profissional) || local?.fotoProfissional || undefined;
+      const novaFotoProfissional =
+        fotoProfissional === undefined
+          ? fotoProfAnterior
+          : fotoProfissional === null || fotoProfissional === ''
+            ? undefined
+            : urlFotoSegura(fotoProfissional);
 
       const videoAnterior = remoto?.video_url || local?.videoUrl || undefined;
       const fotosNorm = normalizarFotosServico(fotos, foto);
@@ -13497,6 +13520,7 @@ Regras obrigatórias:
 
       if (supabaseAtivo()) {
         const resSupa = await atualizarServicoSupabase(id, {
+          foto_profissional: novaFotoProfissional || null,
           foto: fotoCapa || null,
           fotos: fotosNorm.length > 0 ? fotosNorm : [],
           video_url: novoVideoUrl || null,
@@ -13514,6 +13538,7 @@ Regras obrigatórias:
       }
 
       if (local) {
+        local.fotoProfissional = novaFotoProfissional;
         local.foto = fotoCapa;
         local.fotos = fotosNorm.length > 0 ? fotosNorm : undefined;
         local.videoUrl = novoVideoUrl;
@@ -13522,6 +13547,7 @@ Regras obrigatórias:
       } else if (remoto) {
         const atualizado = converterRowParaServico({
           ...remoto,
+          foto_profissional: novaFotoProfissional || null,
           foto: fotoCapa || null,
           fotos: fotosNorm.length > 0 ? fotosNorm : null,
           video_url: novoVideoUrl || null,

@@ -22,6 +22,8 @@ import {
 } from '../types';
 import { BarraVoltar } from './SecoesInternas';
 import {
+  AvatarProfissional,
+  EditorFotoProfissional,
   EditorMidiaServico,
   normalizarFotosServicoCliente,
 } from './ServicoMidiaEditor';
@@ -132,22 +134,30 @@ const ModalPerfilServico: React.FC<ModalPerfilServicoProps> = ({
     >
       <div className="w-full max-w-2xl max-h-[92vh] rounded-2xl bg-white shadow-2xl border border-slate-200 flex flex-col overflow-hidden">
         {/* Cabeçalho */}
-        <div className="px-4 py-3 border-b border-slate-200 flex items-start justify-between gap-3 shrink-0">
-          <div className="min-w-0 space-y-0.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs font-extrabold uppercase tracking-wide text-[#123366]">
-                {servico.profissao === 'Outro' ? 'Outros' : servico.profissao}
-              </span>
-              {destaque && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-400 text-slate-950 text-[11px] font-black">
-                  <Crown className="w-3 h-3" />
-                  <span>{rotuloDestaque(servico)}</span>
+        <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <AvatarProfissional
+              nome={servico.nome}
+              foto={servico.fotoProfissional}
+              tamanho="lg"
+              className="ring-2 ring-slate-200"
+            />
+            <div className="min-w-0 space-y-0.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-extrabold uppercase tracking-wide text-[#123366]">
+                  {servico.profissao === 'Outro' ? 'Outros' : servico.profissao}
                 </span>
-              )}
+                {destaque && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-400 text-slate-950 text-[11px] font-black">
+                    <Crown className="w-3 h-3" />
+                    <span>{rotuloDestaque(servico)}</span>
+                  </span>
+                )}
+              </div>
+              <h3 className="text-lg sm:text-xl font-black text-slate-950 leading-tight truncate">
+                {servico.nome}
+              </h3>
             </div>
-            <h3 className="text-lg sm:text-xl font-black text-slate-950 leading-tight truncate">
-              {servico.nome}
-            </h3>
           </div>
           <button
             type="button"
@@ -407,15 +417,23 @@ export const CardServicoPublico: React.FC<CardServicoPublicoProps> = ({
         </div>
 
         <div className="p-3.5 flex flex-col flex-1 justify-between gap-3">
-          <div className="space-y-1 min-w-0">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <p className="text-[11px] font-extrabold uppercase tracking-wide text-[#123366] truncate">
-                {servico.profissao === 'Outro' ? 'Outros' : servico.profissao}
-              </p>
+          <div className="space-y-1.5 min-w-0">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <AvatarProfissional
+                nome={servico.nome}
+                foto={servico.fotoProfissional}
+                tamanho="md"
+                className="ring-1 ring-slate-200"
+              />
+              <div className="min-w-0 flex-1">
+                <p className="text-[11px] font-extrabold uppercase tracking-wide text-[#123366] truncate">
+                  {servico.profissao === 'Outro' ? 'Outros' : servico.profissao}
+                </p>
+                <h3 className="text-base font-black text-slate-950 leading-snug truncate">
+                  {servico.nome}
+                </h3>
+              </div>
             </div>
-            <h3 className="text-base font-black text-slate-950 leading-snug truncate">
-              {servico.nome}
-            </h3>
             <p className="text-xs font-semibold text-slate-600 inline-flex items-center gap-1 min-w-0">
               <MapPin className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
               <span className="truncate">{servico.bairros}</span>
@@ -884,9 +902,10 @@ export const SecaoOferecerServico: React.FC<SecaoOferecerServicoProps> = ({
     !tokenUsuario || ehMonetizador ? '' : whatsappInicial || ''
   );
   const [precoAPartir, setPrecoAPartir] = useState('');
-  const [fotos, setFotos] = useState<string[]>(
-    !tokenUsuario || ehMonetizador ? [] : fotoInicial ? [fotoInicial] : []
+  const [fotoProfissional, setFotoProfissional] = useState<string>(
+    !tokenUsuario || ehMonetizador ? '' : fotoInicial || ''
   );
+  const [fotos, setFotos] = useState<string[]>([]);
   const [videoUrl, setVideoUrl] = useState('');
   const [videoDuracaoSeg, setVideoDuracaoSeg] = useState<number | undefined>(undefined);
   const [enviando, setEnviando] = useState(false);
@@ -956,6 +975,7 @@ export const SecaoOferecerServico: React.FC<SecaoOferecerServicoProps> = ({
           bairros: bairros.trim(),
           whatsapp: whatsapp.trim(),
           precoAPartir: precoAPartir.trim() || undefined,
+          fotoProfissional: fotoProfissional || undefined,
           foto: fotos[0] || undefined,
           fotos: fotos.length > 0 ? fotos : undefined,
           videoUrl: videoUrl || undefined,
@@ -983,6 +1003,7 @@ export const SecaoOferecerServico: React.FC<SecaoOferecerServicoProps> = ({
       if (!usarContaAtual) {
         setNome('');
         setWhatsapp('');
+        setFotoProfissional('');
       }
       if (usarContaAtual) {
         await carregarMeusServicos();
@@ -1013,6 +1034,7 @@ export const SecaoOferecerServico: React.FC<SecaoOferecerServicoProps> = ({
                 setSemVinculoConta(true);
                 setNome('');
                 setWhatsapp('');
+                setFotoProfissional('');
                 setFotos([]);
                 setVideoUrl('');
                 setVideoDuracaoSeg(undefined);
@@ -1031,7 +1053,7 @@ export const SecaoOferecerServico: React.FC<SecaoOferecerServicoProps> = ({
                 setSemVinculoConta(false);
                 setNome(nomeInicial || '');
                 setWhatsapp(whatsappInicial || '');
-                setFotos(fotoInicial ? [fotoInicial] : []);
+                setFotoProfissional(fotoInicial || '');
               }}
               className={`min-h-[38px] px-3 rounded-xl text-xs sm:text-sm font-black cursor-pointer transition-colors ${
                 !semVinculoConta
@@ -1080,6 +1102,14 @@ export const SecaoOferecerServico: React.FC<SecaoOferecerServicoProps> = ({
         <h2 className="text-lg sm:text-xl font-black text-slate-950">
           Cadastrar serviço
         </h2>
+
+        {/* Foto do profissional (redonda, separada das fotos do trabalho) */}
+        <EditorFotoProfissional
+          foto={fotoProfissional}
+          onChange={setFotoProfissional}
+          nome={nome}
+          desabilitado={enviando}
+        />
 
         {/* Fotos (até 4 + capa) e vídeo opcional (até 60s) */}
         <EditorMidiaServico
