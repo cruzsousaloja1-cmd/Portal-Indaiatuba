@@ -8615,9 +8615,15 @@ Regras obrigatórias:
         c.nome.trim().toLowerCase() === comercioNome.toLowerCase()
     );
     if (comLocal) {
-      comLocal.videoRubi = videoGerado;
+      comLocal.videoRubi = sanitizarVideoParaPortal(comLocal.id, videoGerado) || videoGerado;
     }
     saveDb(dbCache);
+
+    const comerciosSanitizados = dbCache.comercios.map((c) => {
+      if (!c.videoRubi) return c;
+      const vPortal = sanitizarVideoParaPortal(c.id, c.videoRubi);
+      return { ...c, videoRubi: vPortal || null };
+    });
 
     return {
       ok: true,
@@ -8631,7 +8637,7 @@ Regras obrigatórias:
       videosNoMes: videosNoMesAtualizado,
       limiteMensal: cotaAntes.limiteMensal,
       dataLiberacao: cotaAntes.dataLiberacao,
-      comercios: dbCache.comercios,
+      comercios: comerciosSanitizados,
     };
   };
 

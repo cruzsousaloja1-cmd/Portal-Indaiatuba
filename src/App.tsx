@@ -88,6 +88,7 @@ import {
   type SecaoAtiva,
   type VagasEstadoPublico,
   type SorteioRelampagoEstado,
+  type VideoRubiGerado,
 } from './types';
 
 const CHAVE_CACHE_PORTAL = 'portal_indaiatuba_dados_v1';
@@ -2030,11 +2031,29 @@ export default function App() {
     const ehFotoBanner = (url?: string) =>
       Boolean(url && (url.startsWith('data:image/') || url.startsWith('http://') || url.startsWith('https://') || url.startsWith('/')));
 
-    // Indexa a foto/banner mais recente publicada por comércio (anuncio/comercio)
+    const ehVideoValidoUrl = (url?: string) => {
+      const u = (url || '').trim();
+      if (!u) return false;
+      const lower = u.toLowerCase();
+      if (lower.startsWith('blob:') || lower.includes('/api/planos/video-rubi/')) return false;
+      return (
+        lower.startsWith('data:video/') ||
+        lower.startsWith('http://') ||
+        lower.startsWith('https://') ||
+        u.startsWith('/api/comercios/')
+      );
+    };
+    const ehVideoObjetoValido = (v?: VideoRubiGerado | null): v is VideoRubiGerado => {
+      if (!v || v.videoInvalido) return false;
+      return ehVideoValidoUrl(v.streamUrl) || ehVideoValidoUrl(v.videoUrl);
+    };
+    const tsVideo = (v?: VideoRubiGerado | null) =>
+      Date.parse(v?.publicadoEm || v?.criadoEm || '') || 0;
+
+    // Indexa a foto/banner e o vídeo mais recente publicado por comércio
     const fotoMaisRecentePorChave = new Map<string, { url: string; ts: number }>();
+    const videoMaisRecentePorChave = new Map<string, { video: VideoRubiGerado; ts: number }>();
     for (const pub of dados.publicacoes || []) {
-      if (pub.tipo !== 'anuncio' && pub.tipo !== 'comercio') continue;
-      if (pub.midiaTipo !== 'foto' || !ehFotoBanner(pub.midiaUrl)) continue;
       const ts = Date.parse(pub.criadoEm || '') || 0;
       const dig = normDig(pub.whatsapp);
       const nomeL = (pub.autorNome || '').trim().toLowerCase();
@@ -2044,10 +2063,47 @@ export default function App() {
         dig.length >= 8 ? `w:${dig}` : '',
         nomeL ? `n:${nomeL}` : '',
       ].filter(Boolean);
-      for (const ch of chaves) {
-        const atual = fotoMaisRecentePorChave.get(ch);
-        if (!atual || ts >= atual.ts) {
-          fotoMaisRecentePorChave.set(ch, { url: pub.midiaUrl!, ts });
+
+      if ((pub.tipo === 'anuncio' || pub.tipo === 'comercio') && pub.midiaTipo === 'foto' && ehFotoBanner(pub.midiaUrl)) {
+        for (const ch of chaves) {
+          const atual = fotoMaisRecentePorChave.get(ch);
+          if (!atual || ts >= atual.ts) {
+            fotoMaisRecentePorChave.set(ch, { url: pub.midiaUrl!, ts });
+          }
+        }
+      }
+
+      const ehPubVideo = pub.tipo === 'video' || pub.midiaTipo === 'video';
+      const urlVidPub = (pub.videoUrl || pub.midiaUrl || '').trim();
+      if (ehPubVideo && !pub.videoInvalido && ehVideoValidoUrl(urlVidPub)) {
+        const videoPub: VideoRubiGerado = {
+          id: pub.id,
+          comercioNome: pub.autorNome,
+          whatsapp: pub.whatsapp || '',
+          titulo: pub.titulo || `${pub.autorNome} — Vídeo`,
+          preco: pub.precoPromocao || '',
+          texto: pub.texto || '',
+          posterUrl: ehFotoBanner(pub.autorFoto) ? pub.autorFoto : undefined,
+          videoUrl: urlVidPub,
+          streamUrl: urlVidPub,
+          mimeType: 'video/mp4',
+          extensao: 'mp4',
+          duracaoSegundos: 10,
+          largura: 540,
+          altura: 960,
+          trilhaAudio: 'animada',
+          comVoz: true,
+          imagemConfirmada: true,
+          temAudioConfirmado: true,
+          publicacaoId: pub.id,
+          publicadoEm: pub.criadoEm,
+          criadoEm: pub.criadoEm,
+        };
+        for (const ch of chaves) {
+          const atualVid = videoMaisRecentePorChave.get(ch);
+          if (!atualVid || ts >= atualVid.ts) {
+            videoMaisRecentePorChave.set(ch, { video: videoPub, ts });
+          }
         }
       }
     }
@@ -2067,10 +2123,15 @@ export default function App() {
       ].filter(Boolean);
 
       let fotoPubMaisNova: { url: string; ts: number } | undefined;
+      let videoPubMaisNovo: { video: VideoRubiGerado; ts: number } | undefined;
       for (const ch of chaves) {
         const cand = fotoMaisRecentePorChave.get(ch);
         if (cand && (!fotoPubMaisNova || cand.ts > fotoPubMaisNova.ts)) {
           fotoPubMaisNova = cand;
+        }
+        const candVid = videoMaisRecentePorChave.get(ch);
+        if (candVid && (!videoPubMaisNovo || candVid.ts > videoPubMaisNovo.ts)) {
+          videoPubMaisNovo = candVid;
         }
       }
       const tsCom = Date.parse(c.criadoEm || '') || 0;
@@ -2078,7 +2139,17 @@ export default function App() {
         fotoPubMaisNova && (!ehFotoBanner(c.foto) || fotoPubMaisNova.ts >= tsCom)
           ? fotoPubMaisNova.url
           : c.foto;
-      const itemAtualizado: Comercio = fotoEfetiva ? { ...c, foto: fotoEfetiva } : c;
+      const vidExistenteValido = ehVideoObjetoValido(c.videoRubi) ? c.videoRubi! : undefined;
+      const vidEfetivo =
+        videoPubMaisNovo &&
+        (!vidExistenteValido || videoPubMaisNovo.ts >= tsVideo(vidExistenteValido))
+          ? videoPubMaisNovo.video
+          : vidExistenteValido;
+      const itemAtualizado: Comercio = {
+        ...c,
+        ...(fotoEfetiva ? { foto: fotoEfetiva } : {}),
+        ...(vidEfetivo ? { videoRubi: vidEfetivo } : {}),
+      };
 
       let keyExistente: string | undefined;
       for (const ch of chaves) {
@@ -2092,10 +2163,19 @@ export default function App() {
         const tsAtual = Date.parse(atual.criadoEm || '') || 0;
         const maisNovo = tsCom >= tsAtual ? itemAtualizado : atual;
         const outro = tsCom >= tsAtual ? atual : itemAtualizado;
+        const vMaisNovo = ehVideoObjetoValido(maisNovo.videoRubi) ? maisNovo.videoRubi : undefined;
+        const vOutro = ehVideoObjetoValido(outro.videoRubi) ? outro.videoRubi : undefined;
+        const vidMesclado =
+          vMaisNovo && vOutro
+            ? tsVideo(vMaisNovo) >= tsVideo(vOutro)
+              ? vMaisNovo
+              : vOutro
+            : vMaisNovo || vOutro;
         mapa.set(keyExistente, {
           ...outro,
           ...maisNovo,
           foto: maisNovo.foto || outro.foto,
+          videoRubi: vidMesclado ?? null,
           planoDestaque:
             maisNovo.planoDestaque === 'rubi' || outro.planoDestaque === 'rubi'
               ? 'rubi'
@@ -3143,9 +3223,24 @@ export default function App() {
                       videoGerado: payload.videoGerado,
                     }
               );
-              if (Array.isArray(payload.comercios)) {
-                persistirDadosLocal({ ...dados, comercios: payload.comercios });
-              }
+              const listaBase = Array.isArray(payload.comercios)
+                ? payload.comercios
+                : dados.comercios;
+              const digVid = (payload.videoGerado.whatsapp || '').replace(/\D/g, '');
+              const nomeVid = (payload.videoGerado.comercioNome || '').trim().toLowerCase();
+              const comerciosAtualizados = listaBase.map((c) => {
+                const digC = (c.whatsapp || '').replace(/\D/g, '');
+                const bate =
+                  (contaAtiva?.id && c.id === contaAtiva.id) ||
+                  (digVid.length >= 8 && digC === digVid) ||
+                  (nomeVid && c.nome.trim().toLowerCase() === nomeVid);
+                if (!bate) return c;
+                if (c.videoRubi?.id === payload.videoGerado.id && c.videoRubi?.streamUrl) {
+                  return c;
+                }
+                return { ...c, videoRubi: payload.videoGerado };
+              });
+              persistirDadosLocal({ ...dados, comercios: comerciosAtualizados });
             }}
             onVideoRubiPublicado={(payload) => {
               setMeuPlano((prev) =>
