@@ -155,6 +155,7 @@ import {
   buscarESincronizarNoticiasIndaiatuba,
   horaAtualHHMMIndaiatuba,
   normalizarLinkNoticia,
+  testarFonteNoticia,
 } from './server/noticiasIndaiatuba.ts';
 import {
   INTERVALO_ATUALIZACAO_VAGAS_MS,
@@ -11965,20 +11966,31 @@ Regras obrigatórias:
           status: 'bloqueada',
           itensColetados: 0,
           ultimaTentativaEm: salvo?.ultimaTentativaEm,
+          ultimaVezOkEm: salvo?.ultimaVezOkEm,
+          ultimaVezOkFormatada: salvo?.ultimaVezOkFormatada,
         };
       }
-      return (
-        salvo || {
+      if (salvo) {
+        return {
+          ...salvo,
           id: fonte.id,
           nome: fonte.nome,
           dominio: fonte.dominio,
           tipo: fonte.tipo,
           urlFeed: fonte.urlFeed,
           bloqueada: false,
-          status: 'ok',
-          itensColetados: 0,
-        }
-      );
+        };
+      }
+      return {
+        id: fonte.id,
+        nome: fonte.nome,
+        dominio: fonte.dominio,
+        tipo: fonte.tipo,
+        urlFeed: fonte.urlFeed,
+        bloqueada: false,
+        status: 'ok',
+        itensColetados: 0,
+      };
     });
   };
 
@@ -12052,6 +12064,18 @@ Regras obrigatórias:
     };
   };
 
+  // Resposta pública nunca expõe erros de fonte nem lista de fontes quebradas.
+  const construirEstadoPublicoNoticiasLimpo = (
+    estado: NoticiasEstadoPublico
+  ): NoticiasEstadoPublico => ({
+    noticias: estado.noticias,
+    atualizadoEm: estado.atualizadoEm,
+    atualizadoHora: estado.atualizadoHora,
+    fontesIndisponiveis: [],
+    avisoIndisponibilidade: undefined,
+    fontes: [],
+  });
+
   async function obterEstadoNoticiasRapido(): Promise<NoticiasEstadoPublico> {
     await garantirCacheNoticiasCarregado();
     return construirEstadoPublicoNoticias();
@@ -12079,11 +12103,16 @@ Regras obrigatórias:
         const excl = new Set(cacheConfigNoticias.linksExcluidos || []);
         const jaSalvos = new Set(cacheNoticiasReais.map((n) => n.linkNormalizado));
 
+        const statusAnteriorPorFonte = new Map(
+          (cacheConfigNoticias.fontesStatus || []).map((f) => [f.id, f])
+        );
+
         const resultado = await buscarESincronizarNoticiasIndaiatuba({
           aiClient,
           linksJaSalvos: jaSalvos,
           linksExcluidos: excl,
           fontesBloqueadas: bloq,
+          statusAnteriorPorFonte,
         });
 
         if (resultado.novasNoticias.length > 0) {
@@ -12142,10 +12171,65 @@ Regras obrigatórias:
     return CAPA_INICIO_PADRAO;
   }
 
+  // Cache simples em memória (15 min) para previsão do tempo real de Indaiatuba (Open-Meteo, sem chave)
+  let cacheClimaIndaiatuba: {
+    expiraEm: number;
+    dados: {
+      ok: true;
+      cidade: string;
+      temperaturaC: number;
+      chuvaPct: number;
+      atualizadoHora: string;
+    };
+  } | null = null;
+
+  app.get('/api/clima-indaiatuba', async (_req, res) => {
+    const agora = Date.now();
+    if (cacheClimaIndaiatuba && agora < cacheClimaIndaiatuba.expiraEm) {
+      return res.json(cacheClimaIndaiatuba.dados);
+    }
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 5000);
+    try {
+      const url =
+        'https://api.open-meteo.com/v1/forecast?latitude=-23.0905&longitude=-47.213&current=temperature_2m,precipitation&daily=precipitation_probability_max&timezone=America%2FSao_Paulo&forecast_days=1';
+      const resp = await fetch(url, { signal: ctrl.signal });
+      if (!resp.ok) {
+        return res.json({ ok: false });
+      }
+      const json = (await resp.json()) as {
+        current?: { temperature_2m?: number };
+        daily?: { precipitation_probability_max?: number[] };
+      };
+      const tempRaw = json?.current?.temperature_2m;
+      const chuvaRaw = json?.daily?.precipitation_probability_max?.[0];
+      if (typeof tempRaw !== 'number' || Number.isNaN(tempRaw)) {
+        return res.json({ ok: false });
+      }
+      const dados = {
+        ok: true as const,
+        cidade: 'Indaiatuba',
+        temperaturaC: Math.round(tempRaw),
+        chuvaPct:
+          typeof chuvaRaw === 'number' && !Number.isNaN(chuvaRaw)
+            ? Math.max(0, Math.min(100, Math.round(chuvaRaw)))
+            : 0,
+        atualizadoHora: horaAtualHHMMIndaiatuba(new Date().toISOString()),
+      };
+      cacheClimaIndaiatuba = { expiraEm: agora + 15 * 60 * 1000, dados };
+      return res.json(dados);
+    } catch {
+      return res.json({ ok: false });
+    } finally {
+      clearTimeout(timer);
+    }
+  });
+
   app.get('/api/noticias', async (_req, res) => {
     // Atualização forçada livre fica somente no ADM; rota pública respeita o intervalo de 15 minutos
+    // e nunca expõe erros de fontes quebradas.
     const estado = await executarSincronizacaoNoticias(false);
-    return res.json(estado);
+    return res.json(construirEstadoPublicoNoticiasLimpo(estado));
   });
 
   app.get('/api/capa-inicio', async (_req, res) => {
@@ -12255,6 +12339,47 @@ Regras obrigatórias:
     persistirCacheLocalNoticias();
     return res.json({
       ok: true,
+      ...construirEstadoPublicoNoticias(),
+      fontesBloqueadas: cacheConfigNoticias.fontesBloqueadas,
+      totalExcluidas: cacheConfigNoticias.linksExcluidos.length,
+    });
+  });
+
+  app.post('/api/adm/noticias/fontes/testar', exigirAdmin, async (req, res) => {
+    await garantirCacheNoticiasCarregado();
+    const fonteId = String(req.body?.fonteId || '').trim();
+    const fonteValida = FONTES_NOTICIAS_CONFIANCA.find((f) => f.id === fonteId);
+    if (!fonteValida) {
+      return res.status(400).json({ erro: 'Fonte não encontrada na lista oficial.' });
+    }
+    const statusAtual = montarFontesStatusPadrao(cacheConfigNoticias);
+    const anterior = statusAtual.find((f) => f.id === fonteId);
+    const teste = await testarFonteNoticia(fonteId, anterior);
+    if (teste.status) {
+      const novaLista = statusAtual.map((f) => (f.id === fonteId ? teste.status! : f));
+      const indisponiveis = novaLista
+        .filter((f) => f.status === 'indisponivel' && !f.bloqueada)
+        .map((f) => f.nome);
+      cacheConfigNoticias = {
+        ...cacheConfigNoticias,
+        fontesStatus: novaLista,
+        avisoIndisponibilidade:
+          indisponiveis.length > 0
+            ? `Fonte temporariamente indisponível: ${indisponiveis.join(', ')}. Exibindo últimas notícias salvas.`
+            : undefined,
+      };
+      if (supabaseAtivo()) {
+        await salvarConfigNoticiasSupabase(cacheConfigNoticias);
+      }
+      persistirCacheLocalNoticias();
+    }
+    return res.json({
+      ok: teste.ok,
+      erro: teste.erro,
+      duracaoMs: teste.duracaoMs,
+      amostraTitulo: teste.amostraTitulo,
+      amostraLink: teste.amostraLink,
+      fonteStatus: teste.status,
       ...construirEstadoPublicoNoticias(),
       fontesBloqueadas: cacheConfigNoticias.fontesBloqueadas,
       totalExcluidas: cacheConfigNoticias.linksExcluidos.length,

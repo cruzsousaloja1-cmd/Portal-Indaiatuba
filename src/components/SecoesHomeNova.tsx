@@ -1,12 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertTriangle,
   ArrowRight,
   Briefcase,
   CalendarDays,
   ChevronLeft,
   ChevronRight,
   Clock,
+  CloudRain,
   Coins,
   Crown,
   ExternalLink,
@@ -609,6 +609,31 @@ export const SecaoNoticiasHome: React.FC<SecaoNoticiasHomeProps> = ({
 }) => {
   const [noticiaAberta, setNoticiaAberta] = useState<NoticiaRealItem | null>(null);
   const [fotosComErro, setFotosComErro] = useState<Record<string, boolean>>({});
+  const [clima, setClima] = useState<{
+    cidade: string;
+    temperaturaC: number;
+    chuvaPct: number;
+  } | null>(null);
+
+  useEffect(() => {
+    let ativo = true;
+    fetch('/api/clima-indaiatuba')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!ativo || !d || !d.ok || typeof d.temperaturaC !== 'number') return;
+        setClima({
+          cidade: String(d.cidade || 'Indaiatuba'),
+          temperaturaC: Math.round(d.temperaturaC),
+          chuvaPct: typeof d.chuvaPct === 'number' ? Math.round(d.chuvaPct) : 0,
+        });
+      })
+      .catch(() => {
+        // Silencioso: previsão é opcional e nunca exibe erro ao público
+      });
+    return () => {
+      ativo = false;
+    };
+  }, []);
 
   const noticias = useMemo(() => estadoNoticias?.noticias || [], [estadoNoticias?.noticias]);
 
@@ -633,9 +658,6 @@ export const SecaoNoticiasHome: React.FC<SecaoNoticiasHomeProps> = ({
   }, [noticias, filtroTexto, filtroCategoria]);
 
   const visiveis = filtradas.slice(0, 6);
-  const temIndisponibilidade = Boolean(
-    estadoNoticias?.fontesIndisponiveis && estadoNoticias.fontesIndisponiveis.length > 0
-  );
 
   return (
     <section
@@ -662,10 +684,18 @@ export const SecaoNoticiasHome: React.FC<SecaoNoticiasHomeProps> = ({
               </span>
             )}
           </div>
-          <div className="flex items-center gap-2 mt-0.5 flex-wrap">
+          <div className="flex items-center gap-x-3 gap-y-1 mt-0.5 flex-wrap">
             <h2 className="text-2xl sm:text-3xl font-black text-slate-950 tracking-tight leading-none">
               Notícias de Indaiatuba
             </h2>
+            {clima && (
+              <span className="inline-flex items-center gap-1 text-xs sm:text-sm font-bold text-slate-700 whitespace-nowrap tabular-nums">
+                <CloudRain className="w-3.5 h-3.5 text-[#0B3D24] shrink-0" />
+                <span>
+                  {clima.cidade} {clima.temperaturaC}°C, chuva {clima.chuvaPct}%
+                </span>
+              </span>
+            )}
             {filtroCategoria && (
               <button
                 type="button"
@@ -689,22 +719,6 @@ export const SecaoNoticiasHome: React.FC<SecaoNoticiasHomeProps> = ({
         </button>
       </div>
 
-      {temIndisponibilidade && (
-        <div
-          role="status"
-          className="flex items-start gap-2.5 p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 text-xs sm:text-sm font-semibold"
-        >
-          <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
-          <div className="min-w-0">
-            <p className="font-extrabold">Fonte temporariamente indisponível</p>
-            <p className="text-amber-900/90">
-              {estadoNoticias?.avisoIndisponibilidade ||
-                `Mantendo as últimas notícias salvas. Indisponível agora: ${estadoNoticias?.fontesIndisponiveis.join(', ')}.`}
-            </p>
-          </div>
-        </div>
-      )}
-
       {visiveis.length === 0 ? (
         <div className="bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 text-center space-y-2.5 shadow-sm">
           <div className="w-12 h-12 rounded-2xl bg-slate-100 text-[#1A386B] mx-auto flex items-center justify-center">
@@ -718,9 +732,7 @@ export const SecaoNoticiasHome: React.FC<SecaoNoticiasHomeProps> = ({
                 : 'Nenhuma notícia real carregada ainda.'}
           </h3>
           <p className="text-xs sm:text-sm text-slate-600 max-w-md mx-auto">
-            {temIndisponibilidade
-              ? 'Fonte temporariamente indisponível. Nenhuma notícia é inventada — assim que a fonte voltar, ela será publicada automaticamente.'
-              : 'As notícias são buscadas automaticamente de fontes oficiais e jornais locais de Indaiatuba a cada 15 minutos.'}
+            As notícias são buscadas automaticamente de fontes oficiais e jornais locais de Indaiatuba a cada 15 minutos.
           </p>
           {(filtroCategoria || filtroTexto.trim()) && (
             <div className="pt-1">

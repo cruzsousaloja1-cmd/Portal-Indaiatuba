@@ -132,6 +132,8 @@ export interface StatusFonteNoticia {
   ultimoErro?: string;
   itensColetados: number;
   ultimaTentativaEm?: string;
+  ultimaVezOkEm?: string;
+  ultimaVezOkFormatada?: string;
 }
 
 export interface NoticiasEstadoPublico {

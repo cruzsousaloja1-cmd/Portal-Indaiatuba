@@ -1,9 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
-  AlertTriangle,
   ArrowLeft,
   ChevronRight,
   Clock,
+  CloudRain,
   ExternalLink,
   Newspaper,
   Pin,
@@ -78,6 +78,31 @@ export const SecaoAcontecendoAgora: React.FC<SecaoAcontecendoAgoraProps> = ({
   onAtualizar,
 }) => {
   const [filtroCategoria, setFiltroCategoria] = useState<string>('Todas');
+  const [clima, setClima] = useState<{
+    cidade: string;
+    temperaturaC: number;
+    chuvaPct: number;
+  } | null>(null);
+
+  useEffect(() => {
+    let ativo = true;
+    fetch('/api/clima-indaiatuba')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!ativo || !d || !d.ok || typeof d.temperaturaC !== 'number') return;
+        setClima({
+          cidade: String(d.cidade || 'Indaiatuba'),
+          temperaturaC: Math.round(d.temperaturaC),
+          chuvaPct: typeof d.chuvaPct === 'number' ? Math.round(d.chuvaPct) : 0,
+        });
+      })
+      .catch(() => {
+        // Silencioso
+      });
+    return () => {
+      ativo = false;
+    };
+  }, []);
 
   const noticiasLista = useMemo(() => {
     const base = [...(estadoNoticias?.noticias || [])].sort((a, b) => {
@@ -105,9 +130,19 @@ export const SecaoAcontecendoAgora: React.FC<SecaoAcontecendoAgoraProps> = ({
           </button>
 
           <div className="min-w-0">
-            <h2 className="text-xl sm:text-2xl font-black tracking-tight text-white">
-              Notícias de Indaiatuba
-            </h2>
+            <div className="flex items-center gap-x-3 gap-y-1 flex-wrap">
+              <h2 className="text-xl sm:text-2xl font-black tracking-tight text-white">
+                Notícias de Indaiatuba
+              </h2>
+              {clima && (
+                <span className="inline-flex items-center gap-1 text-xs sm:text-sm font-bold text-amber-300 whitespace-nowrap tabular-nums">
+                  <CloudRain className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    {clima.cidade} {clima.temperaturaC}°C, chuva {clima.chuvaPct}%
+                  </span>
+                </span>
+              )}
+            </div>
             <p className="text-xs sm:text-sm text-blue-100 mt-0.5">
               Atualização automática a cada 15 minutos · Somente fontes confiáveis
             </p>
@@ -152,13 +187,6 @@ export const SecaoAcontecendoAgora: React.FC<SecaoAcontecendoAgoraProps> = ({
             );
           })}
         </div>
-
-        {estadoNoticias?.avisoIndisponibilidade && (
-          <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 text-xs sm:text-sm font-semibold flex items-start gap-2">
-            <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
-            <span>{estadoNoticias.avisoIndisponibilidade}</span>
-          </div>
-        )}
       </div>
 
       {/* Grade de notícias reais */}

@@ -172,6 +172,45 @@ export const SecaoAdmNoticias: React.FC<SecaoAdmNoticiasProps> = ({
     }
   };
 
+  const testarFonte = async (fonte: StatusFonteNoticia) => {
+    setAcaoId(`testar-${fonte.id}`);
+    setErro('');
+    setMensagem('');
+    try {
+      const resp = await fetch('/api/adm/noticias/fontes/testar', {
+        method: 'POST',
+        headers: headersAdm(),
+        body: JSON.stringify({ fonteId: fonte.id }),
+      });
+      const data = (await resp.json().catch(() => ({}))) as RespostaAdmNoticias & {
+        ok?: boolean;
+        erro?: string;
+        duracaoMs?: number;
+        amostraTitulo?: string;
+        fonteStatus?: StatusFonteNoticia;
+      };
+      if (!resp.ok) {
+        throw new Error(data.erro || 'Erro ao testar fonte.');
+      }
+      setEstado(data);
+      if (data.ok) {
+        const qtd = data.fonteStatus?.itensColetados ?? 0;
+        const amostra = data.amostraTitulo ? ` Última: "${data.amostraTitulo}"` : '';
+        setMensagem(
+          `Fonte "${fonte.nome}" OK · ${qtd} item(ns) em ${data.duracaoMs ?? 0}ms.${amostra}`
+        );
+      } else {
+        setErro(
+          `Fonte "${fonte.nome}" falhou (${data.duracaoMs ?? 0}ms): ${data.erro || 'Erro desconhecido.'}`
+        );
+      }
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : 'Erro ao testar fonte.');
+    } finally {
+      setAcaoId('');
+    }
+  };
+
   const noticias = estado?.noticias || [];
   const fontes: StatusFonteNoticia[] = estado?.fontes || [];
 
@@ -237,37 +276,61 @@ export const SecaoAdmNoticias: React.FC<SecaoAdmNoticiasProps> = ({
           {fontes.map((fonte) => (
             <div
               key={fonte.id}
-              className={`rounded-xl border p-3 flex items-center justify-between gap-2 ${
+              className={`rounded-xl border p-3 flex flex-col justify-between gap-2.5 ${
                 fonte.bloqueada
                   ? 'bg-red-50/60 border-red-200'
                   : fonte.status === 'indisponivel'
-                    ? 'bg-amber-50/70 border-amber-200'
+                    ? 'bg-amber-50/70 border-amber-300'
                     : 'bg-slate-50 border-slate-200'
               }`}
             >
-              <div className="min-w-0">
+              <div className="min-w-0 space-y-1">
                 <p className="text-sm font-black text-slate-950 truncate">{fonte.nome}</p>
                 <p className="text-[11px] font-semibold text-slate-600 truncate">
                   {fonte.dominio} ·{' '}
                   {fonte.bloqueada
                     ? 'Bloqueada'
                     : fonte.status === 'indisponivel'
-                      ? 'Temporariamente indisponível'
-                      : `${fonte.itensColetados} item(ns)`}
+                      ? 'Com erro'
+                      : `OK · ${fonte.itensColetados} item(ns)`}
+                </p>
+                {fonte.status === 'indisponivel' && !fonte.bloqueada && fonte.ultimoErro && (
+                  <p className="text-[11px] font-bold text-amber-950 bg-amber-100/90 border border-amber-300 rounded-lg px-2 py-1 break-words">
+                    Erro: {fonte.ultimoErro}
+                  </p>
+                )}
+                <p className="text-[11px] font-medium text-slate-500 tabular-nums">
+                  Última vez OK:{' '}
+                  <span className="font-bold text-slate-700">
+                    {fonte.ultimaVezOkFormatada || 'Ainda não registrada'}
+                  </span>
                 </p>
               </div>
-              <button
-                type="button"
-                disabled={acaoId === `fonte-${fonte.id}`}
-                onClick={() => toggleBloquearFonte(fonte.id, !fonte.bloqueada, fonte.nome)}
-                className={`min-h-[36px] px-3 rounded-lg text-xs font-black cursor-pointer shrink-0 transition-colors ${
-                  fonte.bloqueada
-                    ? 'bg-emerald-700 hover:bg-emerald-800 text-white'
-                    : 'bg-red-100 hover:bg-red-200 text-red-900'
-                }`}
-              >
-                {fonte.bloqueada ? 'Liberar' : 'Bloquear'}
-              </button>
+              <div className="flex items-center gap-2 pt-0.5">
+                <button
+                  type="button"
+                  disabled={acaoId === `testar-${fonte.id}`}
+                  onClick={() => void testarFonte(fonte)}
+                  className="min-h-[34px] px-3 rounded-lg bg-[#0B3D24] hover:bg-[#082D1A] disabled:opacity-60 text-white text-xs font-black inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                >
+                  <RefreshCw
+                    className={`w-3.5 h-3.5 ${acaoId === `testar-${fonte.id}` ? 'animate-spin' : ''}`}
+                  />
+                  <span>{acaoId === `testar-${fonte.id}` ? 'Testando...' : 'Testar fonte'}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={acaoId === `fonte-${fonte.id}`}
+                  onClick={() => toggleBloquearFonte(fonte.id, !fonte.bloqueada, fonte.nome)}
+                  className={`min-h-[34px] px-3 rounded-lg text-xs font-black cursor-pointer shrink-0 transition-colors ${
+                    fonte.bloqueada
+                      ? 'bg-emerald-700 hover:bg-emerald-800 text-white'
+                      : 'bg-red-100 hover:bg-red-200 text-red-900'
+                  }`}
+                >
+                  {fonte.bloqueada ? 'Liberar' : 'Bloquear'}
+                </button>
+              </div>
             </div>
           ))}
         </div>

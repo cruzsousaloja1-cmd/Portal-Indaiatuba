@@ -44,29 +44,7 @@ export const FONTES_NOTICIAS_CONFIANCA: readonly FonteNoticiaConfianca[] = [
     dominio: 'indaiatuba.sp.leg.br',
     dominiosPermitidos: ['indaiatuba.sp.leg.br'],
     tipo: 'oficial',
-    urlFeed:
-      'https://news.google.com/rss/search?q=site:indaiatuba.sp.leg.br+when:30d&hl=pt-BR&gl=BR&ceid=BR:pt-419',
-    viaGoogleNews: true,
-  },
-  {
-    id: 'defesa_civil_indaiatuba',
-    nome: 'Defesa Civil de Indaiatuba',
-    dominio: 'indaiatuba.sp.gov.br',
-    dominiosPermitidos: ['indaiatuba.sp.gov.br'],
-    tipo: 'oficial',
-    urlFeed:
-      'https://news.google.com/rss/search?q=site:indaiatuba.sp.gov.br+%22Defesa+Civil%22+when:30d&hl=pt-BR&gl=BR&ceid=BR:pt-419',
-    viaGoogleNews: true,
-  },
-  {
-    id: 'guarda_civil_indaiatuba',
-    nome: 'Guarda Civil de Indaiatuba',
-    dominio: 'indaiatuba.sp.gov.br',
-    dominiosPermitidos: ['indaiatuba.sp.gov.br'],
-    tipo: 'oficial',
-    urlFeed:
-      'https://news.google.com/rss/search?q=site:indaiatuba.sp.gov.br+%22Guarda+Civil%22+when:30d&hl=pt-BR&gl=BR&ceid=BR:pt-419',
-    viaGoogleNews: true,
+    urlFeed: 'https://indaiatuba.sp.leg.br/feed/',
   },
   {
     id: 'saae_indaiatuba',
@@ -74,9 +52,7 @@ export const FONTES_NOTICIAS_CONFIANCA: readonly FonteNoticiaConfianca[] = [
     dominio: 'saae.sp.gov.br',
     dominiosPermitidos: ['saae.sp.gov.br'],
     tipo: 'oficial',
-    urlFeed:
-      'https://news.google.com/rss/search?q=site:saae.sp.gov.br+when:30d&hl=pt-BR&gl=BR&ceid=BR:pt-419',
-    viaGoogleNews: true,
+    urlFeed: 'https://saae.sp.gov.br/feed',
   },
   {
     id: 'comando_noticia',
@@ -92,7 +68,7 @@ export const FONTES_NOTICIAS_CONFIANCA: readonly FonteNoticiaConfianca[] = [
     dominio: 'maisexpressao.com.br',
     dominiosPermitidos: ['maisexpressao.com.br'],
     tipo: 'jornal_local',
-    urlFeed: 'https://www.maisexpressao.com.br/feed/',
+    urlFeed: 'https://maisexpressao.com.br/feed/',
   },
   {
     id: 'g1_campinas',
@@ -349,7 +325,7 @@ async function fetchComTimeout(url: string, timeoutMs: number): Promise<Response
       signal: controller.signal,
       redirect: 'follow',
       headers: {
-        'User-Agent': 'PortalComercialIndaiatuba/1.0 (Noticias locais oficiais)',
+        'User-Agent': 'Mozilla/5.0 (compatible; IndaNewsIndaiatuba/1.0; +https://indaiatuba.sp.gov.br)',
         Accept: 'application/rss+xml, application/xml, text/xml, text/html;q=0.9, */*;q=0.8',
       },
     });
@@ -363,7 +339,7 @@ async function buscarOgImagePagina(url: string): Promise<string> {
   try {
     const resp = await fetchComTimeout(url, TIMEOUT_OG_MS);
     if (!resp.ok) return '';
-    const html = (await resp.text()).slice(0, 65000);
+    const html = (await resp.text()).slice(0, 120000);
     const m =
       html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i) ||
       html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i) ||
@@ -630,18 +606,88 @@ export interface ResultadoSyncNoticias {
   atualizadoHora: string;
 }
 
+export async function testarFonteNoticia(
+  fonteId: string,
+  statusAnterior?: StatusFonteNoticia
+): Promise<{
+  ok: boolean;
+  fonte?: FonteNoticiaConfianca;
+  status?: StatusFonteNoticia;
+  amostraTitulo?: string;
+  amostraLink?: string;
+  duracaoMs: number;
+  erro?: string;
+}> {
+  const fonte = FONTES_NOTICIAS_CONFIANCA.find((f) => f.id === fonteId);
+  if (!fonte) {
+    return { ok: false, duracaoMs: 0, erro: 'Fonte não encontrada.' };
+  }
+  const inicio = Date.now();
+  const agoraIso = new Date().toISOString();
+  const res = await coletarFeedFonte(fonte);
+  const duracaoMs = Date.now() - inicio;
+
+  if (res.erro) {
+    return {
+      ok: false,
+      fonte,
+      duracaoMs,
+      erro: res.erro,
+      status: {
+        id: fonte.id,
+        nome: fonte.nome,
+        dominio: fonte.dominio,
+        tipo: fonte.tipo,
+        urlFeed: fonte.urlFeed,
+        bloqueada: Boolean(statusAnterior?.bloqueada),
+        status: statusAnterior?.bloqueada ? 'bloqueada' : 'indisponivel',
+        ultimoErro: res.erro,
+        itensColetados: 0,
+        ultimaTentativaEm: agoraIso,
+        ultimaVezOkEm: statusAnterior?.ultimaVezOkEm,
+        ultimaVezOkFormatada: statusAnterior?.ultimaVezOkFormatada,
+      },
+    };
+  }
+
+  const primeiro = res.candidatos[0];
+  return {
+    ok: true,
+    fonte,
+    duracaoMs,
+    amostraTitulo: primeiro?.titulo,
+    amostraLink: primeiro?.linkOriginal,
+    status: {
+      id: fonte.id,
+      nome: fonte.nome,
+      dominio: fonte.dominio,
+      tipo: fonte.tipo,
+      urlFeed: fonte.urlFeed,
+      bloqueada: Boolean(statusAnterior?.bloqueada),
+      status: statusAnterior?.bloqueada ? 'bloqueada' : 'ok',
+      itensColetados: res.candidatos.length,
+      ultimaTentativaEm: agoraIso,
+      ultimaVezOkEm: agoraIso,
+      ultimaVezOkFormatada: formatarDataHoraIndaiatuba(agoraIso).dataHoraFormatada,
+    },
+  };
+}
+
 export async function buscarESincronizarNoticiasIndaiatuba(params: {
   aiClient: GoogleGenAI | null;
   linksJaSalvos: Set<string>;
   linksExcluidos: Set<string>;
   fontesBloqueadas: Set<string>;
+  statusAnteriorPorFonte?: Map<string, StatusFonteNoticia>;
 }): Promise<ResultadoSyncNoticias> {
   const agoraIso = new Date().toISOString();
+  const agoraFormatado = formatarDataHoraIndaiatuba(agoraIso).dataHoraFormatada;
   const fontesStatus: StatusFonteNoticia[] = [];
   const fontesIndisponiveis: string[] = [];
   const candidatosColetados: CandidatoBruto[] = [];
 
   const tarefas = FONTES_NOTICIAS_CONFIANCA.map(async (fonte) => {
+    const anterior = params.statusAnteriorPorFonte?.get(fonte.id);
     if (params.fontesBloqueadas.has(fonte.id)) {
       return {
         fonte,
@@ -655,6 +701,8 @@ export async function buscarESincronizarNoticiasIndaiatuba(params: {
           status: 'bloqueada' as const,
           itensColetados: 0,
           ultimaTentativaEm: agoraIso,
+          ultimaVezOkEm: anterior?.ultimaVezOkEm,
+          ultimaVezOkFormatada: anterior?.ultimaVezOkFormatada,
         },
         candidatos: [] as CandidatoBruto[],
       };
@@ -675,6 +723,8 @@ export async function buscarESincronizarNoticiasIndaiatuba(params: {
           ultimoErro: res.erro,
           itensColetados: 0,
           ultimaTentativaEm: agoraIso,
+          ultimaVezOkEm: anterior?.ultimaVezOkEm,
+          ultimaVezOkFormatada: anterior?.ultimaVezOkFormatada,
         },
         candidatos: [] as CandidatoBruto[],
       };
@@ -692,6 +742,8 @@ export async function buscarESincronizarNoticiasIndaiatuba(params: {
         status: 'ok' as const,
         itensColetados: res.candidatos.length,
         ultimaTentativaEm: agoraIso,
+        ultimaVezOkEm: agoraIso,
+        ultimaVezOkFormatada: agoraFormatado,
       },
       candidatos: res.candidatos,
     };
