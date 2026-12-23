@@ -29,6 +29,7 @@ import {
   type CupomDoDiaConfig,
   type PlanoConfigItem,
   type ServicoAutonomo,
+  type VagaEmpregoItem,
 } from '../types';
 import {
   buscarPorPerguntaLivreLocal,
@@ -56,6 +57,7 @@ interface DinhoChatProps {
   planosConfig?: PlanoConfigItem[];
   cupomConfig?: CupomDoDiaConfig | null;
   noticiasReais?: NoticiaResumoDinho[];
+  vagasReais?: VagaEmpregoItem[];
   onVerAnuncio: (comercio: Comercio) => void;
   onIrCupomDoDia: () => void;
   onExecutarAcao: (tipo: TipoAcaoDinho) => void;
@@ -238,6 +240,7 @@ function renderIconeAcao(tipo: TipoAcaoDinho) {
       return <Wallet className="w-4 h-4 shrink-0" />;
     case 'abrir_representante':
     case 'abrir_vagas':
+    case 'criar_curriculo':
       return <Briefcase className="w-4 h-4 shrink-0" />;
     case 'abrir_cupom':
       return <Tag className="w-4 h-4 shrink-0" />;
@@ -277,6 +280,7 @@ export const DinhoChat: React.FC<DinhoChatProps> = ({
   planosConfig = [],
   cupomConfig = null,
   noticiasReais = [],
+  vagasReais = [],
   onVerAnuncio,
   onIrCupomDoDia,
   onExecutarAcao,
@@ -444,6 +448,7 @@ export const DinhoChat: React.FC<DinhoChatProps> = ({
       planosConfig,
       cupomConfig,
       noticiasReais,
+      vagasReais,
       saqueMinimoPix: SAQUE_MINIMO_PIX,
       limiteBannersOuro: 10,
       limiteBannersRubi: 30,

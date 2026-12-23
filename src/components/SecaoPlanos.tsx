@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   BookOpen,
+  Briefcase,
   Camera,
   Check,
   CheckCircle2,
@@ -30,6 +31,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
+import { SecaoVagasComercioModal } from './SecaoVagasComercio';
 import {
   CATEGORIAS_COMERCIO,
   montarLinkCatalogoPublico,
@@ -490,6 +492,7 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
     forma: FormaPagamento;
   } | null>(null);
   const [modalLoginComercioAberto, setModalLoginComercioAberto] = useState(false);
+  const [modalVagasComercioAberto, setModalVagasComercioAberto] = useState(false);
   const [loginComercioInput, setLoginComercioInput] = useState('');
   const [senhaComercioInput, setSenhaComercioInput] = useState('');
   const [loginComercioEntrando, setLoginComercioEntrando] = useState(false);
@@ -2080,6 +2083,16 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                   </div>
                 </button>
               </div>
+              {tokenUsuario && (
+                <button
+                  type="button"
+                  onClick={() => setModalVagasComercioAberto(true)}
+                  className="w-full min-h-[44px] px-4 rounded-xl bg-[#123366] hover:bg-[#0F2D5C] text-white text-sm font-black inline-flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <Briefcase className="w-4 h-4 shrink-0" />
+                  <span>Publicar Vagas de Emprego e ver Candidaturas</span>
+                </button>
+              )}
             </div>
           ) : (
             <div className="rounded-2xl bg-emerald-50 border-2 border-emerald-600 p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3 shadow-xs">
@@ -2094,14 +2107,26 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                   </p>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => onIrCriarAnuncio()}
-                className="min-h-[46px] px-5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm sm:text-base font-black inline-flex items-center gap-2 cursor-pointer"
-              >
-                <Megaphone className="w-4 h-4 shrink-0" />
-                <span>Criar Anúncio</span>
-              </button>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => onIrCriarAnuncio()}
+                  className="min-h-[46px] px-5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm sm:text-base font-black inline-flex items-center gap-2 cursor-pointer"
+                >
+                  <Megaphone className="w-4 h-4 shrink-0" />
+                  <span>Criar Anúncio</span>
+                </button>
+                {tokenUsuario && (
+                  <button
+                    type="button"
+                    onClick={() => setModalVagasComercioAberto(true)}
+                    className="min-h-[46px] px-5 rounded-xl bg-[#123366] hover:bg-[#0F2D5C] text-white text-sm sm:text-base font-black inline-flex items-center gap-2 cursor-pointer"
+                  >
+                    <Briefcase className="w-4 h-4 shrink-0" />
+                    <span>Vagas de Emprego</span>
+                  </button>
+                )}
+              </div>
             </div>
           )
         ) : meuPlano?.pedidoAtual &&
@@ -4892,6 +4917,13 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
             </div>
           </div>
         </div>
+      )}
+
+      {modalVagasComercioAberto && tokenUsuario && (
+        <SecaoVagasComercioModal
+          tokenUsuario={tokenUsuario}
+          onFechar={() => setModalVagasComercioAberto(false)}
+        />
       )}
     </div>
   );

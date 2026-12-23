@@ -1,5 +1,5 @@
 import React from 'react';
-import { Newspaper, Search, Store, Wrench, X } from 'lucide-react';
+import { Briefcase, Newspaper, Search, Store, Wrench, X } from 'lucide-react';
 import type { CapaInicioConfig } from '../types';
 
 interface CapaInicioHeroProps {
@@ -9,6 +9,7 @@ interface CapaInicioHeroProps {
   onBuscarSubmit: (e: React.FormEvent) => void;
   onIrEmpresas: () => void;
   onIrServicos: () => void;
+  onIrEmpregos?: () => void;
   onIrNoticias: () => void;
 }
 
@@ -26,6 +27,7 @@ export const CapaInicioHero: React.FC<CapaInicioHeroProps> = ({
   onBuscarSubmit,
   onIrEmpresas,
   onIrServicos,
+  onIrEmpregos,
   onIrNoticias,
 }) => {
   const ativa = capa && capa.url ? capa : CAPA_PADRAO;
@@ -123,6 +125,16 @@ export const CapaInicioHero: React.FC<CapaInicioHeroProps> = ({
             <Wrench className="w-4 h-4 shrink-0" />
             <span>Serviços</span>
           </button>
+          {onIrEmpregos && (
+            <button
+              type="button"
+              onClick={onIrEmpregos}
+              className="min-h-[44px] px-4 sm:px-5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-sm font-black inline-flex items-center gap-2 shadow-md cursor-pointer transition-colors"
+            >
+              <Briefcase className="w-4 h-4 shrink-0" />
+              <span>Empregos</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={onIrNoticias}

@@ -137,6 +137,17 @@ import {
   salvarConfigNoticiasSupabase,
   salvarNoticiasReaisSupabase,
   type ConfigNoticiasSupabase,
+  carregarCacheVagasPublicasSupabase,
+  excluirRegistroPublicacaoSupabase,
+  listarCandidaturasSupabase,
+  listarCurriculosPrivadosSupabase,
+  listarVagasEmpresasPortalSupabase,
+  salvarCacheVagasPublicasSupabase,
+  salvarCandidaturaSupabase,
+  salvarCurriculoPrivadoSupabase,
+  salvarVagaEmpresaPortalSupabase,
+  type CacheVagasPublicasSupabase,
+  type CurriculoRegistroServidor,
 } from './server/supabase.ts';
 import {
   FONTES_NOTICIAS_CONFIANCA,
@@ -145,6 +156,17 @@ import {
   horaAtualHHMMIndaiatuba,
   normalizarLinkNoticia,
 } from './server/noticiasIndaiatuba.ts';
+import {
+  INTERVALO_ATUALIZACAO_VAGAS_MS,
+  URL_EMPREGA_BRASIL,
+  URL_EMPREGA_SAO_PAULO,
+  URL_PAT_INDAIATUBA,
+  URL_PREFEITURA_RSS,
+  classificarAreaVaga,
+  formatarDataBR,
+  gerarCurriculoProfissionalComIA,
+  sincronizarTodasFontesVagas,
+} from './server/empregos.ts';
 import { moderarComentarioComIA } from './server/moderacaoComentarios.ts';
 import {
   BONUS_COMERCIO_VALORES,
@@ -193,6 +215,16 @@ import {
   type NoticiasEstadoPublico,
   type TrilhaVideoRubi,
   type VideoRubiGerado,
+  AREAS_VAGA_EMPREGO,
+  type AreaVagaEmprego,
+  type CanalCandidatura,
+  type CandidaturaVagaItem,
+  type CurriculoDadosForm,
+  type CurriculoEmpregoAnterior,
+  type CurriculoSalvo,
+  type StatusCandidatura,
+  type VagaEmpregoItem,
+  type VagasEstadoPublico,
 } from './src/types.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -12469,6 +12501,792 @@ Regras obrigatórias:
     cfg.atualizadoEm = new Date().toISOString();
     saveDb(dbCache);
     return res.json({ ok: true, perguntasSemResposta: cfg.perguntasSemResposta });
+  });
+
+  // =========================================================================
+  // EMPREGOS, VAGAS REAIS (PAT / PREFEITURA / EMPRESAS DO PORTAL) E CURRÍCULO IA
+  // =========================================================================
+
+  interface SessaoCandidato {
+    candidatoId: string;
+    whatsappNormalizado: string;
+    criadoEm: string;
+  }
+
+  interface EmpregosLocalCache {
+    vagasPublicas?: CacheVagasPublicasSupabase;
+    vagasEmpresas?: VagaEmpregoItem[];
+    curriculosPrivados?: CurriculoRegistroServidor[];
+    candidaturas?: CandidaturaVagaItem[];
+    sessoesCandidatos?: Array<{ token: string } & SessaoCandidato>;
+  }
+
+  const obterEmpregosLocal = (): EmpregosLocalCache => {
+    const ref = dbCache as PortalData & { empregosCache?: EmpregosLocalCache };
+    if (!ref.empregosCache || typeof ref.empregosCache !== 'object') {
+      ref.empregosCache = {};
+    }
+    if (!Array.isArray(ref.empregosCache.vagasEmpresas)) ref.empregosCache.vagasEmpresas = [];
+    if (!Array.isArray(ref.empregosCache.curriculosPrivados)) ref.empregosCache.curriculosPrivados = [];
+    if (!Array.isArray(ref.empregosCache.candidaturas)) ref.empregosCache.candidaturas = [];
+    if (!Array.isArray(ref.empregosCache.sessoesCandidatos)) ref.empregosCache.sessoesCandidatos = [];
+    return ref.empregosCache;
+  };
+
+  let empregosCarregadoSupabase = false;
+  let sincronizacaoVagasEmAndamento: Promise<CacheVagasPublicasSupabase> | null = null;
+
+  const normalizarWhatsappEmprego = (raw: unknown): string =>
+    String(raw || '').replace(/\D/g, '').replace(/^55(?=\d{10,11}$)/, '').slice(0, 11);
+
+  const sanitizarCurriculoPublicoParaDono = (c: CurriculoRegistroServidor): CurriculoSalvo => {
+    const { senhaHash: _omitido, ...limpo } = c;
+    return limpo;
+  };
+
+  const limparDadosFormCurriculo = (raw: Record<string, unknown>): CurriculoDadosForm => {
+    const empregosBrutos = Array.isArray(raw.empregosAnteriores) ? raw.empregosAnteriores : [];
+    const empregosAnteriores: CurriculoEmpregoAnterior[] = empregosBrutos
+      .slice(0, 10)
+      .map((item) => {
+        const obj = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
+        return {
+          empresa: String(obj.empresa || '').trim().slice(0, 100),
+          cargo: String(obj.cargo || '').trim().slice(0, 100),
+          periodo: String(obj.periodo || '').trim().slice(0, 60),
+          atividades: String(obj.atividades || '').trim().slice(0, 500),
+        };
+      })
+      .filter((e) => e.empresa || e.cargo || e.atividades);
+
+    const fotoRaw = String(raw.fotoUrl || '').trim();
+    const fotoUrl =
+      fotoRaw && fotoRaw.startsWith('data:image/') && fotoRaw.length <= 400_000
+        ? fotoRaw
+        : undefined;
+
+    return {
+      nome: String(raw.nome || '').trim().slice(0, 120),
+      whatsapp: String(raw.whatsapp || '').trim().slice(0, 30),
+      email: String(raw.email || '').trim().slice(0, 120),
+      bairro: String(raw.bairro || '').trim().slice(0, 100),
+      cargoDesejado: String(raw.cargoDesejado || '').trim().slice(0, 120),
+      experiencia: String(raw.experiencia || '').trim().slice(0, 1200),
+      empregosAnteriores,
+      cursos: String(raw.cursos || '').trim().slice(0, 1000),
+      escolaridade: String(raw.escolaridade || '').trim().slice(0, 120),
+      habilidades: String(raw.habilidades || '').trim().slice(0, 1000),
+      fotoUrl,
+    };
+  };
+
+  const garantirEmpregosCarregado = async () => {
+    if (empregosCarregadoSupabase) return;
+    const local = obterEmpregosLocal();
+    if (supabaseAtivo()) {
+      const [cacheSupa, vagasEmpSupa, curSupa, candSupa] = await Promise.all([
+        carregarCacheVagasPublicasSupabase(),
+        listarVagasEmpresasPortalSupabase(),
+        listarCurriculosPrivadosSupabase(),
+        listarCandidaturasSupabase(),
+      ]);
+      if (cacheSupa && cacheSupa.vagas.length > 0) {
+        local.vagasPublicas = cacheSupa;
+      }
+      if (Array.isArray(vagasEmpSupa) && vagasEmpSupa.length > 0) {
+        const mapa = new Map<string, VagaEmpregoItem>();
+        for (const v of local.vagasEmpresas || []) mapa.set(v.id, v);
+        for (const v of vagasEmpSupa) mapa.set(v.id, v);
+        local.vagasEmpresas = Array.from(mapa.values());
+      }
+      if (Array.isArray(curSupa) && curSupa.length > 0) {
+        const mapa = new Map<string, CurriculoRegistroServidor>();
+        for (const c of local.curriculosPrivados || []) mapa.set(c.id, c);
+        for (const c of curSupa) mapa.set(c.id, c);
+        local.curriculosPrivados = Array.from(mapa.values());
+      }
+      if (Array.isArray(candSupa) && candSupa.length > 0) {
+        const mapa = new Map<string, CandidaturaVagaItem>();
+        for (const c of local.candidaturas || []) mapa.set(c.id, c);
+        for (const c of candSupa) mapa.set(c.id, c);
+        local.candidaturas = Array.from(mapa.values());
+      }
+    }
+    empregosCarregadoSupabase = true;
+  };
+
+  const executarSyncVagasOficiais = async (forcar = false): Promise<CacheVagasPublicasSupabase> => {
+    await garantirEmpregosCarregado();
+    const local = obterEmpregosLocal();
+    const atual = local.vagasPublicas;
+    const ultimaMs = atual?.atualizadoEm ? Date.parse(atual.atualizadoEm) || 0 : 0;
+    const vencida = !ultimaMs || Date.now() - ultimaMs >= INTERVALO_ATUALIZACAO_VAGAS_MS;
+    const semVagas = !atual || !Array.isArray(atual.vagas) || atual.vagas.length === 0;
+
+    if (!forcar && !vencida && !semVagas && atual) {
+      return atual;
+    }
+
+    if (sincronizacaoVagasEmAndamento) {
+      return sincronizacaoVagasEmAndamento;
+    }
+
+    sincronizacaoVagasEmAndamento = (async () => {
+      try {
+        const res = await sincronizarTodasFontesVagas(aiClient, atual?.vagas || []);
+        const novoCache: CacheVagasPublicasSupabase = {
+          vagas: res.vagas,
+          fontes: res.fontes,
+          fontesIndisponiveis: res.fontesIndisponiveis,
+          avisoIndisponibilidade: res.avisoIndisponibilidade,
+          atualizadoEm: res.atualizadoEm,
+        };
+        local.vagasPublicas = novoCache;
+        saveDb(dbCache);
+        if (supabaseAtivo()) {
+          await salvarCacheVagasPublicasSupabase(novoCache);
+        }
+        return novoCache;
+      } finally {
+        sincronizacaoVagasEmAndamento = null;
+      }
+    })();
+
+    return sincronizacaoVagasEmAndamento;
+  };
+
+  const montarEstadoPublicoVagas = async (forcar = false): Promise<VagasEstadoPublico> => {
+    const cachePub = await executarSyncVagasOficiais(forcar);
+    const local = obterEmpregosLocal();
+    const vagasEmpresasAprovadas = (local.vagasEmpresas || [])
+      .filter((v) => v.statusAprovacao === 'aprovado')
+      .sort((a, b) => Date.parse(b.dataPublicacao) - Date.parse(a.dataPublicacao));
+
+    const vagasUnificadas = [
+      ...vagasEmpresasAprovadas,
+      ...(cachePub.vagas || []).filter((v) => Boolean(v.fonteNome) && Boolean(v.fonteLink)),
+    ];
+
+    const fontesPadrao =
+      Array.isArray(cachePub.fontes) && cachePub.fontes.length > 0
+        ? cachePub.fontes
+        : [
+            {
+              id: 'pat_indaiatuba',
+              nome: 'PAT – Posto de Atendimento ao Trabalhador de Indaiatuba',
+              url: URL_PAT_INDAIATUBA,
+              status: 'ok' as const,
+              itensColetados: 0,
+            },
+            {
+              id: 'prefeitura_indaiatuba',
+              nome: 'Prefeitura Municipal de Indaiatuba',
+              url: URL_PREFEITURA_RSS,
+              status: 'ok' as const,
+              itensColetados: 0,
+            },
+            {
+              id: 'sine_emprega_brasil',
+              nome: 'SINE / Emprega Brasil',
+              url: URL_EMPREGA_BRASIL,
+              status: 'somente_link_oficial' as const,
+              itensColetados: 0,
+            },
+            {
+              id: 'emprega_sao_paulo',
+              nome: 'Emprega São Paulo',
+              url: URL_EMPREGA_SAO_PAULO,
+              status: 'somente_link_oficial' as const,
+              itensColetados: 0,
+            },
+          ];
+
+    return {
+      vagas: vagasUnificadas,
+      atualizadoEm: cachePub.atualizadoEm || '',
+      atualizadoHora: cachePub.atualizadoEm ? horaAtualHHMMIndaiatuba(cachePub.atualizadoEm) : '',
+      fontes: fontesPadrao,
+      fontesIndisponiveis: cachePub.fontesIndisponiveis || [],
+      avisoIndisponibilidade: cachePub.avisoIndisponibilidade,
+    };
+  };
+
+  const extrairTokenCandidato = (req: express.Request): string => {
+    const auth = String(req.headers.authorization || '').trim();
+    if (auth.toLowerCase().startsWith('bearer ')) return auth.slice(7).trim();
+    return '';
+  };
+
+  const obterCandidatoDaRequisicao = async (
+    req: express.Request
+  ): Promise<CurriculoRegistroServidor | null> => {
+    await garantirEmpregosCarregado();
+    const token = extrairTokenCandidato(req);
+    if (!token) return null;
+    const local = obterEmpregosLocal();
+    const sessao = (local.sessoesCandidatos || []).find((s) => s.token === token);
+    if (!sessao) return null;
+    const cur = (local.curriculosPrivados || []).find((c) => c.id === sessao.candidatoId);
+    return cur || null;
+  };
+
+  const gerarIdCurriculoPorWhatsapp = (whatsNorm: string): string =>
+    `cur-${crypto.createHash('sha256').update(whatsNorm).digest('hex').slice(0, 18)}`;
+
+  const verificarComercioOuroRubiLogado = async (req: express.Request) => {
+    const sessao = extrairSessaoUsuario(req);
+    if (!sessao?.usuarioId) return null;
+    let nomeComercio = '';
+    let whatsappComercio = '';
+    let emailComercio = '';
+    let bairroComercio = '';
+    const comLocal = dbCache.comercios.find((c) => c.id === sessao.usuarioId);
+    if (comLocal) {
+      nomeComercio = comLocal.nome || '';
+      whatsappComercio = comLocal.whatsapp || '';
+      emailComercio = (comLocal as Comercio & { email?: string }).email || '';
+      bairroComercio = comLocal.bairro || '';
+    }
+    if (supabaseAtivo()) {
+      const uSupa = await buscarUsuarioPorIdSupabase(sessao.usuarioId);
+      if (uSupa) {
+        nomeComercio = uSupa.nome || nomeComercio;
+        whatsappComercio = uSupa.whatsapp || whatsappComercio;
+        emailComercio = uSupa.email || emailComercio;
+        bairroComercio = uSupa.bairro || bairroComercio;
+      }
+    }
+    const planoInfo = await obterMeuPlanoUsuario({
+      usuarioId: sessao.usuarioId,
+      whatsapp: whatsappComercio,
+      nomeComercio,
+    });
+    if (planoInfo.planoAtivo !== 'ouro' && planoInfo.planoAtivo !== 'rubi') {
+      return null;
+    }
+    return {
+      comercioId: sessao.usuarioId,
+      nome: nomeComercio || 'Empresa do Portal',
+      whatsapp: whatsappComercio,
+      email: emailComercio,
+      bairro: bairroComercio || 'Indaiatuba - SP',
+      plano: planoInfo.planoAtivo,
+    };
+  };
+
+  // --- Rotas públicas ---
+  app.get('/api/empregos/vagas', async (_req, res) => {
+    try {
+      res.setHeader('Cache-Control', 'no-store');
+      const estado = await montarEstadoPublicoVagas(false);
+      return res.json(estado);
+    } catch (err) {
+      console.error('Erro ao listar vagas:', err);
+      return res.status(500).json({ erro: 'Não foi possível carregar as vagas agora.' });
+    }
+  });
+
+  app.post('/api/empregos/curriculo/gerar-ia', async (req, res) => {
+    try {
+      if (!aiClient) {
+        return res.status(503).json({
+          erro: 'A geração com IA não está disponível no momento. Você ainda pode editar e salvar seu currículo normalmente.',
+        });
+      }
+      const dados = limparDadosFormCurriculo((req.body ?? {}) as Record<string, unknown>);
+      if (!dados.nome || !dados.cargoDesejado) {
+        return res.status(400).json({
+          erro: 'Informe pelo menos seu nome e o cargo desejado para gerar o currículo.',
+        });
+      }
+      const resultado = await gerarCurriculoProfissionalComIA(aiClient, dados);
+      return res.json({
+        ok: true,
+        resumoProfissional: resultado.resumoProfissional,
+        textoFormatado: resultado.textoFormatado,
+      });
+    } catch (err) {
+      console.error('Erro ao gerar currículo com IA:', err);
+      return res.status(502).json({
+        erro: 'Não foi possível gerar o texto com IA agora. Tente novamente em alguns instantes.',
+      });
+    }
+  });
+
+  // --- Auth privada do candidato (WhatsApp + senha) ---
+  app.post('/api/empregos/candidato/cadastrar', async (req, res) => {
+    try {
+      await garantirEmpregosCarregado();
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const dados = limparDadosFormCurriculo(body);
+      const senha = String(body.senha || '');
+      const confirmarSenha = String(body.confirmarSenha ?? senha);
+      const resumoProfissional = String(body.resumoProfissional || '').trim().slice(0, 1200);
+      const textoFormatado = String(body.textoFormatado || '').trim().slice(0, 6000);
+
+      const whatsNorm = normalizarWhatsappEmprego(dados.whatsapp);
+      if (!dados.nome || dados.nome.length < 2) {
+        return res.status(400).json({ erro: 'Informe seu nome completo.' });
+      }
+      if (whatsNorm.length < 10) {
+        return res.status(400).json({ erro: 'Informe um WhatsApp válido com DDD.' });
+      }
+      if (!dados.cargoDesejado) {
+        return res.status(400).json({ erro: 'Informe o cargo desejado.' });
+      }
+      if (senha.length < 6) {
+        return res.status(400).json({ erro: 'Crie uma senha com pelo menos 6 caracteres.' });
+      }
+      if (senha !== confirmarSenha) {
+        return res.status(400).json({ erro: 'As senhas não conferem.' });
+      }
+
+      const local = obterEmpregosLocal();
+      const idCur = gerarIdCurriculoPorWhatsapp(whatsNorm);
+      const existente = (local.curriculosPrivados || []).find(
+        (c) => c.id === idCur || c.whatsappNormalizado === whatsNorm
+      );
+      if (existente) {
+        return res.status(409).json({
+          erro: 'Já existe um currículo salvo com este WhatsApp. Use a opção Entrar para editar.',
+        });
+      }
+
+      const agoraIso = new Date().toISOString();
+      const registro: CurriculoRegistroServidor = {
+        ...dados,
+        id: idCur,
+        whatsappNormalizado: whatsNorm,
+        resumoProfissional,
+        textoFormatado,
+        senhaHash: hashSenha(senha),
+        criadoEm: agoraIso,
+        atualizadoEm: agoraIso,
+      };
+
+      local.curriculosPrivados = [registro, ...(local.curriculosPrivados || [])];
+      const token = crypto.randomBytes(32).toString('hex');
+      local.sessoesCandidatos = [
+        { token, candidatoId: registro.id, whatsappNormalizado: whatsNorm, criadoEm: agoraIso },
+        ...(local.sessoesCandidatos || []).slice(0, 300),
+      ];
+      saveDb(dbCache);
+      if (supabaseAtivo()) {
+        await salvarCurriculoPrivadoSupabase(registro);
+      }
+
+      return res.json({
+        token,
+        curriculo: sanitizarCurriculoPublicoParaDono(registro),
+      });
+    } catch (err) {
+      console.error('Erro ao salvar currículo do candidato:', err);
+      return res.status(500).json({ erro: 'Não foi possível salvar seu currículo agora.' });
+    }
+  });
+
+  app.post('/api/empregos/candidato/entrar', async (req, res) => {
+    try {
+      await garantirEmpregosCarregado();
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const whatsNorm = normalizarWhatsappEmprego(body.whatsapp);
+      const senha = String(body.senha || '');
+      if (whatsNorm.length < 10 || !senha) {
+        return res.status(400).json({ erro: 'Informe seu WhatsApp e sua senha.' });
+      }
+      const local = obterEmpregosLocal();
+      const cur = (local.curriculosPrivados || []).find(
+        (c) => c.whatsappNormalizado === whatsNorm
+      );
+      if (!cur || !verificarSenha(senha, cur.senhaHash)) {
+        return res.status(401).json({ erro: 'WhatsApp ou senha incorretos.' });
+      }
+      const agoraIso = new Date().toISOString();
+      const token = crypto.randomBytes(32).toString('hex');
+      local.sessoesCandidatos = [
+        { token, candidatoId: cur.id, whatsappNormalizado: whatsNorm, criadoEm: agoraIso },
+        ...(local.sessoesCandidatos || []).slice(0, 300),
+      ];
+      saveDb(dbCache);
+      return res.json({
+        token,
+        curriculo: sanitizarCurriculoPublicoParaDono(cur),
+      });
+    } catch (err) {
+      console.error('Erro no login de candidato:', err);
+      return res.status(500).json({ erro: 'Erro ao entrar no seu currículo.' });
+    }
+  });
+
+  app.post('/api/empregos/candidato/sair', (req, res) => {
+    const token = extrairTokenCandidato(req);
+    if (token) {
+      const local = obterEmpregosLocal();
+      local.sessoesCandidatos = (local.sessoesCandidatos || []).filter((s) => s.token !== token);
+      saveDb(dbCache);
+    }
+    return res.json({ ok: true });
+  });
+
+  app.get('/api/empregos/candidato/me', async (req, res) => {
+    const cur = await obterCandidatoDaRequisicao(req);
+    if (!cur) return res.status(401).json({ erro: 'Sessão inválida ou expirada.' });
+    return res.json({ curriculo: sanitizarCurriculoPublicoParaDono(cur) });
+  });
+
+  app.put('/api/empregos/candidato/curriculo', async (req, res) => {
+    try {
+      const cur = await obterCandidatoDaRequisicao(req);
+      if (!cur) return res.status(401).json({ erro: 'Entre com seu WhatsApp e senha para editar.' });
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const dados = limparDadosFormCurriculo(body);
+      if (!dados.nome || !dados.cargoDesejado) {
+        return res.status(400).json({ erro: 'Nome e cargo desejado são obrigatórios.' });
+      }
+      const agoraIso = new Date().toISOString();
+      const atualizado: CurriculoRegistroServidor = {
+        ...cur,
+        ...dados,
+        whatsapp: cur.whatsapp, // mantém login original
+        whatsappNormalizado: cur.whatsappNormalizado,
+        resumoProfissional:
+          body.resumoProfissional !== undefined
+            ? String(body.resumoProfissional || '').trim().slice(0, 1200)
+            : cur.resumoProfissional,
+        textoFormatado:
+          body.textoFormatado !== undefined
+            ? String(body.textoFormatado || '').trim().slice(0, 6000)
+            : cur.textoFormatado,
+        atualizadoEm: agoraIso,
+      };
+      const local = obterEmpregosLocal();
+      local.curriculosPrivados = (local.curriculosPrivados || []).map((c) =>
+        c.id === cur.id ? atualizado : c
+      );
+      saveDb(dbCache);
+      if (supabaseAtivo()) {
+        await salvarCurriculoPrivadoSupabase(atualizado);
+      }
+      return res.json({ curriculo: sanitizarCurriculoPublicoParaDono(atualizado) });
+    } catch (err) {
+      console.error('Erro ao atualizar currículo:', err);
+      return res.status(500).json({ erro: 'Não foi possível salvar as alterações.' });
+    }
+  });
+
+  app.delete('/api/empregos/candidato/curriculo', async (req, res) => {
+    try {
+      const cur = await obterCandidatoDaRequisicao(req);
+      if (!cur) return res.status(401).json({ erro: 'Entre para excluir seu currículo.' });
+      const local = obterEmpregosLocal();
+      local.curriculosPrivados = (local.curriculosPrivados || []).filter((c) => c.id !== cur.id);
+      local.sessoesCandidatos = (local.sessoesCandidatos || []).filter(
+        (s) => s.candidatoId !== cur.id
+      );
+      const candidaturasExcluir = (local.candidaturas || []).filter(
+        (cand) => cand.candidatoId === cur.id
+      );
+      local.candidaturas = (local.candidaturas || []).filter((cand) => cand.candidatoId !== cur.id);
+      saveDb(dbCache);
+      if (supabaseAtivo()) {
+        await excluirRegistroPublicacaoSupabase(cur.id);
+        for (const cand of candidaturasExcluir) {
+          await excluirRegistroPublicacaoSupabase(cand.id);
+        }
+      }
+      return res.json({ ok: true });
+    } catch (err) {
+      console.error('Erro ao excluir currículo:', err);
+      return res.status(500).json({ erro: 'Não foi possível excluir seus dados agora.' });
+    }
+  });
+
+  app.get('/api/empregos/candidato/candidaturas', async (req, res) => {
+    const cur = await obterCandidatoDaRequisicao(req);
+    if (!cur) return res.status(401).json({ erro: 'Entre para ver suas candidaturas.' });
+    const local = obterEmpregosLocal();
+    const minhas = (local.candidaturas || [])
+      .filter((c) => c.candidatoId === cur.id)
+      .sort((a, b) => Date.parse(b.criadoEm) - Date.parse(a.criadoEm));
+    return res.json({ candidaturas: minhas });
+  });
+
+  app.post('/api/empregos/candidatar', async (req, res) => {
+    try {
+      const cur = await obterCandidatoDaRequisicao(req);
+      if (!cur) {
+        return res.status(401).json({
+          erro: 'Salve ou entre no seu currículo antes de se candidatar.',
+        });
+      }
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const vagaId = String(body.vagaId || '').trim();
+      const viaReq = String(body.via || 'whatsapp').trim() as CanalCandidatura;
+      const via: CanalCandidatura = ['whatsapp', 'email', 'painel_empresa', 'link_externo'].includes(
+        viaReq
+      )
+        ? viaReq
+        : 'whatsapp';
+
+      const estado = await montarEstadoPublicoVagas(false);
+      const vaga = estado.vagas.find((v) => v.id === vagaId);
+      if (!vaga) {
+        return res.status(404).json({ erro: 'Vaga não encontrada ou encerrada.' });
+      }
+
+      const local = obterEmpregosLocal();
+      const agoraIso = new Date().toISOString();
+      const existente = (local.candidaturas || []).find(
+        (c) => c.candidatoId === cur.id && c.vagaId === vaga.id
+      );
+      if (existente) {
+        return res.json({ ok: true, jaCandidatado: true, candidatura: existente });
+      }
+
+      const curriculoSnapshot: CurriculoDadosForm = {
+        nome: cur.nome,
+        whatsapp: cur.whatsapp,
+        email: cur.email,
+        bairro: cur.bairro,
+        cargoDesejado: cur.cargoDesejado,
+        experiencia: cur.experiencia,
+        empregosAnteriores: cur.empregosAnteriores,
+        cursos: cur.cursos,
+        escolaridade: cur.escolaridade,
+        habilidades: cur.habilidades,
+        fotoUrl: cur.fotoUrl,
+      };
+
+      const cand: CandidaturaVagaItem = {
+        id: `cand-${Date.now()}-${Math.floor(Math.random() * 10000)}`,
+        candidatoId: cur.id,
+        candidatoNome: cur.nome,
+        candidatoWhatsapp: cur.whatsapp,
+        candidatoEmail: cur.email || undefined,
+        vagaId: vaga.id,
+        vagaTitulo: vaga.titulo,
+        empresa: vaga.empresa,
+        origem: vaga.origem,
+        via,
+        empresaPortalId: vaga.empresaPortalId,
+        status: 'enviada',
+        criadoEm: agoraIso,
+        dataFormatada: formatarDataBR(agoraIso),
+        curriculoResumo: cur.resumoProfissional,
+        curriculoTexto: cur.textoFormatado,
+        curriculoSnapshot,
+      };
+
+      local.candidaturas = [cand, ...(local.candidaturas || [])];
+      saveDb(dbCache);
+      if (supabaseAtivo()) {
+        await salvarCandidaturaSupabase(cand);
+      }
+
+      return res.json({ ok: true, candidatura: cand });
+    } catch (err) {
+      console.error('Erro ao registrar candidatura:', err);
+      return res.status(500).json({ erro: 'Não foi possível registrar sua candidatura agora.' });
+    }
+  });
+
+  // --- Rotas do Comércio Ouro / Rubi ---
+  app.get('/api/comercio/vagas', async (req, res) => {
+    try {
+      await garantirEmpregosCarregado();
+      const com = await verificarComercioOuroRubiLogado(req);
+      if (!com) {
+        return res.status(403).json({
+          erro: 'Apenas comércios com Plano Ouro ou Rubi ativo podem publicar vagas e ver candidaturas.',
+        });
+      }
+      const local = obterEmpregosLocal();
+      const minhasVagas = (local.vagasEmpresas || [])
+        .filter((v) => v.empresaPortalId === com.comercioId)
+        .sort((a, b) => Date.parse(b.dataPublicacao) - Date.parse(a.dataPublicacao));
+      const minhasCandidaturas = (local.candidaturas || [])
+        .filter((c) => c.empresaPortalId === com.comercioId)
+        .sort((a, b) => Date.parse(b.criadoEm) - Date.parse(a.criadoEm));
+
+      return res.json({
+        empresa: com,
+        vagas: minhasVagas,
+        candidaturas: minhasCandidaturas,
+      });
+    } catch (err) {
+      console.error('Erro em /api/comercio/vagas:', err);
+      return res.status(500).json({ erro: 'Erro ao carregar vagas da sua empresa.' });
+    }
+  });
+
+  app.post('/api/comercio/vagas', async (req, res) => {
+    try {
+      await garantirEmpregosCarregado();
+      const com = await verificarComercioOuroRubiLogado(req);
+      if (!com) {
+        return res.status(403).json({
+          erro: 'Apenas comércios com Plano Ouro ou Rubi ativo podem cadastrar vagas.',
+        });
+      }
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const titulo = String(body.titulo || '').trim().slice(0, 120);
+      const requisitos = String(body.requisitos || '').trim().slice(0, 1500);
+      if (!titulo || !requisitos) {
+        return res.status(400).json({ erro: 'Informe o cargo e os requisitos da vaga.' });
+      }
+      const areaBody = String(body.area || '').trim();
+      const area: AreaVagaEmprego = (AREAS_VAGA_EMPREGO as readonly string[]).includes(areaBody)
+        ? (areaBody as AreaVagaEmprego)
+        : classificarAreaVaga(`${titulo} ${requisitos}`);
+
+      const agoraIso = new Date().toISOString();
+      const vagaId = `vemp-${Date.now()}-${Math.floor(Math.random() * 10000)}`;
+      const novaVaga: VagaEmpregoItem = {
+        id: vagaId,
+        titulo,
+        empresa: com.nome,
+        bairroOuCidade: String(body.bairroOuCidade || com.bairro || 'Indaiatuba - SP')
+          .trim()
+          .slice(0, 100),
+        salario: String(body.salario || '').trim().slice(0, 60) || undefined,
+        quantidade: Math.max(1, Math.min(99, parseInt(String(body.quantidade || '1'), 10) || 1)),
+        experiencia: String(body.experiencia || '').trim().slice(0, 100) || undefined,
+        escolaridade: String(body.escolaridade || '').trim().slice(0, 100) || undefined,
+        requisitos,
+        resumoIA: `${titulo} na ${com.nome}. ${requisitos.slice(0, 120)}`,
+        area,
+        semExperiencia: Boolean(body.semExperiencia),
+        pcd: Boolean(body.pcd),
+        jovemAprendiz: Boolean(body.jovemAprendiz),
+        origem: 'empresa_portal',
+        fonteNome: 'Empresa do Portal',
+        dataPublicacao: agoraIso,
+        dataFormatada: formatarDataBR(agoraIso),
+        empresaPortalId: com.comercioId,
+        empresaPortalPlano: com.plano,
+        whatsappEmpresa: String(body.whatsappEmpresa || com.whatsapp || '').trim().slice(0, 30),
+        emailEmpresa: String(body.emailEmpresa || com.email || '').trim().slice(0, 120) || undefined,
+        statusAprovacao: 'pendente',
+        chaveDeduplicacao: `empresa-portal:${vagaId}`,
+      };
+
+      const local = obterEmpregosLocal();
+      local.vagasEmpresas = [novaVaga, ...(local.vagasEmpresas || [])];
+      saveDb(dbCache);
+      if (supabaseAtivo()) {
+        await salvarVagaEmpresaPortalSupabase(novaVaga);
+      }
+
+      return res.json({ ok: true, vaga: novaVaga });
+    } catch (err) {
+      console.error('Erro ao criar vaga de comércio:', err);
+      return res.status(500).json({ erro: 'Não foi possível cadastrar a vaga agora.' });
+    }
+  });
+
+  app.delete('/api/comercio/vagas/:id', async (req, res) => {
+    await garantirEmpregosCarregado();
+    const com = await verificarComercioOuroRubiLogado(req);
+    if (!com) return res.status(403).json({ erro: 'Acesso restrito a comércio Ouro ou Rubi.' });
+    const id = String(req.params.id || '').trim();
+    const local = obterEmpregosLocal();
+    const alvo = (local.vagasEmpresas || []).find((v) => v.id === id);
+    if (!alvo || alvo.empresaPortalId !== com.comercioId) {
+      return res.status(404).json({ erro: 'Vaga não encontrada.' });
+    }
+    local.vagasEmpresas = (local.vagasEmpresas || []).filter((v) => v.id !== id);
+    saveDb(dbCache);
+    if (supabaseAtivo()) await excluirRegistroPublicacaoSupabase(id);
+    return res.json({ ok: true });
+  });
+
+  app.post('/api/comercio/candidaturas/:id/status', async (req, res) => {
+    await garantirEmpregosCarregado();
+    const com = await verificarComercioOuroRubiLogado(req);
+    if (!com) return res.status(403).json({ erro: 'Acesso restrito a comércio Ouro ou Rubi.' });
+    const id = String(req.params.id || '').trim();
+    const novoStatus = String(req.body?.status || '').trim() as StatusCandidatura;
+    if (!['enviada', 'visualizada', 'em_contato'].includes(novoStatus)) {
+      return res.status(400).json({ erro: 'Status inválido.' });
+    }
+    const local = obterEmpregosLocal();
+    const alvo = (local.candidaturas || []).find((c) => c.id === id);
+    if (!alvo || alvo.empresaPortalId !== com.comercioId) {
+      return res.status(404).json({ erro: 'Candidatura não encontrada.' });
+    }
+    alvo.status = novoStatus;
+    saveDb(dbCache);
+    if (supabaseAtivo()) await salvarCandidaturaSupabase(alvo);
+    return res.json({ ok: true, candidatura: alvo });
+  });
+
+  // --- Rotas ADM de Empregos ---
+  app.get('/api/adm/empregos', exigirAdmin, async (_req, res) => {
+    await garantirEmpregosCarregado();
+    const local = obterEmpregosLocal();
+    const cachePub = local.vagasPublicas;
+    const vagasEmpresas = (local.vagasEmpresas || []).sort(
+      (a, b) => Date.parse(b.dataPublicacao) - Date.parse(a.dataPublicacao)
+    );
+    const candidaturas = (local.candidaturas || []).sort(
+      (a, b) => Date.parse(b.criadoEm) - Date.parse(a.criadoEm)
+    );
+    const curriculosResumo = (local.curriculosPrivados || []).map(sanitizarCurriculoPublicoParaDono);
+
+    return res.json({
+      atualizadoEm: cachePub?.atualizadoEm || '',
+      atualizadoHora: cachePub?.atualizadoEm ? horaAtualHHMMIndaiatuba(cachePub.atualizadoEm) : '',
+      totalVagasPublicas: cachePub?.vagas?.length || 0,
+      fontes: cachePub?.fontes || [],
+      avisoIndisponibilidade: cachePub?.avisoIndisponibilidade,
+      vagasEmpresas,
+      candidaturas,
+      curriculos: curriculosResumo,
+    });
+  });
+
+  app.post('/api/adm/empregos/atualizar-fontes', exigirAdmin, async (_req, res) => {
+    try {
+      const novoCache = await executarSyncVagasOficiais(true);
+      return res.json({
+        ok: true,
+        atualizadoEm: novoCache.atualizadoEm,
+        atualizadoHora: horaAtualHHMMIndaiatuba(novoCache.atualizadoEm),
+        totalVagasPublicas: novoCache.vagas.length,
+        fontes: novoCache.fontes,
+        avisoIndisponibilidade: novoCache.avisoIndisponibilidade,
+      });
+    } catch (err) {
+      return res.status(500).json({
+        erro: err instanceof Error ? err.message : 'Erro ao atualizar fontes oficiais.',
+      });
+    }
+  });
+
+  app.post('/api/adm/empregos/vagas/:id/status', exigirAdmin, async (req, res) => {
+    await garantirEmpregosCarregado();
+    const id = String(req.params.id || '').trim();
+    const status = String(req.body?.status || '').trim() as 'pendente' | 'aprovado' | 'rejeitado';
+    if (!['pendente', 'aprovado', 'rejeitado'].includes(status)) {
+      return res.status(400).json({ erro: 'Status inválido.' });
+    }
+    const local = obterEmpregosLocal();
+    const alvo = (local.vagasEmpresas || []).find((v) => v.id === id);
+    if (!alvo) return res.status(404).json({ erro: 'Vaga não encontrada.' });
+    alvo.statusAprovacao = status;
+    saveDb(dbCache);
+    if (supabaseAtivo()) await salvarVagaEmpresaPortalSupabase(alvo);
+    return res.json({ ok: true, vaga: alvo });
+  });
+
+  app.delete('/api/adm/empregos/vagas/:id', exigirAdmin, async (req, res) => {
+    await garantirEmpregosCarregado();
+    const id = String(req.params.id || '').trim();
+    const local = obterEmpregosLocal();
+    local.vagasEmpresas = (local.vagasEmpresas || []).filter((v) => v.id !== id);
+    saveDb(dbCache);
+    if (supabaseAtivo()) await excluirRegistroPublicacaoSupabase(id);
+    return res.json({ ok: true });
   });
 
   app.get('/api/adm/resumo', exigirAdmin, async (_req, res) => {

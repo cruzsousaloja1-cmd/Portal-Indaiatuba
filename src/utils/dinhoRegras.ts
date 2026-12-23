@@ -5,6 +5,7 @@ import {
   type Comercio,
   type CupomDoDiaConfig,
   type ServicoAutonomo,
+  type VagaEmpregoItem,
 } from '../types';
 
 export type TipoAcaoDinho =
@@ -23,6 +24,7 @@ export type TipoAcaoDinho =
   | 'abrir_voz_do_povo'
   | 'abrir_classificados'
   | 'abrir_vagas'
+  | 'criar_curriculo'
   | 'abrir_turismo'
   | 'abrir_conta';
 
@@ -100,6 +102,7 @@ export interface ContextoBuscaDinho {
   planosConfig?: PlanoResumoDinho[];
   cupomConfig?: CupomDoDiaConfig | null;
   noticiasReais?: NoticiaResumoDinho[];
+  vagasReais?: VagaEmpregoItem[];
   saqueMinimoPix?: number;
   limiteBannersOuro?: number;
   limiteBannersRubi?: number;
@@ -123,6 +126,7 @@ export const OPCOES_ACAO_DINHO: Array<{ tipo: TipoAcaoDinho; rotulo: string }> =
   { tipo: 'abrir_cupom', rotulo: 'Ver Cupons' },
   { tipo: 'abrir_classificados', rotulo: 'Ver Classificados' },
   { tipo: 'abrir_vagas', rotulo: 'Ver Vagas' },
+  { tipo: 'criar_curriculo', rotulo: 'Criar currículo grátis' },
   { tipo: 'abrir_turismo', rotulo: 'Ver Turismo' },
   { tipo: 'abrir_voz_do_povo', rotulo: 'Abrir Voz do Povo' },
   { tipo: 'abrir_conta', rotulo: 'Abrir Conta' },
@@ -942,16 +946,92 @@ export function resolverRegraLocalDinho(
     };
   }
 
-  // 11) Vagas / Empregos
-  if (contemAlgum(norm, ['vaga', 'vagas', 'emprego', 'empregos', 'curriculo', 'contratar'])) {
+  // 11) Vagas / Empregos / Currículo (somente dados reais!)
+  if (
+    contemAlgum(norm, [
+      'vaga',
+      'vagas',
+      'emprego',
+      'empregos',
+      'curriculo',
+      'contratar',
+      'aprendiz',
+      'pcd',
+      'sem experiencia',
+      'primeiro emprego',
+    ])
+  ) {
+    const vagasReais = contexto.vagasReais || [];
+    const pediuCurriculo = contemAlgum(norm, ['curriculo', 'como fazer curriculo', 'montar curriculo']);
+    if (pediuCurriculo) {
+      return {
+        resposta:
+          'Você pode montar seu currículo grátis com IA aqui no Portal! Preencha apenas seus dados reais (nome, WhatsApp, cargo, experiência, cursos e habilidades). A IA organiza o texto sem inventar nada, você baixa em PDF e envia para as vagas.',
+        comerciosIds: [],
+        servicosIds: [],
+        acoes: [
+          { id: 'criar-curriculo', tipo: 'criar_curriculo', rotulo: 'Criar currículo grátis', destaque: 'esmeralda' },
+          { id: 'abrir-vagas-cur', tipo: 'abrir_vagas', rotulo: 'Ver Vagas', destaque: 'primario' },
+        ],
+        intencao: 'curriculo',
+      };
+    }
+
+    const querSemExp = contemAlgum(norm, ['sem experiencia', 'primeiro emprego']);
+    const querPcd = contemAlgum(norm, ['pcd', 'deficiencia']);
+    const querAprendiz = contemAlgum(norm, ['aprendiz', 'jovem aprendiz']);
+    const palavrasStop = new Set([
+      'vaga', 'vagas', 'emprego', 'empregos', 'de', 'da', 'do', 'em', 'indaiatuba',
+      'tem', 'alguma', 'algum', 'quero', 'procuro', 'busco', 'para', 'com', 'sem',
+      'experiencia', 'primeiro', 'jovem', 'aprendiz', 'pcd', 'hoje', 'agora', 'aberta', 'abertas',
+    ]);
+    const termosBusca = norm
+      .split(/[^a-z0-9]+/)
+      .filter((p) => p.length >= 3 && !palavrasStop.has(p));
+
+    const filtradas = vagasReais.filter((v) => {
+      if (querSemExp && !v.semExperiencia) return false;
+      if (querPcd && !v.pcd) return false;
+      if (querAprendiz && !v.jovemAprendiz) return false;
+      if (termosBusca.length > 0) {
+        const textoVaga = normalizarTextoDinho(
+          `${v.titulo} ${v.area} ${v.empresa} ${v.bairroOuCidade} ${v.requisitos}`
+        );
+        return termosBusca.some((t) => textoVaga.includes(t));
+      }
+      return true;
+    });
+
+    if (filtradas.length > 0) {
+      const top = filtradas.slice(0, 4);
+      const listaTxt = top
+        .map(
+          (v) =>
+            `• ${v.titulo}${v.quantidade && v.quantidade > 1 ? ` (${v.quantidade} vagas)` : ''} — ${v.fonteNome}${v.salario && v.salario !== 'A combinar' ? ` · ${v.salario}` : ''}`
+        )
+        .join('\n');
+      return {
+        resposta: `Encontrei ${filtradas.length} vaga(s) real(is) agora:\n${listaTxt}\nToque em Ver Vagas para filtrar ou em Criar currículo grátis para se candidatar.`,
+        comerciosIds: [],
+        servicosIds: [],
+        acoes: [
+          { id: 'abrir-vagas', tipo: 'abrir_vagas', rotulo: 'Ver Vagas', destaque: 'primario' },
+          { id: 'criar-cur-vaga', tipo: 'criar_curriculo', rotulo: 'Criar currículo grátis', destaque: 'esmeralda' },
+        ],
+        intencao: 'vagas',
+      };
+    }
+
     return {
       resposta:
-        'As vagas e notícias de Empregos em Indaiatuba aparecem no filtro Empregos em Notícias. Para divulgar vagas da sua empresa, anuncie em Sou Comércio ou publique pela sua conta.',
+        vagasReais.length > 0
+          ? `Não encontrei vaga aberta agora com esse filtro nas fontes oficiais (${vagasReais.length} vagas carregadas no total). Veja todas as oportunidades ou deixe seu currículo pronto grátis com IA!`
+          : 'As vagas reais do PAT Indaiatuba, Prefeitura e Empresas do Portal ficam na seção Empregos. Você também pode criar seu currículo grátis com IA!',
       comerciosIds: [],
       servicosIds: [],
       acoes: [
         { id: 'abrir-vagas', tipo: 'abrir_vagas', rotulo: 'Ver Vagas', destaque: 'primario' },
-        { id: 'vagas-comercio', tipo: 'cadastrar_comercio', rotulo: 'Cadastrar comércio', destaque: 'ouro' },
+        { id: 'criar-cur-vaga', tipo: 'criar_curriculo', rotulo: 'Criar currículo grátis', destaque: 'esmeralda' },
       ],
       intencao: 'vagas',
     };

@@ -174,6 +174,7 @@ export type SecaoAtiva =
   | 'meu_saldo'
   | 'editar_cadastro'
   | 'catalogo_comercio'
+  | 'empregos'
   | 'adm';
 
 export type StatusRepresentante = 'pendente' | 'aprovado' | 'rejeitado';
@@ -795,3 +796,129 @@ export function montarMensagemIndicacao(codigoIndicacao: string): string {
   const link = montarLinkIndicacaoPublico(codigoLimpo);
   return `Oi! Entre no Portal Comercial de Indaiatuba com meu código ${codigoLimpo} para ganhar dinheiro postando e participando de sorteios:\n${link}`;
 }
+
+export const AREAS_VAGA_EMPREGO = [
+  'Construção Civil',
+  'Atendimento e Vendas',
+  'Indústria e Produção',
+  'Logística e Transporte',
+  'Alimentação e Cozinha',
+  'Administrativo e Financeiro',
+  'Saúde e Cuidados',
+  'Limpeza e Conservação',
+  'Manutenção e Elétrica',
+  'Tecnologia e TI',
+  'Educação',
+  'Serviços Gerais',
+  'Outros',
+] as const;
+
+export type AreaVagaEmprego = (typeof AREAS_VAGA_EMPREGO)[number];
+
+export type OrigemVagaEmprego =
+  | 'pat_indaiatuba'
+  | 'prefeitura_indaiatuba'
+  | 'sine_emprega_brasil'
+  | 'empresa_portal';
+
+export interface VagaEmpregoItem {
+  id: string;
+  titulo: string;
+  empresa: string;
+  bairroOuCidade: string;
+  salario?: string;
+  quantidade?: number;
+  experiencia?: string;
+  escolaridade?: string;
+  requisitos: string;
+  resumoIA?: string;
+  area: AreaVagaEmprego;
+  semExperiencia: boolean;
+  pcd: boolean;
+  jovemAprendiz: boolean;
+  origem: OrigemVagaEmprego;
+  fonteNome: string;
+  fonteLink?: string;
+  dataPublicacao: string;
+  dataFormatada: string;
+  empresaPortalId?: string;
+  empresaPortalPlano?: 'ouro' | 'rubi';
+  whatsappEmpresa?: string;
+  emailEmpresa?: string;
+  statusAprovacao?: 'pendente' | 'aprovado' | 'rejeitado';
+  chaveDeduplicacao: string;
+}
+
+export interface StatusFonteVaga {
+  id: string;
+  nome: string;
+  url: string;
+  status: 'ok' | 'indisponivel' | 'somente_link_oficial';
+  itensColetados: number;
+  ultimoErro?: string;
+  ultimaTentativaEm?: string;
+  observacao?: string;
+}
+
+export interface VagasEstadoPublico {
+  vagas: VagaEmpregoItem[];
+  atualizadoEm: string;
+  atualizadoHora: string;
+  fontes: StatusFonteVaga[];
+  fontesIndisponiveis: string[];
+  avisoIndisponibilidade?: string;
+}
+
+export interface CurriculoEmpregoAnterior {
+  empresa: string;
+  cargo: string;
+  periodo: string;
+  atividades: string;
+}
+
+export interface CurriculoDadosForm {
+  nome: string;
+  whatsapp: string;
+  email: string;
+  bairro: string;
+  cargoDesejado: string;
+  experiencia: string;
+  empregosAnteriores: CurriculoEmpregoAnterior[];
+  cursos: string;
+  escolaridade: string;
+  habilidades: string;
+  fotoUrl?: string;
+}
+
+export interface CurriculoSalvo extends CurriculoDadosForm {
+  id: string;
+  whatsappNormalizado: string;
+  resumoProfissional: string;
+  textoFormatado: string;
+  criadoEm: string;
+  atualizadoEm: string;
+}
+
+export type StatusCandidatura = 'enviada' | 'visualizada' | 'em_contato';
+export type CanalCandidatura = 'whatsapp' | 'email' | 'painel_empresa' | 'link_externo';
+
+export interface CandidaturaVagaItem {
+  id: string;
+  candidatoId: string;
+  candidatoNome: string;
+  candidatoWhatsapp: string;
+  candidatoEmail?: string;
+  vagaId: string;
+  vagaTitulo: string;
+  empresa: string;
+  origem: OrigemVagaEmprego;
+  via: CanalCandidatura;
+  empresaPortalId?: string;
+  status: StatusCandidatura;
+  criadoEm: string;
+  dataFormatada: string;
+  curriculoResumo?: string;
+  curriculoTexto?: string;
+  curriculoSnapshot?: CurriculoDadosForm;
+}
+

@@ -57,6 +57,7 @@ import {
   AbaAdmTarefas,
 } from './SecaoAdmRendaExtra';
 import { SecaoAdmDinho } from './SecaoAdmDinho';
+import { SecaoAdmEmpregos } from './SecaoAdmEmpregos';
 import { SecaoAdmCapaInicio, SecaoAdmNoticias } from './SecaoAdmNoticias';
 import { SecaoAdmVideosRubi } from './SecaoAdmVideosRubi';
 import { BarraVoltar } from './SecoesInternas';
@@ -134,6 +135,7 @@ type AbaAdm =
   | 'cupom_sorteio'
   | 'comentarios_bloqueados'
   | 'dinho'
+  | 'empregos'
   | 'zerar_cadastros';
 
 interface SecaoAdmProps {
@@ -1701,6 +1703,7 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
   const abas: Array<{ id: AbaAdm; rotulo: string }> = [
     { id: 'visitas', rotulo: 'Visitas e Resumo' },
     { id: 'noticias', rotulo: 'Notícias' },
+    { id: 'empregos', rotulo: 'Empregos' },
     { id: 'dinho', rotulo: 'Dinho' },
     { id: 'capa_inicio', rotulo: 'Capa do Início' },
     { id: 'aprovar', rotulo: `Aprovar Cadastros${pendentesCount > 0 ? ` (${pendentesCount})` : ''}` },
@@ -4216,6 +4219,13 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
 
             {abaAtiva === 'dinho' && (
               <SecaoAdmDinho
+                tokenAdm={tokenAdm}
+                onTokenInvalido={() => onTokenChange('')}
+              />
+            )}
+
+            {abaAtiva === 'empregos' && (
+              <SecaoAdmEmpregos
                 tokenAdm={tokenAdm}
                 onTokenInvalido={() => onTokenChange('')}
               />

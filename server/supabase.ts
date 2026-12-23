@@ -3798,4 +3798,295 @@ export async function salvarCapaInicioSupabase(
   }
 }
 
+// =======================
+// EMPREGOS, CURRÍCULOS E CANDIDATURAS (SUPABASE)
+// Reaproveita tabela publicacoes com tipos dedicados (sem precisar alterar schema manualmente)
+// =======================
+
+import type {
+  CandidaturaVagaItem,
+  CurriculoSalvo,
+  StatusFonteVaga,
+  VagaEmpregoItem,
+} from '../src/types.ts';
+
+const ID_CACHE_VAGAS_PUBLICAS = 'sistema-vagas-publicas-cache';
+
+export interface CacheVagasPublicasSupabase {
+  vagas: VagaEmpregoItem[];
+  fontes: StatusFonteVaga[];
+  fontesIndisponiveis: string[];
+  avisoIndisponibilidade?: string;
+  atualizadoEm: string;
+}
+
+export interface CurriculoRegistroServidor extends CurriculoSalvo {
+  senhaHash: string;
+}
+
+export async function carregarCacheVagasPublicasSupabase(): Promise<CacheVagasPublicasSupabase | null> {
+  if (!supabaseAdmin) return null;
+  try {
+    const { data, error } = await supabaseAdmin
+      .from('publicacoes')
+      .select('id, texto, criado_em')
+      .eq('id', ID_CACHE_VAGAS_PUBLICAS)
+      .maybeSingle();
+    if (error || !data || typeof data.texto !== 'string') return null;
+    const parsed = JSON.parse(data.texto) as Partial<CacheVagasPublicasSupabase>;
+    if (!Array.isArray(parsed.vagas)) return null;
+    return {
+      vagas: parsed.vagas,
+      fontes: Array.isArray(parsed.fontes) ? parsed.fontes : [],
+      fontesIndisponiveis: Array.isArray(parsed.fontesIndisponiveis)
+        ? parsed.fontesIndisponiveis
+        : [],
+      avisoIndisponibilidade:
+        typeof parsed.avisoIndisponibilidade === 'string'
+          ? parsed.avisoIndisponibilidade
+          : undefined,
+      atualizadoEm: typeof parsed.atualizadoEm === 'string' ? parsed.atualizadoEm : '',
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function salvarCacheVagasPublicasSupabase(
+  cache: CacheVagasPublicasSupabase
+): Promise<{ ok: boolean; erro?: string }> {
+  if (!supabaseAdmin) return { ok: false, erro: 'Supabase não configurado.' };
+  try {
+    const { error } = await supabaseAdmin.from('publicacoes').upsert(
+      {
+        id: ID_CACHE_VAGAS_PUBLICAS,
+        usuario_id: null,
+        tipo: 'vagas_publicas_cache',
+        autor_nome: 'Sistema Vagas',
+        categoria: 'Empregos',
+        titulo: 'Cache de Vagas Públicas Oficiais',
+        texto: JSON.stringify(cache),
+        midia_tipo: 'nenhuma',
+        curtidas: 0,
+        amei: 0,
+        apoiar: 0,
+        visualizacoes: 0,
+        comentarios: [],
+        criado_em: cache.atualizadoEm || new Date().toISOString(),
+      },
+      { onConflict: 'id' }
+    );
+    if (error) {
+      registrarAvisoSupabase('salvarCacheVagasPublicas', error.message);
+      return { ok: false, erro: traduzirErroSupabase(error.message) };
+    }
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, erro: traduzirErroSupabase(err instanceof Error ? err.message : '') };
+  }
+}
+
+export async function listarVagasEmpresasPortalSupabase(): Promise<VagaEmpregoItem[] | null> {
+  if (!supabaseAdmin) return null;
+  try {
+    const { data, error } = await supabaseAdmin
+      .from('publicacoes')
+      .select('id, texto, criado_em')
+      .eq('tipo', 'vaga_empresa_portal')
+      .order('criado_em', { ascending: false })
+      .limit(300);
+    if (error || !Array.isArray(data)) {
+      if (error) registrarAvisoSupabase('listarVagasEmpresasPortal', error.message);
+      return null;
+    }
+    const lista: VagaEmpregoItem[] = [];
+    for (const row of data as Array<{ texto?: unknown }>) {
+      if (typeof row.texto !== 'string') continue;
+      try {
+        const v = JSON.parse(row.texto) as VagaEmpregoItem;
+        if (v && v.id && v.titulo) lista.push(v);
+      } catch {
+        // ignora registro corrompido
+      }
+    }
+    return lista;
+  } catch {
+    return null;
+  }
+}
+
+export async function salvarVagaEmpresaPortalSupabase(
+  vaga: VagaEmpregoItem
+): Promise<{ ok: boolean; erro?: string }> {
+  if (!supabaseAdmin) return { ok: false, erro: 'Supabase não configurado.' };
+  try {
+    const { error } = await supabaseAdmin.from('publicacoes').upsert(
+      {
+        id: vaga.id,
+        usuario_id: null,
+        tipo: 'vaga_empresa_portal',
+        comercio_id: vaga.empresaPortalId || null,
+        autor_nome: vaga.empresa,
+        categoria: vaga.area,
+        bairro: vaga.bairroOuCidade,
+        whatsapp: vaga.whatsappEmpresa || null,
+        titulo: vaga.titulo,
+        texto: JSON.stringify(vaga),
+        midia_tipo: 'nenhuma',
+        curtidas: 0,
+        amei: 0,
+        apoiar: 0,
+        visualizacoes: 0,
+        comentarios: [],
+        criado_em: vaga.dataPublicacao || new Date().toISOString(),
+      },
+      { onConflict: 'id' }
+    );
+    if (error) {
+      registrarAvisoSupabase('salvarVagaEmpresaPortal', error.message);
+      return { ok: false, erro: traduzirErroSupabase(error.message) };
+    }
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, erro: traduzirErroSupabase(err instanceof Error ? err.message : '') };
+  }
+}
+
+export async function excluirRegistroPublicacaoSupabase(
+  id: string
+): Promise<{ ok: boolean; erro?: string }> {
+  return excluirPublicacaoSupabaseResultado(id);
+}
+
+export async function listarCurriculosPrivadosSupabase(): Promise<CurriculoRegistroServidor[] | null> {
+  if (!supabaseAdmin) return null;
+  try {
+    const { data, error } = await supabaseAdmin
+      .from('publicacoes')
+      .select('id, texto, criado_em')
+      .eq('tipo', 'curriculo_candidato')
+      .order('criado_em', { ascending: false })
+      .limit(500);
+    if (error || !Array.isArray(data)) {
+      if (error) registrarAvisoSupabase('listarCurriculosPrivados', error.message);
+      return null;
+    }
+    const lista: CurriculoRegistroServidor[] = [];
+    for (const row of data as Array<{ texto?: unknown }>) {
+      if (typeof row.texto !== 'string') continue;
+      try {
+        const c = JSON.parse(row.texto) as CurriculoRegistroServidor;
+        if (c && c.id && c.whatsappNormalizado && c.senhaHash) lista.push(c);
+      } catch {
+        // ignora
+      }
+    }
+    return lista;
+  } catch {
+    return null;
+  }
+}
+
+export async function salvarCurriculoPrivadoSupabase(
+  cur: CurriculoRegistroServidor
+): Promise<{ ok: boolean; erro?: string }> {
+  if (!supabaseAdmin) return { ok: false, erro: 'Supabase não configurado.' };
+  try {
+    const { error } = await supabaseAdmin.from('publicacoes').upsert(
+      {
+        id: cur.id,
+        usuario_id: null,
+        tipo: 'curriculo_candidato',
+        autor_nome: cur.nome,
+        categoria: 'Empregos',
+        bairro: cur.bairro || 'Indaiatuba',
+        whatsapp: cur.whatsapp,
+        titulo: `Currículo privado – ${cur.cargoDesejado || 'Candidato'}`,
+        texto: JSON.stringify(cur),
+        midia_tipo: 'nenhuma',
+        curtidas: 0,
+        amei: 0,
+        apoiar: 0,
+        visualizacoes: 0,
+        comentarios: [],
+        criado_em: cur.criadoEm || new Date().toISOString(),
+      },
+      { onConflict: 'id' }
+    );
+    if (error) {
+      registrarAvisoSupabase('salvarCurriculoPrivado', error.message);
+      return { ok: false, erro: traduzirErroSupabase(error.message) };
+    }
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, erro: traduzirErroSupabase(err instanceof Error ? err.message : '') };
+  }
+}
+
+export async function listarCandidaturasSupabase(): Promise<CandidaturaVagaItem[] | null> {
+  if (!supabaseAdmin) return null;
+  try {
+    const { data, error } = await supabaseAdmin
+      .from('publicacoes')
+      .select('id, texto, criado_em')
+      .eq('tipo', 'candidatura_vaga')
+      .order('criado_em', { ascending: false })
+      .limit(1000);
+    if (error || !Array.isArray(data)) {
+      if (error) registrarAvisoSupabase('listarCandidaturas', error.message);
+      return null;
+    }
+    const lista: CandidaturaVagaItem[] = [];
+    for (const row of data as Array<{ texto?: unknown }>) {
+      if (typeof row.texto !== 'string') continue;
+      try {
+        const c = JSON.parse(row.texto) as CandidaturaVagaItem;
+        if (c && c.id && c.candidatoId && c.vagaId) lista.push(c);
+      } catch {
+        // ignora
+      }
+    }
+    return lista;
+  } catch {
+    return null;
+  }
+}
+
+export async function salvarCandidaturaSupabase(
+  cand: CandidaturaVagaItem
+): Promise<{ ok: boolean; erro?: string }> {
+  if (!supabaseAdmin) return { ok: false, erro: 'Supabase não configurado.' };
+  try {
+    const { error } = await supabaseAdmin.from('publicacoes').upsert(
+      {
+        id: cand.id,
+        usuario_id: null,
+        tipo: 'candidatura_vaga',
+        comercio_id: cand.empresaPortalId || null,
+        autor_nome: cand.candidatoNome,
+        categoria: 'Empregos',
+        whatsapp: cand.candidatoWhatsapp,
+        titulo: cand.vagaTitulo,
+        texto: JSON.stringify(cand),
+        midia_tipo: 'nenhuma',
+        curtidas: 0,
+        amei: 0,
+        apoiar: 0,
+        visualizacoes: 0,
+        comentarios: [],
+        criado_em: cand.criadoEm || new Date().toISOString(),
+      },
+      { onConflict: 'id' }
+    );
+    if (error) {
+      registrarAvisoSupabase('salvarCandidatura', error.message);
+      return { ok: false, erro: traduzirErroSupabase(error.message) };
+    }
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, erro: traduzirErroSupabase(err instanceof Error ? err.message : '') };
+  }
+}
+
+
 

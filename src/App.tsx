@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bell,
+  Briefcase,
   Crown,
   Film,
   Gem,
@@ -26,6 +27,7 @@ import { SecaoAdm } from './components/SecaoAdm';
 import { SecaoCadastroEscolha } from './components/SecaoCadastroEscolha';
 import { SecaoCatalogoComercio } from './components/SecaoCatalogoComercio';
 import { SecaoEditarCadastro } from './components/SecaoEditarCadastro';
+import { SecaoEmpregos, type AbaEmpregos } from './components/SecaoEmpregos';
 import { SecaoMeuSaldo } from './components/SecaoMeuSaldo';
 import { SecaoMonetizar, type TopGanhadorItem } from './components/SecaoMonetizar';
 import { SecaoPlanos } from './components/SecaoPlanos';
@@ -74,6 +76,7 @@ import {
   type CategoriaNoticiaReal,
   type Comercio,
   type ContaUsuarioSaldo,
+  type CurriculoSalvo,
   type EstatisticasVisitas,
   type EventoTempoReal,
   type MeuPlanoStatus,
@@ -81,6 +84,7 @@ import {
   type NoticiasEstadoPublico,
   type PortalData,
   type SecaoAtiva,
+  type VagasEstadoPublico,
   type SorteioRelampagoEstado,
 } from './types';
 
@@ -343,6 +347,11 @@ export default function App() {
   const [filtroCategoriaNoticia, setFiltroCategoriaNoticia] =
     useState<CategoriaNoticiaReal | null>(null);
   const [noticiasReais, setNoticiasReais] = useState<NoticiasEstadoPublico | null>(null);
+  const [vagasEstado, setVagasEstado] = useState<VagasEstadoPublico | null>(null);
+  const [carregandoVagas, setCarregandoVagas] = useState(false);
+  const [abaInicialEmpregos, setAbaInicialEmpregos] = useState<AbaEmpregos>('vagas');
+  const [tokenCandidato, setTokenCandidato] = useState('');
+  const [curriculoSalvo, setCurriculoSalvo] = useState<CurriculoSalvo | null>(null);
   const [capaInicio, setCapaInicio] = useState<CapaInicioConfig | null>(null);
   const [atualizandoNoticias, setAtualizandoNoticias] = useState(false);
   const [visitas, setVisitas] = useState<EstatisticasVisitas>(() => {
@@ -877,6 +886,33 @@ export default function App() {
       setAtualizandoNoticias(false);
     }
   }, []);
+
+  const carregarVagasPortal = useCallback(async () => {
+    setCarregandoVagas(true);
+    try {
+      const resp = await fetch('/api/empregos/vagas');
+      if (!resp.ok) return;
+      const payload = (await resp.json()) as VagasEstadoPublico;
+      if (payload && Array.isArray(payload.vagas)) {
+        setVagasEstado(payload);
+      }
+    } catch {
+      // mantém últimas vagas salvas
+    } finally {
+      setCarregandoVagas(false);
+    }
+  }, []);
+
+  // Carrega vagas reais ao abrir o app (servidor respeita cache de 1h) e ao entrar em Empregos
+  useEffect(() => {
+    void carregarVagasPortal();
+  }, [carregarVagasPortal]);
+
+  useEffect(() => {
+    if (secaoAtiva === 'empregos') {
+      void carregarVagasPortal();
+    }
+  }, [secaoAtiva, carregarVagasPortal]);
 
   // Busca automática de notícias reais ao abrir o app (o servidor respeita o intervalo de 15 min)
   useEffect(() => {
@@ -2139,9 +2175,8 @@ export default function App() {
           break;
         case 'vagas':
           setBuscaPortal('');
-          setFiltroCategoriaNoticia('Empregos');
-          abrirSecao('inicio');
-          rolarParaElemento('secao-noticias-home');
+          setAbaInicialEmpregos('vagas');
+          abrirSecao('empregos');
           break;
         case 'eventos':
           setBuscaPortal('');
@@ -2361,6 +2396,18 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => {
+                      setCategoriaFaixaAtiva('vagas');
+                      setAbaInicialEmpregos('vagas');
+                      abrirSecao('empregos');
+                    }}
+                    className="w-full px-4 py-3 text-left text-base font-bold text-slate-950 hover:bg-sky-50 flex items-center gap-3 cursor-pointer"
+                  >
+                    <Briefcase className="w-5 h-5 text-[#123366] shrink-0" />
+                    <span>Empregos e Currículo IA</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
                       abrirSecao('colunistas');
                     }}
                     className="w-full px-4 py-3 text-left text-base font-bold text-slate-950 hover:bg-emerald-50 flex items-center gap-3 cursor-pointer"
@@ -2485,6 +2532,11 @@ export default function App() {
               onBuscarSubmit={aoEnviarBuscaPortal}
               onIrEmpresas={() => aoSelecionarCategoriaHome('empresas')}
               onIrServicos={() => aoSelecionarCategoriaHome('servicos')}
+              onIrEmpregos={() => {
+                setAbaInicialEmpregos('vagas');
+                setCategoriaFaixaAtiva('vagas');
+                abrirSecao('empregos');
+              }}
               onIrNoticias={() => abrirSecao('acontecendo_agora')}
             />
 
@@ -2914,6 +2966,23 @@ export default function App() {
               void carregarDadosPortal();
             }}
             onIrCadastrarServico={() => abrirSecao('oferecer_servico')}
+          />
+        )}
+
+        {secaoAtiva === 'empregos' && (
+          <SecaoEmpregos
+            abaInicial={abaInicialEmpregos}
+            vagasEstado={vagasEstado}
+            carregandoVagas={carregandoVagas}
+            onRecarregarVagas={() => carregarVagasPortal()}
+            tokenCandidato={tokenCandidato}
+            onTokenCandidatoChange={setTokenCandidato}
+            curriculoSalvo={curriculoSalvo}
+            onCurriculoSalvoChange={setCurriculoSalvo}
+            onVoltar={() => {
+              setCategoriaFaixaAtiva('inicio');
+              abrirSecao('inicio');
+            }}
           />
         )}
 
@@ -3517,6 +3586,7 @@ export default function App() {
           categoria: n.categoria,
           fonteNome: n.fonteNome,
         }))}
+        vagasReais={vagasEstado?.vagas || []}
         onVerAnuncio={(comercio) => setComercioModal(comercio)}
         onIrCupomDoDia={irParaCupomDoDia}
         onExecutarAcao={(tipo) => {
@@ -3566,7 +3636,14 @@ export default function App() {
               aoSelecionarCategoriaHome('classificados');
               break;
             case 'abrir_vagas':
-              aoSelecionarCategoriaHome('vagas');
+              setAbaInicialEmpregos('vagas');
+              setCategoriaFaixaAtiva('vagas');
+              abrirSecao('empregos');
+              break;
+            case 'criar_curriculo':
+              setAbaInicialEmpregos('curriculo');
+              setCategoriaFaixaAtiva('vagas');
+              abrirSecao('empregos');
               break;
             case 'abrir_turismo':
               aoSelecionarCategoriaHome('turismo');
