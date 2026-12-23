@@ -141,6 +141,18 @@ function rotuloStatusAprovacao(status?: 'pendente' | 'aprovado' | 'rejeitado'): 
   return 'Aprovado';
 }
 
+function classesCardStatusAdm(status?: 'pendente' | 'aprovado' | 'rejeitado'): string {
+  if (status === 'aprovado') return 'bg-emerald-50 border-2 border-emerald-600';
+  if (status === 'rejeitado') return 'bg-red-50 border-2 border-red-600';
+  return 'bg-amber-50 border-2 border-amber-500';
+}
+
+function classesSeloStatusAdm(status?: 'pendente' | 'aprovado' | 'rejeitado'): string {
+  if (status === 'aprovado') return 'bg-emerald-700 text-white';
+  if (status === 'rejeitado') return 'bg-red-600 text-white';
+  return 'bg-amber-400 text-amber-950';
+}
+
 function formatarDataStatusAdm(iso?: string): string {
   if (!iso) return '';
   const data = new Date(iso);
@@ -615,7 +627,21 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
           return copia;
         });
       }
-      setResumo(payload);
+      if (payload && typeof payload === 'object') {
+        setResumo((prev) => {
+          const base = payload;
+          if (params.chave.startsWith('servico-') && Array.isArray(base.servicos)) {
+            const srvId = params.chave.slice('servico-'.length);
+            return {
+              ...base,
+              servicos: base.servicos.map((s) =>
+                s.id === srvId ? { ...s, statusAprovacao: params.statusNovo } : s
+              ),
+            };
+          }
+          return base || prev;
+        });
+      }
       sincronizarCamposConfig(payload);
       setMensagemAcao(
         params.statusNovo === 'aprovado'
@@ -1877,19 +1903,8 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                       );
                       const dataRecusa = formatarDataStatusAdm(item.recusadoEm);
 
-                      const cardClasses =
-                        item.status === 'aprovado'
-                          ? 'bg-emerald-50 border-2 border-emerald-500'
-                          : item.status === 'rejeitado'
-                            ? 'bg-red-50 border-2 border-red-300'
-                            : 'bg-amber-50 border-2 border-amber-300';
-
-                      const badgeClasses =
-                        item.status === 'aprovado'
-                          ? 'bg-emerald-600 text-white'
-                          : item.status === 'rejeitado'
-                            ? 'bg-red-600 text-white'
-                            : 'bg-orange-500 text-white';
+                      const cardClasses = classesCardStatusAdm(item.status);
+                      const badgeClasses = classesSeloStatusAdm(item.status);
 
                       return (
                         <div
@@ -3196,10 +3211,24 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                   </div>
                 ) : (
                   <div className="space-y-3">
-                    {resumo.servicos.map((srv) => (
+                    {resumo.servicos.map((srv) => {
+                      const statusSrv: 'pendente' | 'aprovado' | 'rejeitado' =
+                        srv.statusAprovacao === 'aprovado' || srv.statusAprovacao === 'rejeitado'
+                          ? srv.statusAprovacao
+                          : 'pendente';
+                      const chaveSrv = `servico-${srv.id}`;
+                      const salvandoSrv = processandoStatusKey === chaveSrv;
+                      const bordaDivisoria =
+                        statusSrv === 'aprovado'
+                          ? 'border-emerald-200'
+                          : statusSrv === 'rejeitado'
+                            ? 'border-red-200'
+                            : 'border-amber-200';
+
+                      return (
                       <div
                         key={srv.id}
-                        className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3"
+                        className={`p-4 rounded-2xl space-y-3 transition-colors ${classesCardStatusAdm(statusSrv)}`}
                       >
                         <div className="flex flex-wrap items-start justify-between gap-3">
                           <div className="flex items-start gap-3 min-w-0 flex-1">
@@ -3219,22 +3248,12 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                               <div className="flex flex-wrap items-center gap-2">
                                 <p className="text-base font-black text-slate-950">{srv.nome}</p>
                                 <span className="text-xs font-extrabold text-[#123366]">
-                                  {srv.profissao}
+                                  {srv.profissao === 'Outro' ? 'Outros' : srv.profissao}
                                 </span>
                                 <span
-                                  className={`px-2 py-0.5 rounded-lg text-xs font-black ${
-                                    srv.statusAprovacao === 'aprovado'
-                                      ? 'bg-emerald-100 text-emerald-900'
-                                      : srv.statusAprovacao === 'rejeitado'
-                                      ? 'bg-red-100 text-red-900'
-                                      : 'bg-amber-200 text-amber-950'
-                                  }`}
+                                  className={`px-2.5 py-0.5 rounded-md text-xs font-black ${classesSeloStatusAdm(statusSrv)}`}
                                 >
-                                  {srv.statusAprovacao === 'aprovado'
-                                    ? 'Aprovado'
-                                    : srv.statusAprovacao === 'rejeitado'
-                                    ? 'Recusado'
-                                    : 'Pendente'}
+                                  {rotuloStatusAprovacao(statusSrv)}
                                 </span>
                               </div>
                               <p className="text-xs font-semibold text-slate-700">
@@ -3253,7 +3272,7 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                           </div>
                         </div>
 
-                        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-200">
+                        <div className={`flex flex-wrap items-center gap-2 pt-2 border-t ${bordaDivisoria}`}>
                           <select
                             aria-label={`Plano de destaque de ${srv.nome}`}
                             value={srv.planoDestaque || 'basico'}
@@ -3261,7 +3280,7 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                               void executarPostAdm(
                                 `/api/adm/servicos/${encodeURIComponent(srv.id)}/status`,
                                 {
-                                  statusAprovacao: srv.statusAprovacao,
+                                  statusAprovacao: statusSrv,
                                   planoDestaque: e.target.value,
                                 },
                                 `Plano de destaque de ${srv.nome} atualizado.`,
@@ -3275,43 +3294,56 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                             <option value="rubi">Destaque Rubi</option>
                           </select>
 
-                          <button
-                            type="button"
-                            disabled={Boolean(processandoStatusKey)}
-                            onClick={() =>
-                              void executarAtualizacaoStatus({
-                                chave: `servico-${srv.id}`,
-                                url: `/api/adm/servicos/${encodeURIComponent(srv.id)}/status`,
-                                corpo: { statusAprovacao: 'aprovado', planoDestaque: srv.planoDestaque },
-                                statusNovo: 'aprovado',
-                              })
-                            }
-                            className="min-h-[40px] px-3.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white text-xs sm:text-sm font-black inline-flex items-center gap-1 cursor-pointer"
-                          >
-                            <Check className="w-4 h-4" />
-                            <span>
-                              {processandoStatusKey === `servico-${srv.id}` ? 'Salvando...' : 'Aprovar'}
-                            </span>
-                          </button>
+                          {statusSrv === 'aprovado' ? (
+                            <button
+                              type="button"
+                              disabled
+                              className="min-h-[40px] px-3.5 rounded-xl bg-emerald-700/70 text-white text-xs sm:text-sm font-black inline-flex items-center gap-1 cursor-not-allowed"
+                            >
+                              <Check className="w-4 h-4" />
+                              <span>Aprovado</span>
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={Boolean(processandoStatusKey)}
+                              onClick={() =>
+                                void executarAtualizacaoStatus({
+                                  chave: chaveSrv,
+                                  url: `/api/adm/servicos/${encodeURIComponent(srv.id)}/status`,
+                                  corpo: { statusAprovacao: 'aprovado', planoDestaque: srv.planoDestaque },
+                                  statusNovo: 'aprovado',
+                                })
+                              }
+                              className="min-h-[40px] px-3.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white text-xs sm:text-sm font-black inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <Check className="w-4 h-4" />
+                              <span>
+                                {salvandoSrv ? 'Salvando...' : 'Aprovar'}
+                              </span>
+                            </button>
+                          )}
 
-                          <button
-                            type="button"
-                            disabled={Boolean(processandoStatusKey)}
-                            onClick={() =>
-                              void executarAtualizacaoStatus({
-                                chave: `servico-${srv.id}`,
-                                url: `/api/adm/servicos/${encodeURIComponent(srv.id)}/status`,
-                                corpo: { statusAprovacao: 'rejeitado', planoDestaque: srv.planoDestaque },
-                                statusNovo: 'rejeitado',
-                              })
-                            }
-                            className="min-h-[40px] px-3.5 rounded-xl bg-amber-500 hover:bg-amber-600 disabled:opacity-60 text-slate-950 text-xs sm:text-sm font-black inline-flex items-center gap-1 cursor-pointer"
-                          >
-                            <XCircle className="w-4 h-4" />
-                            <span>
-                              {processandoStatusKey === `servico-${srv.id}` ? 'Salvando...' : 'Recusar'}
-                            </span>
-                          </button>
+                          {statusSrv !== 'rejeitado' && (
+                            <button
+                              type="button"
+                              disabled={Boolean(processandoStatusKey)}
+                              onClick={() =>
+                                void executarAtualizacaoStatus({
+                                  chave: chaveSrv,
+                                  url: `/api/adm/servicos/${encodeURIComponent(srv.id)}/status`,
+                                  corpo: { statusAprovacao: 'rejeitado', planoDestaque: srv.planoDestaque },
+                                  statusNovo: 'rejeitado',
+                                })
+                              }
+                              className="min-h-[40px] px-3.5 rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-60 text-white text-xs sm:text-sm font-black inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <XCircle className="w-4 h-4" />
+                              <span>
+                                {salvandoSrv ? 'Salvando...' : 'Recusar'}
+                              </span>
+                            </button>
+                          )}
 
                           <button
                             type="button"
@@ -3345,14 +3377,15 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                                 setErroAcao('Falha de conexão ao excluir serviço.');
                               }
                             }}
-                            className="min-h-[40px] px-3.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs sm:text-sm font-black inline-flex items-center gap-1 cursor-pointer"
+                            className="min-h-[40px] px-3.5 rounded-xl bg-white hover:bg-red-100 border border-red-300 text-red-700 text-xs sm:text-sm font-black inline-flex items-center gap-1 cursor-pointer"
                           >
                             <Trash2 className="w-4 h-4" />
                             <span>Excluir</span>
                           </button>
                         </div>
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </div>
