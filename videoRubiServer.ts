@@ -40,6 +40,7 @@ export interface ParamsRenderVideoRubiServidor {
   preco: string;
   texto: string;
   whatsapp: string;
+  mostrarWhatsapp?: boolean;
   trilhaAudio: TrilhaVideoRubi;
   vozAudioBuffer?: Buffer | null;
   vozExtensao?: 'wav' | 'mp3' | 'ogg';
@@ -284,7 +285,7 @@ function sintetizarTrilhaWavBuffer(params: {
 
   const sampleRate = 44100;
   const mix = criarMixPcm(duracaoSegundos, sampleRate);
-  const escalaMusica = comVoz ? 0.42 : 0.92;
+  const escalaMusica = comVoz ? 0.24 : 0.92;
 
   if (trilha === 'animada') {
     const acordes = [
@@ -435,8 +436,8 @@ function sintetizarTrilhaWavBuffer(params: {
     }
   }
 
-  // Efeitos sonoros sincronizados às cenas (entrada da logo, preço, WhatsApp)
-  const sfxGain = comVoz ? 0.55 : 0.9;
+  // Efeitos sonoros suaves sincronizados às cenas (sem cobrir a voz)
+  const sfxGain = comVoz ? 0.26 : 0.9;
   adicionarRuidoPercussivo(mix, sampleRate, 0.04, 0.28, 0.16 * sfxGain, 'whoosh');
   adicionarNota(mix, sampleRate, {
     freq: 1046.5,
@@ -544,6 +545,69 @@ function sintetizarTrilhaWavBuffer(params: {
 
 // ---------- Desenho das cenas animadas 540x960 no servidor ----------
 
+function ehNomeIndaNewsVideo(nome: string): boolean {
+  return (nome || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .includes('inda news');
+}
+
+function dividirTextoEmPartesLegiveis(texto: string): string[] {
+  const limpo = (texto || '').replace(/\s+/g, ' ').trim();
+  if (!limpo) return [];
+
+  const sentencas = limpo
+    .split(/(?<=[.!?;])\s+|\n+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  if (sentencas.length >= 2) {
+    if (sentencas.length === 2 || limpo.length <= 135) {
+      const meio = Math.ceil(sentencas.length / 2);
+      const p1 = sentencas.slice(0, meio).join(' ').trim();
+      const p2 = sentencas.slice(meio).join(' ').trim();
+      return [p1, p2].filter(Boolean);
+    }
+    const terco = Math.ceil(sentencas.length / 3);
+    return [
+      sentencas.slice(0, terco).join(' ').trim(),
+      sentencas.slice(terco, terco * 2).join(' ').trim(),
+      sentencas.slice(terco * 2).join(' ').trim(),
+    ].filter(Boolean);
+  }
+
+  if (limpo.length <= 58) {
+    return [limpo];
+  }
+
+  const palavras = limpo.split(' ').filter(Boolean);
+  if (palavras.length <= 6) {
+    return [limpo];
+  }
+
+  const numPartes = limpo.length > 145 ? 3 : 2;
+  const alvoChars = Math.ceil(limpo.length / numPartes);
+  const partes: string[] = [];
+  let atual = '';
+  for (let i = 0; i < palavras.length; i += 1) {
+    const pal = palavras[i];
+    const candidato = atual ? `${atual} ${pal}` : pal;
+    if (
+      partes.length < numPartes - 1 &&
+      atual &&
+      candidato.length > alvoChars
+    ) {
+      partes.push(atual);
+      atual = pal;
+    } else {
+      atual = candidato;
+    }
+  }
+  if (atual) partes.push(atual);
+  return partes;
+}
+
 function criarDesenhadorCenaRubi(params: {
   ctx: SKRSContext2D;
   W: number;
@@ -555,52 +619,218 @@ function criarDesenhadorCenaRubi(params: {
   preco: string;
   texto: string;
   whatsapp: string;
+  exibirWhatsapp: boolean;
 }) {
-  const { ctx, W, H, duracaoMs, imgLogo, comercioNome, titulo, preco, texto, whatsapp } = params;
+  const {
+    ctx,
+    W,
+    H,
+    duracaoMs,
+    imgLogo,
+    comercioNome,
+    titulo,
+    preco,
+    texto,
+    whatsapp,
+    exibirWhatsapp,
+  } = params;
 
-  const desenharLogoCircular = (
-    cx: number,
-    cy: number,
-    raio: number,
-    alpha: number,
-    escala: number
-  ) => {
+  const ehIndaNews = ehNomeIndaNewsVideo(comercioNome);
+  const partesTexto = dividirTextoEmPartesLegiveis(texto);
+  const partesExibir = partesTexto.length > 0 ? partesTexto : [titulo || comercioNome];
+
+  const desenharPinIndaNews = (x: number, y: number, w: number, h: number) => {
+    ctx.save();
+    ctx.translate(x, y);
+    const sx = w / 64;
+    const sy = h / 80;
+    ctx.scale(sx, sy);
+
+    // Pin amarelo
+    ctx.beginPath();
+    ctx.moveTo(32, 3);
+    ctx.bezierCurveTo(16.54, 3, 4, 15.54, 4, 31);
+    ctx.bezierCurveTo(4, 51.4, 27.6, 68.8, 30.1, 70.6);
+    ctx.bezierCurveTo(31.23, 71.4, 32.77, 71.4, 33.9, 70.6);
+    ctx.bezierCurveTo(36.4, 68.8, 60, 51.4, 60, 31);
+    ctx.bezierCurveTo(60, 15.54, 47.46, 3, 32, 3);
+    ctx.closePath();
+    ctx.fillStyle = '#FACC15';
+    ctx.fill();
+
+    // Play verde escuro dentro
+    ctx.beginPath();
+    ctx.moveTo(25, 19);
+    ctx.lineTo(45, 30);
+    ctx.lineTo(25, 41);
+    ctx.closePath();
+    ctx.fillStyle = '#0B3D24';
+    ctx.fill();
+    ctx.restore();
+  };
+
+  const desenharLogoGrandeLimpa = (opcoes: {
+    cx: number;
+    cy: number;
+    largura: number;
+    altura: number;
+    alpha?: number;
+    escala?: number;
+    modo: 'destaque' | 'cabecalho';
+  }) => {
+    const { cx, cy, largura, altura, alpha = 1, escala = 1, modo } = opcoes;
     ctx.save();
     ctx.globalAlpha = clamp01(alpha);
     ctx.translate(cx, cy);
     ctx.scale(escala, escala);
 
-    ctx.beginPath();
-    ctx.arc(0, 0, raio + 7, 0, Math.PI * 2);
-    ctx.fillStyle = '#fbbf24';
-    ctx.fill();
+    const x0 = -largura / 2;
+    const y0 = -altura / 2;
+    const raio = modo === 'destaque' ? 28 : 20;
 
-    ctx.beginPath();
-    ctx.arc(0, 0, raio, 0, Math.PI * 2);
-    ctx.clip();
+    desenharRetanguloArredondado(ctx, x0, y0, largura, altura, raio);
+    ctx.fillStyle = ehIndaNews ? '#0B3D24' : '#0F172A';
+    ctx.fill();
+    ctx.lineWidth = modo === 'destaque' ? 4 : 3;
+    ctx.strokeStyle = '#FACC15';
+    ctx.stroke();
 
     if (imgLogo) {
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(-raio, -raio, raio * 2, raio * 2);
+      const pad = modo === 'destaque' ? 16 : 10;
+      const boxW = largura - pad * 2;
+      const boxH = altura - pad * 2;
       const iw = imgLogo.width || 1;
       const ih = imgLogo.height || 1;
-      const ratio = Math.max((raio * 2) / iw, (raio * 2) / ih);
+      const ratio = Math.min(boxW / iw, boxH / ih);
       const dw = iw * ratio;
       const dh = ih * ratio;
-      ctx.drawImage(imgLogo, -dw / 2, -dh / 2, dw, dh);
-    } else {
-      const gradLogo = ctx.createLinearGradient(-raio, -raio, raio, raio);
-      gradLogo.addColorStop(0, '#9f1239');
-      gradLogo.addColorStop(1, '#e11d48');
-      ctx.fillStyle = gradLogo;
-      ctx.fillRect(-raio, -raio, raio * 2, raio * 2);
+      desenharRetanguloArredondado(ctx, -dw / 2 - 4, -dh / 2 - 4, dw + 8, dh + 8, 12);
       ctx.fillStyle = '#ffffff';
-      ctx.font = `bold 56px "${FONT_FAMILY}", sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(comercioNome.slice(0, 2).toUpperCase(), 0, 2);
+      ctx.fill();
+      ctx.drawImage(imgLogo, -dw / 2, -dh / 2, dw, dh);
+      ctx.restore();
+      return;
     }
+
+    if (ehIndaNews) {
+      if (modo === 'destaque') {
+        const pinW = 54;
+        const pinH = 68;
+        ctx.font = `bold 58px "${FONT_FAMILY}", sans-serif`;
+        const wInda = ctx.measureText('INDA').width;
+        ctx.font = `bold 44px "${FONT_FAMILY}", sans-serif`;
+        const wNewsTxt = ctx.measureText('NEWS').width;
+        const boxNewsW = wNewsTxt + 26;
+        const totalRowW = pinW + 14 + wInda + 12 + boxNewsW;
+        const startX = -totalRowW / 2;
+        const rowCy = -18;
+
+        desenharPinIndaNews(startX, rowCy - pinH / 2 + 4, pinW, pinH);
+
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = `bold 58px "${FONT_FAMILY}", sans-serif`;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('INDA', startX + pinW + 14, rowCy);
+
+        const bx = startX + pinW + 14 + wInda + 12;
+        desenharRetanguloArredondado(ctx, bx, rowCy - 31, boxNewsW, 62, 14);
+        ctx.fillStyle = '#DC2626';
+        ctx.fill();
+        ctx.fillStyle = '#FACC15';
+        ctx.font = `bold 44px "${FONT_FAMILY}", sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.fillText('NEWS', bx + boxNewsW / 2, rowCy + 2);
+
+        ctx.fillStyle = '#FACC15';
+        ctx.font = `bold 20px "${FONT_FAMILY}", sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.fillText('PORTAL DE INDAIATUBA', 0, 52);
+      } else {
+        const pinW = 30;
+        const pinH = 38;
+        ctx.font = `bold 36px "${FONT_FAMILY}", sans-serif`;
+        const wInda = ctx.measureText('INDA').width;
+        ctx.font = `bold 28px "${FONT_FAMILY}", sans-serif`;
+        const wNewsTxt = ctx.measureText('NEWS').width;
+        const boxNewsW = wNewsTxt + 20;
+        const totalRowW = pinW + 10 + wInda + 10 + boxNewsW;
+        const startX = -totalRowW / 2;
+
+        desenharPinIndaNews(startX, -pinH / 2 + 2, pinW, pinH);
+
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = `bold 36px "${FONT_FAMILY}", sans-serif`;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('INDA', startX + pinW + 10, 0);
+
+        const bx = startX + pinW + 10 + wInda + 10;
+        desenharRetanguloArredondado(ctx, bx, -21, boxNewsW, 42, 10);
+        ctx.fillStyle = '#DC2626';
+        ctx.fill();
+        ctx.fillStyle = '#FACC15';
+        ctx.font = `bold 28px "${FONT_FAMILY}", sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.fillText('NEWS', bx + boxNewsW / 2, 1);
+      }
+      ctx.restore();
+      return;
+    }
+
+    // Logo tipográfica limpa e grande para qualquer outra empresa sem imagem anexada
+    const maxW = largura - 36;
+    const nomeUpper = comercioNome.toUpperCase();
+    let fontSz = modo === 'destaque' ? 46 : 30;
+    while (fontSz > 20) {
+      ctx.font = `bold ${fontSz}px "${FONT_FAMILY}", sans-serif`;
+      if (ctx.measureText(nomeUpper).width <= maxW) break;
+      fontSz -= 2;
+    }
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = `bold ${fontSz}px "${FONT_FAMILY}", sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const linhasLogo = quebrarLinhas(ctx, nomeUpper, maxW, modo === 'destaque' ? 2 : 1);
+    const lh = fontSz * 1.15;
+    const yStart = -((linhasLogo.length - 1) * lh) / 2;
+    linhasLogo.forEach((l, i) => ctx.fillText(l, 0, yStart + i * lh));
+
     ctx.restore();
+  };
+
+  const desenharTextoGrandeBloco = (
+    textoParte: string,
+    cx: number,
+    cy: number,
+    larguraMax: number,
+    alturaMax: number
+  ) => {
+    let fontSize = 38;
+    let linhas: string[] = [];
+    let lineHeight = fontSize * 1.3;
+
+    while (fontSize >= 22) {
+      ctx.font = `bold ${fontSize}px "${FONT_FAMILY}", sans-serif`;
+      lineHeight = Math.round(fontSize * 1.32);
+      const maxLinhas = Math.max(2, Math.floor(alturaMax / lineHeight));
+      linhas = quebrarLinhas(ctx, textoParte, larguraMax, maxLinhas);
+      const tudoCoube =
+        linhas.join(' ').replace(/…$/, '').length >=
+        textoParte.replace(/\s+/g, ' ').trim().length - 2;
+      if (tudoCoube && linhas.length * lineHeight <= alturaMax) break;
+      fontSize -= 2;
+    }
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = `bold ${fontSize}px "${FONT_FAMILY}", sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const totalH = linhas.length * lineHeight;
+    const topY = cy - totalH / 2 + lineHeight / 2;
+    linhas.forEach((linha, idx) => {
+      ctx.fillText(linha, cx, topY + idx * lineHeight);
+    });
   };
 
   return (elapsedMs: number) => {
@@ -608,28 +838,28 @@ function criarDesenhadorCenaRubi(params: {
     const shift = Math.sin(t * Math.PI * 2) * 35;
 
     const bg = ctx.createLinearGradient(0, 0, W, H);
-    if (elapsedMs < 2500) {
-      bg.addColorStop(0, '#4c0519');
-      bg.addColorStop(0.55, '#9f1239');
-      bg.addColorStop(1, '#d97706');
-    } else if (elapsedMs < 5500) {
-      bg.addColorStop(0, '#3b0764');
-      bg.addColorStop(0.5, '#be123c');
-      bg.addColorStop(1, '#f59e0b');
-    } else if (elapsedMs < 8000) {
-      bg.addColorStop(0, '#0f172a');
-      bg.addColorStop(0.5, '#9f1239');
-      bg.addColorStop(1, '#eab308');
+    if (elapsedMs < 1600) {
+      bg.addColorStop(0, '#052E16');
+      bg.addColorStop(0.55, '#0B3D24');
+      bg.addColorStop(1, '#14532D');
+    } else if (elapsedMs < 6200) {
+      bg.addColorStop(0, '#0F172A');
+      bg.addColorStop(0.5, '#881337');
+      bg.addColorStop(1, '#0B3D24');
+    } else if (elapsedMs < 8200) {
+      bg.addColorStop(0, '#0F172A');
+      bg.addColorStop(0.5, '#9F1239');
+      bg.addColorStop(1, '#B45309');
     } else {
-      bg.addColorStop(0, '#064e3b');
-      bg.addColorStop(0.5, '#047857');
-      bg.addColorStop(1, '#be123c');
+      bg.addColorStop(0, '#064E3B');
+      bg.addColorStop(0.5, '#0B3D24');
+      bg.addColorStop(1, '#047857');
     }
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, W, H);
 
     // Orbes decorativos
-    ctx.fillStyle = 'rgba(255,255,255,0.09)';
+    ctx.fillStyle = 'rgba(255,255,255,0.07)';
     ctx.beginPath();
     ctx.arc(460, 140 + shift, 130, 0, Math.PI * 2);
     ctx.fill();
@@ -637,199 +867,302 @@ function criarDesenhadorCenaRubi(params: {
     ctx.arc(70, 820 - shift, 150, 0, Math.PI * 2);
     ctx.fill();
 
-    // Selo superior
-    desenharRetanguloArredondado(ctx, 44, 48, 290, 42, 21);
-    ctx.fillStyle = '#fbbf24';
+    // Selo superior limpo
+    desenharRetanguloArredondado(ctx, 36, 40, W - 72, 42, 21);
+    ctx.fillStyle = '#FACC15';
     ctx.fill();
-    ctx.fillStyle = '#0f172a';
+    ctx.fillStyle = '#0B3D24';
     ctx.font = `bold 17px "${FONT_FAMILY}", sans-serif`;
-    ctx.textAlign = 'left';
+    ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('PLANO RUBI · INDAIATUBA', 66, 69);
+    ctx.fillText(
+      ehIndaNews ? 'INDA NEWS · PORTAL DE INDAIATUBA' : `${comercioNome.toUpperCase().slice(0, 26)} · INDAIATUBA`,
+      W / 2,
+      61
+    );
 
-    // Cena 1 (0 - 2.5s): Logo e Nome do Comércio
-    if (elapsedMs < 2500) {
-      const p1 = easeOutBack(elapsedMs / 900);
-      const alpha1 = easeOutCubic(elapsedMs / 500);
-      desenharLogoCircular(W / 2, 290, 106, alpha1, 0.72 + 0.28 * p1);
+    // Cena 1 (0 - 1.6s): Logo GRANDE e limpa da empresa + Título
+    if (elapsedMs < 1600) {
+      const p1 = easeOutBack(elapsedMs / 750);
+      const alpha1 = easeOutCubic(elapsedMs / 400);
+      desenharLogoGrandeLimpa({
+        cx: W / 2,
+        cy: 300,
+        largura: 468,
+        altura: 204,
+        alpha: alpha1,
+        escala: 0.78 + 0.22 * p1,
+        modo: 'destaque',
+      });
 
+      const alphaSub = easeOutCubic((elapsedMs - 240) / 480);
+      const slideY = (1 - alphaSub) * 28;
       ctx.save();
-      ctx.globalAlpha = easeOutCubic((elapsedMs - 320) / 580);
-      const slideY = (1 - easeOutCubic((elapsedMs - 320) / 580)) * 36;
-      ctx.fillStyle = '#ffffff';
-      ctx.font = `bold 44px "${FONT_FAMILY}", sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'top';
-      const lNome = quebrarLinhas(ctx, comercioNome.toUpperCase(), 450, 2);
-      lNome.forEach((l, i) => ctx.fillText(l, W / 2, 446 + slideY + i * 52));
-
-      desenharRetanguloArredondado(ctx, 84, 588 + slideY, W - 168, 58, 18);
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.45)';
+      ctx.globalAlpha = alphaSub;
+      desenharRetanguloArredondado(ctx, 36, 452 + slideY, W - 72, 165, 24);
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
       ctx.fill();
-      ctx.fillStyle = '#fde68a';
-      ctx.font = `bold 21px "${FONT_FAMILY}", sans-serif`;
-      ctx.textBaseline = 'middle';
-      ctx.fillText('PROMOÇÃO EXCLUSIVA', W / 2, 617 + slideY);
-      ctx.restore();
-    }
-
-    // Cena 2 (2.5s - 5.5s): Título entra animado + texto
-    if (elapsedMs >= 2500 && elapsedMs < 5500) {
-      const localMs = elapsedMs - 2500;
-      desenharLogoCircular(98, 160, 44, 1, 1);
-
-      ctx.fillStyle = '#fde68a';
-      ctx.font = `bold 24px "${FONT_FAMILY}", sans-serif`;
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(comercioNome.toUpperCase().slice(0, 24), 160, 160);
-
-      const animTit = easeOutCubic(localMs / 650);
-      const offsetX = (1 - animTit) * 120;
-      ctx.save();
-      ctx.globalAlpha = animTit;
-      desenharRetanguloArredondado(ctx, 36 + offsetX, 246, W - 72, 430, 30);
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.58)';
-      ctx.fill();
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = 'rgba(251, 191, 36, 0.80)';
+      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = 'rgba(250, 204, 21, 0.75)';
       ctx.stroke();
 
-      ctx.fillStyle = '#fbbf24';
-      ctx.font = `bold 18px "${FONT_FAMILY}", sans-serif`;
-      ctx.textBaseline = 'top';
-      ctx.fillText('OFERTA EM DESTAQUE', 64 + offsetX, 278);
-
-      ctx.fillStyle = '#ffffff';
-      ctx.font = `bold 38px "${FONT_FAMILY}", sans-serif`;
-      const lTit = quebrarLinhas(ctx, titulo, W - 128, 3);
-      lTit.forEach((l, i) => ctx.fillText(l, 64 + offsetX, 322 + i * 48));
-
-      const animTxt = easeOutCubic((localMs - 400) / 620);
-      ctx.globalAlpha = animTxt;
-      ctx.fillStyle = 'rgba(255,255,255,0.93)';
-      ctx.font = `normal 23px "${FONT_FAMILY}", sans-serif`;
-      const baseTxtY = 336 + lTit.length * 48 + 16;
-      const lTxt = quebrarLinhas(ctx, texto, W - 128, 4);
-      lTxt.forEach((l, i) => ctx.fillText(l, 64 + offsetX, baseTxtY + i * 33));
+      desenharTextoGrandeBloco(
+        titulo || comercioNome,
+        W / 2,
+        534 + slideY,
+        W - 116,
+        130
+      );
       ctx.restore();
     }
 
-    // Cena 3 (5.5s - 8.0s): Preço em destaque
-    if (elapsedMs >= 5500 && elapsedMs < 8000) {
-      const localMs = elapsedMs - 5500;
-      desenharLogoCircular(98, 160, 44, 1, 1);
-      ctx.fillStyle = '#fde68a';
-      ctx.font = `bold 24px "${FONT_FAMILY}", sans-serif`;
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(comercioNome.toUpperCase().slice(0, 24), 160, 160);
+    // Cena 2 (1.6s - 6.2s): Texto do vídeo na tela em partes grandes e legíveis
+    if (elapsedMs >= 1600 && elapsedMs < 6200) {
+      const janelaMs = 4600;
+      const localTotalMs = elapsedMs - 1600;
+      const qtdPartes = partesExibir.length;
+      const msPorParte = janelaMs / qtdPartes;
+      const idxParte = Math.min(qtdPartes - 1, Math.floor(localTotalMs / msPorParte));
+      const localParteMs = localTotalMs - idxParte * msPorParte;
+      const parteAtual = partesExibir[idxParte] || '';
 
-      ctx.fillStyle = '#ffffff';
-      ctx.font = `bold 28px "${FONT_FAMILY}", sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'top';
-      const lTit = quebrarLinhas(ctx, titulo, W - 80, 2);
-      lTit.forEach((l, i) => ctx.fillText(l, W / 2, 246 + i * 36));
+      desenharLogoGrandeLimpa({
+        cx: W / 2,
+        cy: 152,
+        largura: 468,
+        altura: 86,
+        alpha: 1,
+        escala: 1,
+        modo: 'cabecalho',
+      });
 
-      const pop = easeOutBack(localMs / 650);
-      const pulso = 1 + Math.sin((localMs / 1000) * Math.PI * 3) * 0.035;
-      ctx.save();
-      ctx.translate(W / 2, 515);
-      ctx.scale(pop * pulso, pop * pulso);
-
-      desenharRetanguloArredondado(ctx, -225, -135, 450, 270, 34);
-      ctx.fillStyle = '#ffffff';
-      ctx.fill();
-      ctx.lineWidth = 6;
-      ctx.strokeStyle = '#fbbf24';
-      ctx.stroke();
-
-      desenharRetanguloArredondado(ctx, -135, -110, 270, 40, 20);
-      ctx.fillStyle = '#be123c';
-      ctx.fill();
-      ctx.fillStyle = '#ffffff';
-      ctx.font = `bold 17px "${FONT_FAMILY}", sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('PREÇO ESPECIAL HOJE', 0, -90);
-
-      ctx.fillStyle = '#0f172a';
-      ctx.font = `bold 52px "${FONT_FAMILY}", sans-serif`;
-      const lPreco = quebrarLinhas(ctx, preco, 400, 2);
-      if (lPreco.length <= 1) {
-        ctx.fillText(lPreco[0] || preco, 0, 12);
-      } else {
-        ctx.font = `bold 40px "${FONT_FAMILY}", sans-serif`;
-        ctx.fillText(lPreco[0], 0, -14);
-        ctx.fillText(lPreco[1], 0, 38);
-      }
-
-      ctx.fillStyle = '#047857';
-      ctx.font = `bold 20px "${FONT_FAMILY}", sans-serif`;
-      ctx.fillText('Garanta antes que acabe!', 0, 96);
-      ctx.restore();
-    }
-
-    // Cena 4 (8.0s - 10.0s): Chame no WhatsApp
-    if (elapsedMs >= 8000) {
-      const localMs = elapsedMs - 8000;
-      const animFinal = easeOutBack(localMs / 550);
-
-      desenharLogoCircular(W / 2, 225, 80, 1, 1);
-
-      ctx.fillStyle = '#ffffff';
-      ctx.font = `bold 34px "${FONT_FAMILY}", sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'top';
-      ctx.fillText(comercioNome.toUpperCase().slice(0, 24), W / 2, 330);
-
-      ctx.fillStyle = '#fde68a';
-      ctx.font = `bold 26px "${FONT_FAMILY}", sans-serif`;
-      ctx.fillText(preco.slice(0, 26), W / 2, 384);
+      const anim = easeOutCubic(localParteMs / 380);
+      const offsetY = (1 - anim) * 34;
 
       ctx.save();
-      ctx.translate(W / 2, 565);
-      ctx.scale(0.85 + 0.15 * animFinal, 0.85 + 0.15 * animFinal);
-      desenharRetanguloArredondado(ctx, -230, -110, 460, 220, 30);
-      ctx.fillStyle = '#16a34a';
+      ctx.globalAlpha = anim;
+      desenharRetanguloArredondado(ctx, 32, 228 + offsetY, W - 64, 540, 30);
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.84)';
       ctx.fill();
       ctx.lineWidth = 4;
-      ctx.strokeStyle = '#ffffff';
+      ctx.strokeStyle = '#FACC15';
       ctx.stroke();
 
-      ctx.fillStyle = '#dcfce7';
-      ctx.font = `bold 21px "${FONT_FAMILY}", sans-serif`;
+      if (titulo) {
+        desenharRetanguloArredondado(ctx, 64, 254 + offsetY, W - 128, 42, 14);
+        ctx.fillStyle = 'rgba(250, 204, 21, 0.16)';
+        ctx.fill();
+        ctx.fillStyle = '#FACC15';
+        ctx.font = `bold 18px "${FONT_FAMILY}", sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(titulo.toUpperCase().slice(0, 38), W / 2, 275 + offsetY);
+      }
+
+      desenharTextoGrandeBloco(
+        parteAtual,
+        W / 2,
+        518 + offsetY,
+        W - 112,
+        395
+      );
+
+      if (qtdPartes > 1) {
+        const dotStart = W / 2 - ((qtdPartes - 1) * 26) / 2;
+        for (let i = 0; i < qtdPartes; i += 1) {
+          ctx.beginPath();
+          ctx.arc(dotStart + i * 26, 738 + offsetY, i === idxParte ? 7 : 5, 0, Math.PI * 2);
+          ctx.fillStyle = i === idxParte ? '#FACC15' : 'rgba(255,255,255,0.35)';
+          ctx.fill();
+        }
+      }
+      ctx.restore();
+    }
+
+    // Cena 3 (6.2s - 8.2s): Dois cards PLANO OURO - 6 MESES e PLANO RUBI - 12 MESES
+    if (elapsedMs >= 6200 && elapsedMs < 8200) {
+      const localMs = elapsedMs - 6200;
+      desenharLogoGrandeLimpa({
+        cx: W / 2,
+        cy: 152,
+        largura: 468,
+        altura: 86,
+        alpha: 1,
+        escala: 1,
+        modo: 'cabecalho',
+      });
+
+      ctx.fillStyle = '#FDE68A';
+      ctx.font = `bold 22px "${FONT_FAMILY}", sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('ATENDIMENTO RÁPIDO', 0, -64);
+      ctx.fillText('CONHEÇA NOSSOS PLANOS', W / 2, 232);
 
-      ctx.fillStyle = '#ffffff';
-      ctx.font = `bold 34px "${FONT_FAMILY}", sans-serif`;
-      ctx.fillText('Chame no WhatsApp', 0, -12);
+      // Card 1: PLANO OURO - 6 MESES
+      const animOuro = easeOutBack(localMs / 520);
+      ctx.save();
+      ctx.globalAlpha = easeOutCubic(localMs / 350);
+      ctx.translate(W / 2, 392);
+      ctx.scale(0.86 + 0.14 * animOuro, 0.86 + 0.14 * animOuro);
 
-      desenharRetanguloArredondado(ctx, -195, 28, 390, 56, 18);
-      ctx.fillStyle = '#ffffff';
+      desenharRetanguloArredondado(ctx, -234, -112, 468, 224, 28);
+      const gradOuro = ctx.createLinearGradient(-234, -112, 234, 112);
+      gradOuro.addColorStop(0, '#0B1F3A');
+      gradOuro.addColorStop(1, '#1E3A5F');
+      ctx.fillStyle = gradOuro;
       ctx.fill();
-      ctx.fillStyle = '#065f46';
-      ctx.font = `bold 27px "${FONT_FAMILY}", sans-serif`;
-      ctx.fillText(whatsapp.slice(0, 24), 0, 56);
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = '#FACC15';
+      ctx.stroke();
+
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = `bold 38px "${FONT_FAMILY}", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('PLANO OURO', 0, -48);
+
+      desenharRetanguloArredondado(ctx, -145, -8, 290, 56, 16);
+      ctx.fillStyle = '#FACC15';
+      ctx.fill();
+      ctx.fillStyle = '#0F172A';
+      ctx.font = `bold 30px "${FONT_FAMILY}", sans-serif`;
+      ctx.fillText('6 MESES', 0, 20);
+
+      ctx.fillStyle = '#FDE68A';
+      ctx.font = `bold 18px "${FONT_FAMILY}", sans-serif`;
+      ctx.fillText('Anúncios com IA em Indaiatuba', 0, 76);
       ctx.restore();
+
+      // Card 2: PLANO RUBI - 12 MESES
+      const animRubi = easeOutBack((localMs - 160) / 520);
+      ctx.save();
+      ctx.globalAlpha = easeOutCubic((localMs - 160) / 350);
+      ctx.translate(W / 2, 650);
+      ctx.scale(0.86 + 0.14 * animRubi, 0.86 + 0.14 * animRubi);
+
+      desenharRetanguloArredondado(ctx, -234, -112, 468, 224, 28);
+      const gradRubi = ctx.createLinearGradient(-234, -112, 234, 112);
+      gradRubi.addColorStop(0, '#4C0519');
+      gradRubi.addColorStop(1, '#9F1239');
+      ctx.fillStyle = gradRubi;
+      ctx.fill();
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = '#FB7185';
+      ctx.stroke();
+
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = `bold 38px "${FONT_FAMILY}", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('PLANO RUBI', 0, -48);
+
+      desenharRetanguloArredondado(ctx, -145, -8, 290, 56, 16);
+      ctx.fillStyle = '#FACC15';
+      ctx.fill();
+      ctx.fillStyle = '#881337';
+      ctx.font = `bold 30px "${FONT_FAMILY}", sans-serif`;
+      ctx.fillText('12 MESES', 0, 20);
+
+      ctx.fillStyle = '#FFE4E6';
+      ctx.font = `bold 18px "${FONT_FAMILY}", sans-serif`;
+      ctx.fillText('Vídeos, Catálogo e Anúncios completos', 0, 76);
+      ctx.restore();
+    }
+
+    // Cena 4 (8.2s - 10.0s): CADASTRE-SE E DIVULGUE bem grande (WhatsApp só se solicitado)
+    if (elapsedMs >= 8200) {
+      const localMs = elapsedMs - 8200;
+      const animFinal = easeOutBack(localMs / 500);
+      const pulso = 1 + Math.sin((localMs / 1000) * Math.PI * 3.5) * 0.025;
+
+      desenharLogoGrandeLimpa({
+        cx: W / 2,
+        cy: 182,
+        largura: 468,
+        altura: 156,
+        alpha: 1,
+        escala: 1,
+        modo: 'destaque',
+      });
+
+      const ctaCy = exibirWhatsapp ? 464 : 518;
+      const ctaH = exibirWhatsapp ? 300 : 376;
+
+      ctx.save();
+      ctx.translate(W / 2, ctaCy);
+      ctx.scale((0.86 + 0.14 * animFinal) * pulso, (0.86 + 0.14 * animFinal) * pulso);
+      desenharRetanguloArredondado(ctx, -236, -ctaH / 2, 472, ctaH, 32);
+      const gradCta = ctx.createLinearGradient(-236, -ctaH / 2, 236, ctaH / 2);
+      gradCta.addColorStop(0, '#047857');
+      gradCta.addColorStop(1, '#065F46');
+      ctx.fillStyle = gradCta;
+      ctx.fill();
+      ctx.lineWidth = 5;
+      ctx.strokeStyle = '#FACC15';
+      ctx.stroke();
+
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = `bold 50px "${FONT_FAMILY}", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('CADASTRE-SE', 0, exibirWhatsapp ? -54 : -64);
+
+      ctx.fillStyle = '#FACC15';
+      ctx.font = `bold 52px "${FONT_FAMILY}", sans-serif`;
+      ctx.fillText('E DIVULGUE', 0, exibirWhatsapp ? 16 : 10);
+
+      const subCta =
+        preco && preco.toLowerCase() !== 'condição especial'
+          ? `${preco.slice(0, 28)} · Indaiatuba`
+          : 'Sua empresa em destaque em Indaiatuba';
+      let fontSubCta = 18;
+      while (fontSubCta > 13) {
+        ctx.font = `bold ${fontSubCta}px "${FONT_FAMILY}", sans-serif`;
+        if (ctx.measureText(subCta).width <= 420) break;
+        fontSubCta -= 0.5;
+      }
+      ctx.fillStyle = '#ECFDF5';
+      ctx.font = `bold ${fontSubCta}px "${FONT_FAMILY}", sans-serif`;
+      ctx.fillText(subCta, 0, exibirWhatsapp ? 88 : 96);
+      ctx.restore();
+
+      if (exibirWhatsapp && whatsapp) {
+        ctx.save();
+        desenharRetanguloArredondado(ctx, 56, 650, W - 112, 66, 20);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fill();
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = '#16A34A';
+        ctx.stroke();
+        ctx.fillStyle = '#065F46';
+        ctx.font = `bold 24px "${FONT_FAMILY}", sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(`WhatsApp: ${whatsapp.slice(0, 22)}`, W / 2, 683);
+        ctx.restore();
+      }
     }
 
     // Rodapé + barra de progresso
-    ctx.fillStyle = 'rgba(255,255,255,0.90)';
-    ctx.font = `bold 18px "${FONT_FAMILY}", sans-serif`;
+    const textoRodape = 'INDA NEWS - Indaiatuba ligada 24h para você, com você sempre';
+    let fontRodape = 15;
+    while (fontRodape > 11) {
+      ctx.font = `bold ${fontRodape}px "${FONT_FAMILY}", sans-serif`;
+      if (ctx.measureText(textoRodape).width <= W - 36) break;
+      fontRodape -= 0.5;
+    }
+    ctx.fillStyle = 'rgba(255,255,255,0.95)';
+    ctx.font = `bold ${fontRodape}px "${FONT_FAMILY}", sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('Portal Comercial de Indaiatuba', W / 2, 875);
+    ctx.fillText(textoRodape, W / 2, 874);
 
     desenharRetanguloArredondado(ctx, 44, 906, W - 88, 10, 5);
     ctx.fillStyle = 'rgba(255,255,255,0.28)';
     ctx.fill();
 
     desenharRetanguloArredondado(ctx, 44, 906, Math.max(10, (W - 88) * t), 10, 5);
-    ctx.fillStyle = '#fbbf24';
+    ctx.fillStyle = '#FACC15';
     ctx.fill();
   };
 }
@@ -846,11 +1179,16 @@ export async function gerarVideoRubiNoServidor(
   const DURACAO_MS = DURACAO_S * 1000;
   const TOTAL_FRAMES = Math.round(DURACAO_S * FPS);
 
-  const comercioNome = params.comercioNome.trim() || 'Seu Comércio';
-  const titulo = params.titulo.trim() || 'Oferta Especial em Indaiatuba';
-  const preco = params.preco.trim() || 'Condição Especial';
-  const texto = params.texto.trim() || `Aproveite hoje em ${comercioNome}!`;
-  const whatsapp = params.whatsapp.trim() || 'WhatsApp do Comércio';
+  const comercioNome = String(params.comercioNome || '').trim() || 'INDA NEWS';
+  const texto =
+    String(params.texto || '').trim() ||
+    String(params.titulo || '').trim() ||
+    `Aproveite hoje em ${comercioNome}!`;
+  const titulo = String(params.titulo || '').trim() || '';
+  const preco = String(params.preco || '').trim() || '';
+  const whatsapp = String(params.whatsapp || '').trim() || '';
+  const exibirWhatsapp =
+    Boolean(params.mostrarWhatsapp) || /\b(whats\s*app|whatsapp|zap)\b/i.test(texto);
 
   const temVoz = Boolean(params.vozAudioBuffer && params.vozAudioBuffer.length > 200);
   const precisaAudio = params.trilhaAudio !== 'sem_audio' || temVoz;
@@ -860,7 +1198,10 @@ export async function gerarVideoRubiNoServidor(
   const arquivosTemp: string[] = [];
 
   try {
-    const [imgLogo] = await Promise.all([carregarLogoSegura(params.logoFoto)]);
+    const ehInda = ehNomeIndaNewsVideo(comercioNome);
+    const [imgLogo] = ehInda
+      ? [null]
+      : await Promise.all([carregarLogoSegura(params.logoFoto)]);
 
     const canvas = createCanvas(W, H);
     const ctx = canvas.getContext('2d');
@@ -875,6 +1216,7 @@ export async function gerarVideoRubiNoServidor(
       preco,
       texto,
       whatsapp,
+      exibirWhatsapp,
     });
 
     // Gera poster colorido garantido a partir de t = 1.2s
@@ -898,12 +1240,35 @@ export async function gerarVideoRubiNoServidor(
     }
 
     let vozPath: string | null = null;
+    let atempoVoz = 1;
     if (temVoz && params.vozAudioBuffer) {
       const extVoz = params.vozExtensao || 'mp3';
       vozPath = path.join(tmpDir, `${baseId}-voz.${extVoz}`);
       arquivosTemp.push(vozPath);
       fs.writeFileSync(vozPath, params.vozAudioBuffer);
+
+      try {
+        const probeVoz = await execFileAsync(
+          params.ffmpegPath,
+          ['-i', vozPath, '-f', 'null', '-'],
+          { timeout: 6000, maxBuffer: 1024 * 1024 }
+        ).catch((err: { stderr?: string }) => ({ stderr: String(err?.stderr || '') }));
+        const mDur = /Duration:\s*(\d{2}):(\d{2}):(\d{2}(?:\.\d+)?)/.exec(
+          String(probeVoz.stderr || '')
+        );
+        if (mDur) {
+          const durVozS = Number(mDur[1]) * 3600 + Number(mDur[2]) * 60 + Number(mDur[3]);
+          if (durVozS > DURACAO_S - 0.65 && durVozS < 20) {
+            atempoVoz = Math.min(1.6, Math.max(1.0, durVozS / (DURACAO_S - 0.85)));
+          }
+        }
+      } catch {
+        // segue com atempo padrão 1.0
+      }
     }
+
+    const filtroTempoVoz =
+      atempoVoz > 1.03 ? `,atempo=${atempoVoz.toFixed(3)}` : '';
 
     const outPath = path.join(tmpDir, `${baseId}-out.mp4`);
     arquivosTemp.push(outPath);
@@ -929,10 +1294,10 @@ export async function gerarVideoRubiNoServidor(
         '-i',
         vozPath,
         '-filter_complex',
-        `[1:a]aresample=44100,volume=0.85[m];[2:a]aresample=44100,adelay=450|450,volume=1.35[v];[m][v]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,alimiter=limit=0.95,afade=t=out:st=${Math.max(
+        `[1:a]aresample=44100,volume=0.48[m];[2:a]aresample=44100${filtroTempoVoz},adelay=200|200,volume=1.65[v];[m][v]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,alimiter=limit=0.95,afade=t=out:st=${Math.max(
           0.5,
-          DURACAO_S - 0.5
-        ).toFixed(2)}:d=0.45[aout]`,
+          DURACAO_S - 0.45
+        ).toFixed(2)}:d=0.40[aout]`,
         '-map',
         '0:v:0',
         '-map',
@@ -945,7 +1310,7 @@ export async function gerarVideoRubiNoServidor(
         '-i',
         vozPath,
         '-filter_complex',
-        `[1:a]aresample=44100,adelay=450|450,apad=whole_dur=${DURACAO_S},alimiter=limit=0.95[aout]`,
+        `[1:a]aresample=44100${filtroTempoVoz},adelay=200|200,apad=whole_dur=${DURACAO_S},alimiter=limit=0.95[aout]`,
         '-map',
         '0:v:0',
         '-map',

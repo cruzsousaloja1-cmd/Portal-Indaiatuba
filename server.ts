@@ -8048,10 +8048,58 @@ Regras obrigatórias:
     }
   });
 
-  const obterAudioVozRubiServidor = async (
-    titulo: string
-  ): Promise<{ buffer: Buffer; extensao: 'wav' | 'mp3' | 'ogg'; origem: string }> => {
-    const falaLimpa = `${titulo}. Chame no WhatsApp!`;
+  const dividirTextoParaTtsPtBr = (texto: string, maxChars = 175): string[] => {
+    const limpo = (texto || '').replace(/\s+/g, ' ').trim();
+    if (!limpo) return [];
+    if (limpo.length <= maxChars) return [limpo];
+
+    const sentencas = limpo
+      .split(/(?<=[.!?;,])\s+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    const blocos: string[] = [];
+    let atual = '';
+    for (const s of sentencas) {
+      if (s.length > maxChars) {
+        if (atual) {
+          blocos.push(atual);
+          atual = '';
+        }
+        const palavras = s.split(' ');
+        let sub = '';
+        for (const pal of palavras) {
+          const cand = sub ? `${sub} ${pal}` : pal;
+          if (cand.length > maxChars && sub) {
+            blocos.push(sub);
+            sub = pal;
+          } else {
+            sub = cand;
+          }
+        }
+        if (sub) atual = sub;
+      } else {
+        const cand = atual ? `${atual} ${s}` : s;
+        if (cand.length > maxChars && atual) {
+          blocos.push(atual);
+          atual = s;
+        } else {
+          atual = cand;
+        }
+      }
+    }
+    if (atual) blocos.push(atual);
+    return blocos;
+  };
+
+  const obterAudioVozRubiServidor = async (params: {
+    texto: string;
+    titulo?: string;
+  }): Promise<{ buffer: Buffer; extensao: 'wav' | 'mp3' | 'ogg'; origem: string }> => {
+    const falaLimpa = (params.texto || '').trim() || (params.titulo || '').trim();
+    if (!falaLimpa) {
+      throw new Error('Informe o Texto do vídeo para gerar a narração em português.');
+    }
     let ultimaFalha = '';
 
     if (audioAi) {
@@ -8067,7 +8115,7 @@ Regras obrigatórias:
                   {
                     type: 'speech_metadata',
                     style:
-                      'Locutor comercial brasileiro animado, claro e objetivo em português do Brasil',
+                      'Locutor comercial brasileiro em português do Brasil, lendo exatamente o texto informado palavra por palavra, com dicção clara e sem adicionar nem trocar palavras',
                   },
                 ],
               },
@@ -8079,7 +8127,7 @@ Regras obrigatórias:
             store: false,
           }),
           new Promise<never>((_, reject) =>
-            setTimeout(() => reject(new Error('Tempo limite na geração de voz IA.')), 8500)
+            setTimeout(() => reject(new Error('Tempo limite na geração de voz IA.')), 10000)
           ),
         ]);
         const audioOut = interaction.output_audio;
@@ -8104,30 +8152,41 @@ Regras obrigatórias:
     }
 
     try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 7500);
-      const ttsUrl = `https://translate.google.com/translate_tts?ie=UTF-8&q=${encodeURIComponent(
-        falaLimpa
-      )}&tl=pt-BR&client=tw-ob`;
-      const ttsResp = await fetch(ttsUrl, {
-        signal: controller.signal,
-        headers: {
-          'User-Agent':
-            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-        },
-      });
-      clearTimeout(timer);
-      if (ttsResp.ok) {
-        const arrBuf = await ttsResp.arrayBuffer();
-        if (arrBuf.byteLength > 200) {
-          return {
-            buffer: Buffer.from(arrBuf),
-            extensao: 'mp3',
-            origem: 'ptbr-tts',
-          };
+      const partesTts = dividirTextoParaTtsPtBr(falaLimpa, 175);
+      const buffers: Buffer[] = [];
+      for (const parte of partesTts) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 7500);
+        try {
+          const ttsUrl = `https://translate.google.com/translate_tts?ie=UTF-8&q=${encodeURIComponent(
+            parte
+          )}&tl=pt-BR&client=tw-ob`;
+          const ttsResp = await fetch(ttsUrl, {
+            signal: controller.signal,
+            headers: {
+              'User-Agent':
+                'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+            },
+          });
+          if (!ttsResp.ok) {
+            ultimaFalha = ultimaFalha || `Serviço de voz retornou status ${ttsResp.status}.`;
+            break;
+          }
+          const arrBuf = await ttsResp.arrayBuffer();
+          if (arrBuf.byteLength > 200) {
+            buffers.push(Buffer.from(arrBuf));
+          }
+        } finally {
+          clearTimeout(timer);
         }
       }
-      ultimaFalha = ultimaFalha || `Serviço de voz retornou status ${ttsResp.status}.`;
+      if (buffers.length > 0 && buffers.length === partesTts.length) {
+        return {
+          buffer: Buffer.concat(buffers),
+          extensao: 'mp3',
+          origem: 'ptbr-tts',
+        };
+      }
     } catch (err) {
       ultimaFalha =
         ultimaFalha ||
@@ -8299,6 +8358,7 @@ Regras obrigatórias:
     pedidoPlanoIdBody?: string;
     comercioNome: string;
     whatsapp: string;
+    mostrarWhatsapp: boolean;
     titulo: string;
     preco: string;
     texto: string;
@@ -8369,6 +8429,7 @@ Regras obrigatórias:
       pedidoPlanoIdBody,
       comercioNome,
       whatsapp,
+      mostrarWhatsapp,
       titulo,
       preco,
       texto,
@@ -8401,7 +8462,7 @@ Regras obrigatórias:
       job.etapa = 'Gerando trilha sonora e voz...';
       job.atualizadoEmMs = Date.now();
       try {
-        const voz = await obterAudioVozRubiServidor(titulo);
+        const voz = await obterAudioVozRubiServidor({ texto, titulo });
         vozAudioBuffer = voz.buffer;
         vozExtensao = voz.extensao;
       } catch (errVoz) {
@@ -8432,6 +8493,7 @@ Regras obrigatórias:
       preco,
       texto,
       whatsapp,
+      mostrarWhatsapp,
       trilhaAudio: trilhaEfetiva,
       vozAudioBuffer,
       vozExtensao,
@@ -8685,6 +8747,7 @@ Regras obrigatórias:
       const body = req.body ?? {};
       const comercioNome = String(body.comercioNome || '').trim().slice(0, 100);
       const whatsapp = String(body.whatsapp || '').trim().slice(0, 30);
+      const mostrarWhatsapp = Boolean(body.mostrarWhatsapp);
       const titulo = String(body.titulo || '').trim().slice(0, 120);
       const preco = String(body.preco || '').trim().slice(0, 50);
       const texto = String(body.texto || '').trim().slice(0, 500);
@@ -8704,9 +8767,9 @@ Regras obrigatórias:
       const querVoz = Boolean(body.lerTextoComVoz);
       const modoFila = Boolean(body.modoFila);
 
-      if (!comercioNome || !titulo || !preco || !whatsapp) {
+      if (!comercioNome || (!texto && !titulo)) {
         return res.status(400).json({
-          erro: 'Preencha nome do comércio, título da promoção, preço e WhatsApp para gerar o vídeo.',
+          erro: 'Preencha o nome da empresa e o Texto do vídeo para gerar o vídeo.',
         });
       }
 
@@ -8763,6 +8826,7 @@ Regras obrigatórias:
           pedidoPlanoIdBody: String(body.pedidoPlanoId || '').trim() || undefined,
           comercioNome,
           whatsapp,
+          mostrarWhatsapp,
           titulo,
           preco,
           texto,
@@ -9886,113 +9950,36 @@ Regras obrigatórias:
   app.post('/api/planos/gerar-voz-rubi', async (req, res) => {
     try {
       const body = req.body ?? {};
+      const texto = String(body.texto || '').trim().slice(0, 500);
       const titulo = String(body.titulo || '').trim().slice(0, 120);
       const comercioNome = String(body.comercioNome || '').trim().slice(0, 80);
-      if (!titulo) {
+      const falaLimpa = texto || titulo;
+      if (!falaLimpa) {
         return res.status(400).json({
-          erro: 'Informe o título da promoção para gerar a voz em português.',
+          erro: 'Informe o Texto do vídeo para gerar a voz em português.',
         });
       }
 
-      const falaLimpa = `${titulo}. Chame no WhatsApp!`;
-      let ultimaFalha = '';
-
-      if (audioAi) {
-        try {
-          const interaction = await Promise.race([
-            audioAi.interactions.create({
-              model: 'gemini-3.8-flash-lite-tts',
-              input: [
-                {
-                  type: 'text',
-                  text: falaLimpa,
-                  annotations: [
-                    {
-                      type: 'speech_metadata',
-                      style:
-                        'Locutor comercial brasileiro animado, claro e objetivo em português do Brasil',
-                    },
-                  ],
-                },
-              ],
-              response_format: { type: 'audio' },
-              generation_config: {
-                speech_config: [
-                  {
-                    language: 'pt-BR',
-                    voice: 'Kore',
-                  },
-                ],
-              },
-              store: false,
-            }),
-            new Promise<never>((_, reject) =>
-              setTimeout(() => reject(new Error('Tempo limite na geração de voz IA.')), 8500)
-            ),
-          ]);
-
-          const audioOut = interaction.output_audio;
-          if (audioOut?.data) {
-            return res.json({
-              ok: true,
-              audioBase64: audioOut.data,
-              mimeType: audioOut.mime_type || 'audio/wav',
-              origem: 'gemini-tts',
-              textoFalado: falaLimpa,
-              comercioNome,
-            });
-          }
-          ultimaFalha = 'A IA não retornou dados de áudio.';
-        } catch (err) {
-          ultimaFalha =
-            err instanceof Error ? err.message : 'Falha na geração de voz via Gemini TTS.';
-        }
-      }
-
-      // Fallback gratuito em português do Brasil caso Gemini TTS não esteja disponível
-      try {
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 7500);
-        const ttsUrl = `https://translate.google.com/translate_tts?ie=UTF-8&q=${encodeURIComponent(
-          falaLimpa
-        )}&tl=pt-BR&client=tw-ob`;
-        const ttsResp = await fetch(ttsUrl, {
-          signal: controller.signal,
-          headers: {
-            'User-Agent':
-              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-          },
-        });
-        clearTimeout(timer);
-        if (ttsResp.ok) {
-          const arrBuf = await ttsResp.arrayBuffer();
-          if (arrBuf.byteLength > 200) {
-            const b64 = Buffer.from(arrBuf).toString('base64');
-            return res.json({
-              ok: true,
-              audioBase64: b64,
-              mimeType: ttsResp.headers.get('content-type') || 'audio/mpeg',
-              origem: 'ptbr-tts',
-              textoFalado: falaLimpa,
-              comercioNome,
-            });
-          }
-        }
-        ultimaFalha = ultimaFalha || `Serviço de voz retornou status ${ttsResp.status}.`;
-      } catch (err) {
-        ultimaFalha =
-          ultimaFalha ||
-          (err instanceof Error ? err.message : 'Erro ao consultar síntese de voz PT-BR.');
-      }
-
-      return res.status(502).json({
-        erro:
-          ultimaFalha ||
-          'Não foi possível gerar a voz em português agora. Tente novamente ou gere sem voz.',
+      const voz = await obterAudioVozRubiServidor({ texto, titulo });
+      return res.json({
+        ok: true,
+        audioBase64: voz.buffer.toString('base64'),
+        mimeType:
+          voz.extensao === 'mp3'
+            ? 'audio/mpeg'
+            : voz.extensao === 'ogg'
+            ? 'audio/ogg'
+            : 'audio/wav',
+        origem: voz.origem,
+        textoFalado: falaLimpa,
+        comercioNome,
       });
     } catch (err) {
-      return res.status(500).json({
-        erro: err instanceof Error ? err.message : 'Erro interno ao gerar voz em português.',
+      return res.status(502).json({
+        erro:
+          err instanceof Error
+            ? err.message
+            : 'Não foi possível gerar a voz em português agora. Tente novamente ou gere sem voz.',
       });
     }
   });

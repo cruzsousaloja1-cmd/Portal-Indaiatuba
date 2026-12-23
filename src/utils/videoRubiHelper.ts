@@ -453,6 +453,7 @@ export async function gerarVideoRubiServidorApi(params: {
   preco: string;
   texto: string;
   whatsapp: string;
+  mostrarWhatsapp?: boolean;
   trilhaAudio: TrilhaVideoRubi;
   lerTextoComVoz: boolean;
   comercioId?: string;
@@ -518,6 +519,7 @@ export async function gerarVideoRubiServidorApi(params: {
         preco: params.preco,
         texto: params.texto,
         whatsapp: params.whatsapp,
+        mostrarWhatsapp: Boolean(params.mostrarWhatsapp),
         trilhaAudio: params.trilhaAudio,
         lerTextoComVoz: params.lerTextoComVoz,
         comercioId: params.comercioId || undefined,

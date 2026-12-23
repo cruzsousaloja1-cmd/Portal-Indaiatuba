@@ -273,13 +273,14 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
 
   // Estados exclusivos Plano Rubi: Criar Vídeo (10s vertical animado com áudio)
   const [vidComercio, setVidComercio] = useState(() => nomeComercioLogado);
-  const [vidLogoFoto, setVidLogoFoto] = useState(() => fotoComercioLogado);
+  const [vidLogoFoto, setVidLogoFoto] = useState('');
   const [vidTitulo, setVidTitulo] = useState('');
   const [vidPreco, setVidPreco] = useState('');
   const [vidTexto, setVidTexto] = useState('');
   const [vidWhatsapp, setVidWhatsapp] = useState(() => whatsappComercioLogado);
+  const [vidMostrarWhatsapp, setVidMostrarWhatsapp] = useState(false);
   const [vidTrilhaAudio, setVidTrilhaAudio] = useState<TrilhaVideoRubi>('animada');
-  const [vidLerVoz, setVidLerVoz] = useState(false);
+  const [vidLerVoz, setVidLerVoz] = useState(true);
   const [vidPreviewMudo, setVidPreviewMudo] = useState(false);
   const [vidPreviewTocando, setVidPreviewTocando] = useState(false);
   const vidPreviewRef = useRef<HTMLVideoElement | null>(null);
@@ -1019,7 +1020,6 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
     if (planoAtivo === 'rubi') {
       setVidComercio((atual) => atual || nomeInicial);
       setVidWhatsapp((atual) => atual || whatsInicial);
-      setVidLogoFoto((atual) => atual || fotoComercioLogado);
       setVidErro('');
       setVidSalvoMsg('');
 
@@ -1360,9 +1360,9 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
     const texto = vidTexto.trim();
     const whatsapp = vidWhatsapp.trim();
 
-    if (!nome || !titulo || !preco || !whatsapp) {
+    if (!nome || (!texto && !titulo)) {
       setVidErro(
-        'Preencha nome do comércio, título da promoção, preço em destaque e WhatsApp.'
+        'Preencha o nome da empresa e o Texto do vídeo para gerar o vídeo.'
       );
       return;
     }
@@ -1395,6 +1395,7 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
         preco,
         texto,
         whatsapp,
+        mostrarWhatsapp: vidMostrarWhatsapp,
         trilhaAudio: vidTrilhaAudio,
         lerTextoComVoz: vidLerVoz,
         comercioId: meuPlano?.pedidoAtual?.comercioId || contaAtiva?.id,
@@ -2947,7 +2948,7 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                       </div>
                       <div>
                         <label className="block text-sm font-bold text-slate-800 mb-1">
-                          WhatsApp com DDD *
+                          WhatsApp (opcional · só se marcado)
                         </label>
                         <input
                           type="tel"
@@ -2965,26 +2966,26 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                           <img
                             src={vidLogoFoto}
                             alt="Logo do comércio"
-                            className="w-14 h-14 rounded-xl object-cover border border-slate-300 shrink-0 bg-white"
+                            className="w-14 h-14 rounded-xl object-contain border border-slate-300 shrink-0 bg-white p-1"
                           />
                         ) : (
-                          <div className="w-14 h-14 rounded-xl bg-rose-100 text-rose-700 flex items-center justify-center shrink-0">
+                          <div className="w-14 h-14 rounded-xl bg-emerald-100 text-emerald-800 flex items-center justify-center shrink-0">
                             <Camera className="w-6 h-6" />
                           </div>
                         )}
                         <div>
                           <p className="text-sm font-extrabold text-slate-900">
-                            Logo ou foto do comércio
+                            Logo da empresa (opcional)
                           </p>
                           <p className="text-xs text-slate-600">
-                            Aparece na abertura animada do vídeo.
+                            Sem imagem anexada, exibimos a logo oficial limpa e grande da empresa.
                           </p>
                         </div>
                       </div>
                       <div className="flex items-center gap-2">
                         <label className="min-h-[40px] px-3.5 rounded-xl bg-white hover:bg-slate-100 border border-slate-300 text-slate-900 text-xs sm:text-sm font-extrabold inline-flex items-center gap-1.5 cursor-pointer">
                           <Camera className="w-4 h-4 text-rose-700" />
-                          <span>{vidLogoFoto ? 'Trocar logo/foto' : 'Escolher logo/foto'}</span>
+                          <span>{vidLogoFoto ? 'Trocar logo' : 'Escolher logo'}</span>
                           <input
                             type="file"
                             accept="image/*"
@@ -3007,25 +3008,25 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
                         <label className="block text-sm font-bold text-slate-800 mb-1">
-                          Título da promoção *
+                          Título curto (opcional)
                         </label>
                         <input
                           type="text"
                           value={vidTitulo}
                           onChange={(e) => setVidTitulo(e.target.value)}
-                          placeholder="Ex: Revisão Completa com Desconto"
+                          placeholder="Ex: Divulgue sua Empresa"
                           className="w-full min-h-[46px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
                         />
                       </div>
                       <div>
                         <label className="block text-sm font-bold text-slate-800 mb-1">
-                          Preço em destaque *
+                          Destaque ou preço (opcional)
                         </label>
                         <input
                           type="text"
                           value={vidPreco}
                           onChange={(e) => setVidPreco(e.target.value)}
-                          placeholder="Ex: R$ 99,90 ou 30% OFF"
+                          placeholder="Ex: Planos Ouro e Rubi"
                           className="w-full min-h-[46px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
                         />
                       </div>
@@ -3033,16 +3034,33 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
 
                     <div>
                       <label className="block text-sm font-bold text-slate-800 mb-1">
-                        Texto do vídeo (opcional)
+                        Texto do vídeo * (aparece na tela e a voz lê exatamente igual)
                       </label>
                       <textarea
-                        rows={2}
+                        rows={3}
                         value={vidTexto}
                         onChange={(e) => setVidTexto(e.target.value)}
-                        placeholder="Ex: Atendimento rápido em Indaiatuba. Agende seu horário hoje!"
+                        placeholder="Escreva exatamente a frase que você quer na tela e na locução do vídeo..."
                         className="w-full p-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
                       />
                     </div>
+
+                    <label className="flex items-start gap-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer hover:border-emerald-400">
+                      <input
+                        type="checkbox"
+                        checked={vidMostrarWhatsapp}
+                        onChange={(e) => setVidMostrarWhatsapp(e.target.checked)}
+                        className="mt-0.5 w-4 h-4 accent-emerald-700 shrink-0"
+                      />
+                      <div className="min-w-0">
+                        <span className="text-xs sm:text-sm font-extrabold text-slate-900">
+                          Mostrar número de WhatsApp no final do vídeo (opcional)
+                        </span>
+                        <p className="text-[11px] text-slate-600 leading-snug mt-0.5">
+                          Por padrão o vídeo fecha com CADASTRE-SE E DIVULGUE. Só exibimos o número se você marcar esta opção ou escrever WhatsApp no texto.
+                        </p>
+                      </div>
+                    </label>
 
                     <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3.5 space-y-3">
                       <div className="flex items-center justify-between gap-2">
@@ -3094,10 +3112,10 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                         <div className="min-w-0">
                           <span className="text-xs sm:text-sm font-extrabold text-slate-900 inline-flex items-center gap-1.5">
                             <Mic className="w-3.5 h-3.5 text-rose-700 shrink-0" />
-                            <span>Ler texto com voz (opcional)</span>
+                            <span>Ler Texto do vídeo com voz em português</span>
                           </span>
                           <p className="text-[11px] text-slate-600 leading-snug mt-0.5">
-                            Voz em português lendo o título da promoção e &quot;Chame no WhatsApp&quot; por cima da música mais baixa.
+                            Voz em português lendo exatamente o Texto do vídeo por cima da música baixa.
                           </p>
                         </div>
                       </label>
