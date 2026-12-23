@@ -2191,7 +2191,22 @@ export default function App() {
 
     const unicos = Array.from(mapa.values());
     const empresas = unicos.filter((c) => !categoriasServicos.has(c.categoria));
-    return empresas.length > 0 ? empresas : unicos;
+    const listaFinal = empresas.length > 0 ? empresas : unicos;
+    return listaFinal.sort((a, b) => {
+      const va = ehVideoObjetoValido(a.videoRubi);
+      const vb = ehVideoObjetoValido(b.videoRubi);
+      if (va && !vb) return -1;
+      if (!va && vb) return 1;
+      if (va && vb) {
+        const ta = tsVideo(a.videoRubi);
+        const tb = tsVideo(b.videoRubi);
+        if (ta !== tb) return tb - ta;
+      }
+      const pa = a.planoDestaque === 'rubi' ? 2 : a.planoDestaque === 'ouro' ? 1 : 0;
+      const pb = b.planoDestaque === 'rubi' ? 2 : b.planoDestaque === 'ouro' ? 1 : 0;
+      if (pa !== pb) return pb - pa;
+      return 0;
+    });
   }, [dados.comercios, dados.publicacoes]);
 
   const servicosAprovados = useMemo(
