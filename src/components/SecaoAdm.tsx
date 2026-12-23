@@ -56,6 +56,7 @@ import {
   AbaAdmCriadores,
   AbaAdmTarefas,
 } from './SecaoAdmRendaExtra';
+import { SecaoAdmDinho } from './SecaoAdmDinho';
 import { SecaoAdmCapaInicio, SecaoAdmNoticias } from './SecaoAdmNoticias';
 import { SecaoAdmVideosRubi } from './SecaoAdmVideosRubi';
 import { BarraVoltar } from './SecoesInternas';
@@ -132,6 +133,7 @@ type AbaAdm =
   | 'videos_rubi'
   | 'cupom_sorteio'
   | 'comentarios_bloqueados'
+  | 'dinho'
   | 'zerar_cadastros';
 
 interface SecaoAdmProps {
@@ -1699,6 +1701,7 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
   const abas: Array<{ id: AbaAdm; rotulo: string }> = [
     { id: 'visitas', rotulo: 'Visitas e Resumo' },
     { id: 'noticias', rotulo: 'Notícias' },
+    { id: 'dinho', rotulo: 'Dinho' },
     { id: 'capa_inicio', rotulo: 'Capa do Início' },
     { id: 'aprovar', rotulo: `Aprovar Cadastros${pendentesCount > 0 ? ` (${pendentesCount})` : ''}` },
     {
@@ -4208,6 +4211,13 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
               <SecaoAdmCapaInicio
                 tokenAdm={tokenAdm}
                 onAtualizarPortal={onPortalAtualizado}
+              />
+            )}
+
+            {abaAtiva === 'dinho' && (
+              <SecaoAdmDinho
+                tokenAdm={tokenAdm}
+                onTokenInvalido={() => onTokenChange('')}
               />
             )}
 

@@ -13,8 +13,16 @@ import { GoogleGenAI } from '@google/genai';
 import { DADOS_INICIAIS } from './src/data/seedData.ts';
 import {
   buscarPorPerguntaLivreLocal,
+  LUGARES_PUBLICOS_INDAIATUBA,
+  normalizarTextoDinho,
+  OPCOES_ACAO_DINHO,
   resolverRegraLocalDinho,
+  sanitizarPerguntaParaLogDinho,
   type AcaoDinho,
+  type DinhoConfigDb,
+  type FaqDinhoItem,
+  type LugarPublicoDinho,
+  type TipoAcaoDinho,
 } from './src/utils/dinhoRegras.ts';
 import { gerarVideoRubiNoServidor } from './videoRubiServer.ts';
 import {
@@ -5369,6 +5377,78 @@ async function startServer() {
     }
   };
 
+  const obterDinhoConfigDb = (): DinhoConfigDb => {
+    const extra = dbCache as PortalData & { dinhoConfig?: Partial<DinhoConfigDb> };
+    if (!extra.dinhoConfig || typeof extra.dinhoConfig !== 'object') {
+      extra.dinhoConfig = {
+        faqs: [],
+        lugares: LUGARES_PUBLICOS_INDAIATUBA.map((l) => ({ ...l })),
+        perguntasSemResposta: [],
+        atualizadoEm: new Date().toISOString(),
+      };
+    }
+    if (!Array.isArray(extra.dinhoConfig.faqs)) extra.dinhoConfig.faqs = [];
+    if (!Array.isArray(extra.dinhoConfig.lugares) || extra.dinhoConfig.lugares.length === 0) {
+      extra.dinhoConfig.lugares = LUGARES_PUBLICOS_INDAIATUBA.map((l) => ({ ...l }));
+    }
+    if (!Array.isArray(extra.dinhoConfig.perguntasSemResposta)) {
+      extra.dinhoConfig.perguntasSemResposta = [];
+    }
+    return extra.dinhoConfig as DinhoConfigDb;
+  };
+
+  const registrarPerguntaSemRespostaDinho = (perguntaBruta: string) => {
+    const limpa = sanitizarPerguntaParaLogDinho(perguntaBruta);
+    if (!limpa) return;
+    const cfg = obterDinhoConfigDb();
+    const norm = normalizarTextoDinho(limpa);
+    if (!norm) return;
+    const existente = cfg.perguntasSemResposta.find(
+      (p) => normalizarTextoDinho(p.texto) === norm
+    );
+    const agora = new Date().toISOString();
+    if (existente) {
+      existente.vezes = Math.min(9999, (existente.vezes || 1) + 1);
+      existente.ultimaEm = agora;
+    } else {
+      cfg.perguntasSemResposta.unshift({
+        id: `perg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        texto: limpa,
+        vezes: 1,
+        ultimaEm: agora,
+        status: 'pendente',
+      });
+      cfg.perguntasSemResposta = cfg.perguntasSemResposta.slice(0, 100);
+    }
+    cfg.atualizadoEm = agora;
+    saveDb(dbCache);
+  };
+
+  const validarAcaoTipoDinho = (valor: unknown): TipoAcaoDinho | undefined => {
+    if (typeof valor !== 'string') return undefined;
+    return OPCOES_ACAO_DINHO.some((o) => o.tipo === valor) ? (valor as TipoAcaoDinho) : undefined;
+  };
+
+  const validarUrlMapaDinho = (valor: unknown, enderecoFallback: string): string => {
+    if (typeof valor === 'string') {
+      const limpa = valor.trim();
+      if (/^https:\/\//i.test(limpa) || /^http:\/\//i.test(limpa)) {
+        return limpa.slice(0, 500);
+      }
+    }
+    const q = encodeURIComponent(`${enderecoFallback} Indaiatuba SP`);
+    return `https://www.google.com/maps/search/?api=1&query=${q}`;
+  };
+
+  app.get('/api/dinho/conhecimento', (_req, res) => {
+    const cfg = obterDinhoConfigDb();
+    return res.json({
+      faqs: cfg.faqs.filter((f) => f && f.ativo),
+      lugares: cfg.lugares,
+      atualizadoEm: cfg.atualizadoEm || '',
+    });
+  });
+
   const responderChatDinho = async (req: express.Request, res: express.Response) => {
     const inicio = Date.now();
     const { pergunta, historico } = req.body ?? {};
@@ -5380,12 +5460,26 @@ async function startServer() {
     const planosConfigAtuais = Array.isArray(dbCache.planosConfig)
       ? dbCache.planosConfig
       : DADOS_INICIAIS.planosConfig || [];
+    const dinhoCfg = obterDinhoConfigDb();
 
-    // Busca rápida de comércios e serviços com limite de 2s para nunca travar o Dinho
+    // Busca rápida de comércios, serviços e notícias reais (limite de 2s para nunca travar)
     let comerciosAprovados: Comercio[] = Array.isArray(dbCache.comercios)
       ? dbCache.comercios.filter((c) => c.statusAprovacao === 'aprovado' || !c.statusAprovacao)
       : [];
     let servicosAprovados: ServicoAutonomo[] = [];
+    let noticiasLista: Array<{ id?: string; titulo: string; categoria?: string; fonteNome?: string }> = [];
+
+    const [resNoticias] = await Promise.allSettled([
+      executarComTimeout(obterEstadoNoticiasRapido(), 1000, 'noticias'),
+    ]);
+    if (resNoticias.status === 'fulfilled' && Array.isArray(resNoticias.value?.noticias)) {
+      noticiasLista = resNoticias.value.noticias.slice(0, 30).map((n) => ({
+        id: n.id,
+        titulo: n.titulo,
+        categoria: n.categoria,
+        fonteNome: n.fonteNome,
+      }));
+    }
 
     if (supabaseAtivo()) {
       const [resComercios, resServicos] = await Promise.allSettled([
@@ -5410,9 +5504,17 @@ async function startServer() {
       comercios: comerciosAprovados,
       servicos: servicosAprovados,
       planosConfig: planosConfigAtuais,
+      cupomConfig: dbCache.cupomConfig || null,
+      noticiasReais: noticiasLista,
+      saqueMinimoPix: SAQUE_MINIMO_PIX,
+      limiteBannersOuro: 10,
+      limiteBannersRubi: 30,
+      limiteVideosRubi: 30,
+      faqsAdm: dinhoCfg.faqs,
+      lugaresAdm: dinhoCfg.lugares,
     };
 
-    // 1) Intenções conhecidas do Portal respondem na hora com botões de ação
+    // 1) Base completa local + FAQs aprovadas pelo ADM + lugares oficiais + dados vivos
     const regraDireta = resolverRegraLocalDinho(perguntaLimpa, contextoLocal);
     if (regraDireta) {
       return res.json({
@@ -5437,6 +5539,7 @@ async function startServer() {
           origem: 'local',
         });
       }
+      registrarPerguntaSemRespostaDinho(perguntaLimpa);
       return res.status(503).json({
         erro: 'Não encontrei uma resposta pronta para essa pergunta agora. Tente novamente ou use os atalhos do Portal.',
         podeTentarDeNovo: true,
@@ -5470,7 +5573,7 @@ async function startServer() {
             .join('\n')
         : '';
 
-      const prompt = `Comércios aprovados em Indaiatuba:\n${JSON.stringify(catalogoResumo)}\n\nServiços autônomos aprovados:\n${JSON.stringify(servicosResumo)}\n\n${
+      const prompt = `Comércios aprovados em Indaiatuba (${comerciosAprovados.length} total):\n${JSON.stringify(catalogoResumo)}\n\nServiços autônomos aprovados (${servicosAprovados.length} total):\n${JSON.stringify(servicosResumo)}\n\nNotícias recentes (${noticiasLista.length} total):\n${JSON.stringify(noticiasLista.slice(0, 10))}\n\n${
         historicoTexto ? `Histórico recente:\n${historicoTexto}\n\n` : ''
       }Pergunta do morador: ${perguntaLimpa}`;
 
@@ -5479,7 +5582,7 @@ async function startServer() {
           model: 'gemini-helium',
           input: prompt,
           system_instruction:
-            'Você é o Dinho, assistente oficial do Portal Comercial de Indaiatuba. Responda sempre em português do Brasil, de forma curta, simpática e objetiva, sem usar palavras em inglês. Ajude o usuário a encontrar comércios, promoções, bairros e profissionais do catálogo informado. Nunca invente estabelecimentos que não estão na lista. Sobre planos: Plano Ouro (6 meses) custa 6x R$49,90 ou R$299,40 no Pix (até 10 banners por mês). Plano Rubi (12 meses) custa 12x R$49,90 ou R$598,80 no Pix (até 30 vídeos por mês, nunca ilimitado). Inclua IDs exatos recomendados em comerciosIds e servicosIds.',
+            'Você é o Dinho, assistente oficial do Portal Comercial de Indaiatuba. Responda sempre em português simples, curto e objetivo, sem palavras em inglês. Nunca peça senha, CPF ou dados de pagamento. Nunca invente preço, endereço, empresa, promoção ou notícia fora dos dados fornecidos. Se não houver informação real, diga que não encontrou. Planos: Ouro (6 meses) 6x R$49,90 ou R$299,40 Pix (até 10 banners/mês); Rubi (12 meses) 12x R$49,90 ou R$598,80 Pix (catálogo e até 30 vídeos/mês). Representante: 30% 1ª venda e 10% renovação. Saque mínimo Monetizador: R$20,00 no fechamento do mês.',
           store: false,
           generation_config: { thinking_level: 'minimal' },
           response_format: {
@@ -5560,6 +5663,7 @@ async function startServer() {
         });
       }
 
+      registrarPerguntaSemRespostaDinho(perguntaLimpa);
       return res.status(msg.startsWith('timeout:') ? 504 : 503).json({
         erro: 'Não consegui responder agora em tempo hábil. Toque em Tentar de novo ou escolha um atalho abaixo.',
         podeTentarDeNovo: true,
@@ -12209,6 +12313,162 @@ Regras obrigatórias:
     (dbCache as PortalData & { capaInicio?: CapaInicioConfig }).capaInicio = padrao;
     saveDb(dbCache);
     return res.json({ ok: true, capa: padrao });
+  });
+
+  app.get('/api/adm/dinho', exigirAdmin, (_req, res) => {
+    const cfg = obterDinhoConfigDb();
+    return res.json({
+      faqs: cfg.faqs,
+      lugares: cfg.lugares,
+      perguntasSemResposta: cfg.perguntasSemResposta,
+      atualizadoEm: cfg.atualizadoEm || '',
+    });
+  });
+
+  app.post('/api/adm/dinho/faqs', exigirAdmin, (req, res) => {
+    const { id, pergunta, palavrasChave, resposta, acaoTipo, acaoRotulo, ativo } = req.body ?? {};
+    const perguntaLimpa = typeof pergunta === 'string' ? pergunta.trim().slice(0, 180) : '';
+    const respostaLimpa = typeof resposta === 'string' ? resposta.trim().slice(0, 1200) : '';
+    if (!perguntaLimpa || !respostaLimpa) {
+      return res.status(400).json({ erro: 'Informe a pergunta e a resposta oficial.' });
+    }
+    const chavesArr: string[] = Array.isArray(palavrasChave)
+      ? palavrasChave.map((k) => String(k || '').trim()).filter((k) => k.length >= 2)
+      : String(palavrasChave || '')
+          .split(',')
+          .map((k) => k.trim())
+          .filter((k) => k.length >= 2);
+
+    const cfg = obterDinhoConfigDb();
+    const acaoValidada = validarAcaoTipoDinho(acaoTipo);
+    const novoItem: FaqDinhoItem = {
+      id: typeof id === 'string' && id.trim() ? id.trim() : `faq-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      pergunta: perguntaLimpa,
+      palavrasChave: chavesArr.slice(0, 15),
+      resposta: respostaLimpa,
+      acaoTipo: acaoValidada,
+      acaoRotulo: acaoValidada && typeof acaoRotulo === 'string' && acaoRotulo.trim()
+        ? acaoRotulo.trim().slice(0, 48)
+        : undefined,
+      ativo: ativo !== false,
+      atualizadoEm: new Date().toISOString(),
+    };
+    const idx = cfg.faqs.findIndex((f) => f.id === novoItem.id);
+    if (idx >= 0) cfg.faqs[idx] = novoItem;
+    else cfg.faqs.unshift(novoItem);
+    cfg.atualizadoEm = novoItem.atualizadoEm;
+    saveDb(dbCache);
+    return res.json({ faq: novoItem, faqs: cfg.faqs });
+  });
+
+  app.delete('/api/adm/dinho/faqs/:id', exigirAdmin, (req, res) => {
+    const id = String(req.params.id || '').trim();
+    const cfg = obterDinhoConfigDb();
+    const antes = cfg.faqs.length;
+    cfg.faqs = cfg.faqs.filter((f) => f.id !== id);
+    if (cfg.faqs.length === antes) {
+      return res.status(404).json({ erro: 'Pergunta frequente não encontrada.' });
+    }
+    cfg.atualizadoEm = new Date().toISOString();
+    saveDb(dbCache);
+    return res.json({ ok: true, faqs: cfg.faqs });
+  });
+
+  app.post('/api/adm/dinho/lugares', exigirAdmin, (req, res) => {
+    const { id, nome, categoria, endereco, bairro, horario, urlMapa, palavrasChave } = req.body ?? {};
+    const nomeLimpo = typeof nome === 'string' ? nome.trim().slice(0, 140) : '';
+    const enderecoLimpo = typeof endereco === 'string' ? endereco.trim().slice(0, 200) : '';
+    const bairroLimpo = typeof bairro === 'string' ? bairro.trim().slice(0, 140) : '';
+    if (!nomeLimpo || !enderecoLimpo || !bairroLimpo) {
+      return res.status(400).json({ erro: 'Informe nome, endereço e bairro oficiais.' });
+    }
+    const chavesArr: string[] = Array.isArray(palavrasChave)
+      ? palavrasChave.map((k) => String(k || '').trim()).filter((k) => k.length >= 2)
+      : String(palavrasChave || '')
+          .split(',')
+          .map((k) => k.trim())
+          .filter((k) => k.length >= 2);
+    const cfg = obterDinhoConfigDb();
+    const novoLugar: LugarPublicoDinho = {
+      id: typeof id === 'string' && id.trim() ? id.trim() : `lug-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      nome: nomeLimpo,
+      categoria: typeof categoria === 'string' && categoria.trim() ? categoria.trim().slice(0, 60) : 'Local Público',
+      endereco: enderecoLimpo,
+      bairro: bairroLimpo,
+      horario: typeof horario === 'string' && horario.trim() ? horario.trim().slice(0, 120) : undefined,
+      urlMapa: validarUrlMapaDinho(urlMapa, `${nomeLimpo} ${enderecoLimpo}`),
+      palavrasChave: chavesArr.slice(0, 15),
+    };
+    const idx = cfg.lugares.findIndex((l) => l.id === novoLugar.id);
+    if (idx >= 0) cfg.lugares[idx] = novoLugar;
+    else cfg.lugares.push(novoLugar);
+    cfg.atualizadoEm = new Date().toISOString();
+    saveDb(dbCache);
+    return res.json({ lugar: novoLugar, lugares: cfg.lugares });
+  });
+
+  app.delete('/api/adm/dinho/lugares/:id', exigirAdmin, (req, res) => {
+    const id = String(req.params.id || '').trim();
+    const cfg = obterDinhoConfigDb();
+    const antes = cfg.lugares.length;
+    cfg.lugares = cfg.lugares.filter((l) => l.id !== id);
+    if (cfg.lugares.length === antes) {
+      return res.status(404).json({ erro: 'Local não encontrado.' });
+    }
+    cfg.atualizadoEm = new Date().toISOString();
+    saveDb(dbCache);
+    return res.json({ ok: true, lugares: cfg.lugares });
+  });
+
+  app.post('/api/adm/dinho/perguntas/:id/aprovar', exigirAdmin, (req, res) => {
+    const id = String(req.params.id || '').trim();
+    const { pergunta, palavrasChave, resposta, acaoTipo, acaoRotulo } = req.body ?? {};
+    const cfg = obterDinhoConfigDb();
+    const alvo = cfg.perguntasSemResposta.find((p) => p.id === id);
+    if (!alvo) {
+      return res.status(404).json({ erro: 'Pergunta não encontrada.' });
+    }
+    const respostaLimpa = typeof resposta === 'string' ? resposta.trim().slice(0, 1200) : '';
+    if (!respostaLimpa) {
+      return res.status(400).json({ erro: 'Escreva a resposta oficial antes de aprovar.' });
+    }
+    const chavesArr: string[] = Array.isArray(palavrasChave)
+      ? palavrasChave.map((k) => String(k || '').trim()).filter((k) => k.length >= 2)
+      : String(palavrasChave || '')
+          .split(',')
+          .map((k) => k.trim())
+          .filter((k) => k.length >= 2);
+    const acaoValidada = validarAcaoTipoDinho(acaoTipo);
+    const faq: FaqDinhoItem = {
+      id: `faq-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      pergunta: (typeof pergunta === 'string' && pergunta.trim() ? pergunta.trim() : alvo.texto).slice(0, 180),
+      palavrasChave: chavesArr.slice(0, 15),
+      resposta: respostaLimpa,
+      acaoTipo: acaoValidada,
+      acaoRotulo: acaoValidada && typeof acaoRotulo === 'string' && acaoRotulo.trim()
+        ? acaoRotulo.trim().slice(0, 48)
+        : undefined,
+      ativo: true,
+      atualizadoEm: new Date().toISOString(),
+    };
+    cfg.faqs.unshift(faq);
+    alvo.status = 'aprovada';
+    cfg.atualizadoEm = faq.atualizadoEm;
+    saveDb(dbCache);
+    return res.json({
+      faq,
+      faqs: cfg.faqs,
+      perguntasSemResposta: cfg.perguntasSemResposta,
+    });
+  });
+
+  app.delete('/api/adm/dinho/perguntas/:id', exigirAdmin, (req, res) => {
+    const id = String(req.params.id || '').trim();
+    const cfg = obterDinhoConfigDb();
+    cfg.perguntasSemResposta = cfg.perguntasSemResposta.filter((p) => p.id !== id);
+    cfg.atualizadoEm = new Date().toISOString();
+    saveDb(dbCache);
+    return res.json({ ok: true, perguntasSemResposta: cfg.perguntasSemResposta });
   });
 
   app.get('/api/adm/resumo', exigirAdmin, async (_req, res) => {

@@ -3509,10 +3509,20 @@ export default function App() {
         comercios={dados.comercios}
         servicos={servicosAprovados}
         planosConfig={dados.planosConfig}
+        cupomConfig={dados.cupomConfig || null}
+        noticiasReais={(noticiasReais?.noticias || []).map((n) => ({
+          id: n.id,
+          titulo: n.titulo,
+          categoria: n.categoria,
+          fonteNome: n.fonteNome,
+        }))}
         onVerAnuncio={(comercio) => setComercioModal(comercio)}
         onIrCupomDoDia={irParaCupomDoDia}
         onExecutarAcao={(tipo) => {
           switch (tipo) {
+            case 'abrir_inicio':
+              aoSelecionarCategoriaHome('inicio');
+              break;
             case 'abrir_planos':
               abrirSecao('planos');
               break;
@@ -3547,6 +3557,29 @@ export default function App() {
               break;
             case 'abrir_noticias':
               abrirSecao('acontecendo_agora');
+              break;
+            case 'abrir_voz_do_povo':
+              aoSelecionarCategoriaHome('voz_do_povo');
+              break;
+            case 'abrir_classificados':
+              aoSelecionarCategoriaHome('classificados');
+              break;
+            case 'abrir_vagas':
+              aoSelecionarCategoriaHome('vagas');
+              break;
+            case 'abrir_turismo':
+              aoSelecionarCategoriaHome('turismo');
+              break;
+            case 'abrir_conta':
+              abrirSecao(
+                tokenUsuario
+                  ? monetizador
+                    ? 'monetizar'
+                    : 'cadastro'
+                  : tokenProfissional
+                    ? 'painel_profissional'
+                    : 'cadastro_escolha'
+              );
               break;
             case 'abrir_cupom':
               irParaCupomDoDia();

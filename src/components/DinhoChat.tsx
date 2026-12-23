@@ -3,15 +3,20 @@ import {
   ArrowRight,
   Briefcase,
   Coins,
+  Compass,
   Crown,
+  Home,
   Loader2,
   MapPin,
+  Megaphone,
   Newspaper,
   Phone,
   RefreshCw,
   Send,
+  ShoppingBag,
   Store,
   Tag,
+  User,
   UserCheck,
   Wallet,
   Wrench,
@@ -19,7 +24,9 @@ import {
 } from 'lucide-react';
 import {
   formatarWhatsappLink,
+  SAQUE_MINIMO_PIX,
   type Comercio,
+  type CupomDoDiaConfig,
   type PlanoConfigItem,
   type ServicoAutonomo,
 } from '../types';
@@ -27,7 +34,9 @@ import {
   buscarPorPerguntaLivreLocal,
   resolverRegraLocalDinho,
   type AcaoDinho,
+  type FaqDinhoItem,
   type LugarPublicoDinho,
+  type NoticiaResumoDinho,
   type TipoAcaoDinho,
 } from '../utils/dinhoRegras';
 
@@ -45,6 +54,8 @@ interface DinhoChatProps {
   comercios: Comercio[];
   servicos?: ServicoAutonomo[];
   planosConfig?: PlanoConfigItem[];
+  cupomConfig?: CupomDoDiaConfig | null;
+  noticiasReais?: NoticiaResumoDinho[];
   onVerAnuncio: (comercio: Comercio) => void;
   onIrCupomDoDia: () => void;
   onExecutarAcao: (tipo: TipoAcaoDinho) => void;
@@ -211,6 +222,8 @@ const PersonagemDinho: React.FC<{ tamanho?: 'flutuante' | 'avatar' }> = ({
 
 function renderIconeAcao(tipo: TipoAcaoDinho) {
   switch (tipo) {
+    case 'abrir_inicio':
+      return <Home className="w-4 h-4 shrink-0" />;
     case 'abrir_planos':
     case 'cadastrar_comercio':
       return <Crown className="w-4 h-4 shrink-0" />;
@@ -224,11 +237,20 @@ function renderIconeAcao(tipo: TipoAcaoDinho) {
     case 'abrir_meu_saldo':
       return <Wallet className="w-4 h-4 shrink-0" />;
     case 'abrir_representante':
+    case 'abrir_vagas':
       return <Briefcase className="w-4 h-4 shrink-0" />;
     case 'abrir_cupom':
       return <Tag className="w-4 h-4 shrink-0" />;
     case 'abrir_noticias':
       return <Newspaper className="w-4 h-4 shrink-0" />;
+    case 'abrir_voz_do_povo':
+      return <Megaphone className="w-4 h-4 shrink-0" />;
+    case 'abrir_classificados':
+      return <ShoppingBag className="w-4 h-4 shrink-0" />;
+    case 'abrir_turismo':
+      return <Compass className="w-4 h-4 shrink-0" />;
+    case 'abrir_conta':
+      return <User className="w-4 h-4 shrink-0" />;
     case 'abrir_empresas':
     default:
       return <Store className="w-4 h-4 shrink-0" />;
@@ -253,6 +275,8 @@ export const DinhoChat: React.FC<DinhoChatProps> = ({
   comercios,
   servicos = [],
   planosConfig = [],
+  cupomConfig = null,
+  noticiasReais = [],
   onVerAnuncio,
   onIrCupomDoDia,
   onExecutarAcao,
@@ -260,6 +284,8 @@ export const DinhoChat: React.FC<DinhoChatProps> = ({
   const [aberto, setAberto] = useState(false);
   const [mostrarBalaoDuvida, setMostrarBalaoDuvida] = useState(true);
   const [mostrarPromoNoChat, setMostrarPromoNoChat] = useState(false);
+  const [faqsAdm, setFaqsAdm] = useState<FaqDinhoItem[]>([]);
+  const [lugaresAdm, setLugaresAdm] = useState<LugarPublicoDinho[]>([]);
   const [mensagens, setMensagens] = useState<MensagemDinho[]>([
     {
       id: 'dinho-inicial',
@@ -293,6 +319,31 @@ export const DinhoChat: React.FC<DinhoChatProps> = ({
       abortControllerRef.current?.abort();
     };
   }, []);
+
+  useEffect(() => {
+    if (!aberto) return;
+    let cancelado = false;
+    const ctrl = new AbortController();
+    const timer = window.setTimeout(() => ctrl.abort(), 3000);
+    fetch('/api/dinho/conhecimento', { signal: ctrl.signal })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((dados: { faqs?: FaqDinhoItem[]; lugares?: LugarPublicoDinho[] } | null) => {
+        if (cancelado || !dados) return;
+        if (Array.isArray(dados.faqs)) setFaqsAdm(dados.faqs);
+        if (Array.isArray(dados.lugares)) setLugaresAdm(dados.lugares);
+      })
+      .catch(() => {
+        // usa base embutida sem erro
+      })
+      .finally(() => {
+        window.clearTimeout(timer);
+      });
+    return () => {
+      cancelado = true;
+      window.clearTimeout(timer);
+      ctrl.abort();
+    };
+  }, [aberto]);
 
   useEffect(() => {
     const sincronizarVisibilidade = () => {
@@ -386,8 +437,20 @@ export const DinhoChat: React.FC<DinhoChatProps> = ({
       setPergunta('');
     }
 
-    // 1) Intenções conhecidas do Portal respondem na hora com botões de ação
-    const contextoLocal = { comercios, servicos, planosConfig };
+    // 1) Intenções conhecidas do Portal + FAQs ADM + dados vivos respondem na hora
+    const contextoLocal = {
+      comercios,
+      servicos,
+      planosConfig,
+      cupomConfig,
+      noticiasReais,
+      saqueMinimoPix: SAQUE_MINIMO_PIX,
+      limiteBannersOuro: 10,
+      limiteBannersRubi: 30,
+      limiteVideosRubi: 30,
+      faqsAdm,
+      lugaresAdm,
+    };
     const regraDireta = resolverRegraLocalDinho(conteudo, contextoLocal);
     if (regraDireta) {
       const { recomendadosComercios, recomendadosServicos } = mapearRecomendacoes(
