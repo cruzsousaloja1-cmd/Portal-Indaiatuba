@@ -64,7 +64,7 @@ export const CapaInicioHero: React.FC<CapaInicioHeroProps> = ({
   return (
     <section
       aria-label="Capa INDA NEWS — Portal de Indaiatuba"
-      className="relative w-full min-h-[340px] sm:min-h-[400px] lg:min-h-[436px] overflow-hidden bg-[#0B3D24] flex items-end"
+      className="relative w-full min-h-[360px] sm:min-h-[412px] lg:min-h-[446px] overflow-hidden bg-[#0B3D24] flex items-end"
     >
       {ehVideo ? (
         <video
@@ -94,13 +94,21 @@ export const CapaInicioHero: React.FC<CapaInicioHeroProps> = ({
         className="absolute inset-0 bg-gradient-to-r from-[#062616]/72 via-[#0B3D24]/25 to-transparent"
       />
 
-      <div className="relative z-10 w-full max-w-6xl mx-auto px-4 sm:px-6 pt-6 sm:pt-9 pb-5 sm:pb-7 space-y-3.5">
-        <div className="max-w-2xl space-y-2">
-          <p className="text-[11px] sm:text-xs font-black uppercase tracking-wider leading-snug text-[#FACC15] text-left drop-shadow-[0_2px_4px_rgba(0,0,0,0.95)] [text-shadow:0_1px_3px_rgba(0,0,0,0.95)] pb-1.5 sm:pb-2">
-            INDAIATUBA LIGADA 24H
-            <br />
-            PARA VOCÊ, COM VOCÊ SEMPRE
-          </p>
+      <div className="relative z-10 w-full max-w-6xl mx-auto px-4 sm:px-6 pt-5 sm:pt-8 pb-5 sm:pb-7 space-y-3.5">
+        <div className="max-w-2xl space-y-2.5">
+          <div className="inline-block max-w-full bg-[#041C10]/80 backdrop-blur-[2px] rounded-xl px-3 py-2 sm:px-3.5 sm:py-2 border border-white/10 shadow-lg text-left">
+            <p className="text-[12px] sm:text-[15px] font-black uppercase tracking-wide leading-snug">
+              <span className="inline-flex flex-wrap items-center gap-1.5 text-white [text-shadow:0_2px_6px_rgba(0,0,0,0.98),0_1px_2px_rgba(0,0,0,1)]">
+                <span>INDAIATUBA LIGADA</span>
+                <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-[#FACC15] text-[#DC2626] font-black text-[11px] sm:text-[13px] leading-none shadow-sm [text-shadow:none]">
+                  24H
+                </span>
+              </span>
+              <span className="block text-[#FACC15] mt-0.5 [text-shadow:0_2px_6px_rgba(0,0,0,0.98),0_1px_2px_rgba(0,0,0,1)]">
+                PARA VOCÊ, COM VOCÊ SEMPRE
+              </span>
+            </p>
+          </div>
 
           <div className="drop-shadow-[0_6px_18px_rgba(0,0,0,0.45)]">
             <IndaNewsLogo
