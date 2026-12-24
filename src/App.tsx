@@ -9,13 +9,11 @@ import {
   LogOut,
   Megaphone,
   Menu,
-  Search,
   Store,
   Tv,
   User,
   Users,
   Wallet,
-  X,
 } from 'lucide-react';
 import { AvatarUsuario } from './components/AvatarUsuario';
 import { BotaoInstalarApp } from './components/BotaoInstalarApp';
@@ -2621,40 +2619,9 @@ export default function App() {
 
       {/* CONTEÚDO PRINCIPAL */}
       <main className="flex-1 w-full bg-slate-100 overflow-visible pb-8">
-        {/* Barra compacta de busca e temperatura logo abaixo da logo e acima dos segmentos */}
+        {/* Temperatura compacta logo abaixo da logo e acima dos segmentos */}
         <div className="bg-[#0B3D24] border-b border-yellow-400/20">
-          <div className="max-w-6xl mx-auto px-3.5 sm:px-6 pb-2.5 flex items-center gap-2 sm:gap-3">
-            <form
-              onSubmit={aoEnviarBuscaPortal}
-              role="search"
-              className="relative flex-1 flex items-center min-w-0"
-            >
-              <input
-                type="search"
-                value={buscaPortal}
-                onChange={(e) => setBuscaPortal(e.target.value)}
-                placeholder="Buscar no INDAIA NEWS..."
-                aria-label="Buscar no INDAIA NEWS"
-                className="w-full h-9 sm:h-10 pl-3.5 pr-16 rounded-full bg-white/95 text-slate-950 placeholder:text-slate-500 text-xs sm:text-sm font-medium focus:outline-none focus:ring-2 focus:ring-[#FACC15]"
-              />
-              {buscaPortal && (
-                <button
-                  type="button"
-                  onClick={() => setBuscaPortal('')}
-                  aria-label="Limpar busca"
-                  className="absolute right-8 w-6 h-6 rounded-full hover:bg-slate-200 text-slate-600 flex items-center justify-center cursor-pointer"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
-              <button
-                type="submit"
-                aria-label="Pesquisar"
-                className="absolute right-1 w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-[#0B3D24] text-[#FACC15] flex items-center justify-center cursor-pointer"
-              >
-                <Search className="w-3.5 h-3.5" />
-              </button>
-            </form>
+          <div className="max-w-6xl mx-auto px-3.5 sm:px-6 pb-2 flex items-center justify-end">
             <div className="shrink-0">
               <ClimaIndaiatubaCompacto tema="escuro" />
             </div>

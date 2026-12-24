@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Briefcase, Newspaper, Search, Store, Wrench, X } from 'lucide-react';
+import { Briefcase, Newspaper, Store, Wrench } from 'lucide-react';
 import type { CapaInicioConfig } from '../types';
 import {
   IndaNewsLogo,
@@ -47,9 +47,6 @@ function ehSubtituloPadrao(subtitulo?: string): boolean {
 
 export const CapaInicioHero: React.FC<CapaInicioHeroProps> = ({
   capa,
-  busca,
-  onBuscaChange,
-  onBuscarSubmit,
   onIrEmpresas,
   onIrServicos,
   onIrEmpregos,
@@ -189,40 +186,6 @@ export const CapaInicioHero: React.FC<CapaInicioHeroProps> = ({
             {sloganExibido}
           </p>
         </div>
-
-        <form
-          onSubmit={onBuscarSubmit}
-          role="search"
-          className="max-w-xl"
-        >
-          <div className="relative flex items-center">
-            <input
-              type="search"
-              value={busca}
-              onChange={(e) => onBuscaChange(e.target.value)}
-              placeholder="Buscar empresas, serviços, notícias ou empregos..."
-              aria-label="Buscar no INDAIA NEWS"
-              className="w-full h-12 sm:h-13 pl-4 pr-14 rounded-2xl bg-white/95 text-slate-950 placeholder:text-slate-500 text-sm sm:text-base font-medium shadow-xl border border-yellow-300/60 focus:outline-none focus:ring-2 focus:ring-[#FACC15]"
-            />
-            {busca && (
-              <button
-                type="button"
-                onClick={() => onBuscaChange('')}
-                aria-label="Limpar busca"
-                className="absolute right-12 w-7 h-7 rounded-full hover:bg-slate-200 text-slate-600 flex items-center justify-center cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            )}
-            <button
-              type="submit"
-              aria-label="Pesquisar"
-              className="absolute right-1.5 w-9 h-9 rounded-xl bg-[#0B3D24] hover:bg-[#072B19] text-[#FACC15] flex items-center justify-center cursor-pointer transition-colors"
-            >
-              <Search className="w-4 h-4" />
-            </button>
-          </div>
-        </form>
 
         <nav
           aria-label="Atalhos principais"
