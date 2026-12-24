@@ -104,9 +104,26 @@ export const CATEGORIAS_NOTICIAS_REAIS = [
 
 export type CategoriaNoticiaReal = (typeof CATEGORIAS_NOTICIAS_REAIS)[number];
 
+export interface PeriodoPrevisaoClima {
+  rotulo: 'Manhã' | 'Tarde' | 'Noite';
+  temperaturaC: number;
+  chuvaPct: number;
+  weatherCode: number;
+  condicao: string;
+}
+
+export interface DiaPrevisaoClima {
+  rotulo: 'Hoje' | 'Amanhã';
+  dataIso: string;
+  minimaC?: number;
+  maximaC?: number;
+  periodos: PeriodoPrevisaoClima[];
+}
+
 export interface ClimaIndaiatubaPublico {
   ok: true;
   cidade: string;
+  dataIso?: string;
   temperaturaC: number;
   maximaC?: number;
   minimaC?: number;
@@ -114,8 +131,10 @@ export interface ClimaIndaiatubaPublico {
   sensacaoC?: number;
   umidadePct?: number;
   ventoKmh?: number;
+  weatherCode?: number;
   condicao?: string;
   atualizadoHora?: string;
+  previsao?: DiaPrevisaoClima[];
 }
 
 export interface NoticiaRealItem {

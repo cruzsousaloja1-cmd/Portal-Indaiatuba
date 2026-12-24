@@ -13035,12 +13035,14 @@ Regras obrigatórias:
     return 'Parcialmente nublado';
   };
 
-  // Cache simples em memória (15 min) para previsão do tempo real de Indaiatuba (Open-Meteo, sem chave)
+  // Cache simples em memória (30 min) para previsão do tempo real de Indaiatuba (Open-Meteo, sem chave)
   let cacheClimaIndaiatuba: {
     expiraEm: number;
+    dataIso: string;
     dados: {
       ok: true;
       cidade: string;
+      dataIso: string;
       temperaturaC: number;
       maximaC?: number;
       minimaC?: number;
@@ -13048,34 +13050,67 @@ Regras obrigatórias:
       sensacaoC?: number;
       umidadePct?: number;
       ventoKmh?: number;
+      weatherCode?: number;
       condicao?: string;
       atualizadoHora: string;
+      previsao: Array<{
+        rotulo: 'Hoje' | 'Amanhã';
+        dataIso: string;
+        minimaC?: number;
+        maximaC?: number;
+        periodos: Array<{
+          rotulo: 'Manhã' | 'Tarde' | 'Noite';
+          temperaturaC: number;
+          chuvaPct: number;
+          weatherCode: number;
+          condicao: string;
+        }>;
+      }>;
     };
   } | null = null;
 
   app.get('/api/clima-indaiatuba', async (_req, res) => {
     const agora = Date.now();
-    if (cacheClimaIndaiatuba && agora < cacheClimaIndaiatuba.expiraEm) {
+    const hojeIso = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Sao_Paulo',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date(agora));
+
+    if (
+      cacheClimaIndaiatuba &&
+      agora < cacheClimaIndaiatuba.expiraEm &&
+      cacheClimaIndaiatuba.dataIso === hojeIso
+    ) {
       return res.json(cacheClimaIndaiatuba.dados);
     }
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 5000);
+    const timer = setTimeout(() => ctrl.abort(), 6000);
     try {
       const url =
-        'https://api.open-meteo.com/v1/forecast?latitude=-23.0905&longitude=-47.213&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code&timezone=America%2FSao_Paulo&forecast_days=1';
+        'https://api.open-meteo.com/v1/forecast?latitude=-23.09&longitude=-47.21&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m&hourly=temperature_2m,precipitation_probability,weather_code&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code&timezone=America%2FSao_Paulo&forecast_days=2';
       const resp = await fetch(url, { signal: ctrl.signal });
       if (!resp.ok) {
         return res.json({ ok: false });
       }
       const json = (await resp.json()) as {
         current?: {
+          time?: string;
           temperature_2m?: number;
           relative_humidity_2m?: number;
           apparent_temperature?: number;
           weather_code?: number;
           wind_speed_10m?: number;
         };
+        hourly?: {
+          time?: string[];
+          temperature_2m?: number[];
+          precipitation_probability?: number[];
+          weather_code?: number[];
+        };
         daily?: {
+          time?: string[];
           temperature_2m_max?: number[];
           temperature_2m_min?: number[];
           precipitation_probability_max?: number[];
@@ -13094,25 +13129,125 @@ Regras obrigatórias:
       const ventoRaw = json?.current?.wind_speed_10m;
       const codeRaw = json?.current?.weather_code ?? json?.daily?.weather_code?.[0];
 
+      const hTimes = Array.isArray(json?.hourly?.time) ? json.hourly.time : [];
+      const hTemps = Array.isArray(json?.hourly?.temperature_2m) ? json.hourly.temperature_2m : [];
+      const hChuva = Array.isArray(json?.hourly?.precipitation_probability)
+        ? json.hourly.precipitation_probability
+        : [];
+      const hCodes = Array.isArray(json?.hourly?.weather_code) ? json.hourly.weather_code : [];
+
+      const montarPeriodo = (
+        dataDia: string,
+        rotulo: 'Manhã' | 'Tarde' | 'Noite',
+        horaInicio: number,
+        horaFim: number
+      ) => {
+        const temps: number[] = [];
+        const chuvas: number[] = [];
+        const codes: number[] = [];
+        for (let i = 0; i < hTimes.length; i++) {
+          const tStr = String(hTimes[i] || '');
+          if (!tStr.startsWith(`${dataDia}T`)) continue;
+          const hora = Number(tStr.slice(11, 13));
+          if (Number.isNaN(hora) || hora < horaInicio || hora > horaFim) continue;
+          const tv = hTemps[i];
+          if (typeof tv === 'number' && !Number.isNaN(tv)) temps.push(tv);
+          const cv = hChuva[i];
+          if (typeof cv === 'number' && !Number.isNaN(cv)) chuvas.push(cv);
+          const wv = hCodes[i];
+          if (typeof wv === 'number' && !Number.isNaN(wv)) codes.push(wv);
+        }
+        if (temps.length === 0) return null;
+        const tempMedia = Math.round(temps.reduce((acc, v) => acc + v, 0) / temps.length);
+        const chuvaMax =
+          chuvas.length > 0
+            ? Math.max(0, Math.min(100, Math.round(Math.max(...chuvas))))
+            : 0;
+        const codeRep = codes.length > 0 ? codes[Math.floor(codes.length / 2)] : 0;
+        return {
+          rotulo,
+          temperaturaC: tempMedia,
+          chuvaPct: chuvaMax,
+          weatherCode: codeRep,
+          condicao: descreverCodigoClimaWmo(codeRep),
+        };
+      };
+
+      const dailyTimes = Array.isArray(json?.daily?.time) ? json.daily.time : [];
+      const previsao: Array<{
+        rotulo: 'Hoje' | 'Amanhã';
+        dataIso: string;
+        minimaC?: number;
+        maximaC?: number;
+        periodos: Array<{
+          rotulo: 'Manhã' | 'Tarde' | 'Noite';
+          temperaturaC: number;
+          chuvaPct: number;
+          weatherCode: number;
+          condicao: string;
+        }>;
+      }> = [];
+
+      for (let d = 0; d < Math.min(2, dailyTimes.length); d++) {
+        const dataDia = String(dailyTimes[d] || '');
+        if (!dataDia) continue;
+        const periodos = [
+          montarPeriodo(dataDia, 'Manhã', 6, 11),
+          montarPeriodo(dataDia, 'Tarde', 12, 17),
+          montarPeriodo(dataDia, 'Noite', 18, 23),
+        ].filter((p): p is NonNullable<typeof p> => Boolean(p));
+
+        const minDia = json?.daily?.temperature_2m_min?.[d];
+        const maxDia = json?.daily?.temperature_2m_max?.[d];
+        previsao.push({
+          rotulo: d === 0 ? 'Hoje' : 'Amanhã',
+          dataIso: dataDia,
+          ...(typeof minDia === 'number' && !Number.isNaN(minDia)
+            ? { minimaC: Math.round(minDia) }
+            : {}),
+          ...(typeof maxDia === 'number' && !Number.isNaN(maxDia)
+            ? { maximaC: Math.round(maxDia) }
+            : {}),
+          periodos,
+        });
+      }
+
       const dados = {
         ok: true as const,
         cidade: 'Indaiatuba',
+        dataIso: hojeIso,
         temperaturaC: Math.round(tempRaw),
-        ...(typeof maxRaw === 'number' && !Number.isNaN(maxRaw) ? { maximaC: Math.round(maxRaw) } : {}),
-        ...(typeof minRaw === 'number' && !Number.isNaN(minRaw) ? { minimaC: Math.round(minRaw) } : {}),
+        ...(typeof maxRaw === 'number' && !Number.isNaN(maxRaw)
+          ? { maximaC: Math.round(maxRaw) }
+          : {}),
+        ...(typeof minRaw === 'number' && !Number.isNaN(minRaw)
+          ? { minimaC: Math.round(minRaw) }
+          : {}),
         chuvaPct:
           typeof chuvaRaw === 'number' && !Number.isNaN(chuvaRaw)
             ? Math.max(0, Math.min(100, Math.round(chuvaRaw)))
             : 0,
-        ...(typeof sensRaw === 'number' && !Number.isNaN(sensRaw) ? { sensacaoC: Math.round(sensRaw) } : {}),
+        ...(typeof sensRaw === 'number' && !Number.isNaN(sensRaw)
+          ? { sensacaoC: Math.round(sensRaw) }
+          : {}),
         ...(typeof umidRaw === 'number' && !Number.isNaN(umidRaw)
           ? { umidadePct: Math.max(0, Math.min(100, Math.round(umidRaw))) }
           : {}),
-        ...(typeof ventoRaw === 'number' && !Number.isNaN(ventoRaw) ? { ventoKmh: Math.round(ventoRaw) } : {}),
+        ...(typeof ventoRaw === 'number' && !Number.isNaN(ventoRaw)
+          ? { ventoKmh: Math.round(ventoRaw) }
+          : {}),
+        ...(typeof codeRaw === 'number' && !Number.isNaN(codeRaw)
+          ? { weatherCode: codeRaw }
+          : {}),
         condicao: descreverCodigoClimaWmo(codeRaw),
         atualizadoHora: horaAtualHHMMIndaiatuba(new Date().toISOString()),
+        previsao,
       };
-      cacheClimaIndaiatuba = { expiraEm: agora + 15 * 60 * 1000, dados };
+      cacheClimaIndaiatuba = {
+        expiraEm: agora + 30 * 60 * 1000,
+        dataIso: hojeIso,
+        dados,
+      };
       return res.json(dados);
     } catch {
       return res.json({ ok: false });
