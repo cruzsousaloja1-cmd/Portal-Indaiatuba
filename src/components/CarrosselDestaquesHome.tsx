@@ -79,6 +79,26 @@ function ehBannerTexto(pub: Publicacao): boolean {
   return txt.includes('banner');
 }
 
+const CHAVE_PREF_MUDO_DESTAQUES = 'portal_indaiatuba_destaques_mudo_v1';
+
+function lerPreferenciaMudo(): boolean {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return false;
+    return window.localStorage.getItem(CHAVE_PREF_MUDO_DESTAQUES) === 'mudo';
+  } catch {
+    return false;
+  }
+}
+
+function salvarPreferenciaMudo(mudo: boolean): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    window.localStorage.setItem(CHAVE_PREF_MUDO_DESTAQUES, mudo ? 'mudo' : 'som');
+  } catch {
+    // ignora falha de armazenamento
+  }
+}
+
 interface CardSlideDestaqueProps {
   item: ItemDestaqueHome;
   ehSlideAtual: boolean;
@@ -86,6 +106,10 @@ interface CardSlideDestaqueProps {
   ehUnico: boolean;
   ehClone: boolean;
   prepararProximo: boolean;
+  preferenciaMudo: boolean;
+  audioDesbloqueado: boolean;
+  onAlternarPreferenciaSom: (novoMudo: boolean) => void;
+  onConfirmarAudioDesbloqueado: () => void;
   onAbrir: (item: ItemDestaqueHome) => void;
   onVideoTerminou: (chave: string) => void;
 }
@@ -97,6 +121,10 @@ const CardSlideDestaque: React.FC<CardSlideDestaqueProps> = ({
   ehUnico,
   ehClone,
   prepararProximo,
+  preferenciaMudo,
+  audioDesbloqueado,
+  onAlternarPreferenciaSom,
+  onConfirmarAudioDesbloqueado,
   onAbrir,
   onVideoTerminou,
 }) => {
@@ -107,7 +135,9 @@ const CardSlideDestaque: React.FC<CardSlideDestaqueProps> = ({
   const ultimoProgressoEmMsRef = useRef<number>(Date.now());
   const ultimoTempoVideoRef = useRef<number>(0);
 
-  const [mudo, setMudo] = useState(true);
+  const [mudoVisual, setMudoVisual] = useState<boolean>(
+    () => preferenciaMudo || !audioDesbloqueado
+  );
   const [erroVideo, setErroVideo] = useState(false);
   const [erroImagem, setErroImagem] = useState(false);
 
@@ -128,7 +158,7 @@ const CardSlideDestaque: React.FC<CardSlideDestaqueProps> = ({
     onVideoTerminou(item.chave);
   }, [ehClone, ehUnico, item.chave, onVideoTerminou]);
 
-  // Controla início/pausa/retomada do vídeo sem reiniciar quando o usuário alterna Som/Sem som
+  // Controla início/pausa/retomada do vídeo e tenta iniciar já com voz (quando preferência não é mudo)
   useEffect(() => {
     const el = videoRef.current;
     if (!ehSlideAtual || ehClone) {
@@ -141,12 +171,10 @@ const CardSlideDestaque: React.FC<CardSlideDestaqueProps> = ({
         } catch {
           // ignora
         }
-        if (!el.muted) {
-          el.muted = true;
-          el.defaultMuted = true;
-        }
+        el.muted = true;
+        el.defaultMuted = true;
       }
-      setMudo(true);
+      setMudoVisual(preferenciaMudo || !audioDesbloqueado);
       return;
     }
 
@@ -163,10 +191,7 @@ const CardSlideDestaque: React.FC<CardSlideDestaqueProps> = ({
         } catch {
           // ignora se metadados ainda não carregaram
         }
-        el.muted = true;
-        el.defaultMuted = true;
       }
-      setMudo(true);
     }
 
     if (!el || !temVideo) return;
@@ -176,18 +201,48 @@ const CardSlideDestaque: React.FC<CardSlideDestaqueProps> = ({
       return;
     }
 
-    const p = el.play();
-    if (p && typeof p.catch === 'function') {
-      p.catch(() => {
-        el.muted = true;
-        el.defaultMuted = true;
-        setMudo(true);
-        el.play().catch(() => {
-          // Não marca erro nem troca em 6s; mantém watchdog de duração + 2s caso não carregue
+    const aplicarComSom = !preferenciaMudo;
+    if (aplicarComSom) {
+      el.muted = false;
+      el.defaultMuted = false;
+      el.removeAttribute('muted');
+      el.volume = 1;
+      const p = el.play();
+      if (p && typeof p.then === 'function') {
+        p.then(() => {
+          setMudoVisual(el.muted);
+          if (!el.muted) {
+            onConfirmarAudioDesbloqueado();
+          }
+        }).catch(() => {
+          // Navegador bloqueou som automático antes do 1º toque: inicia mudo e aguarda o 1º toque na página
+          el.muted = true;
+          el.defaultMuted = true;
+          el.setAttribute('muted', '');
+          setMudoVisual(true);
+          el.play().catch(() => {
+            // Mantém watchdog de duração + 2s caso não carregue
+          });
         });
-      });
+      } else {
+        setMudoVisual(el.muted);
+      }
+    } else {
+      el.muted = true;
+      el.defaultMuted = true;
+      el.setAttribute('muted', '');
+      setMudoVisual(true);
+      el.play().catch(() => {});
     }
-  }, [ehSlideAtual, ativo, temVideo, ehClone]);
+  }, [
+    ehSlideAtual,
+    ativo,
+    temVideo,
+    ehClone,
+    preferenciaMudo,
+    audioDesbloqueado,
+    onConfirmarAudioDesbloqueado,
+  ]);
 
   // Segurança exclusivamente para vídeo travado ou que falhou ao carregar:
   // enquanto o vídeo está reproduzindo normalmente, espera o evento real onEnded.
@@ -244,13 +299,15 @@ const CardSlideDestaque: React.FC<CardSlideDestaqueProps> = ({
   const alternarSom = (e: React.MouseEvent | React.TouchEvent | React.PointerEvent) => {
     e.stopPropagation();
     if (e.type !== 'click') return;
-    const proximo = !mudo;
-    setMudo(proximo);
+    const novoMudo = !mudoVisual;
+    setMudoVisual(novoMudo);
+    onAlternarPreferenciaSom(novoMudo);
+
     const el = videoRef.current;
     if (el) {
-      el.muted = proximo;
-      el.defaultMuted = proximo;
-      if (!proximo) {
+      el.muted = novoMudo;
+      el.defaultMuted = novoMudo;
+      if (!novoMudo) {
         el.removeAttribute('muted');
         el.volume = 1;
         if (el.paused && ativo) {
@@ -290,9 +347,10 @@ const CardSlideDestaque: React.FC<CardSlideDestaqueProps> = ({
       {temVideo ? (
         <video
           ref={videoRef}
+          data-destaque-video={ativo && !ehClone ? 'true' : 'false'}
           src={item.videoUrl}
           poster={item.posterUrl || undefined}
-          muted
+          muted={mudoVisual}
           loop={ehUnico}
           playsInline
           preload={ativo || prepararProximo || ehClone ? 'auto' : 'metadata'}
@@ -300,11 +358,32 @@ const CardSlideDestaque: React.FC<CardSlideDestaqueProps> = ({
           onCanPlay={() => {
             const el = videoRef.current;
             if (el && ativo && !ehClone && el.paused && !el.ended) {
-              el.play().catch(() => {});
+              if (!preferenciaMudo && audioDesbloqueado) {
+                el.muted = false;
+                el.defaultMuted = false;
+                el.volume = 1;
+              }
+              el.play().catch(() => {
+                el.muted = true;
+                el.defaultMuted = true;
+                setMudoVisual(true);
+                el.play().catch(() => {});
+              });
             }
           }}
           onPlaying={() => {
             ultimoProgressoEmMsRef.current = Date.now();
+            const el = videoRef.current;
+            if (el) {
+              setMudoVisual(el.muted);
+              if (!el.muted) onConfirmarAudioDesbloqueado();
+            }
+          }}
+          onVolumeChange={() => {
+            const el = videoRef.current;
+            if (el && ativo && !ehClone) {
+              setMudoVisual(el.muted);
+            }
           }}
           onTimeUpdate={() => {
             const el = videoRef.current;
@@ -343,7 +422,7 @@ const CardSlideDestaque: React.FC<CardSlideDestaqueProps> = ({
       )}
 
       {/* Canto superior esquerdo: selo do plano + tipo */}
-      <div className="absolute top-3 left-3 right-32 z-20 flex flex-wrap items-center gap-1.5 pointer-events-none">
+      <div className="absolute top-3 left-3 right-36 z-20 flex flex-wrap items-center gap-1.5 pointer-events-none">
         <span
           className={`px-2.5 py-1 rounded-xl text-[11px] font-black shadow-md backdrop-blur-md inline-flex items-center gap-1 ${seloPlano.classe}`}
         >
@@ -355,27 +434,28 @@ const CardSlideDestaque: React.FC<CardSlideDestaqueProps> = ({
         </span>
       </div>
 
-      {/* Canto superior direito: botão Sem som por cima do vídeo */}
+      {/* Canto superior direito: botão Som ligado / Mudo por cima do vídeo */}
       {temVideo && (
         <button
           type="button"
+          data-botao-som-destaque="true"
           onClick={alternarSom}
           onTouchStart={(e) => e.stopPropagation()}
           onTouchEnd={(e) => e.stopPropagation()}
           onPointerDown={(e) => e.stopPropagation()}
           onMouseDown={(e) => e.stopPropagation()}
-          aria-label={mudo ? 'Ligar som do vídeo' : 'Silenciar vídeo'}
+          aria-label={mudoVisual ? 'Ligar som do vídeo' : 'Deixar vídeo mudo'}
           className="absolute top-3 right-3 z-30 px-3 py-1.5 rounded-xl bg-black/80 hover:bg-black/95 backdrop-blur-md text-white text-xs font-extrabold border border-white/25 shadow-md inline-flex items-center gap-1.5 cursor-pointer transition-colors"
         >
-          {mudo ? (
+          {mudoVisual ? (
             <>
               <VolumeX className="w-4 h-4 text-rose-300 shrink-0" />
-              <span>Sem som</span>
+              <span>Mudo</span>
             </>
           ) : (
             <>
               <Volume2 className="w-4 h-4 text-emerald-300 shrink-0" />
-              <span>Som</span>
+              <span>Som ligado</span>
             </>
           )}
         </button>
@@ -408,6 +488,66 @@ export const CarrosselDestaquesHome: React.FC<CarrosselDestaquesHomeProps> = ({
   const deltaXRef = useRef(0);
   const [domIndex, setDomIndex] = useState(0);
   const [comTransicao, setComTransicao] = useState(true);
+  const [preferenciaMudo, setPreferenciaMudo] = useState<boolean>(() => lerPreferenciaMudo());
+  const [audioDesbloqueado, setAudioDesbloqueado] = useState<boolean>(false);
+  const preferenciaMudoRef = useRef(preferenciaMudo);
+
+  useEffect(() => {
+    preferenciaMudoRef.current = preferenciaMudo;
+  }, [preferenciaMudo]);
+
+  // No primeiro toque em qualquer lugar da página, desbloqueia o áudio e liga o som dos vídeos (se a pessoa não deixou Mudo)
+  useEffect(() => {
+    if (audioDesbloqueado) return undefined;
+
+    const aoPrimeiroToquePagina = (ev: Event) => {
+      const alvo = ev.target as Element | null;
+      if (alvo && typeof alvo.closest === 'function' && alvo.closest('[data-botao-som-destaque="true"]')) {
+        return;
+      }
+      setAudioDesbloqueado(true);
+      if (!preferenciaMudoRef.current) {
+        const vidAtivo = document.querySelector(
+          'video[data-destaque-video="true"]'
+        ) as HTMLVideoElement | null;
+        if (vidAtivo) {
+          vidAtivo.muted = false;
+          vidAtivo.defaultMuted = false;
+          vidAtivo.removeAttribute('muted');
+          vidAtivo.volume = 1;
+          if (vidAtivo.paused && !vidAtivo.ended) {
+            vidAtivo.play().catch(() => {});
+          }
+        }
+      }
+    };
+
+    window.addEventListener('pointerdown', aoPrimeiroToquePagina, { capture: true, passive: true });
+    window.addEventListener('touchstart', aoPrimeiroToquePagina, { capture: true, passive: true });
+    window.addEventListener('mousedown', aoPrimeiroToquePagina, { capture: true, passive: true });
+    window.addEventListener('click', aoPrimeiroToquePagina, { capture: true, passive: true });
+    window.addEventListener('keydown', aoPrimeiroToquePagina, { capture: true });
+
+    return () => {
+      window.removeEventListener('pointerdown', aoPrimeiroToquePagina, { capture: true });
+      window.removeEventListener('touchstart', aoPrimeiroToquePagina, { capture: true });
+      window.removeEventListener('mousedown', aoPrimeiroToquePagina, { capture: true });
+      window.removeEventListener('click', aoPrimeiroToquePagina, { capture: true });
+      window.removeEventListener('keydown', aoPrimeiroToquePagina, { capture: true });
+    };
+  }, [audioDesbloqueado]);
+
+  const aoAlternarPreferenciaSom = useCallback((novoMudo: boolean) => {
+    salvarPreferenciaMudo(novoMudo);
+    setPreferenciaMudo(novoMudo);
+    if (!novoMudo) {
+      setAudioDesbloqueado(true);
+    }
+  }, []);
+
+  const aoConfirmarAudioDesbloqueado = useCallback(() => {
+    setAudioDesbloqueado(true);
+  }, []);
 
   const itens = useMemo<ItemDestaqueHome[]>(() => {
     const comercioPorId = new Map<string, Comercio>();
@@ -819,6 +959,10 @@ export const CarrosselDestaquesHome: React.FC<CarrosselDestaquesHomeProps> = ({
                 ehUnico={total === 1}
                 ehClone={ehClone}
                 prepararProximo={prepararProximo}
+                preferenciaMudo={preferenciaMudo}
+                audioDesbloqueado={audioDesbloqueado}
+                onAlternarPreferenciaSom={aoAlternarPreferenciaSom}
+                onConfirmarAudioDesbloqueado={aoConfirmarAudioDesbloqueado}
                 onAbrir={abrirItem}
                 onVideoTerminou={aoVideoTerminou}
               />

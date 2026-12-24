@@ -2437,6 +2437,18 @@ export default function App() {
     [abrirDestinoSegmento, categoriaFaixaExibida]
   );
 
+  const aoAlterarBuscaPortal = useCallback(
+    (valor: string) => {
+      setBuscaPortal(valor);
+      if (valor.trim() && secaoAtiva !== 'inicio') {
+        setSecaoAtiva('inicio');
+        setCategoriaFaixaAtiva('inicio');
+        setFiltroCategoriaNoticia(null);
+      }
+    },
+    [secaoAtiva]
+  );
+
   const aoEnviarBuscaPortal = useCallback(
     (e: React.FormEvent) => {
       e.preventDefault();
@@ -2452,17 +2464,21 @@ export default function App() {
 
   return (
     <div className="min-h-screen w-full overflow-x-hidden bg-slate-100 text-slate-900 flex flex-col">
-      {/* TOPO VERDE ESCURO: Logo única à esquerda, Buscar no Portal, Clima/Hora, Conta e Menu 3 riscos à direita */}
+      {/* TOPO VERDE ESCURO: Logo oficial grande à esquerda, Buscar no Portal, Clima/Hora, Conta e Menu 3 riscos à direita */}
       <header className="sticky top-0 z-40 w-full bg-[#0B3D24] border-b border-yellow-400/30 shadow-md">
-        <div className="w-full max-w-6xl mx-auto px-2 sm:px-6 h-14 sm:h-[68px] flex items-center justify-between gap-1 sm:gap-3">
-          {/* Esquerda: Logo única INDAIÁ NEWS */}
+        <div className="w-full max-w-6xl mx-auto px-2 sm:px-6 h-16 sm:h-[72px] flex items-center justify-between gap-1 sm:gap-3">
+          {/* Esquerda: Logo oficial grande INDAIÁ NEWS sem quadrado em volta */}
           <button
             type="button"
             onClick={() => aoSelecionarCategoriaHome('inicio')}
             aria-label="INDAIÁ NEWS — Portal de Indaiatuba - Início"
             className="flex items-center min-w-0 shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15] rounded-xl py-0.5"
           >
-            <IndaNewsLogo tamanho="topo" comFundo={false} />
+            <img
+              src="/logo-indaia-news.svg"
+              alt="INDAIÁ NEWS"
+              className="h-11 sm:h-[56px] w-auto max-w-[158px] sm:max-w-[235px] object-contain shrink-0 block select-none"
+            />
           </button>
 
           {/* Centro (desktop/tablet): Buscar no Portal */}
@@ -2473,8 +2489,9 @@ export default function App() {
             <Search className="w-4 h-4 text-emerald-100/80 absolute left-3 pointer-events-none" />
             <input
               type="search"
+              enterKeyHint="search"
               value={buscaPortal}
-              onChange={(e) => setBuscaPortal(e.target.value)}
+              onChange={(e) => aoAlterarBuscaPortal(e.target.value)}
               placeholder="Buscar no Portal"
               aria-label="Buscar no Portal"
               className="w-full h-10 pl-9 pr-9 rounded-xl bg-white/15 focus:bg-white text-white focus:text-slate-950 placeholder:text-emerald-100/85 focus:placeholder:text-slate-400 border border-white/30 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-[#FACC15] transition-colors"
@@ -2542,36 +2559,29 @@ export default function App() {
           </div>
         </div>
 
-        {/* Mobile: Campo Buscar no Portal compacto na base do topo */}
+        {/* Mobile: Campo Buscar no Portal sem botão lateral (busca ao digitar e ao pressionar Enter) */}
         <div className="sm:hidden px-2.5 pb-2">
-          <form onSubmit={aoEnviarBuscaPortal} className="relative flex items-center gap-1.5">
-            <div className="relative flex-1 min-w-0">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="search"
-                value={buscaPortal}
-                onChange={(e) => setBuscaPortal(e.target.value)}
-                placeholder="Buscar no Portal"
-                aria-label="Buscar no Portal"
-                className="w-full h-9 pl-9 pr-8 rounded-xl bg-white text-slate-900 placeholder:text-slate-400 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-[#FACC15]"
-              />
-              {buscaPortal && (
-                <button
-                  type="button"
-                  onClick={() => setBuscaPortal('')}
-                  aria-label="Limpar busca"
-                  className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
-            <button
-              type="submit"
-              className="h-9 px-3 rounded-xl bg-[#FACC15] hover:bg-yellow-300 text-[#0B3D24] text-xs font-black shrink-0 cursor-pointer"
-            >
-              Buscar
-            </button>
+          <form onSubmit={aoEnviarBuscaPortal} className="relative flex items-center">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="search"
+              enterKeyHint="search"
+              value={buscaPortal}
+              onChange={(e) => aoAlterarBuscaPortal(e.target.value)}
+              placeholder="Buscar no Portal"
+              aria-label="Buscar no Portal"
+              className="w-full h-9 pl-9 pr-8 rounded-xl bg-white text-slate-900 placeholder:text-slate-400 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-[#FACC15]"
+            />
+            {buscaPortal && (
+              <button
+                type="button"
+                onClick={() => setBuscaPortal('')}
+                aria-label="Limpar busca"
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
           </form>
         </div>
       </header>
@@ -2663,49 +2673,9 @@ export default function App() {
 
         {secaoAtiva === 'inicio' && (
           <div className="w-full space-y-4">
-            {/* Carrossel horizontal de Destaques (Vídeos Rubi, banners/anúncios Ouro e Rubi e destaques do ADM) */}
-            <CarrosselDestaquesHome
-              comercios={empresasDestaque}
-              publicacoes={dados.publicacoes}
-              pausado={Boolean(destaqueAberto || comercioModal || segmentoTransicao)}
-              onVerComercio={(comercio) => setComercioModal(comercio)}
-              onAbrirDestaque={(item) => {
-                setDestaqueAberto({ item, scrollY: window.scrollY });
-              }}
-              onAbrirPublicacao={() => {
-                feedPortalRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-              }}
-            />
-
-            {/* Capa de Indaiatuba trocável no ADM (foto ou vídeo) */}
-            <CapaInicioHero
-              capa={capaInicio || dados.capaInicio}
-              busca={buscaPortal}
-              onBuscaChange={setBuscaPortal}
-              onBuscarSubmit={aoEnviarBuscaPortal}
-              onIrEmpresas={() => aoSelecionarCategoriaHome('empresas')}
-              onIrServicos={() => aoSelecionarCategoriaHome('servicos')}
-              onIrEmpregos={() => {
-                setAbaInicialEmpregos('vagas');
-                setCategoriaFaixaAtiva('vagas');
-                abrirSecao('empregos');
-              }}
-              onIrNoticias={() => abrirSecao('acontecendo_agora')}
-            />
-
-            <div className="max-w-6xl mx-auto px-3 sm:px-4 pt-5 space-y-6">
-
-              {/* Banner carrossel grande com setas dos lados para Planos Ouro e Rubi (somente para quem ainda não é assinante) */}
-              {!meuPlano?.planoAtivo && (
-                <BannerPlanosCarrossel
-                  planosConfig={dados.planosConfig}
-                  onVerPlanos={() => abrirSecao('planos')}
-                  onQueroMonetizar={() => abrirSecao('monetizar')}
-                />
-              )}
-
-              {/* Resultados unificados da busca do topo (Empresas, Serviços, Vagas e Notícias) */}
-              {buscaPortal.trim().length > 0 && (
+            {/* Resultados unificados da busca do topo exibidos imediatamente ao digitar */}
+            {buscaPortal.trim().length > 0 && (
+              <div className="max-w-6xl mx-auto px-3 sm:px-4 pt-3">
                 <div id="resultados-busca-portal" className="space-y-4 scroll-mt-24">
                   <div className="bg-white border border-emerald-200 rounded-2xl p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-2 shadow-xs">
                     <div>
@@ -2950,7 +2920,51 @@ export default function App() {
                     </section>
                   )}
                 </div>
+              </div>
+            )}
+
+            {/* Carrossel horizontal de Destaques (Vídeos Rubi, banners/anúncios Ouro e Rubi e destaques do ADM) */}
+            <CarrosselDestaquesHome
+              comercios={empresasDestaque}
+              publicacoes={dados.publicacoes}
+              pausado={Boolean(destaqueAberto || comercioModal || segmentoTransicao)}
+              onVerComercio={(comercio) => setComercioModal(comercio)}
+              onAbrirDestaque={(item) => {
+                setDestaqueAberto({ item, scrollY: window.scrollY });
+              }}
+              onAbrirPublicacao={() => {
+                feedPortalRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              }}
+            />
+
+            {/* Capa de Indaiatuba trocável no ADM (foto ou vídeo) */}
+            <CapaInicioHero
+              capa={capaInicio || dados.capaInicio}
+              busca={buscaPortal}
+              onBuscaChange={setBuscaPortal}
+              onBuscarSubmit={aoEnviarBuscaPortal}
+              onIrEmpresas={() => aoSelecionarCategoriaHome('empresas')}
+              onIrServicos={() => aoSelecionarCategoriaHome('servicos')}
+              onIrEmpregos={() => {
+                setAbaInicialEmpregos('vagas');
+                setCategoriaFaixaAtiva('vagas');
+                abrirSecao('empregos');
+              }}
+              onIrNoticias={() => abrirSecao('acontecendo_agora')}
+            />
+
+            <div className="max-w-6xl mx-auto px-3 sm:px-4 pt-5 space-y-6">
+
+              {/* Banner carrossel grande com setas dos lados para Planos Ouro e Rubi (somente para quem ainda não é assinante) */}
+              {!meuPlano?.planoAtivo && (
+                <BannerPlanosCarrossel
+                  planosConfig={dados.planosConfig}
+                  onVerPlanos={() => abrirSecao('planos')}
+                  onQueroMonetizar={() => abrirSecao('monetizar')}
+                />
               )}
+
+
 
               {/* Seção Notícias em carrossel de cards grandes com setas, bolinhas e botão "Ver todas" */}
               <SecaoNoticiasHome
