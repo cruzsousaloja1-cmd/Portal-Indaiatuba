@@ -179,7 +179,10 @@ import {
   gerarCurriculoProfissionalComIA,
   sincronizarTodasFontesVagas,
 } from './server/empregos.ts';
-import { moderarComentarioComIA } from './server/moderacaoComentarios.ts';
+import {
+  moderarComentarioComIA,
+  verificarXingamentoOuOfensaTexto,
+} from './server/moderacaoComentarios.ts';
 import {
   BONUS_COMERCIO_VALORES,
   CATEGORIAS_SERVICO,
@@ -199,9 +202,11 @@ import {
   type ContaUsuarioSaldo,
   type CriadorLocalPerfil,
   type CupomDoDiaConfig,
+  type CupomEmpresa,
   type CupomResgate,
   type EnvioTarefaUsuario,
   type EstatisticasVisitas,
+  type EventoPortal,
   type FundoMonetizacaoConfig,
   type HabilidadeCriador,
   type IndicadoResumo,
@@ -3247,6 +3252,55 @@ async function startServer() {
     ).map(sanitizarServicoPublico);
   };
 
+  const obterCuponsAtivosPublico = (comerciosAprovados: Comercio[]): CupomEmpresa[] => {
+    const hoje = dataHojeIndaiatuba();
+    const mapaComercios = new Map(comerciosAprovados.map((c) => [c.id, c]));
+    const lista = Array.isArray(dbCache.cupons) ? dbCache.cupons : [];
+    return lista
+      .filter((cupom) => {
+        if (!cupom?.id || !cupom.comercioId) return false;
+        if (!cupom.desconto?.trim() || !cupom.codigo?.trim() || !cupom.validade?.trim()) {
+          return false;
+        }
+        if (cupom.validade < hoje) return false;
+        return mapaComercios.has(cupom.comercioId);
+      })
+      .map((cupom) => {
+        const com = mapaComercios.get(cupom.comercioId)!;
+        return {
+          ...cupom,
+          comercioNome: com.nome || cupom.comercioNome,
+          comercioFoto: com.foto || cupom.comercioFoto,
+          comercioCategoria: com.categoria || cupom.comercioCategoria,
+          comercioWhatsapp: com.whatsapp || cupom.comercioWhatsapp,
+          comercioBairro: com.bairro || cupom.comercioBairro,
+        };
+      })
+      .sort((a, b) => (Date.parse(b.criadoEm) || 0) - (Date.parse(a.criadoEm) || 0));
+  };
+
+  const REGEX_EVENTO_ACIDENTE_CRIME =
+    /\b(acidente|colisao|colis[aã]o|batida|atropelamento|capotamento|morto|morte|morreu|obito|[oó]bito|ferido|vitima|v[ií]tima|baleado|homicidio|homic[ií]dio|assassinato|roubo|furto|assalto|prisao|pris[aã]o|preso|policia|pol[ií]cia|gcm|bombeiro|ocorrencia|ocorr[eê]ncia|delegacia|incendio|inc[eê]ndio|tragedia|trag[eé]dia|crime)\b/i;
+
+  const REGEX_CIDADE_REGIAO_EVENTO =
+    /\b(indaiatuba|salto|itu|elias fausto|monte mor|campinas)\b/i;
+
+  const obterEventosFuturosPublico = (): EventoPortal[] => {
+    const hoje = dataHojeIndaiatuba();
+    const lista = Array.isArray(dbCache.eventos) ? dbCache.eventos : [];
+    return lista
+      .filter((ev) => {
+        if (!ev?.id || !ev.titulo?.trim() || !ev.data?.trim() || !ev.hora?.trim() || !ev.local?.trim()) {
+          return false;
+        }
+        if (ev.data < hoje) return false;
+        if (!REGEX_CIDADE_REGIAO_EVENTO.test(`${ev.cidade || ''} ${ev.local || ''}`)) return false;
+        if (REGEX_EVENTO_ACIDENTE_CRIME.test(`${ev.titulo} ${ev.descricao || ''}`)) return false;
+        return true;
+      })
+      .sort((a, b) => a.data.localeCompare(b.data) || a.hora.localeCompare(b.hora));
+  };
+
   app.get('/api/portal', async (_req, res) => {
     if (garantirDiaAtualSorteio()) {
       saveDb(dbCache);
@@ -3299,6 +3353,8 @@ async function startServer() {
       cupomResgates: dbCache.cupomResgates || [],
       sorteioRelampago: sorteioReal,
       cupomConfig: cupomConfigReal,
+      cupons: obterCuponsAtivosPublico(comerciosAprovados),
+      eventos: obterEventosFuturosPublico(),
       planosConfig: dbCache.planosConfig || PLANOS_CONFIG_PADRAO,
       fundoMonetizacao: obterFundoMonetizacao(),
       topGanhadores: await obterTopGanhadoresComSupabase(),
@@ -3307,6 +3363,192 @@ async function startServer() {
       capaInicio: await obterCapaInicioAtual(),
       destaquesAdmIds,
       supabaseStatus: obterStatusSupabase(),
+    });
+  });
+
+  app.post('/api/cupons', async (req, res) => {
+    const sessao = extrairSessaoUsuario(req);
+    const ehAdm = ehRequisicaoAdm(req);
+    if (!sessao?.usuarioId && !ehAdm) {
+      return res.status(401).json({
+        erro: 'Entre com sua conta de Comércio cadastrada para criar um cupom real.',
+      });
+    }
+
+    const body = req.body ?? {};
+    const titulo = typeof body.titulo === 'string' ? body.titulo.trim().slice(0, 120) : '';
+    const desconto = typeof body.desconto === 'string' ? body.desconto.trim().slice(0, 40) : '';
+    const codigoBruto = typeof body.codigo === 'string' ? body.codigo.trim() : '';
+    const codigo = codigoBruto
+      .toUpperCase()
+      .replace(/[^A-Z0-9_-]/g, '')
+      .slice(0, 24);
+    const validade = typeof body.validade === 'string' ? body.validade.trim().slice(0, 10) : '';
+    const regras = typeof body.regras === 'string' ? body.regras.trim().slice(0, 240) : '';
+    const hoje = dataHojeIndaiatuba();
+
+    if (titulo.length < 3) {
+      return res.status(400).json({ erro: 'Informe o título da promoção do cupom.' });
+    }
+    if (!desconto) {
+      return res.status(400).json({ erro: 'Informe o desconto (ex: 20% OFF ou R$ 15 OFF).' });
+    }
+    if (codigo.length < 3) {
+      return res.status(400).json({ erro: 'Informe um código de cupom com pelo menos 3 caracteres.' });
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(validade) || validade < hoje) {
+      return res.status(400).json({ erro: 'Informe uma validade igual ou posterior à data de hoje.' });
+    }
+
+    const mod = verificarXingamentoOuOfensaTexto(`${titulo} ${desconto} ${regras}`);
+    if (!mod.permitido) {
+      return res.status(400).json({ erro: mod.motivo || 'Texto do cupom não permitido.' });
+    }
+
+    const comerciosAprovados = await listarComerciosAprovadosSupabase();
+    const comercioIdPedido =
+      typeof body.comercioId === 'string' && body.comercioId.trim() ? body.comercioId.trim() : '';
+    let comercioAlvo = ehAdm && comercioIdPedido
+      ? comerciosAprovados.find((c) => c.id === comercioIdPedido)
+      : undefined;
+
+    if (!comercioAlvo && sessao?.usuarioId) {
+      comercioAlvo = comerciosAprovados.find(
+        (c) => c.id === sessao.usuarioId || (comercioIdPedido && c.id === comercioIdPedido)
+      );
+    }
+
+    if (!comercioAlvo) {
+      return res.status(403).json({
+        erro: 'Somente empresas cadastradas e aprovadas no Portal podem criar cupons.',
+      });
+    }
+
+    const novoCupom: CupomEmpresa = {
+      id: `cup-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      comercioId: comercioAlvo.id,
+      comercioNome: comercioAlvo.nome,
+      comercioFoto: comercioAlvo.foto || undefined,
+      comercioCategoria: comercioAlvo.categoria,
+      comercioWhatsapp: comercioAlvo.whatsapp,
+      comercioBairro: comercioAlvo.bairro,
+      titulo: corrigirMarcaIndaiaNews(titulo),
+      desconto: corrigirMarcaIndaiaNews(desconto),
+      codigo,
+      validade,
+      ...(regras ? { regras: corrigirMarcaIndaiaNews(regras) } : {}),
+      criadoEm: new Date().toISOString(),
+    };
+
+    if (!Array.isArray(dbCache.cupons)) dbCache.cupons = [];
+    dbCache.cupons = [novoCupom, ...dbCache.cupons].slice(0, 120);
+    saveDb(dbCache);
+
+    return res.status(201).json({
+      cupom: novoCupom,
+      cupons: obterCuponsAtivosPublico(comerciosAprovados),
+    });
+  });
+
+  app.delete('/api/cupons/:id', async (req, res) => {
+    const sessao = extrairSessaoUsuario(req);
+    const ehAdm = ehRequisicaoAdm(req);
+    if (!sessao?.usuarioId && !ehAdm) {
+      return res.status(401).json({ erro: 'Faça login para excluir o cupom.' });
+    }
+    const { id } = req.params;
+    const lista = Array.isArray(dbCache.cupons) ? dbCache.cupons : [];
+    const alvo = lista.find((c) => c.id === id);
+    if (!alvo) {
+      return res.status(404).json({ erro: 'Cupom não encontrado.' });
+    }
+    if (!ehAdm && alvo.comercioId !== sessao?.usuarioId) {
+      return res.status(403).json({ erro: 'Você só pode excluir cupons da sua empresa.' });
+    }
+    dbCache.cupons = lista.filter((c) => c.id !== id);
+    saveDb(dbCache);
+    const comerciosAprovados = await listarComerciosAprovadosSupabase();
+    return res.json({ ok: true, cupons: obterCuponsAtivosPublico(comerciosAprovados) });
+  });
+
+  app.post('/api/eventos', async (req, res) => {
+    const body = req.body ?? {};
+    const sessao = extrairSessaoUsuario(req);
+    const ehAdm = ehRequisicaoAdm(req);
+    if (!sessao?.usuarioId && !ehAdm) {
+      return res.status(401).json({
+        erro: 'Entre ou faça cadastro para divulgar um evento em Indaiatuba e região.',
+      });
+    }
+
+    const titulo = typeof body.titulo === 'string' ? body.titulo.trim().slice(0, 140) : '';
+    const catBruta = typeof body.categoria === 'string' ? body.categoria.trim() : '';
+    const categoria: 'Cultura' | 'Shows e Feiras' | 'Esportes' =
+      catBruta === 'Shows e Feiras'
+        ? 'Shows e Feiras'
+        : catBruta === 'Esportes'
+          ? 'Esportes'
+          : 'Cultura';
+    const data = typeof body.data === 'string' ? body.data.trim().slice(0, 10) : '';
+    const hora = typeof body.hora === 'string' ? body.hora.trim().slice(0, 16) : '';
+    const local = typeof body.local === 'string' ? body.local.trim().slice(0, 160) : '';
+    const cidade = typeof body.cidade === 'string' ? body.cidade.trim().slice(0, 60) : 'Indaiatuba';
+    const descricao = typeof body.descricao === 'string' ? body.descricao.trim().slice(0, 800) : '';
+    const imagem = typeof body.imagem === 'string' ? body.imagem.trim() : '';
+    const hoje = dataHojeIndaiatuba();
+
+    if (titulo.length < 4) {
+      return res.status(400).json({ erro: 'Informe o nome do evento.' });
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(data) || data < hoje) {
+      return res.status(400).json({ erro: 'Eventos devem ter data futura ou de hoje.' });
+    }
+    if (!hora) {
+      return res.status(400).json({ erro: 'Informe o horário do evento.' });
+    }
+    if (local.length < 3) {
+      return res.status(400).json({ erro: 'Informe o local do evento.' });
+    }
+    if (!REGEX_CIDADE_REGIAO_EVENTO.test(`${cidade} ${local}`)) {
+      return res.status(400).json({
+        erro: 'Eventos aceitos somente em Indaiatuba e região (Indaiatuba, Salto, Itu, Elias Fausto, Monte Mor ou Campinas).',
+      });
+    }
+    if (REGEX_EVENTO_ACIDENTE_CRIME.test(`${titulo} ${descricao}`)) {
+      return res.status(400).json({
+        erro: 'Ocorrências policiais ou acidentes não podem ser publicados em Eventos.',
+      });
+    }
+    const mod = verificarXingamentoOuOfensaTexto(`${titulo} ${local} ${descricao}`);
+    if (!mod.permitido) {
+      return res.status(400).json({ erro: mod.motivo || 'Texto não permitido em Eventos.' });
+    }
+
+    const perfil = sessao?.usuarioId ? resolverPerfilAutorLocal(sessao.usuarioId) : { nome: 'Portal' };
+    const novoEvento: EventoPortal = {
+      id: `evt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      titulo: corrigirMarcaIndaiaNews(titulo),
+      categoria,
+      data,
+      hora,
+      local,
+      cidade,
+      descricao: corrigirMarcaIndaiaNews(descricao || `${titulo} em ${local}, ${cidade}.`),
+      ...(imagem && (imagem.startsWith('http') || imagem.startsWith('data:image/') || imagem.startsWith('/'))
+        ? { imagem }
+        : {}),
+      fonteNome: perfil.nome || 'INDAIÁ NEWS',
+      usuarioId: sessao?.usuarioId,
+      criadoEm: new Date().toISOString(),
+    };
+
+    if (!Array.isArray(dbCache.eventos)) dbCache.eventos = [];
+    dbCache.eventos = [novoEvento, ...dbCache.eventos].slice(0, 120);
+    saveDb(dbCache);
+
+    return res.status(201).json({
+      evento: novoEvento,
+      eventos: obterEventosFuturosPublico(),
     });
   });
 
@@ -4628,6 +4870,18 @@ async function startServer() {
             ? 'Preencha a descrição da sua publicação.'
             : 'Informe o nome e a descrição do anúncio.',
       });
+    }
+
+    if (tipo === 'voz_do_povo') {
+      const textoCheck = `${autorNomeFinal} ${String(body.bairro || '')} ${String(body.texto || '')}`;
+      const modVoz = verificarXingamentoOuOfensaTexto(textoCheck);
+      if (!modVoz.permitido) {
+        return res.status(400).json({
+          erro:
+            modVoz.motivo ||
+            'Publicação bloqueada: não são permitidos xingamentos ou ofensas na Voz do Povo.',
+        });
+      }
     }
 
     if (modoPublicacao === 'publicacao' && !String(body.titulo || '').trim()) {
@@ -8872,9 +9126,17 @@ Regras obrigatórias:
       localPed.rascunhosVideos = [
         videoGerado,
         ...rascExistentes.filter((rv) => rv.id !== videoGerado.id),
-      ].slice(0, 10);
+      ].slice(0, 12);
       localPed.videoGerado = videoGerado;
       localPed.atualizadoEm = agoraIso;
+    } else {
+      reg.pedidosPlanos.unshift({
+        ...pedidoAlvo,
+        rascunhosVideos: [videoGerado],
+        videoGerado,
+        atualizadoEm: agoraIso,
+      });
+      reg.pedidosPlanos = reg.pedidosPlanos.slice(0, 200);
     }
 
     const comerciosAtualizados = await listarComerciosAprovadosSupabase();
@@ -12396,6 +12658,12 @@ Regras obrigatórias:
       return false;
     }
   };
+
+  function ehRequisicaoAdm(req: express.Request): boolean {
+    const authHeader = req.headers.authorization || '';
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    return Boolean(token && verificarTokenAdm(token));
+  }
 
   const exigirAdmin: express.RequestHandler = (req, res, next) => {
     const authHeader = req.headers.authorization || '';

@@ -28,10 +28,10 @@ import { rotuloTrilhaVideoRubi } from '../utils/audioVideoRubi';
 import { baixarDataUrlImagem } from '../utils/bannerAnuncioHelper';
 import {
   EVENTO_RASCUNHOS_VIDEO_ATUALIZADO,
-  listarRascunhosVideosLocal,
+  listarRascunhosVideosPorIdentificadores,
   mesclarVideosUnicos,
   normalizarChaveContaVideo,
-  removerRascunhoVideoLocal,
+  removerRascunhoVideoPorIdentificadores,
   salvarRascunhoVideoLocal,
 } from '../utils/videoRascunhos';
 import {
@@ -261,9 +261,10 @@ const CardVideoSalvo: React.FC<CardVideoSalvoProps> = ({
         tokenUsuario,
       });
       // Ao publicar, remove da lista local de rascunhos (ele fica em Minhas Publicações)
-      await removerRascunhoVideoLocal(contaKey, video.id);
+      const idsLimpar = [contaKey, comercioId, whatsapp, comercioNome, video.pedidoPlanoId];
+      await removerRascunhoVideoPorIdentificadores(idsLimpar, video.id);
       if (res.videoGerado.id && res.videoGerado.id !== video.id) {
-        await removerRascunhoVideoLocal(contaKey, res.videoGerado.id);
+        await removerRascunhoVideoPorIdentificadores(idsLimpar, res.videoGerado.id);
       }
       setAcaoVideoInfo({
         tipo: 'sucesso',
@@ -289,7 +290,10 @@ const CardVideoSalvo: React.FC<CardVideoSalvoProps> = ({
     setErroVideo('');
     setAcaoVideoInfo(null);
     try {
-      await removerRascunhoVideoLocal(contaKey, video.id);
+      await removerRascunhoVideoPorIdentificadores(
+        [contaKey, comercioId, whatsapp, comercioNome, video.pedidoPlanoId],
+        video.id
+      );
       let publicacoesRemovidas: string[] | undefined;
       let comercios: Comercio[] | undefined;
       try {
@@ -654,15 +658,34 @@ export const PainelArquivosRubi: React.FC<PainelArquivosRubiProps> = ({
   const [rascunhosLocais, setRascunhosLocais] = useState<VideoRubiGerado[]>([]);
   const [idsExcluidosSessao, setIdsExcluidosSessao] = useState<Set<string>>(() => new Set());
 
+  const identificadoresConta = useMemo(
+    () => [
+      comercioId,
+      whatsapp,
+      comercioNome,
+      videoGerado?.pedidoPlanoId,
+      videoGerado?.whatsapp,
+      videoGerado?.comercioNome,
+    ],
+    [
+      comercioId,
+      whatsapp,
+      comercioNome,
+      videoGerado?.pedidoPlanoId,
+      videoGerado?.whatsapp,
+      videoGerado?.comercioNome,
+    ]
+  );
+
   const contaKey = useMemo(
-    () => normalizarChaveContaVideo([comercioId, whatsapp, comercioNome]),
-    [comercioId, whatsapp, comercioNome]
+    () => normalizarChaveContaVideo(identificadoresConta),
+    [identificadoresConta]
   );
 
   const recarregarRascunhosLocais = useCallback(async () => {
-    const lista = await listarRascunhosVideosLocal(contaKey);
+    const lista = await listarRascunhosVideosPorIdentificadores(identificadoresConta);
     setRascunhosLocais(lista);
-  }, [contaKey]);
+  }, [identificadoresConta]);
 
   useEffect(() => {
     void recarregarRascunhosLocais();

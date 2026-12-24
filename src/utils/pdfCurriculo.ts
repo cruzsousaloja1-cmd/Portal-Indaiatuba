@@ -36,7 +36,7 @@ export function baixarCurriculoPDF(
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10);
   doc.setTextColor(255, 255, 255);
-  doc.text('INDAIA', 162, 11.5);
+  doc.text('INDAIÁ', 160.5, 11.5);
   doc.setFillColor(220, 38, 38);
   doc.roundedRect(176.5, 7, 17.5, 6.2, 1.2, 1.2, 'F');
   doc.setFontSize(8.2);

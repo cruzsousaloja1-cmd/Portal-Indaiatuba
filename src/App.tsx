@@ -82,9 +82,8 @@ import {
   type TipoModalFooter,
 } from './components/ModaisInstitucionaisFooter';
 import {
-  normalizarChaveContaVideo,
-  removerRascunhoVideoLocal,
-  salvarRascunhoVideoLocal,
+  removerRascunhoVideoPorIdentificadores,
+  salvarRascunhoVideoEmIdentificadores,
 } from './utils/videoRascunhos';
 import { ordenarNoticiasPorRelevanciaEData } from './utils/noticiasRelevancia';
 import { SecaoAcontecendoAgora } from './components/TempoRealIA';
@@ -513,6 +512,8 @@ export default function App() {
           tempoReal: Array.isArray(remoto.tempoReal) ? remoto.tempoReal : [],
           tempoRealIA: Array.isArray(remoto.tempoRealIA) ? remoto.tempoRealIA : [],
           servicos: Array.isArray(remoto.servicos) ? remoto.servicos : [],
+          cupons: Array.isArray(remoto.cupons) ? remoto.cupons : [],
+          eventos: Array.isArray(remoto.eventos) ? remoto.eventos : [],
         };
         setDados(normalizado);
         try {
@@ -1253,6 +1254,7 @@ export default function App() {
       }
 
       persistirDadosLocal({
+        ...dados,
         comercios: [payload.comercio, ...dados.comercios],
         publicacoes: [payload.publicacao, ...dados.publicacoes],
         tempoReal: [
@@ -1625,7 +1627,11 @@ export default function App() {
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
-    setSecaoAtiva(secao);
+    const secaoDestino: SecaoAtiva =
+      secao === 'cadastro' && tokenUsuario && monetizador && !comercioLogado
+        ? 'monetizar'
+        : secao;
+    setSecaoAtiva(secaoDestino);
     if (secao === 'inicio') {
       void carregarDadosPortal();
       void buscarNoticiasReais();
@@ -3146,10 +3152,7 @@ export default function App() {
 
         {secaoAtiva === 'acontecendo_agora' && (
           <div>
-            <CabecalhoSegmentoPortal
-              segmentoId="noticias"
-              onAnunciar={() => abrirSecao('planos')}
-            />
+            <CabecalhoSegmentoPortal segmentoId="noticias" />
             <SecaoAcontecendoAgora
               estadoNoticias={noticiasReais}
               comercios={dados.comercios}
@@ -3227,10 +3230,7 @@ export default function App() {
 
         {secaoAtiva === 'servicos' && (
           <div>
-            <CabecalhoSegmentoPortal
-              segmentoId="servicos"
-              onAnunciar={() => abrirSecao('planos')}
-            />
+            <CabecalhoSegmentoPortal segmentoId="servicos" />
             <SecaoServicos
               servicos={servicosAprovados}
               onVoltar={() => aoSelecionarCategoriaHome('inicio')}
@@ -3269,10 +3269,7 @@ export default function App() {
 
         {secaoAtiva === 'empregos' && (
           <div>
-            <CabecalhoSegmentoPortal
-              segmentoId="vagas"
-              onAnunciar={() => abrirSecao('planos')}
-            />
+            <CabecalhoSegmentoPortal segmentoId="vagas" />
             <SecaoEmpregos
               abaInicial={abaInicialEmpregos}
               vagasEstado={vagasEstado}
@@ -3290,27 +3287,31 @@ export default function App() {
 
         {secaoAtiva === 'eventos' && (
           <SecaoSegmentoEventos
+            eventosPortal={dados.eventos || []}
             noticias={noticiasReais?.noticias || []}
-            publicacoes={dados.publicacoes}
             comercios={dados.comercios}
-            onAnunciar={() => abrirSecao('planos')}
-            onPostar={() => abrirSecao('anuncio')}
+            usuarioLogado={Boolean(usuarioLogado && tokenUsuario)}
+            tokenUsuario={tokenUsuario}
+            onEventoCriado={(eventosAtualizados) => {
+              persistirDadosLocal({ ...dados, eventos: eventosAtualizados });
+            }}
+            onIrCadastro={() => abrirSecao('cadastro')}
             onVerComercio={(comercio) => setComercioModal(comercio)}
           />
         )}
 
         {secaoAtiva === 'cupons' && (
           <SecaoSegmentoCupons
+            cupons={dados.cupons || []}
             comercios={dados.comercios}
-            publicacoes={dados.publicacoes}
-            cupomConfig={dados.cupomConfig}
-            visitas={visitas}
-            codigoCupomHoje={codigoCupomHoje}
-            totalResgatesCupomHoje={totalResgatesCupomHoje}
-            resgatandoCupom={resgatandoCupom}
-            onResgatarCupom={resgatarCupomDoDia}
+            usuarioLogadoId={usuarioLogado ? contaAtiva?.id : undefined}
+            usuarioLogadoTipo={usuarioLogado ? contaAtiva?.tipo : undefined}
+            tokenUsuario={tokenUsuario}
+            onCupomCriado={(cuponsAtualizados) => {
+              persistirDadosLocal({ ...dados, cupons: cuponsAtualizados });
+            }}
+            onIrCadastro={() => abrirSecao('cadastro')}
             onVerComercio={(comercio) => setComercioModal(comercio)}
-            onAnunciar={() => abrirSecao('planos')}
           />
         )}
 
@@ -3318,7 +3319,6 @@ export default function App() {
           <SecaoSegmentoEspecialistas
             servicos={servicosAprovados}
             comercios={dados.comercios}
-            onAnunciar={() => abrirSecao('planos')}
             onOferecerServico={() => abrirSecao('oferecer_servico')}
             onVerComercio={(comercio) => setComercioModal(comercio)}
           />
@@ -3328,7 +3328,6 @@ export default function App() {
           <SecaoSegmentoClassificados
             publicacoes={dados.publicacoes}
             comercios={dados.comercios}
-            onAnunciar={() => abrirSecao('planos')}
             onPostar={() => abrirSecao('anuncio')}
             onVerComercio={(comercio) => setComercioModal(comercio)}
             curtidasIds={curtidasSet}
@@ -3353,7 +3352,6 @@ export default function App() {
           <SecaoSegmentoTurismo
             noticias={noticiasReais?.noticias || []}
             comercios={dados.comercios}
-            onAnunciar={() => abrirSecao('planos')}
             onVerComercio={(comercio) => setComercioModal(comercio)}
           />
         )}
@@ -3362,7 +3360,6 @@ export default function App() {
           <SecaoSegmentoOrcamentos
             comercios={dados.comercios}
             servicos={servicosAprovados}
-            onAnunciar={() => abrirSecao('planos')}
             onOferecerServico={() => abrirSecao('oferecer_servico')}
             onVerComercio={(comercio) => setComercioModal(comercio)}
           />
@@ -3441,32 +3438,26 @@ export default function App() {
         )}
 
         {secaoAtiva === 'voz_do_povo' && (
-          <div>
-            <CabecalhoSegmentoPortal
-              segmentoId="voz_do_povo"
-              onAnunciar={() => abrirSecao('planos')}
-            />
-            <SecaoVozDoPovo
-              publicacoes={publicacoesVozDoPovo}
-              onVoltar={() => aoSelecionarCategoriaHome('inicio')}
-              onPublicarVoz={publicarVoz}
-              curtidasIds={curtidasSet}
-              amadasIds={amadasSet}
-              apoiadasIds={apoiadasSet}
-              onCurtir={(id) => alternarReacao(id, 'curtir')}
-              onAmei={(id) => alternarReacao(id, 'amei')}
-              onApoiar={(id) => alternarReacao(id, 'apoiar')}
-              onComentar={enviarComentario}
-              onVisualizar={registrarVisualizacao}
-              codigoIndicacaoUsuario={usuarioLogado ? contaAtiva?.codigoIndicacao : undefined}
-              usuarioLogadoId={usuarioLogado ? contaAtiva?.id : undefined}
-              usuarioLogadoNome={usuarioLogado ? contaAtiva?.nome : undefined}
-              usuarioLogadoFoto={usuarioLogado ? contaAtiva?.foto : undefined}
-              onSolicitarLogin={() => abrirSecao('cadastro_escolha')}
-              onEditar={iniciarEdicaoPublicacao}
-              onExcluir={excluirPublicacao}
-            />
-          </div>
+          <SecaoVozDoPovo
+            publicacoes={publicacoesVozDoPovo}
+            onVoltar={() => aoSelecionarCategoriaHome('inicio')}
+            onPublicarVoz={publicarVoz}
+            curtidasIds={curtidasSet}
+            amadasIds={amadasSet}
+            apoiadasIds={apoiadasSet}
+            onCurtir={(id) => alternarReacao(id, 'curtir')}
+            onAmei={(id) => alternarReacao(id, 'amei')}
+            onApoiar={(id) => alternarReacao(id, 'apoiar')}
+            onComentar={enviarComentario}
+            onVisualizar={registrarVisualizacao}
+            codigoIndicacaoUsuario={usuarioLogado ? contaAtiva?.codigoIndicacao : undefined}
+            usuarioLogadoId={usuarioLogado ? contaAtiva?.id : undefined}
+            usuarioLogadoNome={usuarioLogado ? contaAtiva?.nome : undefined}
+            usuarioLogadoFoto={usuarioLogado ? contaAtiva?.foto : undefined}
+            onSolicitarLogin={() => abrirSecao('cadastro_escolha')}
+            onEditar={iniciarEdicaoPublicacao}
+            onExcluir={excluirPublicacao}
+          />
         )}
 
         {secaoAtiva === 'monetizar' && (
@@ -3503,14 +3494,19 @@ export default function App() {
               abrirSecao('planos');
             }}
             onVideoRubiPublicado={(payload) => {
-              const chaveConta = normalizarChaveContaVideo([
-                meuPlano?.pedidoAtual?.comercioId ||
-                  meuPlano?.pedidoAtual?.id ||
+              void removerRascunhoVideoPorIdentificadores(
+                [
                   contaAtiva?.id,
-                payload.videoGerado.whatsapp || contaAtiva?.whatsapp,
-                payload.videoGerado.comercioNome || contaAtiva?.nome,
-              ]);
-              void removerRascunhoVideoLocal(chaveConta, payload.videoGerado.id);
+                  meuPlano?.pedidoAtual?.comercioId,
+                  meuPlano?.pedidoAtual?.id,
+                  payload.videoGerado.pedidoPlanoId,
+                  payload.videoGerado.whatsapp,
+                  contaAtiva?.whatsapp,
+                  payload.videoGerado.comercioNome,
+                  contaAtiva?.nome,
+                ],
+                payload.videoGerado.id
+              );
               setMeuPlano((prev) =>
                 prev
                   ? {
@@ -3545,14 +3541,16 @@ export default function App() {
             }}
             onVideoRubiExcluido={(payload) => {
               if (payload.videoId) {
-                const chaveConta = normalizarChaveContaVideo([
-                  meuPlano?.pedidoAtual?.comercioId ||
-                    meuPlano?.pedidoAtual?.id ||
+                void removerRascunhoVideoPorIdentificadores(
+                  [
                     contaAtiva?.id,
-                  contaAtiva?.whatsapp,
-                  contaAtiva?.nome,
-                ]);
-                void removerRascunhoVideoLocal(chaveConta, payload.videoId);
+                    meuPlano?.pedidoAtual?.comercioId,
+                    meuPlano?.pedidoAtual?.id,
+                    contaAtiva?.whatsapp,
+                    contaAtiva?.nome,
+                  ],
+                  payload.videoId
+                );
               }
               setMeuPlano((prev) =>
                 prev
@@ -3640,14 +3638,19 @@ export default function App() {
                 ...payload.videoGerado,
                 rascunho: !payload.videoGerado.publicacaoId,
               };
-              const chaveConta = normalizarChaveContaVideo([
-                meuPlano?.pedidoAtual?.comercioId ||
-                  meuPlano?.pedidoAtual?.id ||
+              void salvarRascunhoVideoEmIdentificadores(
+                [
                   contaAtiva?.id,
-                videoRascunho.whatsapp || contaAtiva?.whatsapp,
-                videoRascunho.comercioNome || contaAtiva?.nome,
-              ]);
-              void salvarRascunhoVideoLocal(chaveConta, videoRascunho);
+                  meuPlano?.pedidoAtual?.comercioId,
+                  meuPlano?.pedidoAtual?.id,
+                  videoRascunho.pedidoPlanoId,
+                  videoRascunho.whatsapp,
+                  contaAtiva?.whatsapp,
+                  videoRascunho.comercioNome,
+                  contaAtiva?.nome,
+                ],
+                videoRascunho
+              );
               setMeuPlano((prev) => {
                 const atuais = prev?.rascunhosVideos || [];
                 const novosRascunhos = [
@@ -3694,14 +3697,19 @@ export default function App() {
               }
             }}
             onVideoRubiPublicado={(payload) => {
-              const chaveConta = normalizarChaveContaVideo([
-                meuPlano?.pedidoAtual?.comercioId ||
-                  meuPlano?.pedidoAtual?.id ||
+              void removerRascunhoVideoPorIdentificadores(
+                [
                   contaAtiva?.id,
-                payload.videoGerado.whatsapp || contaAtiva?.whatsapp,
-                payload.videoGerado.comercioNome || contaAtiva?.nome,
-              ]);
-              void removerRascunhoVideoLocal(chaveConta, payload.videoGerado.id);
+                  meuPlano?.pedidoAtual?.comercioId,
+                  meuPlano?.pedidoAtual?.id,
+                  payload.videoGerado.pedidoPlanoId,
+                  payload.videoGerado.whatsapp,
+                  contaAtiva?.whatsapp,
+                  payload.videoGerado.comercioNome,
+                  contaAtiva?.nome,
+                ],
+                payload.videoGerado.id
+              );
               setMeuPlano((prev) =>
                 prev
                   ? {
@@ -3739,14 +3747,16 @@ export default function App() {
             }}
             onVideoRubiExcluido={(payload) => {
               if (payload.videoId) {
-                const chaveConta = normalizarChaveContaVideo([
-                  meuPlano?.pedidoAtual?.comercioId ||
-                    meuPlano?.pedidoAtual?.id ||
+                void removerRascunhoVideoPorIdentificadores(
+                  [
                     contaAtiva?.id,
-                  contaAtiva?.whatsapp,
-                  contaAtiva?.nome,
-                ]);
-                void removerRascunhoVideoLocal(chaveConta, payload.videoId);
+                    meuPlano?.pedidoAtual?.comercioId,
+                    meuPlano?.pedidoAtual?.id,
+                    contaAtiva?.whatsapp,
+                    contaAtiva?.nome,
+                  ],
+                  payload.videoId
+                );
               }
               setMeuPlano((prev) =>
                 prev
@@ -3818,6 +3828,9 @@ export default function App() {
             key={tokenUsuario && comercioLogado ? comercioLogado.id : 'anon-comercio'}
             onVoltar={() => abrirSecao('inicio')}
             onSalvarComercio={salvarComercio}
+            onCadastrarMonetizador={cadastrarMonetizador}
+            codigoIndicadorInicial={codigoRefUrl}
+            onIrMonetizar={() => abrirSecao('monetizar')}
             onLogin={entrarUsuario}
             comercioLogado={tokenUsuario ? comercioLogado : null}
             representanteCodigoInicial={codigoRepUrl}
@@ -3849,14 +3862,19 @@ export default function App() {
               abrirSecao('planos');
             }}
             onVideoRubiPublicado={(payload) => {
-              const chaveConta = normalizarChaveContaVideo([
-                meuPlano?.pedidoAtual?.comercioId ||
-                  meuPlano?.pedidoAtual?.id ||
+              void removerRascunhoVideoPorIdentificadores(
+                [
                   contaAtiva?.id,
-                payload.videoGerado.whatsapp || contaAtiva?.whatsapp,
-                payload.videoGerado.comercioNome || contaAtiva?.nome,
-              ]);
-              void removerRascunhoVideoLocal(chaveConta, payload.videoGerado.id);
+                  meuPlano?.pedidoAtual?.comercioId,
+                  meuPlano?.pedidoAtual?.id,
+                  payload.videoGerado.pedidoPlanoId,
+                  payload.videoGerado.whatsapp,
+                  contaAtiva?.whatsapp,
+                  payload.videoGerado.comercioNome,
+                  contaAtiva?.nome,
+                ],
+                payload.videoGerado.id
+              );
               setMeuPlano((prev) =>
                 prev
                   ? {
@@ -3891,14 +3909,16 @@ export default function App() {
             }}
             onVideoRubiExcluido={(payload) => {
               if (payload.videoId) {
-                const chaveConta = normalizarChaveContaVideo([
-                  meuPlano?.pedidoAtual?.comercioId ||
-                    meuPlano?.pedidoAtual?.id ||
+                void removerRascunhoVideoPorIdentificadores(
+                  [
                     contaAtiva?.id,
-                  contaAtiva?.whatsapp,
-                  contaAtiva?.nome,
-                ]);
-                void removerRascunhoVideoLocal(chaveConta, payload.videoId);
+                    meuPlano?.pedidoAtual?.comercioId,
+                    meuPlano?.pedidoAtual?.id,
+                    contaAtiva?.whatsapp,
+                    contaAtiva?.nome,
+                  ],
+                  payload.videoId
+                );
               }
               setMeuPlano((prev) =>
                 prev

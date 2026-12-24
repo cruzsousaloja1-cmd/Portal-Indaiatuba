@@ -111,6 +111,25 @@ export async function salvarRascunhoVideoLocal(
   emitirEventoAtualizacao(contaKey);
 }
 
+export function normalizarListaChavesContaVideo(
+  identificadores: Array<string | undefined | null>
+): string[] {
+  const unicos = new Set<string>();
+  for (const raw of identificadores) {
+    const limpo = String(raw || '').trim().toLowerCase();
+    if (limpo) unicos.add(limpo);
+  }
+  return unicos.size > 0 ? Array.from(unicos) : ['padrao'];
+}
+
+export async function salvarRascunhoVideoEmIdentificadores(
+  identificadores: Array<string | undefined | null>,
+  video: VideoRubiGerado
+): Promise<void> {
+  const chavePrincipal = normalizarChaveContaVideo(identificadores);
+  await salvarRascunhoVideoLocal(chavePrincipal, video);
+}
+
 export async function listarRascunhosVideosLocal(
   contaKeyBruta: string
 ): Promise<VideoRubiGerado[]> {
@@ -142,6 +161,14 @@ export async function listarRascunhosVideosLocal(
   return mesclarVideosUnicos(doDb, daMemoria);
 }
 
+export async function listarRascunhosVideosPorIdentificadores(
+  identificadores: Array<string | undefined | null>
+): Promise<VideoRubiGerado[]> {
+  const chaves = normalizarListaChavesContaVideo(identificadores);
+  const listas = await Promise.all(chaves.map((ch) => listarRascunhosVideosLocal(ch)));
+  return mesclarVideosUnicos(...listas);
+}
+
 export async function removerRascunhoVideoLocal(
   contaKeyBruta: string,
   videoId: string
@@ -170,6 +197,15 @@ export async function removerRascunhoVideoLocal(
   });
   db.close();
   emitirEventoAtualizacao(contaKey);
+}
+
+export async function removerRascunhoVideoPorIdentificadores(
+  identificadores: Array<string | undefined | null>,
+  videoId: string
+): Promise<void> {
+  if (!videoId) return;
+  const chaves = normalizarListaChavesContaVideo(identificadores);
+  await Promise.all(chaves.map((ch) => removerRascunhoVideoLocal(ch, videoId)));
 }
 
 export function mesclarVideosUnicos(

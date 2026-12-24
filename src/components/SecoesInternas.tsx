@@ -46,6 +46,7 @@ import {
   type VideoRubiGerado,
 } from '../types';
 import { lerImagemComprimida, lerVideoComoDataUrl } from '../utils/midiaHelper';
+import { verificarXingamentoOuOfensaLocal } from '../utils/moderacaoTexto';
 import { AvatarUsuario } from './AvatarUsuario';
 import { MinhasPublicacoes } from './MinhasPublicacoes';
 import { PainelArquivosRubi } from './PainelArquivosRubi';
@@ -411,83 +412,22 @@ export const SecaoComercios: React.FC<{
               >
                 <div className="relative h-56 sm:h-64 w-full bg-slate-900 overflow-hidden">
                   {(() => {
-                    const ehUrlTemporaria = (u: string) =>
-                      !u || u.toLowerCase().startsWith('blob:') || u.toLowerCase().includes('/api/planos/video-rubi/');
-                    const urlStream = (comercio.videoRubi?.streamUrl || '').trim();
-                    const urlVideo = (comercio.videoRubi?.videoUrl || '').trim();
-                    const srcVideoCapa =
-                      comercio.videoRubi && !comercio.videoRubi.videoInvalido
-                        ? !ehUrlTemporaria(urlStream)
-                          ? urlStream
-                          : !ehUrlTemporaria(urlVideo)
-                            ? urlVideo
-                            : ''
-                        : '';
-                    const temVideoCapa = Boolean(srcVideoCapa);
-                    const posterCapa =
-                      (comercio.videoRubi?.posterUrl && !comercio.videoRubi.posterUrl.toLowerCase().startsWith('blob:')
-                        ? comercio.videoRubi.posterUrl
-                        : '') || comercio.foto;
-
-                    if (temVideoCapa) {
-                      return (
-                        <>
-                          {posterCapa && (
-                            <img
-                              src={posterCapa}
-                              alt=""
-                              aria-hidden="true"
-                              referrerPolicy="no-referrer"
-                              className="absolute inset-0 w-full h-full object-cover scale-110 blur-md opacity-45 pointer-events-none"
-                            />
-                          )}
-                          <video
-                            src={srcVideoCapa}
-                            poster={posterCapa || undefined}
-                            autoPlay
-                            muted
-                            loop
-                            playsInline
-                            preload="metadata"
-                            ref={(el) => {
-                              if (!el) return;
-                              el.muted = true;
-                              el.defaultMuted = true;
-                              if (el.paused) {
-                                el.play().catch(() => {});
-                              }
-                            }}
-                            className="relative z-10 w-full h-full object-cover pointer-events-none"
-                          />
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              const vidEl = e.currentTarget.parentElement?.querySelector('video');
-                              if (vidEl) {
-                                vidEl.muted = !vidEl.muted;
-                              }
-                            }}
-                            className="absolute bottom-3 right-3 z-30 px-2.5 py-1 rounded-lg bg-black/70 hover:bg-black text-white text-[11px] font-bold inline-flex items-center gap-1 shadow-md cursor-pointer"
-                          >
-                            <VolumeX className="w-3.5 h-3.5 text-rose-300 shrink-0" />
-                            <span>Sem som</span>
-                          </button>
-                        </>
-                      );
-                    }
-                    if (comercio.foto) {
+                    const fotoLimpa = (comercio.foto || '').trim();
+                    const fotoEhVideo =
+                      fotoLimpa.toLowerCase().startsWith('data:video/') ||
+                      /\.(mp4|webm|mov|m4v)(\?|#|$)/i.test(fotoLimpa);
+                    if (fotoLimpa && !fotoEhVideo) {
                       return (
                         <>
                           <img
-                            src={comercio.foto}
+                            src={fotoLimpa}
                             alt=""
                             aria-hidden="true"
                             referrerPolicy="no-referrer"
                             className="absolute inset-0 w-full h-full object-cover scale-110 blur-md opacity-45 pointer-events-none"
                           />
                           <img
-                            src={comercio.foto}
+                            src={fotoLimpa}
                             alt={comercio.nome}
                             referrerPolicy="no-referrer"
                             className="relative z-10 w-full h-full object-contain"
@@ -935,6 +875,16 @@ export const SecaoVozDoPovo: React.FC<
       setErro('Informe seu nome, o bairro de Indaiatuba e o texto da publicação.');
       return;
     }
+    const mod = verificarXingamentoOuOfensaLocal(
+      `${autorNome.trim()} ${bairro.trim()} ${texto.trim()}`
+    );
+    if (!mod.permitido) {
+      setErro(
+        mod.motivo ||
+          'Publicação bloqueada: não são permitidos xingamentos ou ofensas na Voz do Povo.'
+      );
+      return;
+    }
     setSalvando(true);
     setErro('');
     try {
@@ -959,22 +909,44 @@ export const SecaoVozDoPovo: React.FC<
   };
 
   return (
-    <div className="space-y-4 pb-24">
-      <BarraVoltar
-        titulo="Voz do Povo"
-        subtitulo="Espaço aberto para reclamações, elogios e apoio dos bairros de Indaiatuba"
-        onVoltar={onVoltar}
-        acaoDireita={
+    <div className="space-y-4 pb-28">
+      <div
+        className="w-full text-white shadow-sm"
+        style={{ background: 'linear-gradient(135deg, #EC4899 0%, #0B192C 100%)' }}
+      >
+        <div className="max-w-4xl mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={onVoltar}
+              aria-label="Voltar"
+              className="min-h-[42px] px-3 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 text-white text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+            >
+              <ArrowLeft className="w-4 h-4 shrink-0" />
+              <span>Voltar</span>
+            </button>
+            <div className="min-w-0">
+              <h1 className="text-xl sm:text-2xl font-black text-white leading-tight">
+                Voz do Povo
+              </h1>
+              <p className="text-xs sm:text-sm font-semibold text-white/90 leading-snug">
+                Reclamações, elogios e apoio dos bairros de Indaiatuba
+              </p>
+            </div>
+          </div>
+
           <button
             type="button"
             onClick={() => setMostrarForm((v) => !v)}
-            className="min-h-[44px] px-4 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-sm sm:text-base font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+            className="min-h-[44px] px-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs sm:text-sm font-black inline-flex items-center gap-1.5 cursor-pointer shrink-0 shadow-xs"
           >
-            <MessageSquareWarning className="w-4 h-4" />
-            <span>{mostrarForm ? 'Ocultar Formulário' : 'Nova Publicação'}</span>
+            <MessageSquareWarning className="w-4 h-4 shrink-0" />
+            <span>
+              {mostrarForm ? 'Fechar formulário' : 'Publicar reclamação ou elogio'}
+            </span>
           </button>
-        }
-      />
+        </div>
+      </div>
 
       <div className="max-w-3xl mx-auto space-y-4 sm:px-4">
         {mostrarForm && (
@@ -1155,6 +1127,18 @@ export const TelaCadastro: React.FC<{
     foto: string;
     representanteCodigo?: string;
   }) => Promise<void>;
+  onCadastrarMonetizador?: (dados: {
+    nome: string;
+    login: string;
+    whatsapp: string;
+    email: string;
+    cidade: string;
+    senha: string;
+    foto?: string;
+    codigoIndicador?: string;
+  }) => Promise<void>;
+  codigoIndicadorInicial?: string;
+  onIrMonetizar?: () => void;
   onLogin?: (dados: { loginOuEmail: string; senha: string }) => Promise<void>;
   comercioLogado?: ContaUsuarioSaldo | null;
   representanteCodigoInicial?: string;
@@ -1193,6 +1177,9 @@ export const TelaCadastro: React.FC<{
 }> = ({
   onVoltar,
   onSalvarComercio,
+  onCadastrarMonetizador,
+  codigoIndicadorInicial = '',
+  onIrMonetizar,
   onLogin,
   comercioLogado,
   representanteCodigoInicial = '',
@@ -1220,7 +1207,7 @@ export const TelaCadastro: React.FC<{
   onVideoRubiExcluido,
 }) => {
   const [tipoContaAba, setTipoContaAba] = useState<'monetizador' | 'comercio'>('comercio');
-  const [modo, setModo] = useState<'cadastro' | 'login'>('login');
+  const [modo, setModo] = useState<'cadastro' | 'login'>('cadastro');
   const [nome, setNome] = useState('');
   const [login, setLogin] = useState('');
   const [loginOuEmail, setLoginOuEmail] = useState('');
@@ -1232,11 +1219,21 @@ export const TelaCadastro: React.FC<{
   const [bairro, setBairro] = useState('');
   const [descricao, setDescricao] = useState('');
   const [foto, setFoto] = useState('');
+  const [codigoIndicacao, setCodigoIndicacao] = useState(
+    (codigoIndicadorInicial || '').trim().toUpperCase()
+  );
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState('');
   const [sucesso, setSucesso] = useState(false);
   const [loginSucessoNome, setLoginSucessoNome] = useState('');
   const representanteTravado = representanteCodigoInicial.trim().toUpperCase();
+  const codigoIndicacaoTravado = (codigoIndicadorInicial || '').trim().toUpperCase();
+
+  useEffect(() => {
+    if (codigoIndicacaoTravado) {
+      setCodigoIndicacao(codigoIndicacaoTravado);
+    }
+  }, [codigoIndicacaoTravado]);
 
   const aoSelecionarFoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const arq = e.target.files?.[0];
@@ -1274,6 +1271,47 @@ export const TelaCadastro: React.FC<{
     }
 
     const loginLimpo = login.trim().toLowerCase().replace(/\s+/g, '');
+
+    if (tipoContaAba === 'monetizador') {
+      if (!nome.trim() || loginLimpo.length < 3 || !whatsapp.trim() || !email.trim() || senha.length < 4) {
+        setErro(
+          'Preencha nome completo, login (mínimo 3 caracteres), WhatsApp, e-mail e senha (mínimo 4 caracteres).'
+        );
+        return;
+      }
+      if (!onCadastrarMonetizador) {
+        onIrMonetizar?.();
+        return;
+      }
+      setSalvando(true);
+      setErro('');
+      try {
+        await onCadastrarMonetizador({
+          nome: nome.trim(),
+          login: loginLimpo,
+          whatsapp: whatsapp.trim(),
+          email: email.trim(),
+          cidade: 'Indaiatuba',
+          senha,
+          foto: foto || undefined,
+          codigoIndicador:
+            codigoIndicacaoTravado || codigoIndicacao.trim().toUpperCase() || undefined,
+        });
+        setNome('');
+        setLogin('');
+        setWhatsapp('');
+        setEmail('');
+        setSenha('');
+        setFoto('');
+        onIrMonetizar?.();
+      } catch (err) {
+        setErro(err instanceof Error ? err.message : 'Erro ao concluir cadastro de Monetizador.');
+      } finally {
+        setSalvando(false);
+      }
+      return;
+    }
+
     if (
       !nome.trim() ||
       loginLimpo.length < 3 ||
@@ -1314,6 +1352,7 @@ export const TelaCadastro: React.FC<{
       setBairro('');
       setDescricao('');
       setFoto('');
+      onAbrirPlanos?.();
     } catch (err) {
       setErro(err instanceof Error ? err.message : 'Erro ao salvar cadastro.');
     } finally {
@@ -1646,43 +1685,41 @@ export const TelaCadastro: React.FC<{
           </div>
         )}
 
-        {comercioLogado &&
-          (meuPlano?.planoAtivo === 'rubi' ||
-            Boolean(meuPlano?.videoGerado) ||
-            (meuPlano?.rascunhosVideos?.length || 0) > 0 ||
-            (meuPlano?.catalogo?.length || 0) > 0) && (
-            <PainelArquivosRubi
-              comercioNome={
-                meuPlano?.pedidoAtual?.nomeComercio || comercioLogado.nome
-              }
-              comercioId={
-                meuPlano?.pedidoAtual?.comercioId ||
-                meuPlano?.pedidoAtual?.id ||
-                comercioLogado.id
-              }
-              whatsapp={
-                meuPlano?.pedidoAtual?.whatsapp || comercioLogado.whatsapp
-              }
-              tokenUsuario={tokenUsuario}
-              videoGerado={meuPlano?.videoGerado}
-              rascunhosServidor={meuPlano?.rascunhosVideos || []}
-              catalogo={meuPlano?.catalogo || []}
-              onAbrirCatalogo={
-                onAbrirCatalogo
-                  ? () =>
-                      onAbrirCatalogo(
-                        meuPlano?.pedidoAtual?.comercioId ||
-                          meuPlano?.pedidoAtual?.id ||
-                          comercioLogado.id,
-                        meuPlano?.catalogo || []
-                      )
-                  : undefined
-              }
-              onIrCriarRubi={onAbrirRubiAba}
-              onVideoRubiPublicado={onVideoRubiPublicado}
-              onVideoRubiExcluido={onVideoRubiExcluido}
-            />
-          )}
+        {comercioLogado && (
+          <PainelArquivosRubi
+            comercioNome={
+              meuPlano?.pedidoAtual?.nomeComercio || comercioLogado.nome
+            }
+            comercioId={
+              meuPlano?.pedidoAtual?.comercioId ||
+              meuPlano?.pedidoAtual?.id ||
+              comercioLogado.id
+            }
+            whatsapp={
+              meuPlano?.pedidoAtual?.whatsapp || comercioLogado.whatsapp
+            }
+            tokenUsuario={tokenUsuario}
+            videoGerado={meuPlano?.videoGerado}
+            rascunhosServidor={meuPlano?.rascunhosVideos || []}
+            catalogo={meuPlano?.catalogo || []}
+            onAbrirCatalogo={
+              onAbrirCatalogo && meuPlano?.planoAtivo === 'rubi'
+                ? () =>
+                    onAbrirCatalogo(
+                      meuPlano?.pedidoAtual?.comercioId ||
+                        meuPlano?.pedidoAtual?.id ||
+                        comercioLogado.id,
+                      meuPlano?.catalogo || []
+                    )
+                : undefined
+            }
+            onIrCriarRubi={
+              meuPlano?.planoAtivo === 'rubi' ? onAbrirRubiAba : undefined
+            }
+            onVideoRubiPublicado={onVideoRubiPublicado}
+            onVideoRubiExcluido={onVideoRubiExcluido}
+          />
+        )}
 
         {comercioLogado && tokenUsuario && onEditarPublicacao && onExcluirPublicacao && (
           <MinhasPublicacoes
@@ -1695,9 +1732,13 @@ export const TelaCadastro: React.FC<{
             onEditar={onEditarPublicacao}
             onExcluir={onExcluirPublicacao}
             onPortalAtualizado={onPortalAtualizado}
-            onIrPostar={onIrPostar}
+            onIrPostar={
+              meuPlano?.planoAtivo === 'ouro' || meuPlano?.planoAtivo === 'rubi'
+                ? onIrPostar
+                : onAbrirPlanos
+            }
             onAbrirCatalogo={
-              onAbrirCatalogo
+              onAbrirCatalogo && meuPlano?.planoAtivo === 'rubi'
                 ? () =>
                     onAbrirCatalogo(
                       meuPlano?.pedidoAtual?.comercioId ||
@@ -1707,7 +1748,9 @@ export const TelaCadastro: React.FC<{
                     )
                 : undefined
             }
-            onIrCriarRubi={onAbrirRubiAba}
+            onIrCriarRubi={
+              meuPlano?.planoAtivo === 'rubi' ? onAbrirRubiAba : undefined
+            }
           />
         )}
 
@@ -1838,6 +1881,127 @@ export const TelaCadastro: React.FC<{
                 />
               </div>
             </div>
+          ) : tipoContaAba === 'monetizador' ? (
+            <>
+              <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row items-center gap-3.5">
+                <AvatarUsuario nome={nome || 'M'} foto={foto} tamanho="xl" />
+                <div className="space-y-2 text-center sm:text-left">
+                  <p className="text-sm font-bold text-slate-800">Sua foto (opcional)</p>
+                  <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
+                    <label className="min-h-[44px] px-4 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-400 text-emerald-950 text-sm font-bold inline-flex items-center gap-2 cursor-pointer">
+                      <Camera className="w-4 h-4 text-emerald-700" />
+                      <span>{foto ? 'Trocar foto da galeria' : 'Escolher foto da galeria'}</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={aoSelecionarFoto}
+                        className="hidden"
+                      />
+                    </label>
+                    {foto && (
+                      <button
+                        type="button"
+                        onClick={() => setFoto('')}
+                        className="min-h-[44px] px-3 py-2 rounded-xl bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                        <span>Remover</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-sm font-bold text-slate-800 mb-1.5">
+                    Nome completo *
+                  </label>
+                  <input
+                    type="text"
+                    value={nome}
+                    onChange={(e) => setNome(e.target.value)}
+                    placeholder="Seu nome completo"
+                    className="w-full min-h-[48px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-bold text-slate-800 mb-1.5">Login *</label>
+                  <input
+                    type="text"
+                    value={login}
+                    onChange={(e) =>
+                      setLogin(e.target.value.replace(/\s+/g, '').toLowerCase())
+                    }
+                    placeholder="Ex: joao.silva"
+                    className="w-full min-h-[48px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-sm font-bold text-slate-800 mb-1.5">WhatsApp *</label>
+                  <input
+                    type="tel"
+                    value={whatsapp}
+                    onChange={(e) => setWhatsapp(e.target.value)}
+                    placeholder="Ex: 19991234567"
+                    className="w-full min-h-[48px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-bold text-slate-800 mb-1.5">E-mail *</label>
+                  <input
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="voce@exemplo.com"
+                    className="w-full min-h-[48px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-sm font-bold text-slate-800 mb-1.5">Senha *</label>
+                  <input
+                    type="password"
+                    value={senha}
+                    onChange={(e) => setSenha(e.target.value)}
+                    placeholder="Mínimo 4 caracteres"
+                    className="w-full min-h-[48px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
+                  />
+                </div>
+                <div>
+                  <label className="flex items-center gap-1.5 text-sm font-bold text-slate-800 mb-1.5">
+                    {codigoIndicacaoTravado && <Lock className="w-3.5 h-3.5 text-amber-700" />}
+                    <span>
+                      {codigoIndicacaoTravado
+                        ? 'Código de indicação (travado)'
+                        : 'Código de indicação (opcional)'}
+                    </span>
+                  </label>
+                  <input
+                    type="text"
+                    value={codigoIndicacaoTravado || codigoIndicacao}
+                    readOnly={Boolean(codigoIndicacaoTravado)}
+                    tabIndex={codigoIndicacaoTravado ? -1 : undefined}
+                    onChange={(e) => {
+                      if (!codigoIndicacaoTravado) {
+                        setCodigoIndicacao(e.target.value.toUpperCase());
+                      }
+                    }}
+                    placeholder="Ex: INDA1234"
+                    className={`w-full min-h-[48px] px-3.5 rounded-xl border text-base font-bold ${
+                      codigoIndicacaoTravado
+                        ? 'bg-amber-50 border-amber-400 text-slate-950 select-none'
+                        : 'border-slate-300 text-slate-950'
+                    }`}
+                  />
+                </div>
+              </div>
+            </>
           ) : (
             <>
               <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row items-center gap-3.5">
@@ -2086,19 +2250,16 @@ export const TelaAnuncio: React.FC<{
   const temPlanoAtivo = ehSessaoComercio && (planoAtivo === 'ouro' || planoAtivo === 'rubi');
   const ehPlanoOuroSomenteFoto = ehSessaoComercio && planoAtivo === 'ouro';
   const modoEdicao = Boolean(publicacaoEditando);
-  const abrirEmComercio =
-    !modoEdicao &&
-    ehSessaoComercio &&
-    (Boolean(planoAtivo) || Boolean(rascunhoInicial));
+  const abrirEmComercio = !modoEdicao && ehSessaoComercio;
   const [aba, setAba] = useState<'publicacao' | 'comercio'>(
     abrirEmComercio ? 'comercio' : 'publicacao'
   );
 
   useEffect(() => {
-    if (!modoEdicao && temPlanoAtivo) {
+    if (!modoEdicao && ehSessaoComercio) {
       setAba('comercio');
     }
-  }, [modoEdicao, temPlanoAtivo]);
+  }, [modoEdicao, ehSessaoComercio]);
 
   // Campos da aba Publicação (pré-preenchidos quando editando uma publicação existente)
   const [pubTitulo, setPubTitulo] = useState(publicacaoEditando?.titulo || '');
@@ -2477,8 +2638,8 @@ export const TelaAnuncio: React.FC<{
       />
 
       <div className="max-w-2xl mx-auto px-3 sm:px-4 space-y-4">
-        {/* 2 opções bem grandes no topo: abre sempre em Publicação (ocultas ao editar) */}
-        {!modoEdicao && (
+        {/* 2 opções bem grandes no topo (ocultas ao editar ou quando Comércio ainda não pagou plano) */}
+        {!modoEdicao && (!ehSessaoComercio || temPlanoAtivo) && (
           <div
             role="tablist"
             aria-label="Escolha o tipo de postagem"
@@ -2522,7 +2683,7 @@ export const TelaAnuncio: React.FC<{
           </div>
         )}
 
-        {aba === 'publicacao' ? (
+        {(aba === 'publicacao' && (!ehSessaoComercio || temPlanoAtivo || modoEdicao)) ? (
           <form
             onSubmit={enviarPublicacao}
             className="bg-white border-2 border-emerald-600/30 rounded-3xl p-5 sm:p-6 shadow-sm space-y-5"

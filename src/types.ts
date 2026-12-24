@@ -781,6 +781,38 @@ export interface MonetizadorPerfil {
   criadoEm: string;
 }
 
+export interface CupomEmpresa {
+  id: string;
+  comercioId: string;
+  comercioNome: string;
+  comercioFoto?: string;
+  comercioCategoria?: string;
+  comercioWhatsapp?: string;
+  comercioBairro?: string;
+  titulo: string;
+  desconto: string;
+  codigo: string;
+  validade: string; // YYYY-MM-DD
+  regras?: string;
+  criadoEm: string;
+}
+
+export interface EventoPortal {
+  id: string;
+  titulo: string;
+  categoria: 'Cultura' | 'Shows e Feiras' | 'Esportes';
+  data: string; // YYYY-MM-DD
+  hora: string; // HH:MM
+  local: string;
+  cidade: string;
+  descricao: string;
+  imagem?: string;
+  fonteNome?: string;
+  linkOriginal?: string;
+  usuarioId?: string;
+  criadoEm: string;
+}
+
 export interface PortalData {
   comercios: Comercio[];
   publicacoes: Publicacao[];
@@ -790,6 +822,8 @@ export interface PortalData {
   cupomResgates?: CupomResgate[];
   sorteioRelampago?: SorteioRelampagoEstado;
   cupomConfig?: CupomDoDiaConfig;
+  cupons?: CupomEmpresa[];
+  eventos?: EventoPortal[];
   planosConfig?: PlanoConfigItem[];
   fundoMonetizacao?: FundoMonetizacaoConfig;
   topGanhadores?: Array<{ id: string; nome: string; cidade: string; saldo: number; foto?: string }>;

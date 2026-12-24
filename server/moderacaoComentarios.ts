@@ -241,6 +241,86 @@ export function verificarRegrasComentarioLocal(texto: string): ResultadoModeraca
   return { permitido: true };
 }
 
+export function verificarXingamentoOuOfensaTexto(texto: string): ResultadoModeracao {
+  const limpo = texto.trim();
+  if (!limpo) return { permitido: true };
+
+  if (/(.)\1{9,}/i.test(limpo)) {
+    return {
+      permitido: false,
+      motivo: 'Texto com repetição excessiva de caracteres.',
+      categoria: 'spam',
+      origem: 'regra',
+    };
+  }
+
+  const norm = normalizarParaDeteccao(limpo);
+  const palavrasNorm = compactarSeparadores(norm).split(' ').filter(Boolean);
+  const compacto = compactarTotal(norm);
+
+  for (const palavra of palavrasNorm) {
+    const palavraSemRep = palavra.replace(/(.)\1{2,}/g, '$1');
+    if (
+      TERMOS_PROIBIDOS_PALAVRA.includes(palavra) ||
+      TERMOS_PROIBIDOS_PALAVRA.includes(palavraSemRep)
+    ) {
+      return {
+        permitido: false,
+        motivo:
+          'Publicação bloqueada: não são permitidos xingamentos, palavrões ou ofensas na Voz do Povo.',
+        categoria: 'ofensa',
+        origem: 'regra',
+      };
+    }
+  }
+
+  const semEspacosEntreLetrasSoltas = norm.replace(/\b([a-z])(?:\s+(?=[a-z]\b))+/g, '$1');
+  const palavrasJuntadas = compactarSeparadores(semEspacosEntreLetrasSoltas)
+    .split(' ')
+    .filter(Boolean);
+  for (const palavra of palavrasJuntadas) {
+    const palavraSemRep = palavra.replace(/(.)\1{2,}/g, '$1');
+    if (
+      TERMOS_PROIBIDOS_PALAVRA.includes(palavra) ||
+      TERMOS_PROIBIDOS_PALAVRA.includes(palavraSemRep)
+    ) {
+      return {
+        permitido: false,
+        motivo:
+          'Publicação bloqueada: não são permitidos xingamentos ou ofensas disfarçadas.',
+        categoria: 'ofensa',
+        origem: 'regra',
+      };
+    }
+  }
+
+  for (const frase of FRASES_PROIBIDAS_COMPACTAS) {
+    if (
+      frase.startsWith('chamano') ||
+      frase.startsWith('ganhe') ||
+      frase.startsWith('renda') ||
+      frase.startsWith('clique') ||
+      frase.startsWith('pix') ||
+      frase.startsWith('emprestimo') ||
+      frase.startsWith('acesse') ||
+      frase.startsWith('entraai')
+    ) {
+      continue;
+    }
+    if (compacto.includes(frase)) {
+      return {
+        permitido: false,
+        motivo:
+          'Publicação bloqueada: expressão ofensiva ou ameaça detectada. Reescreva com respeito.',
+        categoria: 'ofensa',
+        origem: 'regra',
+      };
+    }
+  }
+
+  return { permitido: true };
+}
+
 export async function moderarComentarioComIA(
   aiClient: GoogleGenAI | null,
   texto: string

@@ -1,12 +1,20 @@
 import React, { useMemo, useState } from 'react';
 import {
+  Calendar,
+  Check,
   ChevronLeft,
   ChevronRight,
+  Clock,
+  Copy,
   ExternalLink,
+  MapPin,
   Megaphone,
   Phone,
+  Plus,
   Search,
   Sparkles,
+  Tag,
+  Ticket,
   X,
 } from 'lucide-react';
 import {
@@ -16,14 +24,14 @@ import {
 import {
   formatarWhatsappLink,
   type Comercio,
-  type CupomDoDiaConfig,
-  type EstatisticasVisitas,
+  type CupomEmpresa,
+  type EventoPortal,
   type NoticiaRealItem,
-  type Publicacao,
   type ServicoAutonomo,
 } from '../types';
-import { CupomDoDiaCard } from './SecoesAtracao';
+import { verificarXingamentoOuOfensaLocal } from '../utils/moderacaoTexto';
 import { PublicacaoCard } from './PublicacaoCard';
+import type { Publicacao } from '../types';
 
 interface CabecalhoSegmentoPortalProps {
   segmentoId: SegmentoPortalId;
@@ -154,102 +162,255 @@ const BannerCarrosselSegmento: React.FC<{
   );
 };
 
+function dataHojeSP(): string {
+  try {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Sao_Paulo',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
+  } catch {
+    return new Date().toISOString().slice(0, 10);
+  }
+}
+
+function formatarDataPtBr(isoYmd: string): string {
+  const m = isoYmd.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return isoYmd;
+  return `${m[3]}/${m[2]}/${m[1]}`;
+}
+
+const REGEX_EVENTO_EXCLUIR_POLICIA_ACIDENTE =
+  /\b(acidente|colisao|colis[aã]o|batida|atropelamento|capotamento|morto|morte|morreu|obito|[oó]bito|ferido|vitima|v[ií]tima|baleado|homicidio|homic[ií]dio|assassinato|roubo|furto|assalto|prisao|pris[aã]o|preso|policia|pol[ií]cia|gcm|guarda civil|bombeiro|ocorrencia|ocorr[eê]ncia|delegacia|incendio|inc[eê]ndio|tragedia|trag[eé]dia|crime|transito|tr[aâ]nsito|interditad[ao]|colidiu|capotou|samu|resgate)\b/i;
+
+const REGEX_EVENTO_REGIAO_LOCAL =
+  /\b(indaiatuba|salto|itu|elias fausto|monte mor|campinas|parque ecol[oó]gico|parque do mirim|ciaei|casar[aã]o pau preto|sala acu[nñ]a|parque da crian[cç]a|centro esportivo|teatro municipal)\b/i;
+
+const REGEX_EVENTO_PALAVRA_CHAVE =
+  /\b(feira|show|festival|teatro|cinema|espet[aá]culo|exposic[aã]o|exposicao|campeonato|corrida|maratona|torneio|recital|orquestra|musica|m[uú]sica|apresenta[cç][aã]o|oficina cultural|virada cultural)\b/i;
+
+function extrairDetalhesEventoNoticia(
+  n: NoticiaRealItem,
+  hojeIso: string
+): { dataIso: string; hora: string; local: string } | null {
+  const bruto = `${n.titulo} ${n.resumo}`;
+  if (REGEX_EVENTO_EXCLUIR_POLICIA_ACIDENTE.test(bruto)) return null;
+  if (!REGEX_EVENTO_REGIAO_LOCAL.test(bruto)) return null;
+  if (!REGEX_EVENTO_PALAVRA_CHAVE.test(bruto) && n.categoria !== 'Cultura' && n.categoria !== 'Esporte') {
+    return null;
+  }
+
+  // Exige horário explícito (ex: 19h30, 19:30, 20h)
+  const mHora = bruto.match(/\b([01]?\d|2[0-3])\s*(?::|h)\s*([0-5]\d)?\b/i);
+  if (!mHora) return null;
+  const hh = mHora[1].padStart(2, '0');
+  const mm = (mHora[2] || '00').padStart(2, '0');
+  const hora = `${hh}:${mm}`;
+
+  // Exige data futura explícita DD/MM/YYYY ou DD/MM
+  const mDataFull = bruto.match(/\b([0-3]?\d)\/([01]?\d)\/(20\d{2})\b/);
+  const mDataCurta = !mDataFull ? bruto.match(/\b([0-3]?\d)\/([01]?\d)\b/) : null;
+  let dataIso = '';
+  const anoAtual = hojeIso.slice(0, 4);
+  if (mDataFull) {
+    dataIso = `${mDataFull[3]}-${mDataFull[2].padStart(2, '0')}-${mDataFull[1].padStart(2, '0')}`;
+  } else if (mDataCurta) {
+    dataIso = `${anoAtual}-${mDataCurta[2].padStart(2, '0')}-${mDataCurta[1].padStart(2, '0')}`;
+  }
+  if (!dataIso || dataIso < hojeIso) return null;
+
+  const mLocal = bruto.match(
+    /\b(?:no|na|em)\s+((?:Parque|Teatro|CIAEI|Casar[aã]o|Pra[cç]a|Est[aá]dio|Gin[aá]sio|Audit[oó]rio|Centro|Espa[cç]o|Arena)[^.,;!?]{3,45})/i
+  );
+  const local = mLocal ? mLocal[1].trim() : 'Indaiatuba e região';
+  return { dataIso, hora, local };
+}
+
 interface SecaoSegmentoEventosProps {
+  eventosPortal?: EventoPortal[];
   noticias: NoticiaRealItem[];
-  publicacoes: Publicacao[];
   comercios: Comercio[];
-  onAnunciar: () => void;
-  onPostar: () => void;
+  usuarioLogado?: boolean;
+  tokenUsuario?: string;
+  onEventoCriado?: (eventos: EventoPortal[]) => void;
+  onIrCadastro: () => void;
   onVerComercio: (comercio: Comercio) => void;
 }
 
 export const SecaoSegmentoEventos: React.FC<SecaoSegmentoEventosProps> = ({
+  eventosPortal = [],
   noticias,
-  publicacoes,
   comercios,
-  onAnunciar,
-  onPostar,
+  usuarioLogado = false,
+  tokenUsuario = '',
+  onEventoCriado,
+  onIrCadastro,
   onVerComercio,
 }) => {
   const seg = MAPA_SEGMENTOS_PORTAL.eventos;
+  const hojeIso = useMemo(() => dataHojeSP(), []);
   const [busca, setBusca] = useState('');
   const [categoria, setCategoria] = useState('Todos');
+  const [modalAberto, setModalAberto] = useState(false);
 
-  const categorias = ['Todos', 'Cultura', 'Shows e Feiras', 'Esportes', 'Comunidade'];
+  const [evTitulo, setEvTitulo] = useState('');
+  const [evCategoria, setEvCategoria] = useState<'Cultura' | 'Shows e Feiras' | 'Esportes'>('Cultura');
+  const [evData, setEvData] = useState(hojeIso);
+  const [evHora, setEvHora] = useState('19:00');
+  const [evLocal, setEvLocal] = useState('');
+  const [evCidade, setEvCidade] = useState('Indaiatuba');
+  const [evDescricao, setEvDescricao] = useState('');
+  const [salvandoEv, setSalvandoEv] = useState(false);
+  const [erroEv, setErroEv] = useState('');
+
+  const categorias = ['Todos', 'Cultura', 'Shows e Feiras', 'Esportes'];
 
   const itens = useMemo(() => {
     const q = busca.trim().toLowerCase();
-    const regexEvento =
-      /\b(evento|feira|show|festival|teatro|cinema|cultura|agenda|parque|exposicao|exposição|encontro|passeio|corrida|esporte|campeonato|oficina|workshop|programacao|programação)\b/i;
-
     const listaEventos: Array<{
       id: string;
       titulo: string;
       resumo: string;
       fonte: string;
-      categoria: string;
+      categoria: 'Cultura' | 'Shows e Feiras' | 'Esportes';
       imagem?: string;
       link?: string;
-      data?: string;
+      dataIso: string;
+      dataFormatada: string;
+      hora: string;
+      local: string;
     }> = [];
 
+    for (const ev of eventosPortal) {
+      if (!ev.data || ev.data < hojeIso || !ev.hora || !ev.local) continue;
+      if (REGEX_EVENTO_EXCLUIR_POLICIA_ACIDENTE.test(`${ev.titulo} ${ev.descricao}`)) continue;
+      listaEventos.push({
+        id: ev.id,
+        titulo: ev.titulo,
+        resumo: ev.descricao,
+        fonte: ev.fonteNome || ev.cidade,
+        categoria: ev.categoria,
+        imagem: ev.imagem,
+        link: ev.linkOriginal,
+        dataIso: ev.data,
+        dataFormatada: formatarDataPtBr(ev.data),
+        hora: ev.hora,
+        local: `${ev.local} · ${ev.cidade}`,
+      });
+    }
+
     for (const n of noticias) {
+      const det = extrairDetalhesEventoNoticia(n, hojeIso);
+      if (!det) continue;
       const texto = `${n.titulo} ${n.resumo} ${n.categoria}`.toLowerCase();
-      if (n.categoria === 'Cultura' || n.categoria === 'Esporte' || regexEvento.test(texto)) {
-        const cat =
-          n.categoria === 'Esporte'
-            ? 'Esportes'
-            : /feira|show|festival/.test(texto)
-              ? 'Shows e Feiras'
-              : n.categoria === 'Cultura'
-                ? 'Cultura'
-                : 'Comunidade';
-        listaEventos.push({
-          id: `not-${n.id}`,
-          titulo: n.titulo,
-          resumo: n.resumo,
-          fonte: n.fonteNome,
-          categoria: cat,
-          imagem: n.fotoUrl,
-          link: n.linkOriginal,
-          data: n.dataHoraFormatada,
-        });
-      }
+      const cat: 'Cultura' | 'Shows e Feiras' | 'Esportes' =
+        n.categoria === 'Esporte' || /\b(corrida|maratona|campeonato|torneio|esporte)\b/.test(texto)
+          ? 'Esportes'
+          : /\b(feira|show|festival|m[uú]sica)\b/.test(texto)
+            ? 'Shows e Feiras'
+            : 'Cultura';
+      listaEventos.push({
+        id: `not-${n.id}`,
+        titulo: n.titulo,
+        resumo: n.resumo,
+        fonte: n.fonteNome,
+        categoria: cat,
+        imagem: n.fotoUrl,
+        link: n.linkOriginal,
+        dataIso: det.dataIso,
+        dataFormatada: formatarDataPtBr(det.dataIso),
+        hora: det.hora,
+        local: det.local,
+      });
     }
 
-    for (const p of publicacoes) {
-      const texto = `${p.titulo || ''} ${p.texto || ''} ${p.categoria || ''}`.toLowerCase();
-      if (regexEvento.test(texto)) {
-        listaEventos.push({
-          id: `pub-${p.id}`,
-          titulo: p.titulo || p.autorNome,
-          resumo: p.texto,
-          fonte: p.autorNome,
-          categoria: 'Comunidade',
-          imagem: p.midiaTipo === 'foto' ? p.midiaUrl : undefined,
-        });
-      }
-    }
+    return listaEventos
+      .filter((it) => {
+        if (categoria !== 'Todos' && it.categoria !== categoria) return false;
+        if (!q) return true;
+        return `${it.titulo} ${it.resumo} ${it.local} ${it.fonte}`.toLowerCase().includes(q);
+      })
+      .sort((a, b) => a.dataIso.localeCompare(b.dataIso) || a.hora.localeCompare(b.hora));
+  }, [eventosPortal, noticias, hojeIso, busca, categoria]);
 
-    return listaEventos.filter((it) => {
-      if (categoria !== 'Todos' && it.categoria !== categoria) return false;
-      if (!q) return true;
-      return `${it.titulo} ${it.resumo} ${it.fonte}`.toLowerCase().includes(q);
-    });
-  }, [noticias, publicacoes, busca, categoria]);
+  const salvarEvento = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!evTitulo.trim() || !evData || !evHora.trim() || !evLocal.trim()) {
+      setErroEv('Preencha nome do evento, data futura, horário e local.');
+      return;
+    }
+    if (evData < hojeIso) {
+      setErroEv('Escolha uma data de hoje ou futura.');
+      return;
+    }
+    if (REGEX_EVENTO_EXCLUIR_POLICIA_ACIDENTE.test(`${evTitulo} ${evDescricao}`)) {
+      setErroEv('Ocorrências policiais ou acidentes não podem ser publicados em Eventos.');
+      return;
+    }
+    const mod = verificarXingamentoOuOfensaLocal(`${evTitulo} ${evLocal} ${evDescricao}`);
+    if (!mod.permitido) {
+      setErroEv(mod.motivo || 'Texto não permitido.');
+      return;
+    }
+    setSalvandoEv(true);
+    setErroEv('');
+    try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (tokenUsuario) {
+        headers.Authorization = `Bearer ${tokenUsuario}`;
+        headers['X-Requested-With'] = 'XMLHttpRequest';
+      }
+      const resp = await fetch('/api/eventos', {
+        method: 'POST',
+        credentials: 'include',
+        headers,
+        body: JSON.stringify({
+          titulo: evTitulo.trim(),
+          categoria: evCategoria,
+          data: evData,
+          hora: evHora.trim(),
+          local: evLocal.trim(),
+          cidade: evCidade,
+          descricao: evDescricao.trim(),
+        }),
+      });
+      const payload = (await resp.json().catch(() => ({}))) as {
+        eventos?: EventoPortal[];
+        erro?: string;
+      };
+      if (!resp.ok) {
+        throw new Error(payload.erro || 'Não foi possível divulgar o evento.');
+      }
+      if (Array.isArray(payload.eventos)) {
+        onEventoCriado?.(payload.eventos);
+      }
+      setEvTitulo('');
+      setEvLocal('');
+      setEvDescricao('');
+      setModalAberto(false);
+    } catch (err) {
+      setErroEv(err instanceof Error ? err.message : 'Erro ao divulgar evento.');
+    } finally {
+      setSalvandoEv(false);
+    }
+  };
 
   return (
     <div className="space-y-4 pb-28">
       <CabecalhoSegmentoPortal
         segmentoId="eventos"
-        onAnunciar={onAnunciar}
         acaoExtra={
           <button
             type="button"
-            onClick={onPostar}
-            className="min-h-[42px] px-3.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/40 text-white text-xs sm:text-sm font-bold cursor-pointer whitespace-nowrap"
+            onClick={() => {
+              setErroEv('');
+              setModalAberto(true);
+            }}
+            className="min-h-[42px] px-4 rounded-xl bg-[#FACC15] hover:bg-yellow-300 text-[#0B3D24] text-xs sm:text-sm font-black inline-flex items-center gap-1.5 shadow-sm cursor-pointer whitespace-nowrap"
           >
-            Divulgar evento
+            <Plus className="w-4 h-4 shrink-0" />
+            <span>Divulgar evento</span>
           </button>
         }
       />
@@ -257,7 +418,6 @@ export const SecaoSegmentoEventos: React.FC<SecaoSegmentoEventosProps> = ({
       <div className="max-w-6xl mx-auto px-3.5 sm:px-6 space-y-4">
         <BannerCarrosselSegmento comercios={comercios} onVerComercio={onVerComercio} />
 
-        {/* Busca do segmento */}
         <div className="relative flex items-center">
           <Search className="w-4 h-4 text-slate-400 absolute left-3.5" />
           <input
@@ -279,7 +439,6 @@ export const SecaoSegmentoEventos: React.FC<SecaoSegmentoEventosProps> = ({
           )}
         </div>
 
-        {/* Filtro de categoria */}
         <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
           {categorias.map((cat) => {
             const ativo = categoria === cat;
@@ -302,15 +461,19 @@ export const SecaoSegmentoEventos: React.FC<SecaoSegmentoEventosProps> = ({
 
         {itens.length === 0 ? (
           <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center space-y-3 shadow-xs">
+            <Calendar className="w-8 h-8 text-orange-500 mx-auto" />
             <p className="text-base font-black text-slate-900">
-              Nenhum evento encontrado no momento.
+              Nenhum evento futuro confirmado no momento.
             </p>
             <p className="text-sm text-slate-600 max-w-md mx-auto">
-              Tem um evento, feira ou programação acontecendo em Indaiatuba? Publique gratuitamente no INDAIÁ NEWS.
+              Aqui aparecem somente eventos reais com data futura, horário e local em Indaiatuba e região (Cultura, Shows e Feiras, Esportes).
             </p>
             <button
               type="button"
-              onClick={onPostar}
+              onClick={() => {
+                setErroEv('');
+                setModalAberto(true);
+              }}
               className="min-h-[42px] px-5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-sm font-black cursor-pointer"
             >
               Divulgar evento
@@ -336,11 +499,20 @@ export const SecaoSegmentoEventos: React.FC<SecaoSegmentoEventosProps> = ({
                     <span className="px-2 py-0.5 rounded-md bg-orange-50 text-orange-800">
                       {ev.categoria}
                     </span>
-                    {ev.data && <span className="text-slate-500 truncate">{ev.data}</span>}
+                    <span className="text-orange-700 font-black inline-flex items-center gap-1">
+                      <Calendar className="w-3.5 h-3.5" />
+                      <span>
+                        {ev.dataFormatada} · {ev.hora}
+                      </span>
+                    </span>
                   </div>
                   <h2 className="text-base font-black text-slate-950 leading-snug line-clamp-2">
                     {ev.titulo}
                   </h2>
+                  <p className="text-xs font-bold text-slate-700 inline-flex items-center gap-1">
+                    <MapPin className="w-3.5 h-3.5 text-orange-600 shrink-0" />
+                    <span className="truncate">{ev.local}</span>
+                  </p>
                   <p className="text-xs sm:text-sm text-slate-600 line-clamp-3 flex-1">
                     {ev.resumo}
                   </p>
@@ -366,94 +538,289 @@ export const SecaoSegmentoEventos: React.FC<SecaoSegmentoEventosProps> = ({
           </div>
         )}
       </div>
+
+      {modalAberto && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-5 sm:p-6 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-lg font-black text-slate-950">Divulgar evento</h2>
+              <button
+                type="button"
+                onClick={() => setModalAberto(false)}
+                className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {!usuarioLogado ? (
+              <div className="space-y-3 text-center py-2">
+                <p className="text-sm font-medium text-slate-700">
+                  Entre ou faça seu cadastro no INDAIÁ NEWS para divulgar um evento com data, horário e local.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setModalAberto(false);
+                    onIrCadastro();
+                  }}
+                  className="w-full min-h-[46px] rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-sm font-black cursor-pointer"
+                >
+                  Fazer cadastro ou entrar
+                </button>
+              </div>
+            ) : (
+              <form onSubmit={salvarEvento} className="space-y-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-800 mb-1">Nome do evento *</label>
+                  <input
+                    type="text"
+                    value={evTitulo}
+                    onChange={(e) => setEvTitulo(e.target.value)}
+                    placeholder="Ex: Feira Cultural no Parque Ecológico"
+                    className="w-full h-11 px-3 rounded-xl border border-slate-300 text-sm"
+                  />
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-800 mb-1">Categoria *</label>
+                    <select
+                      value={evCategoria}
+                      onChange={(e) =>
+                        setEvCategoria(e.target.value as 'Cultura' | 'Shows e Feiras' | 'Esportes')
+                      }
+                      className="w-full h-11 px-2.5 rounded-xl border border-slate-300 text-sm bg-white"
+                    >
+                      <option value="Cultura">Cultura</option>
+                      <option value="Shows e Feiras">Shows e Feiras</option>
+                      <option value="Esportes">Esportes</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-800 mb-1">Data futura *</label>
+                    <input
+                      type="date"
+                      min={hojeIso}
+                      value={evData}
+                      onChange={(e) => setEvData(e.target.value)}
+                      className="w-full h-11 px-2.5 rounded-xl border border-slate-300 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-800 mb-1">Horário *</label>
+                    <input
+                      type="time"
+                      value={evHora}
+                      onChange={(e) => setEvHora(e.target.value)}
+                      className="w-full h-11 px-2.5 rounded-xl border border-slate-300 text-sm"
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-800 mb-1">Local *</label>
+                    <input
+                      type="text"
+                      value={evLocal}
+                      onChange={(e) => setEvLocal(e.target.value)}
+                      placeholder="Ex: Parque Ecológico / CIAEI"
+                      className="w-full h-11 px-3 rounded-xl border border-slate-300 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-800 mb-1">Cidade *</label>
+                    <select
+                      value={evCidade}
+                      onChange={(e) => setEvCidade(e.target.value)}
+                      className="w-full h-11 px-2.5 rounded-xl border border-slate-300 text-sm bg-white"
+                    >
+                      <option value="Indaiatuba">Indaiatuba</option>
+                      <option value="Salto">Salto</option>
+                      <option value="Itu">Itu</option>
+                      <option value="Elias Fausto">Elias Fausto</option>
+                      <option value="Monte Mor">Monte Mor</option>
+                      <option value="Campinas">Campinas</option>
+                    </select>
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-800 mb-1">Descrição</label>
+                  <textarea
+                    rows={3}
+                    value={evDescricao}
+                    onChange={(e) => setEvDescricao(e.target.value)}
+                    placeholder="Atrações, entrada gratuita ou informações importantes..."
+                    className="w-full p-3 rounded-xl border border-slate-300 text-sm"
+                  />
+                </div>
+                {erroEv && <p className="text-xs font-bold text-red-700">{erroEv}</p>}
+                <button
+                  type="submit"
+                  disabled={salvandoEv}
+                  className="w-full min-h-[46px] rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-sm font-black cursor-pointer disabled:opacity-60"
+                >
+                  {salvandoEv ? 'Publicando evento...' : 'Publicar evento'}
+                </button>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 };
 
 interface SecaoSegmentoCuponsProps {
+  cupons?: CupomEmpresa[];
   comercios: Comercio[];
-  publicacoes: Publicacao[];
-  cupomConfig?: CupomDoDiaConfig;
-  visitas: EstatisticasVisitas;
-  codigoCupomHoje: string | null;
-  totalResgatesCupomHoje: number;
-  resgatandoCupom: boolean;
-  onResgatarCupom: (comercio: Comercio) => Promise<void>;
+  usuarioLogadoId?: string;
+  usuarioLogadoTipo?: 'Monetizador' | 'Comercio' | 'Colunista';
+  tokenUsuario?: string;
+  onCupomCriado?: (cupons: CupomEmpresa[]) => void;
+  onIrCadastro: () => void;
   onVerComercio: (comercio: Comercio) => void;
-  onAnunciar: () => void;
 }
 
 export const SecaoSegmentoCupons: React.FC<SecaoSegmentoCuponsProps> = ({
+  cupons = [],
   comercios,
-  publicacoes,
-  cupomConfig,
-  visitas,
-  codigoCupomHoje,
-  totalResgatesCupomHoje,
-  resgatandoCupom,
-  onResgatarCupom,
+  usuarioLogadoId,
+  usuarioLogadoTipo,
+  tokenUsuario = '',
+  onCupomCriado,
+  onIrCadastro,
   onVerComercio,
-  onAnunciar,
 }) => {
   const seg = MAPA_SEGMENTOS_PORTAL.cupons;
+  const hojeIso = useMemo(() => dataHojeSP(), []);
   const [busca, setBusca] = useState('');
   const [categoria, setCategoria] = useState('Todas');
+  const [codigoCopiado, setCodigoCopiado] = useState('');
+  const [modalCriarAberto, setModalCriarAberto] = useState(false);
+
+  const [cpTitulo, setCpTitulo] = useState('');
+  const [cpDesconto, setCpDesconto] = useState('');
+  const [cpCodigo, setCpCodigo] = useState('');
+  const [cpValidade, setCpValidade] = useState(hojeIso);
+  const [cpRegras, setCpRegras] = useState('');
+  const [salvandoCp, setSalvandoCp] = useState(false);
+  const [erroCp, setErroCp] = useState('');
+
+  const podeCriarCupomEmpresa = Boolean(
+    tokenUsuario &&
+      usuarioLogadoId &&
+      usuarioLogadoTipo === 'Comercio' &&
+      comercios.some((c) => c.id === usuarioLogadoId)
+  );
+
+  const cuponsReaisAtivos = useMemo(() => {
+    const mapaComercios = new Map(comercios.map((c) => [c.id, c]));
+    return cupons.filter((cp) => {
+      if (!cp?.desconto?.trim() || !cp.codigo?.trim() || !cp.validade?.trim()) return false;
+      if (cp.validade < hojeIso) return false;
+      return mapaComercios.has(cp.comercioId);
+    });
+  }, [cupons, comercios, hojeIso]);
 
   const categorias = useMemo(() => {
     const base = new Set<string>(['Todas']);
-    comercios.forEach((c) => {
-      if (c.categoria) base.add(c.categoria);
+    cuponsReaisAtivos.forEach((cp) => {
+      if (cp.comercioCategoria) base.add(cp.comercioCategoria);
     });
     return Array.from(base).slice(0, 8);
-  }, [comercios]);
+  }, [cuponsReaisAtivos]);
 
-  const ofertas = useMemo(() => {
+  const cuponsFiltrados = useMemo(() => {
     const q = busca.trim().toLowerCase();
-    const comPromo = comercios.filter((c) => {
-      const temOferta =
-        Boolean(c.anuncioPreco) ||
-        /\b(promo|desconto|cupom|oferta|%|off)\b/i.test(
-          `${c.anuncioTitulo || ''} ${c.anuncioTexto || ''} ${c.descricao || ''}`
-        );
-      if (!temOferta) return false;
-      if (categoria !== 'Todas' && c.categoria !== categoria) return false;
+    return cuponsReaisAtivos.filter((cp) => {
+      if (categoria !== 'Todas' && cp.comercioCategoria !== categoria) return false;
       if (!q) return true;
-      return `${c.nome} ${c.anuncioTitulo || ''} ${c.anuncioTexto || ''} ${c.categoria}`
+      return `${cp.comercioNome} ${cp.titulo} ${cp.desconto} ${cp.codigo} ${cp.comercioCategoria || ''}`
         .toLowerCase()
         .includes(q);
     });
+  }, [cuponsReaisAtivos, busca, categoria]);
 
-    const pubsPromo = publicacoes.filter((p) => {
-      const temPromo =
-        Boolean(p.precoPromocao) ||
-        /\b(promo|desconto|cupom|oferta|off)\b/i.test(`${p.titulo || ''} ${p.texto || ''}`);
-      if (!temPromo) return false;
-      if (!q) return true;
-      return `${p.autorNome} ${p.titulo || ''} ${p.texto || ''}`.toLowerCase().includes(q);
-    });
+  const copiarCodigo = async (codigo: string) => {
+    try {
+      await navigator.clipboard.writeText(codigo);
+    } catch {
+      // fallback silencioso
+    }
+    setCodigoCopiado(codigo);
+    window.setTimeout(() => {
+      setCodigoCopiado((atual) => (atual === codigo ? '' : atual));
+    }, 2000);
+  };
 
-    return { comPromo, pubsPromo };
-  }, [comercios, publicacoes, busca, categoria]);
+  const criarCupomSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!cpTitulo.trim() || !cpDesconto.trim() || cpCodigo.trim().length < 3 || cpValidade < hojeIso) {
+      setErroCp('Preencha promoção, desconto, código (mín. 3 letras/números) e validade futura.');
+      return;
+    }
+    setSalvandoCp(true);
+    setErroCp('');
+    try {
+      const resp = await fetch('/api/cupons', {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${tokenUsuario}`,
+          'X-Requested-With': 'XMLHttpRequest',
+        },
+        body: JSON.stringify({
+          titulo: cpTitulo.trim(),
+          desconto: cpDesconto.trim(),
+          codigo: cpCodigo.trim().toUpperCase(),
+          validade: cpValidade,
+          regras: cpRegras.trim(),
+        }),
+      });
+      const payload = (await resp.json().catch(() => ({}))) as {
+        cupons?: CupomEmpresa[];
+        erro?: string;
+      };
+      if (!resp.ok) {
+        throw new Error(payload.erro || 'Erro ao salvar cupom.');
+      }
+      if (Array.isArray(payload.cupons)) {
+        onCupomCriado?.(payload.cupons);
+      }
+      setCpTitulo('');
+      setCpDesconto('');
+      setCpCodigo('');
+      setCpRegras('');
+      setModalCriarAberto(false);
+    } catch (err) {
+      setErroCp(err instanceof Error ? err.message : 'Erro ao criar cupom.');
+    } finally {
+      setSalvandoCp(false);
+    }
+  };
 
   return (
     <div className="space-y-4 pb-28">
-      <CabecalhoSegmentoPortal segmentoId="cupons" onAnunciar={onAnunciar} />
+      <CabecalhoSegmentoPortal
+        segmentoId="cupons"
+        acaoExtra={
+          <button
+            type="button"
+            onClick={() => {
+              setErroCp('');
+              setModalCriarAberto(true);
+            }}
+            className="min-h-[42px] px-4 rounded-xl bg-[#FACC15] hover:bg-yellow-300 text-[#0B3D24] text-xs sm:text-sm font-black inline-flex items-center gap-1.5 shadow-sm cursor-pointer whitespace-nowrap"
+          >
+            <Ticket className="w-4 h-4 shrink-0" />
+            <span>Criar cupom</span>
+          </button>
+        }
+      />
 
       <div className="max-w-6xl mx-auto px-3.5 sm:px-6 space-y-4">
         <BannerCarrosselSegmento comercios={comercios} onVerComercio={onVerComercio} />
-
-        {cupomConfig?.comercioId && (
-          <CupomDoDiaCard
-            comercios={comercios}
-            cupomConfig={cupomConfig}
-            visitas={visitas}
-            codigoResgatado={codigoCupomHoje || ''}
-            totalResgatesHoje={totalResgatesCupomHoje}
-            resgatando={resgatandoCupom}
-            onResgatar={onResgatarCupom}
-            onVerComercio={onVerComercio}
-          />
-        )}
 
         <div className="relative flex items-center">
           <Search className="w-4 h-4 text-slate-400 absolute left-3.5" />
@@ -476,110 +843,246 @@ export const SecaoSegmentoCupons: React.FC<SecaoSegmentoCuponsProps> = ({
           )}
         </div>
 
-        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
-          {categorias.map((cat) => {
-            const ativo = categoria === cat;
-            return (
-              <button
-                key={cat}
-                type="button"
-                onClick={() => setCategoria(cat)}
-                className={`min-h-[36px] px-3.5 rounded-full text-xs sm:text-sm font-bold whitespace-nowrap cursor-pointer transition-colors border ${
-                  ativo
-                    ? 'bg-[#EA580C] border-red-600 text-white shadow-xs'
-                    : 'bg-white border-slate-200 text-slate-700 hover:bg-orange-50'
-                }`}
-              >
-                {cat}
-              </button>
-            );
-          })}
-        </div>
+        {categorias.length > 1 && (
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
+            {categorias.map((cat) => {
+              const ativo = categoria === cat;
+              return (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setCategoria(cat)}
+                  className={`min-h-[36px] px-3.5 rounded-full text-xs sm:text-sm font-bold whitespace-nowrap cursor-pointer transition-colors border ${
+                    ativo
+                      ? 'bg-[#EA580C] border-red-600 text-white shadow-xs'
+                      : 'bg-white border-slate-200 text-slate-700 hover:bg-orange-50'
+                  }`}
+                >
+                  {cat}
+                </button>
+              );
+            })}
+          </div>
+        )}
 
-        {!cupomConfig?.comercioId &&
-        ofertas.comPromo.length === 0 &&
-        ofertas.pubsPromo.length === 0 ? (
+        {cuponsFiltrados.length === 0 ? (
           <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center space-y-3 shadow-xs">
+            <Ticket className="w-8 h-8 text-[#EA580C] mx-auto" />
             <p className="text-base font-black text-slate-900">
               Nenhum cupom ativo no momento.
             </p>
             <p className="text-sm text-slate-600 max-w-md mx-auto">
-              Empresas de Indaiatuba podem divulgar promoções e aparecer aqui para toda a cidade.
+              Aqui aparecem somente cupons reais com desconto, código e validade criados por empresas cadastradas no INDAIÁ NEWS.
             </p>
             <button
               type="button"
-              onClick={onAnunciar}
+              onClick={() => {
+                setErroCp('');
+                setModalCriarAberto(true);
+              }}
               className="min-h-[42px] px-5 rounded-xl bg-[#EA580C] hover:bg-red-600 text-white text-sm font-black cursor-pointer"
             >
-              Anunciar promoção
+              Criar cupom da minha empresa
             </button>
           </div>
         ) : (
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {ofertas.comPromo.map((c) => (
-              <article
-                key={c.id}
-                className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs flex flex-col gap-2.5"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <span className="inline-block px-2 py-0.5 rounded-md bg-orange-50 text-red-700 text-[10px] font-black uppercase">
-                      {c.categoria}
+          <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+            {cuponsFiltrados.map((cp) => {
+              const empresa = comercios.find((c) => c.id === cp.comercioId);
+              const copiado = codigoCopiado === cp.codigo;
+              return (
+                <article
+                  key={cp.id}
+                  className="bg-white border-2 border-dashed border-orange-300 rounded-2xl p-4 shadow-xs flex flex-col gap-3"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      {cp.comercioCategoria && (
+                        <span className="inline-block px-2 py-0.5 rounded-md bg-orange-50 text-red-700 text-[10px] font-black uppercase">
+                          {cp.comercioCategoria}
+                        </span>
+                      )}
+                      <h2 className="text-base font-black text-slate-950 mt-1 truncate">
+                        {cp.comercioNome}
+                      </h2>
+                    </div>
+                    <span className="px-2.5 py-1 rounded-lg bg-[#EA580C] text-white text-xs font-black whitespace-nowrap inline-flex items-center gap-1 shrink-0">
+                      <Tag className="w-3.5 h-3.5" />
+                      <span>{cp.desconto}</span>
                     </span>
-                    <h2 className="text-base font-black text-slate-950 mt-1">{c.nome}</h2>
                   </div>
-                  {c.anuncioPreco && (
-                    <span className="px-2.5 py-1 rounded-lg bg-[#EA580C] text-white text-xs font-black whitespace-nowrap">
-                      {c.anuncioPreco}
-                    </span>
-                  )}
-                </div>
-                <p className="text-xs sm:text-sm text-slate-600 line-clamp-2 flex-1">
-                  {c.anuncioTitulo || c.anuncioTexto || c.descricao}
-                </p>
-                <div className="flex items-center gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => onVerComercio(c)}
-                    className="flex-1 min-h-[40px] px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-900 text-xs sm:text-sm font-bold cursor-pointer"
-                  >
-                    Ver oferta
-                  </button>
-                  <a
-                    href={formatarWhatsappLink(
-                      c.whatsapp,
-                      `Olá! Vi a promoção de ${c.nome} no INDAIÁ NEWS — Portal de Indaiatuba.`
+
+                  <div className="space-y-1 flex-1">
+                    <p className="text-sm font-black text-slate-900">{cp.titulo}</p>
+                    {cp.regras && <p className="text-xs text-slate-600">{cp.regras}</p>}
+                  </div>
+
+                  <div className="rounded-xl bg-orange-50 border border-orange-200 px-3 py-2 flex items-center justify-between gap-2">
+                    <div>
+                      <p className="text-[10px] font-extrabold uppercase text-orange-800">
+                        Código do cupom
+                      </p>
+                      <p className="text-base font-black tracking-wider text-slate-950">
+                        {cp.codigo}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void copiarCodigo(cp.codigo)}
+                      className="min-h-[34px] px-3 rounded-lg bg-white hover:bg-orange-100 border border-orange-300 text-slate-900 text-xs font-black inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      {copiado ? (
+                        <>
+                          <Check className="w-3.5 h-3.5 text-emerald-700" />
+                          <span>Copiado</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3.5 h-3.5" />
+                          <span>Copiar</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+
+                  <p className="text-xs font-bold text-slate-600 inline-flex items-center gap-1">
+                    <Clock className="w-3.5 h-3.5 text-orange-600" />
+                    <span>Válido até {formatarDataPtBr(cp.validade)}</span>
+                  </p>
+
+                  <div className="flex items-center gap-2 pt-1">
+                    {empresa && (
+                      <button
+                        type="button"
+                        onClick={() => onVerComercio(empresa)}
+                        className="min-h-[40px] px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-900 text-xs sm:text-sm font-bold cursor-pointer"
+                      >
+                        Ver empresa
+                      </button>
                     )}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="min-h-[40px] px-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-bold inline-flex items-center gap-1"
-                  >
-                    <Phone className="w-3.5 h-3.5" />
-                    <span>WhatsApp</span>
-                  </a>
-                </div>
-              </article>
-            ))}
-            {ofertas.pubsPromo.map((p) => (
-              <article
-                key={p.id}
-                className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs flex flex-col gap-2"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-black text-[#EA580C]">{p.autorNome}</span>
-                  {p.precoPromocao && (
-                    <span className="px-2 py-0.5 rounded-md bg-orange-50 text-red-700 text-xs font-black">
-                      {p.precoPromocao}
-                    </span>
-                  )}
-                </div>
-                {p.titulo && <h3 className="text-sm font-black text-slate-950">{p.titulo}</h3>}
-                <p className="text-xs sm:text-sm text-slate-600 line-clamp-3 flex-1">{p.texto}</p>
-              </article>
-            ))}
+                    <a
+                      href={formatarWhatsappLink(
+                        cp.comercioWhatsapp || empresa?.whatsapp || '',
+                        `Olá! Quero usar o cupom *${cp.codigo}* (${cp.desconto}) que vi no INDAIÁ NEWS!`
+                      )}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex-1 min-h-[40px] px-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-black inline-flex items-center justify-center gap-1"
+                    >
+                      <Phone className="w-3.5 h-3.5" />
+                      <span>Usar no WhatsApp</span>
+                    </a>
+                  </div>
+                </article>
+              );
+            })}
           </div>
         )}
       </div>
+
+      {modalCriarAberto && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-5 sm:p-6 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-lg font-black text-slate-950">Criar cupom da empresa</h2>
+              <button
+                type="button"
+                onClick={() => setModalCriarAberto(false)}
+                className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {!podeCriarCupomEmpresa ? (
+              <div className="space-y-3 text-center py-2">
+                <p className="text-sm font-medium text-slate-700">
+                  Cupons de desconto são criados por empresas cadastradas no INDAIÁ NEWS. Entre com sua conta de Comércio ou faça seu cadastro.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setModalCriarAberto(false);
+                    onIrCadastro();
+                  }}
+                  className="w-full min-h-[46px] rounded-xl bg-[#EA580C] hover:bg-red-600 text-white text-sm font-black cursor-pointer"
+                >
+                  Cadastrar ou entrar como Empresa
+                </button>
+              </div>
+            ) : (
+              <form onSubmit={criarCupomSubmit} className="space-y-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-800 mb-1">
+                    O que tem desconto? *
+                  </label>
+                  <input
+                    type="text"
+                    value={cpTitulo}
+                    onChange={(e) => setCpTitulo(e.target.value)}
+                    placeholder="Ex: Combo Pizza Grande + Refrigerante"
+                    className="w-full h-11 px-3 rounded-xl border border-slate-300 text-sm"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-800 mb-1">Desconto *</label>
+                    <input
+                      type="text"
+                      value={cpDesconto}
+                      onChange={(e) => setCpDesconto(e.target.value)}
+                      placeholder="Ex: 20% OFF"
+                      className="w-full h-11 px-3 rounded-xl border border-slate-300 text-sm font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-800 mb-1">Código *</label>
+                    <input
+                      type="text"
+                      value={cpCodigo}
+                      onChange={(e) =>
+                        setCpCodigo(e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, ''))
+                      }
+                      placeholder="Ex: PIZZA20"
+                      className="w-full h-11 px-3 rounded-xl border border-slate-300 text-sm font-black uppercase"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-800 mb-1">Validade *</label>
+                  <input
+                    type="date"
+                    min={hojeIso}
+                    value={cpValidade}
+                    onChange={(e) => setCpValidade(e.target.value)}
+                    className="w-full h-11 px-3 rounded-xl border border-slate-300 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-800 mb-1">
+                    Regras (opcional)
+                  </label>
+                  <input
+                    type="text"
+                    value={cpRegras}
+                    onChange={(e) => setCpRegras(e.target.value)}
+                    placeholder="Ex: Válido para retirada no balcão"
+                    className="w-full h-11 px-3 rounded-xl border border-slate-300 text-sm"
+                  />
+                </div>
+                {erroCp && <p className="text-xs font-bold text-red-700">{erroCp}</p>}
+                <button
+                  type="submit"
+                  disabled={salvandoCp}
+                  className="w-full min-h-[46px] rounded-xl bg-[#EA580C] hover:bg-red-600 text-white text-sm font-black cursor-pointer disabled:opacity-60"
+                >
+                  {salvandoCp ? 'Salvando cupom...' : 'Publicar cupom'}
+                </button>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 };
@@ -587,7 +1090,6 @@ export const SecaoSegmentoCupons: React.FC<SecaoSegmentoCuponsProps> = ({
 interface SecaoSegmentoEspecialistasProps {
   servicos: ServicoAutonomo[];
   comercios: Comercio[];
-  onAnunciar: () => void;
   onOferecerServico: () => void;
   onVerComercio: (comercio: Comercio) => void;
 }
@@ -595,7 +1097,6 @@ interface SecaoSegmentoEspecialistasProps {
 export const SecaoSegmentoEspecialistas: React.FC<SecaoSegmentoEspecialistasProps> = ({
   servicos,
   comercios,
-  onAnunciar,
   onOferecerServico,
   onVerComercio,
 }) => {
@@ -677,12 +1178,11 @@ export const SecaoSegmentoEspecialistas: React.FC<SecaoSegmentoEspecialistasProp
     <div className="space-y-4 pb-28">
       <CabecalhoSegmentoPortal
         segmentoId="especialistas"
-        onAnunciar={onAnunciar}
         acaoExtra={
           <button
             type="button"
             onClick={onOferecerServico}
-            className="min-h-[42px] px-3.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/40 text-white text-xs sm:text-sm font-bold cursor-pointer whitespace-nowrap"
+            className="min-h-[42px] px-4 rounded-xl bg-[#FACC15] hover:bg-yellow-300 text-[#0B3D24] text-xs sm:text-sm font-black cursor-pointer whitespace-nowrap shadow-sm"
           >
             Cadastrar perfil grátis
           </button>
@@ -815,7 +1315,6 @@ export const SecaoSegmentoEspecialistas: React.FC<SecaoSegmentoEspecialistasProp
 interface SecaoSegmentoClassificadosProps {
   publicacoes: Publicacao[];
   comercios: Comercio[];
-  onAnunciar: () => void;
   onPostar: () => void;
   onVerComercio: (comercio: Comercio) => void;
   curtidasIds: Set<string>;
@@ -841,7 +1340,6 @@ interface SecaoSegmentoClassificadosProps {
 export const SecaoSegmentoClassificados: React.FC<SecaoSegmentoClassificadosProps> = ({
   publicacoes,
   comercios,
-  onAnunciar,
   onPostar,
   onVerComercio,
   curtidasIds,
@@ -888,12 +1386,11 @@ export const SecaoSegmentoClassificados: React.FC<SecaoSegmentoClassificadosProp
     <div className="space-y-4 pb-28">
       <CabecalhoSegmentoPortal
         segmentoId="classificados"
-        onAnunciar={onAnunciar}
         acaoExtra={
           <button
             type="button"
             onClick={onPostar}
-            className="min-h-[42px] px-3.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/40 text-white text-xs sm:text-sm font-bold cursor-pointer whitespace-nowrap"
+            className="min-h-[42px] px-4 rounded-xl bg-[#FACC15] hover:bg-yellow-300 text-[#0B3D24] text-xs sm:text-sm font-black cursor-pointer whitespace-nowrap shadow-sm"
           >
             Postar anúncio
           </button>
@@ -993,7 +1490,6 @@ export const SecaoSegmentoClassificados: React.FC<SecaoSegmentoClassificadosProp
 interface SecaoSegmentoTurismoProps {
   noticias: NoticiaRealItem[];
   comercios: Comercio[];
-  onAnunciar: () => void;
   onVerComercio: (comercio: Comercio) => void;
 }
 
@@ -1043,7 +1539,6 @@ const PONTOS_TURISTICOS_INDAIATUBA = [
 export const SecaoSegmentoTurismo: React.FC<SecaoSegmentoTurismoProps> = ({
   noticias,
   comercios,
-  onAnunciar,
   onVerComercio,
 }) => {
   const seg = MAPA_SEGMENTOS_PORTAL.turismo;
@@ -1098,7 +1593,7 @@ export const SecaoSegmentoTurismo: React.FC<SecaoSegmentoTurismoProps> = ({
 
   return (
     <div className="space-y-4 pb-28">
-      <CabecalhoSegmentoPortal segmentoId="turismo" onAnunciar={onAnunciar} />
+      <CabecalhoSegmentoPortal segmentoId="turismo" />
 
       <div className="max-w-6xl mx-auto px-3.5 sm:px-6 space-y-4">
         <BannerCarrosselSegmento comercios={comercios} onVerComercio={onVerComercio} />
@@ -1268,7 +1763,6 @@ export const SecaoSegmentoTurismo: React.FC<SecaoSegmentoTurismoProps> = ({
 interface SecaoSegmentoOrcamentosProps {
   comercios: Comercio[];
   servicos: ServicoAutonomo[];
-  onAnunciar: () => void;
   onOferecerServico: () => void;
   onVerComercio: (comercio: Comercio) => void;
 }
@@ -1276,7 +1770,6 @@ interface SecaoSegmentoOrcamentosProps {
 export const SecaoSegmentoOrcamentos: React.FC<SecaoSegmentoOrcamentosProps> = ({
   comercios,
   servicos,
-  onAnunciar,
   onOferecerServico,
   onVerComercio,
 }) => {
@@ -1359,12 +1852,11 @@ export const SecaoSegmentoOrcamentos: React.FC<SecaoSegmentoOrcamentosProps> = (
     <div className="space-y-4 pb-28">
       <CabecalhoSegmentoPortal
         segmentoId="orcamentos"
-        onAnunciar={onAnunciar}
         acaoExtra={
           <button
             type="button"
             onClick={onOferecerServico}
-            className="min-h-[42px] px-3.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/40 text-white text-xs sm:text-sm font-bold cursor-pointer whitespace-nowrap"
+            className="min-h-[42px] px-4 rounded-xl bg-[#FACC15] hover:bg-yellow-300 text-[#0B3D24] text-xs sm:text-sm font-black cursor-pointer whitespace-nowrap shadow-sm"
           >
             Cadastrar meu serviço
           </button>

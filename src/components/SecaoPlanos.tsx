@@ -70,9 +70,8 @@ import {
   publicarVideoRubiServidorApi,
 } from '../utils/videoRubiHelper';
 import {
-  normalizarChaveContaVideo,
-  removerRascunhoVideoLocal,
-  salvarRascunhoVideoLocal,
+  removerRascunhoVideoPorIdentificadores,
+  salvarRascunhoVideoEmIdentificadores,
 } from '../utils/videoRascunhos';
 import { IndaNewsLogo } from './IndaNewsLogo';
 import { PainelArquivosRubi } from './PainelArquivosRubi';
@@ -1423,23 +1422,26 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
         ...salvo,
         rascunho: !salvo.publicacaoId,
       };
-      const chaveConta = normalizarChaveContaVideo([
-        catComercioIdSalvo ||
-          meuPlano?.pedidoAtual?.comercioId ||
-          meuPlano?.pedidoAtual?.id ||
+      void salvarRascunhoVideoEmIdentificadores(
+        [
           contaAtiva?.id,
-        salvoRascunho.whatsapp ||
-          catWhatsapp ||
-          vidWhatsapp ||
-          meuPlano?.pedidoAtual?.whatsapp ||
+          catComercioIdSalvo,
+          meuPlano?.pedidoAtual?.comercioId,
+          meuPlano?.pedidoAtual?.id,
+          salvoRascunho.pedidoPlanoId,
+          salvoRascunho.whatsapp,
+          catWhatsapp,
+          vidWhatsapp,
+          meuPlano?.pedidoAtual?.whatsapp,
           contaAtiva?.whatsapp,
-        salvoRascunho.comercioNome ||
-          catComercio ||
-          vidComercio ||
-          meuPlano?.pedidoAtual?.nomeComercio ||
+          salvoRascunho.comercioNome,
+          catComercio,
+          vidComercio,
+          meuPlano?.pedidoAtual?.nomeComercio,
           contaAtiva?.nome,
-      ]);
-      void salvarRascunhoVideoLocal(chaveConta, salvoRascunho);
+        ],
+        salvoRascunho
+      );
 
       setVidResultado(salvoRascunho);
       setVidPreviewMudo(false);
@@ -1550,25 +1552,26 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
         pedidoPlanoId: alvo.pedidoPlanoId || meuPlano?.pedidoAtual?.id,
         tokenUsuario,
       });
-      const chaveContaPub = normalizarChaveContaVideo([
-        catComercioIdSalvo ||
-          meuPlano?.pedidoAtual?.comercioId ||
-          meuPlano?.pedidoAtual?.id ||
-          contaAtiva?.id,
-        res.videoGerado.whatsapp ||
-          catWhatsapp ||
-          vidWhatsapp ||
-          meuPlano?.pedidoAtual?.whatsapp ||
-          contaAtiva?.whatsapp,
-        res.videoGerado.comercioNome ||
-          catComercio ||
-          vidComercio ||
-          meuPlano?.pedidoAtual?.nomeComercio ||
-          contaAtiva?.nome,
-      ]);
-      void removerRascunhoVideoLocal(chaveContaPub, res.videoGerado.id);
+      const idsContaPub = [
+        contaAtiva?.id,
+        catComercioIdSalvo,
+        meuPlano?.pedidoAtual?.comercioId,
+        meuPlano?.pedidoAtual?.id,
+        res.videoGerado.pedidoPlanoId,
+        res.videoGerado.whatsapp,
+        catWhatsapp,
+        vidWhatsapp,
+        meuPlano?.pedidoAtual?.whatsapp,
+        contaAtiva?.whatsapp,
+        res.videoGerado.comercioNome,
+        catComercio,
+        vidComercio,
+        meuPlano?.pedidoAtual?.nomeComercio,
+        contaAtiva?.nome,
+      ];
+      void removerRascunhoVideoPorIdentificadores(idsContaPub, res.videoGerado.id);
       if (alvo.id && alvo.id !== res.videoGerado.id) {
-        void removerRascunhoVideoLocal(chaveContaPub, alvo.id);
+        void removerRascunhoVideoPorIdentificadores(idsContaPub, alvo.id);
       }
       setVidResultado(res.videoGerado);
       setVidSalvoMsg('Vídeo publicado no feed, em Empresas e em Minhas Publicações!');
@@ -1608,23 +1611,24 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
         tokenUsuario,
       });
       const idRemovido = vidResultado.id;
-      const chaveContaDel = normalizarChaveContaVideo([
-        catComercioIdSalvo ||
-          meuPlano?.pedidoAtual?.comercioId ||
-          meuPlano?.pedidoAtual?.id ||
-          contaAtiva?.id,
-        vidResultado.whatsapp ||
-          catWhatsapp ||
-          vidWhatsapp ||
-          meuPlano?.pedidoAtual?.whatsapp ||
-          contaAtiva?.whatsapp,
-        vidResultado.comercioNome ||
-          catComercio ||
-          vidComercio ||
-          meuPlano?.pedidoAtual?.nomeComercio ||
-          contaAtiva?.nome,
-      ]);
-      void removerRascunhoVideoLocal(chaveContaDel, idRemovido);
+      const idsContaDel = [
+        contaAtiva?.id,
+        catComercioIdSalvo,
+        meuPlano?.pedidoAtual?.comercioId,
+        meuPlano?.pedidoAtual?.id,
+        vidResultado.pedidoPlanoId,
+        vidResultado.whatsapp,
+        catWhatsapp,
+        vidWhatsapp,
+        meuPlano?.pedidoAtual?.whatsapp,
+        contaAtiva?.whatsapp,
+        vidResultado.comercioNome,
+        catComercio,
+        vidComercio,
+        meuPlano?.pedidoAtual?.nomeComercio,
+        contaAtiva?.nome,
+      ];
+      void removerRascunhoVideoPorIdentificadores(idsContaDel, idRemovido);
       setVidResultado(null);
       setVidLinksHttp(null);
       setVidSalvoMsg('');

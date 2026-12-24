@@ -1419,27 +1419,11 @@ export const CarrosselComerciosHome: React.FC<CarrosselComerciosHomeProps> = ({
             ))
           : itensLoop.map((item, idx) => {
           const chaveErro = `${tipo}-${item.id}`;
-          const temFoto = Boolean(item.foto) && !errosFoto[chaveErro];
-          const ehUrlVideoTemporaria = (u: string) =>
-            !u ||
-            u.toLowerCase().startsWith('blob:') ||
-            u.toLowerCase().includes('/api/planos/video-rubi/');
-          const urlStreamLimpa = (item.videoRubi?.streamUrl || '').trim();
-          const urlVideoLimpa = (item.videoRubi?.videoUrl || '').trim();
-          const srcVideoCapa =
-            !isServico && item.videoRubi && !item.videoRubi.videoInvalido
-              ? !ehUrlVideoTemporaria(urlStreamLimpa)
-                ? urlStreamLimpa
-                : !ehUrlVideoTemporaria(urlVideoLimpa)
-                  ? urlVideoLimpa
-                  : ''
-              : '';
-          const temVideoCapa = Boolean(srcVideoCapa) && !errosVideo[chaveErro];
-          const posterVideo =
-            (item.videoRubi?.posterUrl &&
-            !item.videoRubi.posterUrl.toLowerCase().startsWith('blob:')
-              ? item.videoRubi.posterUrl
-              : '') || (temFoto ? item.foto : '');
+          const fotoLimpa = (item.foto || '').trim();
+          const fotoEhVideo =
+            fotoLimpa.toLowerCase().startsWith('data:video/') ||
+            /\.(mp4|webm|mov|m4v)(\?|#|$)/i.test(fotoLimpa);
+          const temFoto = Boolean(fotoLimpa) && !fotoEhVideo && !errosFoto[chaveErro];
 
           return (
             <article
@@ -1447,53 +1431,10 @@ export const CarrosselComerciosHome: React.FC<CarrosselComerciosHomeProps> = ({
               className="w-[74vw] max-w-[290px] sm:w-[270px] shrink-0 rounded-2xl bg-white border border-slate-200/90 shadow-sm overflow-hidden flex flex-col justify-between"
             >
               <div className="relative aspect-[16/10] w-full bg-slate-900 overflow-hidden shrink-0">
-                {temVideoCapa ? (
-                  <>
-                    {posterVideo ? (
-                      <img
-                        src={posterVideo}
-                        alt=""
-                        aria-hidden="true"
-                        draggable={false}
-                        referrerPolicy="no-referrer"
-                        className="absolute inset-0 w-full h-full object-cover scale-110 blur-md opacity-45 pointer-events-none"
-                      />
-                    ) : (
-                      <div className="absolute inset-0 bg-gradient-to-br from-slate-950 via-rose-950/70 to-emerald-950 pointer-events-none" />
-                    )}
-                    <video
-                      key={`${item.videoRubi?.id || srcVideoCapa}-${idx}`}
-                      src={srcVideoCapa}
-                      poster={posterVideo || undefined}
-                      autoPlay
-                      muted
-                      loop
-                      playsInline
-                      preload="metadata"
-                      disablePictureInPicture
-                      ref={(el) => {
-                        if (!el) return;
-                        el.muted = true;
-                        el.defaultMuted = true;
-                        if (el.paused) {
-                          const p = el.play();
-                          if (p && typeof p.catch === 'function') p.catch(() => {});
-                        }
-                      }}
-                      onError={() =>
-                        setErrosVideo((prev) => ({ ...prev, [chaveErro]: true }))
-                      }
-                      className="relative z-10 w-full h-full object-cover pointer-events-none"
-                    />
-                    <span className="absolute top-2 right-2 z-20 px-2 py-0.5 rounded-md bg-black/65 text-white/95 text-[10px] font-bold inline-flex items-center gap-1 pointer-events-none">
-                      <VolumeX className="w-3 h-3 text-rose-300 shrink-0" />
-                      <span>Sem som</span>
-                    </span>
-                  </>
-                ) : temFoto ? (
+                {temFoto ? (
                   <>
                     <img
-                      src={item.foto}
+                      src={fotoLimpa}
                       alt=""
                       aria-hidden="true"
                       draggable={false}
