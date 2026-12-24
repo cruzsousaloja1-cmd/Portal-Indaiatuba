@@ -6,6 +6,12 @@ import {
   type NoticiaRealItem,
   type StatusFonteNoticia,
 } from '../src/types.ts';
+import {
+  calcularRelevanciaLocalNoticia,
+  coletarUrlsFotoRepetidas,
+  ehImagemNoticiaValida,
+  chaveNormalizadaFotoNoticia,
+} from '../src/utils/noticiasRelevancia.ts';
 
 export const INTERVALO_ATUALIZACAO_NOTICIAS_MS = 15 * 60 * 1000;
 const IDADE_MAXIMA_NOTICIA_MS = 30 * 24 * 60 * 60 * 1000;
@@ -240,13 +246,20 @@ function decodificarEntidadesHtml(texto: string): string {
 }
 
 function limparHtmlParaTexto(html: string): string {
-  const semCdata = decodificarEntidadesHtml(html);
-  const semTags = semCdata
-    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+  const semCdata = decodificarEntidadesHtml(html)
+    .replace(/<!--[\s\S]*?-->/g, ' ')
     .replace(/<style[\s\S]*?<\/style>/gi, ' ')
-    .replace(/<[^>]+>/g, ' ');
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<xml[\s\S]*?<\/xml>/gi, ' ');
+  // Remove tags mesmo quando há aspas aninhadas do Microsoft Word (ex: style="font-family:"Calibri"")
+  const semTags = semCdata
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/[^<\s]*mso-[^>\n]*>/gi, ' ')
+    .replace(/^[^.!?]{0,140}">\s*/i, '')
+    .replace(/^[\s"'>;]+/g, '');
   return decodificarEntidadesHtml(semTags)
     .replace(/line-height\s*:\s*\d+%?/gi, ' ')
+    .replace(/\bcalibri\b|\btimes new roman\b|\bmso-[a-z-]+/gi, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -255,25 +268,6 @@ function extrairTagXml(bloco: string, tag: string): string {
   const rx = new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/${tag}>`, 'i');
   const m = bloco.match(rx);
   return m ? m[1].trim() : '';
-}
-
-function ehImagemNoticiaValida(url: string): boolean {
-  const limpo = String(url || '').trim();
-  if (!limpo) return false;
-  if (!/^https?:\/\//i.test(limpo)) return false;
-  const lower = limpo.toLowerCase();
-  if (
-    lower.includes('fb_share') ||
-    lower.includes('logo.png') ||
-    lower.includes('cropped-cn-1-32x32') ||
-    lower.includes('1x1') ||
-    lower.includes('pixel') ||
-    lower.includes('avatar') ||
-    lower.includes('favicon')
-  ) {
-    return false;
-  }
-  return true;
 }
 
 function normalizarUrlImagem(raw: string, base?: string): string {
@@ -290,31 +284,35 @@ function normalizarUrlImagem(raw: string, base?: string): string {
   }
 }
 
-function extrairFotoDoItemRss(bloco: string, linkBase: string): string {
+function extrairFotoDoItemRss(
+  bloco: string,
+  linkBase: string
+): { fotoUrl: string; origem: 'media' | 'corpo' | '' } {
   // 1) media:content / media:thumbnail
   const mediaMatch =
     bloco.match(/<media:content[^>]*url=["']([^"']+)["'][^>]*>/i) ||
     bloco.match(/<media:thumbnail[^>]*url=["']([^"']+)["'][^>]*>/i);
   if (mediaMatch?.[1]) {
     const ok = normalizarUrlImagem(mediaMatch[1], linkBase);
-    if (ok) return ok;
+    if (ok) return { fotoUrl: ok, origem: 'media' };
   }
   // 2) enclosure com tipo imagem
-  const encMatch = bloco.match(/<enclosure[^>]*type=["']image\/[^"']*["'][^>]*url=["']([^"']+)["'][^>]*>/i) ||
+  const encMatch =
+    bloco.match(/<enclosure[^>]*type=["']image\/[^"']*["'][^>]*url=["']([^"']+)["'][^>]*>/i) ||
     bloco.match(/<enclosure[^>]*url=["']([^"']+)["'][^>]*type=["']image\/[^"']*["'][^>]*>/i);
   if (encMatch?.[1]) {
     const ok = normalizarUrlImagem(encMatch[1], linkBase);
-    if (ok) return ok;
+    if (ok) return { fotoUrl: ok, origem: 'media' };
   }
-  // 3) img src dentro de content:encoded ou description
+  // 3) img src dentro de content:encoded ou description (pode conter banner de parceiro)
   const corpoBruto = `${extrairTagXml(bloco, 'content:encoded')} ${extrairTagXml(bloco, 'description')}`;
   const corpoDec = decodificarEntidadesHtml(corpoBruto);
   const imgs = [...corpoDec.matchAll(/<img[^>]*src=["']([^"']+)["'][^>]*>/gi)];
   for (const im of imgs) {
     const ok = normalizarUrlImagem(im[1], linkBase);
-    if (ok) return ok;
+    if (ok) return { fotoUrl: ok, origem: 'corpo' };
   }
-  return '';
+  return { fotoUrl: '', origem: '' };
 }
 
 async function fetchComTimeout(url: string, timeoutMs: number): Promise<Response> {
@@ -379,10 +377,12 @@ export function classificarCategoriaDeterministica(
   const tituloNorm = normalizarParaClassificacao(titulo);
   const textoNorm = normalizarParaClassificacao(texto);
 
-  // Remove expressões compostas que não são segurança policial nem cultura festiva
   const limparFalsosPositivos = (s: string): string =>
     s
-      .replace(/\bseguranca (hidrica|alimentar|viaria|no trabalho|do trabalho|do paciente|digital|energetica|sanitaria|juridica)\b/g, ' ')
+      .replace(
+        /\bseguranca (hidrica|alimentar|viaria|no trabalho|do trabalho|do paciente|digital|energetica|sanitaria|juridica|da informacao|nas transacoes)\b/g,
+        ' '
+      )
       .replace(/\bfim de ano\b/g, ' ')
       .replace(/\bferiados? de natal e ano novo\b/g, ' ')
       .replace(/\bcompras de natal\b/g, ' ')
@@ -391,19 +391,20 @@ export function classificarCategoriaDeterministica(
   const t = limparFalsosPositivos(tituloNorm);
   const b = limparFalsosPositivos(textoNorm);
 
-  // Atalho administrativo explícito (abre e fecha / recesso / conta / tributo)
+  // Atalho administrativo explícito (abre e fecha / recesso / conta / tributo / feiras livres)
   if (
-    /\b(o que abre e o que fecha|abre e fecha|recesso|ponto facultativo|iptu|danfag|audiencia publica|sessao ordinaria)\b/.test(
+    /\b(o que abre e o que fecha|abre e fecha|recesso|ponto facultativo|iptu|danfag|audiencia publica|sessao ordinaria|funcionamento dos servicos|funcionamento das feiras|feiras livres)\b/.test(
       t
     )
   ) {
     return 'Cidade';
   }
 
+  // Peso forte no título (8 pts) para evitar que palavra solta no rodapé do texto desvie a categoria
   const pontuar = (padroes: RegExp[]): number => {
     let pts = 0;
     for (const rx of padroes) {
-      if (rx.test(t)) pts += 4;
+      if (rx.test(t)) pts += 8;
       else if (rx.test(b)) pts += 1;
     }
     return pts;
@@ -578,6 +579,11 @@ export function classificarCategoriaDeterministica(
       /\bvendas\b/,
       /\bempreendedor\b/,
       /\beconomia\b/,
+      /\bprocon\b/,
+      /\bpix\b/,
+      /\bsalario minimo\b/,
+      /\bbandeira tarifaria\b/,
+      /\bconsumidor(es)?\b/,
       /\bhorario(s)? especia(l|is)\b/,
     ]),
     Empregos: pontuar([
@@ -595,7 +601,7 @@ export function classificarCategoriaDeterministica(
   };
 
   if (fonteId === 'saae_indaiatuba' && scores['Meio Ambiente'] > 0) {
-    scores['Meio Ambiente'] += 2;
+    scores['Meio Ambiente'] += 4;
   }
 
   let melhorCat: CategoriaNoticiaReal = 'Cidade';
@@ -729,6 +735,8 @@ Tarefa:
   }
 }
 
+export { buscarOgImagePagina };
+
 interface CandidatoBruto {
   fonte: FonteNoticiaConfianca;
   titulo: string;
@@ -736,6 +744,7 @@ interface CandidatoBruto {
   linkOriginal: string;
   linkNormalizado: string;
   fotoUrl: string;
+  fotoOrigem: 'media' | 'corpo' | '';
   dataOriginalIso: string;
 }
 
@@ -824,14 +833,18 @@ async function coletarFeedFonte(fonte: FonteNoticiaConfianca): Promise<{
         trecho = '';
       }
 
-      // Fontes regionais só entram se falarem explicitamente de Indaiatuba
+      // Fontes regionais entram se mencionarem Indaiatuba ou cidades vizinhas da região
       if (fonte.requerMencaoIndaiatuba) {
-        const combinado = `${titulo} ${trecho}`.toLowerCase();
-        if (!combinado.includes('indaiatuba')) continue;
+        const nivelReg = calcularRelevanciaLocalNoticia({
+          titulo,
+          resumo: trecho,
+          fonteId: fonte.id,
+        });
+        if (nivelReg < 1) continue;
       }
 
       const linkFinal = linkBruto.replace(/^http:\/\//i, 'https://');
-      const fotoUrl = extrairFotoDoItemRss(bloco, linkFinal);
+      const fotoRss = extrairFotoDoItemRss(bloco, linkFinal);
 
       candidatos.push({
         fonte,
@@ -839,7 +852,8 @@ async function coletarFeedFonte(fonte: FonteNoticiaConfianca): Promise<{
         trecho: trecho.slice(0, 1200),
         linkOriginal: linkFinal,
         linkNormalizado,
-        fotoUrl,
+        fotoUrl: fotoRss.fotoUrl,
+        fotoOrigem: fotoRss.origem,
         dataOriginalIso: dataParsed.toISOString(),
       });
     }
@@ -1015,34 +1029,83 @@ export async function buscarESincronizarNoticiasIndaiatuba(params: {
     candidatosColetados.push(...r.candidatos);
   }
 
-  // Deduplica por link normalizado e por título normalizado muito próximo, descartando excluídos e já salvos
+  // Deduplica por link normalizado, descartando excluídos e já salvos
   const vistosLinks = new Set<string>(params.linksJaSalvos);
-  const novosFiltrados: CandidatoBruto[] = [];
+  const todosDeduplicados: CandidatoBruto[] = [];
 
-  candidatosColetados.sort(
-    (a, b) => (Date.parse(b.dataOriginalIso) || 0) - (Date.parse(a.dataOriginalIso) || 0)
-  );
+  // Prioriza Indaiatuba (2) > Região próxima (1) > Outras (0), depois mais recentes
+  const nivelCandidato = (c: CandidatoBruto) =>
+    calcularRelevanciaLocalNoticia({
+      titulo: c.titulo,
+      resumo: c.trecho.slice(0, 320),
+      fonteId: c.fonte.id,
+    });
+
+  candidatosColetados.sort((a, b) => {
+    const ra = nivelCandidato(a);
+    const rb = nivelCandidato(b);
+    if (ra !== rb) return rb - ra;
+    return (Date.parse(b.dataOriginalIso) || 0) - (Date.parse(a.dataOriginalIso) || 0);
+  });
 
   for (const cand of candidatosColetados) {
     if (params.linksExcluidos.has(cand.linkNormalizado)) continue;
     if (params.fontesBloqueadas.has(cand.fonte.id)) continue;
     if (vistosLinks.has(cand.linkNormalizado)) continue;
     vistosLinks.add(cand.linkNormalizado);
-    novosFiltrados.push(cand);
+    todosDeduplicados.push(cand);
   }
 
-  // Busca og:image para novos itens que não trouxeram foto no RSS (concorrência limitada)
+  const locaisOuRegionais = todosDeduplicados.filter((c) => nivelCandidato(c) >= 1);
+  const outrasNacionais = todosDeduplicados.filter((c) => nivelCandidato(c) === 0);
+
+  // Notícia nacional / outra região só entra se faltar notícia local/regional suficiente
+  const novosFiltrados =
+    locaisOuRegionais.length >= 10
+      ? locaisOuRegionais
+      : [...locaisOuRegionais, ...outrasNacionais.slice(0, Math.max(0, 12 - locaisOuRegionais.length))];
+
+  // Detecta imagens repetidas no mesmo RSS antes mesmo de buscar og:image (banners/anúncios fixos de feed)
+  const urlsRepetidasRss = coletarUrlsFotoRepetidas(novosFiltrados);
+
+  // Busca og:image principal da matéria:
+  // - Sempre que não há foto no RSS
+  // - Sempre que a foto do RSS veio apenas do corpo HTML (onde feeds como Comando Notícia injetam banner de parceiro)
+  // - Sempre que a foto do RSS se repetiu em 2+ matérias diferentes
   const limiteProcessamento = novosFiltrados.slice(0, 24);
   for (let i = 0; i < limiteProcessamento.length; i += 4) {
     const lote = limiteProcessamento.slice(i, i + 4);
     await Promise.all(
       lote.map(async (item) => {
-        if (!item.fotoUrl && !item.fonte.viaGoogleNews) {
+        if (item.fonte.viaGoogleNews) return;
+        const chaveRss = chaveNormalizadaFotoNoticia(item.fotoUrl);
+        const fotoRssSuspeita = Boolean(chaveRss && urlsRepetidasRss.has(chaveRss));
+        const precisaBuscarOg =
+          !item.fotoUrl ||
+          fotoRssSuspeita ||
+          item.fotoOrigem === 'corpo' ||
+          item.fonte.id === 'comando_noticia';
+
+        if (precisaBuscarOg) {
           const og = await buscarOgImagePagina(item.linkOriginal);
-          if (og) item.fotoUrl = og;
+          if (og && ehImagemNoticiaValida(og)) {
+            item.fotoUrl = og;
+            item.fotoOrigem = 'media';
+          } else if (fotoRssSuspeita) {
+            item.fotoUrl = '';
+          }
         }
       })
     );
+  }
+
+  // Segunda checagem de imagem repetida após resolver og:image: qualquer URL idêntica em 2+ matérias é removida
+  const urlsRepetidasFinal = coletarUrlsFotoRepetidas(limiteProcessamento);
+  for (const cand of limiteProcessamento) {
+    const chave = chaveNormalizadaFotoNoticia(cand.fotoUrl);
+    if (!ehImagemNoticiaValida(cand.fotoUrl) || (chave && urlsRepetidasFinal.has(chave))) {
+      cand.fotoUrl = '';
+    }
   }
 
   // IA apenas resume e classifica categoria dos itens novos mais recentes

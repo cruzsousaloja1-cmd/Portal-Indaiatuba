@@ -4,6 +4,7 @@ import {
   AREAS_VAGA_EMPREGO,
   type AreaVagaEmprego,
   type CurriculoDadosForm,
+  type OrigemVagaEmprego,
   type StatusFonteVaga,
   type VagaEmpregoItem,
 } from '../src/types.ts';
@@ -18,7 +19,31 @@ export const URL_PREFEITURA_RSS = 'https://www.indaiatuba.sp.gov.br/rss/';
 export const URL_INDAIATUBA_EMPREGA =
   'https://www.indaiatuba.sp.gov.br/desenvolvimento-economico-industria-comercio-e-turismo/indaiatuba-emprega-/';
 
-const DOMINIOS_OFICIAIS_VAGAS = ['indaiatuba.sp.gov.br'] as const;
+export const URL_PAT_SALTO = 'https://salto.sp.gov.br/pat/';
+export const URL_PAT_SALTO_API = 'https://salto.sp.gov.br/wp-json/wp/v2/pages?slug=pat';
+export const URL_PREFEITURA_SALTO_POSTS =
+  'https://salto.sp.gov.br/wp-json/wp/v2/posts';
+
+export const URL_PREFEITURA_CAMPINAS_API = 'https://portal-adm.campinas.sp.gov.br/api/v1';
+export const URL_CPAT_CAMPINAS = 'https://cpat.campinas.sp.gov.br/';
+export const URL_PREFEITURA_CAMPINAS_CONCURSOS = 'https://campinas.sp.gov.br/servico/concursos-e-empregos';
+
+export const URL_PREFEITURA_MONTE_MOR_CONCURSOS =
+  'https://www.montemor.sp.gov.br/portal/servicos/1135/concursos-publicos/';
+export const URL_PREFEITURA_MONTE_MOR_NOTICIAS =
+  'https://www.montemor.sp.gov.br/portal/noticias/3';
+
+export const URL_PREFEITURA_ITU = 'https://www.itu.sp.gov.br/feed/';
+export const URL_PREFEITURA_ELIAS_FAUSTO = 'https://www.eliasfausto.sp.gov.br/';
+
+const DOMINIOS_OFICIAIS_VAGAS = [
+  'indaiatuba.sp.gov.br',
+  'salto.sp.gov.br',
+  'itu.sp.gov.br',
+  'eliasfausto.sp.gov.br',
+  'montemor.sp.gov.br',
+  'campinas.sp.gov.br',
+] as const;
 
 export const FONTES_OFICIAIS_VAGAS = [
   {
@@ -31,6 +56,42 @@ export const FONTES_OFICIAIS_VAGAS = [
     id: 'prefeitura_indaiatuba',
     nome: 'Prefeitura Municipal de Indaiatuba',
     url: URL_PREFEITURA_RSS,
+    tipo: 'direta' as const,
+  },
+  {
+    id: 'pat_salto',
+    nome: 'PAT – Posto de Atendimento ao Trabalhador de Salto',
+    url: URL_PAT_SALTO,
+    tipo: 'direta' as const,
+  },
+  {
+    id: 'prefeitura_salto',
+    nome: 'Prefeitura da Estância Turística de Salto',
+    url: 'https://salto.sp.gov.br/',
+    tipo: 'direta' as const,
+  },
+  {
+    id: 'prefeitura_campinas',
+    nome: 'Prefeitura de Campinas / CPAT Campinas',
+    url: URL_PREFEITURA_CAMPINAS_CONCURSOS,
+    tipo: 'direta' as const,
+  },
+  {
+    id: 'prefeitura_monte_mor',
+    nome: 'Prefeitura Municipal de Monte Mor',
+    url: URL_PREFEITURA_MONTE_MOR_CONCURSOS,
+    tipo: 'direta' as const,
+  },
+  {
+    id: 'prefeitura_itu',
+    nome: 'Prefeitura da Estância Turística de Itu',
+    url: URL_PREFEITURA_ITU,
+    tipo: 'direta' as const,
+  },
+  {
+    id: 'prefeitura_elias_fausto',
+    nome: 'Prefeitura Municipal de Elias Fausto',
+    url: URL_PREFEITURA_ELIAS_FAUSTO,
     tipo: 'direta' as const,
   },
 ];
@@ -80,6 +141,7 @@ const ENTIDADES_HTML: Record<string, string> = {
   lsquo: "'",
   rdquo: '"',
   ldquo: '"',
+  bull: '•',
 };
 
 export function decodificarEntidadesHtml(texto: string): string {
@@ -125,17 +187,32 @@ const SIGLAS_PRESERVAR = new Set([
   'NF',
   'SP',
   'PAT',
+  'CPAT',
   'II',
   'III',
   'IV',
 ]);
 
-const CONECTIVOS_MINUSCULA = new Set(['de', 'da', 'do', 'das', 'dos', 'e', 'em', 'no', 'na', 'com', 'para', 'por', 'a', 'o']);
+const CONECTIVOS_MINUSCULA = new Set([
+  'de',
+  'da',
+  'do',
+  'das',
+  'dos',
+  'e',
+  'em',
+  'no',
+  'na',
+  'com',
+  'para',
+  'por',
+  'a',
+  'o',
+]);
 
 export function formatarTituloCargo(bruto: string): string {
   const limpo = decodificarEntidadesHtml(bruto).replace(/\s+/g, ' ').trim();
   if (!limpo) return '';
-  // Se não está todo em maiúscula, apenas normaliza espaço
   if (limpo !== limpo.toUpperCase()) return limpo;
   const palavras = limpo.split(' ');
   return palavras
@@ -198,6 +275,72 @@ export function horaAtualHHMMIndaiatuba(iso?: string): string {
   }
 }
 
+function parseDataBRParaIso(dataBR: string, fallbackIso: string): string {
+  const m = dataBR.match(/(\d{2})\/(\d{2})\/(\d{4})/);
+  if (!m) return fallbackIso;
+  const iso = `${m[3]}-${m[2]}-${m[1]}T12:00:00-03:00`;
+  const ms = Date.parse(iso);
+  return Number.isFinite(ms) ? new Date(ms).toISOString() : fallbackIso;
+}
+
+const MESES_PT: Record<string, string> = {
+  janeiro: '01',
+  fevereiro: '02',
+  marco: '03',
+  abril: '04',
+  maio: '05',
+  junho: '06',
+  julho: '07',
+  agosto: '08',
+  setembro: '09',
+  outubro: '10',
+  novembro: '11',
+  dezembro: '12',
+  jan: '01',
+  fev: '02',
+  mar: '03',
+  abr: '04',
+  mai: '05',
+  jun: '06',
+  jul: '07',
+  ago: '08',
+  set: '09',
+  out: '10',
+  nov: '11',
+  dez: '12',
+};
+
+function prazoAindaAberto(texto: string): boolean {
+  const norm = normalizarTextoBusca(texto);
+  const hoje = new Date();
+  const limitePassado = new Date(hoje.getTime() - 24 * 60 * 60 * 1000);
+
+  // Detecta "ate ... DD/MM/YYYY" (inclusive "ate as 16h00 do dia 30/11/2026")
+  const mNum = norm.match(
+    /ate\s+(?:o\s+dia\s+|as\s+\d{1,2}h\d{0,2}\s+do\s+dia\s+)?(\d{1,2})\/(\d{2})\/(\d{4})/
+  );
+  if (mNum) {
+    const d = new Date(`${mNum[3]}-${mNum[2]}-${mNum[1].padStart(2, '0')}T23:59:59-03:00`);
+    if (Number.isFinite(d.getTime())) return d.getTime() >= limitePassado.getTime();
+  }
+
+  const mExt = norm.match(
+    /ate\s+(?:o\s+dia\s+|as\s+\d{1,2}h\d{0,2}\s+do\s+dia\s+)?(\d{1,2})\s+de\s+([a-z]+)(?:\s+de\s+(\d{4}))?/
+  );
+  if (mExt) {
+    const mes = MESES_PT[mExt[2]];
+    if (mes) {
+      let ano = mExt[3] ? Number(mExt[3]) : hoje.getFullYear();
+      if (!mExt[3] && Number(mes) < hoje.getMonth() + 1 - 6) {
+        ano += 1;
+      }
+      const d = new Date(`${ano}-${mes}-${mExt[1].padStart(2, '0')}T23:59:59-03:00`);
+      if (Number.isFinite(d.getTime())) return d.getTime() >= limitePassado.getTime();
+    }
+  }
+  return true;
+}
+
 export function classificarAreaVaga(texto: string): AreaVagaEmprego {
   const n = normalizarTextoBusca(texto);
   if (
@@ -236,7 +379,7 @@ export function classificarAreaVaga(texto: string): AreaVagaEmprego {
     return 'Indústria e Produção';
   }
   if (
-    /\b(limpeza|faxineiro|diarista|zelador|porteiro|vigilante|controlador de acesso|jardineiro|conservacao|servicos gerais|auxiliar de limpeza)\b/.test(
+    /\b(limpeza|faxineiro|diarista|zelador|porteiro|vigilante|vigia|guarda|controlador de acesso|jardineiro|conservacao|servicos gerais|auxiliar de limpeza)\b/.test(
       n
     )
   ) {
@@ -391,7 +534,7 @@ export async function buscarVagasPATIndaiatuba(): Promise<{
         vagas.push({
           id: gerarIdVaga(chaveDeduplicacao),
           titulo,
-          empresa: 'Empresa parceira (via PAT Indaiatuba)',
+          empresa: '',
           bairroOuCidade: 'Indaiatuba - SP',
           salario,
           quantidade,
@@ -472,13 +615,13 @@ export async function buscarVagasPrefeituraRSS(): Promise<{
       const tituloNorm = normalizarTextoBusca(titulo);
       const combinado = normalizarTextoBusca(`${titulo} ${desc}`);
       const ehEmprego =
-        /\b(vaga|vagas|emprego|empregos|pat\b|processo seletivo|concurso publico|contratacao|estagio|jovem aprendiz|indaiatuba emprega|oportunidade de trabalho|mutirao de emprego)\b/.test(
+        /\b(vaga de emprego|vagas de emprego|pat\b|processo seletivo|concurso publico|estagio|jovem aprendiz|indaiatuba emprega|oportunidade de trabalho|mutirao de emprego)\b/.test(
           tituloNorm
-        ) ||
-        /\b(vagas de emprego|processo seletivo|concurso publico|indaiatuba emprega|mutirao de emprego|oportunidades de emprego|contratacao de profissionais)\b/.test(
-          combinado
+        ) &&
+        !/\b(encerra 202\d|retrospectiva|balanco|entregas|concurso literario|concurso de)\b/.test(
+          tituloNorm
         );
-      if (!ehEmprego) continue;
+      if (!ehEmprego || !prazoAindaAberto(`${titulo} ${desc}`)) continue;
 
       let linkNorm = linkBruto.trim();
       try {
@@ -547,6 +690,654 @@ export async function buscarVagasPrefeituraRSS(): Promise<{
   }
 }
 
+export async function buscarVagasPATSalto(): Promise<{
+  vagas: VagaEmpregoItem[];
+  status: StatusFonteVaga;
+}> {
+  const agoraIso = new Date().toISOString();
+  try {
+    let htmlConteudo = '';
+    let dataModificadaIso = agoraIso;
+
+    try {
+      const respApi = await fetch(URL_PAT_SALTO_API, {
+        headers: {
+          'User-Agent': 'IndaiaNewsPortal/1.0',
+          Accept: 'application/json',
+        },
+        signal: AbortSignal.timeout(TIMEOUT_FETCH_MS),
+      });
+      if (respApi.ok) {
+        const json = (await respApi.json()) as Array<{
+          modified_gmt?: string;
+          modified?: string;
+          content?: { rendered?: string };
+        }>;
+        if (Array.isArray(json) && json[0]?.content?.rendered) {
+          htmlConteudo = json[0].content.rendered;
+          if (json[0].modified_gmt) {
+            const ms = Date.parse(`${json[0].modified_gmt}Z`);
+            if (Number.isFinite(ms)) dataModificadaIso = new Date(ms).toISOString();
+          }
+        }
+      }
+    } catch {
+      // Fallback para página HTML direta
+    }
+
+    if (!htmlConteudo) {
+      const respHtml = await fetch(URL_PAT_SALTO, {
+        headers: {
+          'User-Agent': 'IndaiaNewsPortal/1.0',
+          Accept: 'text/html,application/xhtml+xml',
+        },
+        signal: AbortSignal.timeout(TIMEOUT_FETCH_MS),
+      });
+      if (!respHtml.ok) throw new Error(`HTTP ${respHtml.status}`);
+      htmlConteudo = await respHtml.text();
+    }
+
+    const textoCabecalho = limparHtmlTexto(htmlConteudo.slice(0, 1500));
+    const matchDataPat = textoCabecalho.match(/Atualizadas?\s+em\s+(\d{2}\/\d{2}\/\d{4})/i);
+    const dataVagasIso = matchDataPat ? parseDataBRParaIso(matchDataPat[1], dataModificadaIso) : dataModificadaIso;
+    const dataVagasFmt = formatarDataBR(dataVagasIso);
+
+    const paragrafos = [...htmlConteudo.matchAll(/<p[^>]*>([\s\S]*?)<\/p>/gi)];
+    const vagas: VagaEmpregoItem[] = [];
+    const vistas = new Set<string>();
+
+    for (const pMatch of paragrafos) {
+      const rawHtml = pMatch[1];
+      const linhas = rawHtml
+        .replace(/<br\s*\/?>/gi, '\n')
+        .split(/\n|•/)
+        .map((s) => limparHtmlTexto(s))
+        .filter(Boolean);
+      if (linhas.length === 0) continue;
+
+      const primeira = linhas[0];
+      const mVaga = primeira.match(/^(\d{5,9})\s*[–—-]\s*(.+)$/);
+      if (!mVaga) continue;
+
+      const codigo = mVaga[1];
+      const restoTitulo = mVaga[2].trim();
+      const mQtd = restoTitulo.match(/\((\d+)\s*vagas?\)/i);
+      const quantidade = mQtd ? Math.max(1, parseInt(mQtd[1], 10) || 1) : 1;
+      const tituloBruto = restoTitulo
+        .replace(/\(\s*\d+\s*vagas?\s*\)/gi, '')
+        .replace(/[-\s]+$/, '')
+        .trim();
+      const titulo = formatarTituloCargo(tituloBruto);
+      if (!titulo) continue;
+
+      const detalhes = linhas.slice(1);
+      const textoDetNorm = normalizarTextoBusca(`${tituloBruto} ${detalhes.join(' ')}`);
+
+      const escolaridadeItem = detalhes.find((d) =>
+        /ensino|fundamental|medio|médio|superior|alfabetizado|tecnico|técnico/i.test(d)
+      );
+      const expItem = detalhes.find((d) => /experi[êe]ncia/i.test(d));
+      const semExperiencia =
+        textoDetNorm.includes('nao exige experiencia') ||
+        textoDetNorm.includes('sem experiencia') ||
+        textoDetNorm.includes('nao necessita experiencia');
+      const pcd =
+        /\bpcd\b|deficienc/i.test(textoDetNorm);
+      const jovemAprendiz =
+        /aprendiz|estagio|estágio|primeiro emprego/i.test(textoDetNorm);
+
+      const chaveDeduplicacao = `pat-salto:${codigo}:${normalizarTextoBusca(titulo).replace(/[^a-z0-9]+/g, '-')}`;
+      if (vistas.has(chaveDeduplicacao)) continue;
+      vistas.add(chaveDeduplicacao);
+
+      const requisitos = detalhes.join(' · ') || 'Consultar encaminhamento presencial no PAT Salto.';
+      const resumo = `${titulo} via PAT Salto (${quantidade} ${quantidade === 1 ? 'vaga' : 'vagas'}). ${
+        semExperiencia ? 'Não exige experiência.' : expItem ? `${expItem}.` : ''
+      }`.trim();
+
+      vagas.push({
+        id: gerarIdVaga(chaveDeduplicacao),
+        titulo,
+        empresa: '',
+        bairroOuCidade: 'Salto - SP',
+        quantidade,
+        experiencia: semExperiencia ? 'Sem experiência exigida' : expItem,
+        escolaridade: escolaridadeItem,
+        requisitos,
+        resumoIA: resumo,
+        area: classificarAreaVaga(`${titulo} ${requisitos}`),
+        semExperiencia,
+        pcd,
+        jovemAprendiz,
+        origem: 'pat_salto',
+        fonteNome: 'PAT Salto (Prefeitura)',
+        fonteLink: `${URL_PAT_SALTO}#vaga-${codigo}`,
+        dataPublicacao: dataVagasIso,
+        dataFormatada: dataVagasFmt,
+        chaveDeduplicacao,
+      });
+    }
+
+    return {
+      vagas,
+      status: {
+        id: 'pat_salto',
+        nome: 'PAT – Posto de Atendimento ao Trabalhador de Salto',
+        url: URL_PAT_SALTO,
+        status: vagas.length > 0 ? 'ok' : 'indisponivel',
+        itensColetados: vagas.length,
+        ultimaTentativaEm: agoraIso,
+        ultimoErro: vagas.length === 0 ? 'Nenhuma vaga listada no PAT Salto.' : undefined,
+      },
+    };
+  } catch (err) {
+    return {
+      vagas: [],
+      status: {
+        id: 'pat_salto',
+        nome: 'PAT – Posto de Atendimento ao Trabalhador de Salto',
+        url: URL_PAT_SALTO,
+        status: 'indisponivel',
+        itensColetados: 0,
+        ultimaTentativaEm: agoraIso,
+        ultimoErro: err instanceof Error ? err.message : 'Falha ao consultar PAT Salto.',
+      },
+    };
+  }
+}
+
+export async function buscarVagasPrefeituraSalto(): Promise<{
+  vagas: VagaEmpregoItem[];
+  status: StatusFonteVaga;
+}> {
+  const agoraIso = new Date().toISOString();
+  const limiteMs = Date.now() - 120 * 24 * 60 * 60 * 1000;
+  try {
+    const [r1, r2] = await Promise.all([
+      fetch(`${URL_PREFEITURA_SALTO_POSTS}?per_page=10&search=${encodeURIComponent('processo seletivo')}`, {
+        headers: { 'User-Agent': 'IndaiaNewsPortal/1.0', Accept: 'application/json' },
+        signal: AbortSignal.timeout(TIMEOUT_FETCH_MS),
+      }),
+      fetch(`${URL_PREFEITURA_SALTO_POSTS}?per_page=10&search=${encodeURIComponent('concurso')}`, {
+        headers: { 'User-Agent': 'IndaiaNewsPortal/1.0', Accept: 'application/json' },
+        signal: AbortSignal.timeout(TIMEOUT_FETCH_MS),
+      }),
+    ]);
+
+    const posts: Array<{
+      id: number;
+      date_gmt?: string;
+      link: string;
+      title?: { rendered?: string };
+      excerpt?: { rendered?: string };
+    }> = [];
+    if (r1.ok) {
+      const a = await r1.json();
+      if (Array.isArray(a)) posts.push(...a);
+    }
+    if (r2.ok) {
+      const b = await r2.json();
+      if (Array.isArray(b)) posts.push(...b);
+    }
+    if (!r1.ok && !r2.ok) throw new Error(`HTTP ${r1.status}`);
+
+    const vagas: VagaEmpregoItem[] = [];
+    const vistas = new Set<string>();
+
+    for (const p of posts) {
+      const link = String(p.link || '').trim().replace(/\/+$/, '');
+      if (!link || !urlOficialPermitida(link) || vistas.has(link)) continue;
+      const titulo = limparHtmlTexto(p.title?.rendered || '');
+      const desc = limparHtmlTexto(p.excerpt?.rendered || '');
+      if (!titulo) continue;
+
+      const dataMs = p.date_gmt ? Date.parse(`${p.date_gmt}Z`) : NaN;
+      if (!Number.isFinite(dataMs) || dataMs < limiteMs) continue;
+
+      const tNorm = normalizarTextoBusca(titulo);
+      const combNorm = normalizarTextoBusca(`${titulo} ${desc}`);
+      const ehMutiraoOuFeirao = /\b(mutirao|feirao)\b/.test(tNorm);
+      if (ehMutiraoOuFeirao && Date.now() - dataMs > 14 * 24 * 60 * 60 * 1000) continue;
+      const ehOportunidade =
+        /\b(abre inscricoes|processo seletivo|concurso publico|mutirao de vagas|feirao de emprego|vagas de emprego)\b/.test(
+          tNorm
+        ) &&
+        !/\b(altera locais|gabarito|homologacao|resultado final|classificacao final|leilao|conservatorio|curso)\b/.test(
+          tNorm
+        );
+      if (!ehOportunidade || !prazoAindaAberto(`${titulo} ${desc}`)) continue;
+
+      vistas.add(link);
+      const dataIso = new Date(dataMs).toISOString();
+      vagas.push({
+        id: gerarIdVaga(link),
+        titulo: titulo.slice(0, 140),
+        empresa: 'Prefeitura da Estância Turística de Salto',
+        bairroOuCidade: 'Salto - SP',
+        requisitos: desc ? desc.slice(0, 280) : 'Consulte o edital oficial no site da Prefeitura de Salto.',
+        resumoIA: desc ? desc.slice(0, 220) : titulo,
+        area: classificarAreaVaga(`${titulo} ${desc}`),
+        semExperiencia: /sem experiencia|primeiro emprego|nao exige experiencia/.test(combNorm),
+        pcd: /\bpcd\b|pessoa com deficiencia/.test(combNorm),
+        jovemAprendiz: /aprendiz|estagio/.test(combNorm),
+        origem: 'prefeitura_salto',
+        fonteNome: 'Prefeitura de Salto (Oficial)',
+        fonteLink: link,
+        dataPublicacao: dataIso,
+        dataFormatada: formatarDataBR(dataIso),
+        chaveDeduplicacao: link,
+      });
+    }
+
+    return {
+      vagas,
+      status: {
+        id: 'prefeitura_salto',
+        nome: 'Prefeitura de Salto (Editais e Seleções)',
+        url: 'https://salto.sp.gov.br/',
+        status: 'ok',
+        itensColetados: vagas.length,
+        ultimaTentativaEm: agoraIso,
+      },
+    };
+  } catch (err) {
+    return {
+      vagas: [],
+      status: {
+        id: 'prefeitura_salto',
+        nome: 'Prefeitura de Salto (Editais e Seleções)',
+        url: 'https://salto.sp.gov.br/',
+        status: 'indisponivel',
+        itensColetados: 0,
+        ultimaTentativaEm: agoraIso,
+        ultimoErro: err instanceof Error ? err.message : 'Falha ao consultar Prefeitura de Salto.',
+      },
+    };
+  }
+}
+
+interface CampinasNoticiaResumo {
+  not_id?: string | number;
+  not_titulo?: string;
+  not_subtitulo?: string;
+}
+
+interface CampinasNoticiaDetalhe {
+  not_id?: string | number;
+  not_titulo?: string;
+  not_subtitulo?: string;
+  not_data?: string;
+  not_texto?: string;
+}
+
+export async function buscarVagasCampinas(): Promise<{
+  vagas: VagaEmpregoItem[];
+  status: StatusFonteVaga;
+}> {
+  const agoraIso = new Date().toISOString();
+  const limiteMs = Date.now() - 90 * 24 * 60 * 60 * 1000;
+  try {
+    const consultas = ['concurso', 'CPAT', 'vaga', 'processo seletivo'];
+    const respostas = await Promise.all(
+      consultas.map(async (q) => {
+        try {
+          const r = await fetch(
+            `${URL_PREFEITURA_CAMPINAS_API}/noticias-busca?titulo=${encodeURIComponent(q)}`,
+            {
+              headers: { 'User-Agent': 'IndaiaNewsPortal/1.0', Accept: 'application/json' },
+              signal: AbortSignal.timeout(TIMEOUT_FETCH_MS),
+            }
+          );
+          if (!r.ok) return [] as CampinasNoticiaResumo[];
+          const j = await r.json();
+          return Array.isArray(j) ? (j as CampinasNoticiaResumo[]) : [];
+        } catch {
+          return [] as CampinasNoticiaResumo[];
+        }
+      })
+    );
+
+    const candidatas = new Map<string, CampinasNoticiaResumo>();
+    for (const lista of respostas) {
+      for (const item of lista.slice(0, 12)) {
+        const id = String(item.not_id || '').trim();
+        const tit = limparHtmlTexto(String(item.not_titulo || ''));
+        if (!id || !tit) continue;
+        const tNorm = normalizarTextoBusca(tit);
+        if (
+          /\b(convoca|convocacao|nomeia|nomeacao|aprovados|gabarito|homologa|novo horario|cursos musicais|rotas afro|ideathon|residencia|literario|fotografico|premia|festival|cultural)\b/.test(
+            tNorm
+          )
+        ) {
+          continue;
+        }
+        const ehRelevante =
+          /\b(concurso|vaga|vagas|cpat|processo seletivo|emprego|empregos|talentos|inscricoes)\b/.test(
+            tNorm
+          );
+        if (!ehRelevante) continue;
+        if (!candidatas.has(id)) candidatas.set(id, item);
+      }
+    }
+
+    const idsChecar = Array.from(candidatas.keys()).slice(0, 12);
+    const detalhes = await Promise.all(
+      idsChecar.map(async (id) => {
+        try {
+          const r = await fetch(`${URL_PREFEITURA_CAMPINAS_API}/noticias-integra/${id}`, {
+            headers: { 'User-Agent': 'IndaiaNewsPortal/1.0', Accept: 'application/json' },
+            signal: AbortSignal.timeout(TIMEOUT_FETCH_MS),
+          });
+          if (!r.ok) return null;
+          const j = (await r.json()) as CampinasNoticiaDetalhe[] | CampinasNoticiaDetalhe;
+          return Array.isArray(j) ? j[0] || null : j;
+        } catch {
+          return null;
+        }
+      })
+    );
+
+    const vagas: VagaEmpregoItem[] = [];
+    for (const det of detalhes) {
+      if (!det || !det.not_id || !det.not_titulo) continue;
+      const titulo = limparHtmlTexto(det.not_titulo);
+      const sub = limparHtmlTexto(det.not_subtitulo || '');
+      const textoLimpo = limparHtmlTexto(det.not_texto || '');
+      const dtMatch = String(det.not_data || '').match(/datetime="([^"]+)"/i);
+      const dataMs = dtMatch ? Date.parse(dtMatch[1]) : NaN;
+      if (!Number.isFinite(dataMs) || dataMs < limiteMs) continue;
+
+      const combinado = `${titulo} ${sub} ${textoLimpo}`;
+      if (!prazoAindaAberto(combinado)) continue;
+
+      const tNorm = normalizarTextoBusca(titulo);
+      const combNorm = normalizarTextoBusca(combinado);
+      const ehCpat = tNorm.includes('cpat');
+      const origem: OrigemVagaEmprego = ehCpat ? 'pat_campinas' : 'prefeitura_campinas';
+
+      // Extrai quantidade de vagas real somente se mencionada explicitamente
+      const mQtd = combinado.match(/(\d{1,4})\s+vagas/i) || combinado.match(/vagas:\s*(\d{1,4})/i);
+      const quantidade = mQtd ? Math.max(1, parseInt(mQtd[1], 10) || 1) : undefined;
+      const mSal = combinado.match(/R\$\s*[\d.]+,\d{2}/);
+      const salario = mSal ? mSal[0] : undefined;
+
+      const dataIso = new Date(dataMs).toISOString();
+      const chave = `campinas:${det.not_id}`;
+
+      vagas.push({
+        id: gerarIdVaga(chave),
+        titulo: titulo.slice(0, 140),
+        empresa: ehCpat ? 'CPAT Campinas (Prefeitura)' : 'Prefeitura Municipal de Campinas',
+        bairroOuCidade: 'Campinas - SP',
+        salario,
+        quantidade,
+        requisitos: (sub || textoLimpo).slice(0, 280) || 'Consulte detalhes no portal da Prefeitura de Campinas.',
+        resumoIA: (sub || textoLimpo).slice(0, 220) || titulo,
+        area: classificarAreaVaga(combinado),
+        semExperiencia: /sem experiencia|primeiro emprego|nao exige experiencia/.test(combNorm),
+        pcd: /\bpcd\b|pessoas com deficiencia/.test(combNorm),
+        jovemAprendiz: /aprendiz|estagio/.test(combNorm),
+        origem,
+        fonteNome: ehCpat ? 'CPAT Campinas (Prefeitura)' : 'Prefeitura de Campinas (Oficial)',
+        fonteLink: ehCpat ? URL_CPAT_CAMPINAS : URL_PREFEITURA_CAMPINAS_CONCURSOS,
+        dataPublicacao: dataIso,
+        dataFormatada: formatarDataBR(dataIso),
+        chaveDeduplicacao: chave,
+      });
+    }
+
+    return {
+      vagas,
+      status: {
+        id: 'prefeitura_campinas',
+        nome: 'Prefeitura de Campinas / CPAT Campinas',
+        url: URL_PREFEITURA_CAMPINAS_CONCURSOS,
+        status: 'ok',
+        itensColetados: vagas.length,
+        ultimaTentativaEm: agoraIso,
+      },
+    };
+  } catch (err) {
+    return {
+      vagas: [],
+      status: {
+        id: 'prefeitura_campinas',
+        nome: 'Prefeitura de Campinas / CPAT Campinas',
+        url: URL_PREFEITURA_CAMPINAS_CONCURSOS,
+        status: 'indisponivel',
+        itensColetados: 0,
+        ultimaTentativaEm: agoraIso,
+        ultimoErro: err instanceof Error ? err.message : 'Falha ao consultar Campinas.',
+      },
+    };
+  }
+}
+
+export async function buscarVagasMonteMor(): Promise<{
+  vagas: VagaEmpregoItem[];
+  status: StatusFonteVaga;
+}> {
+  const agoraIso = new Date().toISOString();
+  try {
+    const respServ = await fetch(URL_PREFEITURA_MONTE_MOR_CONCURSOS, {
+      headers: { 'User-Agent': 'IndaiaNewsPortal/1.0', Accept: 'text/html,application/xhtml+xml' },
+      signal: AbortSignal.timeout(TIMEOUT_FETCH_MS),
+    });
+    if (!respServ.ok) throw new Error(`HTTP ${respServ.status}`);
+    const htmlServ = await respServ.text();
+    const blocoDesc =
+      htmlServ.match(/<div class="srv_descricao_servico[\s\S]*?<\/div>/i)?.[0] || '';
+
+    const linksCertames = [
+      ...blocoDesc.matchAll(/<a[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi),
+    ]
+      .map((m) => ({
+        url: m[1].startsWith('http') ? m[1] : `https://www.montemor.sp.gov.br${m[1]}`,
+        titulo: limparHtmlTexto(m[2]),
+      }))
+      .filter((x) => x.titulo && urlOficialPermitida(x.url));
+
+    const vagas: VagaEmpregoItem[] = [];
+    const vistas = new Set<string>();
+
+    const detalhes = await Promise.all(
+      linksCertames.slice(0, 8).map(async (item) => {
+        try {
+          const r = await fetch(item.url, {
+            headers: { 'User-Agent': 'IndaiaNewsPortal/1.0', Accept: 'text/html' },
+            signal: AbortSignal.timeout(TIMEOUT_FETCH_MS),
+          });
+          if (!r.ok) return { item, texto: '' };
+          const h = await r.text();
+          const b = h.match(/<div class="srv_descricao_servico[\s\S]*?<\/div>\s*<!--/i)?.[0] || '';
+          return { item, texto: limparHtmlTexto(b) };
+        } catch {
+          return { item, texto: '' };
+        }
+      })
+    );
+
+    for (const { item, texto } of detalhes) {
+      const comb = `${item.titulo} ${texto}`;
+      if (!prazoAindaAberto(comb)) continue;
+      const urlNorm = item.url.replace(/\/+$/, '');
+      if (vistas.has(urlNorm)) continue;
+      vistas.add(urlNorm);
+
+      // Tenta extrair data de início do edital caso informada
+      const mDataExt = texto.match(/(\d{1,2})\s+de\s+([a-zç]+)\s+de\s+(\d{4})/i);
+      let dataIso = agoraIso;
+      if (mDataExt) {
+        const mes = MESES_PT[normalizarTextoBusca(mDataExt[2])];
+        if (mes) {
+          const ms = Date.parse(`${mDataExt[3]}-${mes}-${mDataExt[1].padStart(2, '0')}T12:00:00-03:00`);
+          if (Number.isFinite(ms)) dataIso = new Date(ms).toISOString();
+        }
+      }
+
+      const combNorm = normalizarTextoBusca(comb);
+      vagas.push({
+        id: gerarIdVaga(urlNorm),
+        titulo: item.titulo.slice(0, 140),
+        empresa: 'Prefeitura Municipal de Monte Mor',
+        bairroOuCidade: 'Monte Mor - SP',
+        requisitos: texto ? texto.slice(0, 280) : 'Consulte o edital oficial no portal da Prefeitura de Monte Mor.',
+        resumoIA: texto ? texto.slice(0, 220) : item.titulo,
+        area: classificarAreaVaga(comb),
+        semExperiencia: /sem experiencia|nao exige experiencia/.test(combNorm),
+        pcd: /\bpcd\b|pessoa com deficiencia/.test(combNorm),
+        jovemAprendiz: /aprendiz|estagio/.test(combNorm),
+        origem: 'prefeitura_monte_mor',
+        fonteNome: 'Prefeitura de Monte Mor (Oficial)',
+        fonteLink: urlNorm,
+        dataPublicacao: dataIso,
+        dataFormatada: formatarDataBR(dataIso),
+        chaveDeduplicacao: urlNorm,
+      });
+    }
+
+    return {
+      vagas,
+      status: {
+        id: 'prefeitura_monte_mor',
+        nome: 'Prefeitura Municipal de Monte Mor (Concursos e Processos Seletivos)',
+        url: URL_PREFEITURA_MONTE_MOR_CONCURSOS,
+        status: 'ok',
+        itensColetados: vagas.length,
+        ultimaTentativaEm: agoraIso,
+      },
+    };
+  } catch (err) {
+    return {
+      vagas: [],
+      status: {
+        id: 'prefeitura_monte_mor',
+        nome: 'Prefeitura Municipal de Monte Mor (Concursos e Processos Seletivos)',
+        url: URL_PREFEITURA_MONTE_MOR_CONCURSOS,
+        status: 'indisponivel',
+        itensColetados: 0,
+        ultimaTentativaEm: agoraIso,
+        ultimoErro: err instanceof Error ? err.message : 'Falha ao consultar Prefeitura de Monte Mor.',
+      },
+    };
+  }
+}
+
+export async function buscarVagasItu(): Promise<{
+  vagas: VagaEmpregoItem[];
+  status: StatusFonteVaga;
+}> {
+  const agoraIso = new Date().toISOString();
+  try {
+    const resp = await fetch(URL_PREFEITURA_ITU, {
+      headers: { 'User-Agent': 'IndaiaNewsPortal/1.0', Accept: 'application/rss+xml,text/xml' },
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!resp.ok) {
+      throw new Error(`HTTP ${resp.status}`);
+    }
+    const xml = await resp.text();
+    const items = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/gi)];
+    const vagas: VagaEmpregoItem[] = [];
+    for (const m of items) {
+      const bloco = m[1];
+      const titulo = limparHtmlTexto(bloco.match(/<title>([\s\S]*?)<\/title>/i)?.[1] || '');
+      const linkBruto = limparHtmlTexto(bloco.match(/<link>([\s\S]*?)<\/link>/i)?.[1] || '');
+      const desc = limparHtmlTexto(bloco.match(/<description>([\s\S]*?)<\/description>/i)?.[1] || '');
+      const pubDate = limparHtmlTexto(bloco.match(/<pubDate>([\s\S]*?)<\/pubDate>/i)?.[1] || '');
+      if (!titulo || !linkBruto || !urlOficialPermitida(linkBruto)) continue;
+      const tNorm = normalizarTextoBusca(titulo);
+      if (!/\b(vaga|vagas|emprego|pat\b|processo seletivo|concurso publico)\b/.test(tNorm)) continue;
+      if (!prazoAindaAberto(`${titulo} ${desc}`)) continue;
+      const dataMs = pubDate ? Date.parse(pubDate) : NaN;
+      const dataIso = Number.isFinite(dataMs) ? new Date(dataMs).toISOString() : agoraIso;
+      const combNorm = normalizarTextoBusca(`${titulo} ${desc}`);
+      vagas.push({
+        id: gerarIdVaga(linkBruto),
+        titulo: titulo.slice(0, 140),
+        empresa: 'Prefeitura da Estância Turística de Itu',
+        bairroOuCidade: 'Itu - SP',
+        requisitos: desc ? desc.slice(0, 280) : 'Consulte o comunicado oficial da Prefeitura de Itu.',
+        resumoIA: desc ? desc.slice(0, 220) : titulo,
+        area: classificarAreaVaga(`${titulo} ${desc}`),
+        semExperiencia: /sem experiencia|nao exige experiencia/.test(combNorm),
+        pcd: /\bpcd\b|pessoa com deficiencia/.test(combNorm),
+        jovemAprendiz: /aprendiz|estagio/.test(combNorm),
+        origem: 'prefeitura_itu',
+        fonteNome: 'Prefeitura de Itu (Oficial)',
+        fonteLink: linkBruto,
+        dataPublicacao: dataIso,
+        dataFormatada: formatarDataBR(dataIso),
+        chaveDeduplicacao: linkBruto,
+      });
+    }
+    return {
+      vagas,
+      status: {
+        id: 'prefeitura_itu',
+        nome: 'Prefeitura da Estância Turística de Itu',
+        url: URL_PREFEITURA_ITU,
+        status: 'ok',
+        itensColetados: vagas.length,
+        ultimaTentativaEm: agoraIso,
+      },
+    };
+  } catch (err) {
+    return {
+      vagas: [],
+      status: {
+        id: 'prefeitura_itu',
+        nome: 'Prefeitura da Estância Turística de Itu',
+        url: URL_PREFEITURA_ITU,
+        status: 'indisponivel',
+        itensColetados: 0,
+        ultimaTentativaEm: agoraIso,
+        ultimoErro: err instanceof Error ? err.message : 'Fonte indisponível.',
+      },
+    };
+  }
+}
+
+export async function buscarVagasEliasFausto(): Promise<{
+  vagas: VagaEmpregoItem[];
+  status: StatusFonteVaga;
+}> {
+  const agoraIso = new Date().toISOString();
+  try {
+    const resp = await fetch(URL_PREFEITURA_ELIAS_FAUSTO, {
+      headers: { 'User-Agent': 'IndaiaNewsPortal/1.0', Accept: 'text/html' },
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!resp.ok) {
+      throw new Error(`HTTP ${resp.status}`);
+    }
+    return {
+      vagas: [],
+      status: {
+        id: 'prefeitura_elias_fausto',
+        nome: 'Prefeitura Municipal de Elias Fausto',
+        url: URL_PREFEITURA_ELIAS_FAUSTO,
+        status: 'ok',
+        itensColetados: 0,
+        ultimaTentativaEm: agoraIso,
+      },
+    };
+  } catch (err) {
+    return {
+      vagas: [],
+      status: {
+        id: 'prefeitura_elias_fausto',
+        nome: 'Prefeitura Municipal de Elias Fausto',
+        url: URL_PREFEITURA_ELIAS_FAUSTO,
+        status: 'indisponivel',
+        itensColetados: 0,
+        ultimaTentativaEm: agoraIso,
+        ultimoErro: err instanceof Error ? err.message : 'Fonte indisponível.',
+      },
+    };
+  }
+}
+
 export async function resumirEClassificarVagasComIA(
   aiClient: GoogleGenAI | null,
   vagasNovas: VagaEmpregoItem[]
@@ -566,7 +1357,7 @@ export async function resumirEClassificarVagasComIA(
     const interaction = await aiClient.interactions.create({
       model: 'gemini-helium',
       system_instruction:
-        'Você classifica e resume vagas reais de emprego de Indaiatuba/SP em português simples. ' +
+        'Você classifica e resume vagas reais de emprego de Indaiatuba e região/SP em português simples. ' +
         'PROIBIDO inventar empresa, salário, bairro, benefício ou requisito que não esteja nos dados recebidos. ' +
         'Para cada item, devolva apenas "area" (uma das áreas permitidas) e "resumo" curto (máx 140 caracteres) usando somente fatos recebidos.',
       input: JSON.stringify(entrada),
@@ -624,17 +1415,37 @@ export async function sincronizarTodasFontesVagas(
   atualizadoEm: string;
 }> {
   const agoraIso = new Date().toISOString();
-  const [resPat, resPref] = await Promise.all([
+  const [
+    resPatInd,
+    resPrefInd,
+    resPatSalto,
+    resPrefSalto,
+    resCampinas,
+    resMonteMor,
+    resItu,
+    resEliasFausto,
+  ] = await Promise.all([
     buscarVagasPATIndaiatuba(),
     buscarVagasPrefeituraRSS(),
+    buscarVagasPATSalto(),
+    buscarVagasPrefeituraSalto(),
+    buscarVagasCampinas(),
+    buscarVagasMonteMor(),
+    buscarVagasItu(),
+    buscarVagasEliasFausto(),
   ]);
 
   const fontesStatus: StatusFonteVaga[] = [
-    resPat.status,
-    resPref.status,
+    resPatInd.status,
+    resPrefInd.status,
+    resPatSalto.status,
+    resPrefSalto.status,
+    resCampinas.status,
+    resMonteMor.status,
+    resItu.status,
+    resEliasFausto.status,
   ];
 
-  // Se uma fonte falhar, preserva as últimas vagas salvas dessa fonte
   const mapaAnteriores = new Map<string, VagaEmpregoItem>();
   for (const v of vagasAnteriores) {
     mapaAnteriores.set(v.chaveDeduplicacao, v);
@@ -642,75 +1453,99 @@ export async function sincronizarTodasFontesVagas(
 
   const resultadoMapa = new Map<string, VagaEmpregoItem>();
 
-  if (resPat.status.status === 'ok' && resPat.vagas.length > 0) {
-    const enriquecer = resPat.vagas.filter((v) => !mapaAnteriores.has(v.chaveDeduplicacao));
-    const comIA =
-      enriquecer.length > 0 ? await resumirEClassificarVagasComIA(aiClient, enriquecer) : [];
-    const mapaIA = new Map(comIA.map((v) => [v.chaveDeduplicacao, v]));
-    for (const v of resPat.vagas) {
-      const prev = mapaAnteriores.get(v.chaveDeduplicacao);
-      const nova = mapaIA.get(v.chaveDeduplicacao);
-      if (nova) {
-        resultadoMapa.set(v.chaveDeduplicacao, nova);
-      } else if (prev) {
-        resultadoMapa.set(v.chaveDeduplicacao, {
-          ...v,
-          area: prev.area || v.area,
-          resumoIA: prev.resumoIA || v.resumoIA,
-        });
-      } else {
+  const processarFontePAT = async (
+    res: { vagas: VagaEmpregoItem[]; status: StatusFonteVaga },
+    origem: OrigemVagaEmprego
+  ) => {
+    if (res.status.status === 'ok' && res.vagas.length > 0) {
+      const enriquecer = res.vagas.filter((v) => !mapaAnteriores.has(v.chaveDeduplicacao));
+      const comIA =
+        enriquecer.length > 0 ? await resumirEClassificarVagasComIA(aiClient, enriquecer) : [];
+      const mapaIA = new Map(comIA.map((v) => [v.chaveDeduplicacao, v]));
+      for (const v of res.vagas) {
+        const prev = mapaAnteriores.get(v.chaveDeduplicacao);
+        const nova = mapaIA.get(v.chaveDeduplicacao);
+        if (nova) {
+          resultadoMapa.set(v.chaveDeduplicacao, nova);
+        } else if (prev) {
+          resultadoMapa.set(v.chaveDeduplicacao, {
+            ...v,
+            empresa: v.empresa,
+            area: prev.area || v.area,
+            resumoIA: prev.resumoIA || v.resumoIA,
+          });
+        } else {
+          resultadoMapa.set(v.chaveDeduplicacao, v);
+        }
+      }
+    } else if (res.status.status === 'indisponivel') {
+      for (const v of vagasAnteriores) {
+        if (v.origem === origem) resultadoMapa.set(v.chaveDeduplicacao, v);
+      }
+    }
+  };
+
+  await processarFontePAT(resPatInd, 'pat_indaiatuba');
+  await processarFontePAT(resPatSalto, 'pat_salto');
+
+  const adicionarSimples = (
+    res: { vagas: VagaEmpregoItem[]; status: StatusFonteVaga },
+    origens: OrigemVagaEmprego[]
+  ) => {
+    if (res.status.status === 'ok') {
+      for (const v of res.vagas) {
         resultadoMapa.set(v.chaveDeduplicacao, v);
       }
-    }
-  } else {
-    for (const v of vagasAnteriores) {
-      if (v.origem === 'pat_indaiatuba') resultadoMapa.set(v.chaveDeduplicacao, v);
-    }
-  }
-
-  if (resPref.status.status === 'ok') {
-    for (const v of resPref.vagas) {
-      resultadoMapa.set(v.chaveDeduplicacao, v);
-    }
-    // Se prefeitura retornou ok mas 0 editais recentes, mantém os últimos 3 somente se ainda válidos
-    if (resPref.vagas.length === 0) {
+    } else {
       for (const v of vagasAnteriores) {
-        if (v.origem === 'prefeitura_indaiatuba') resultadoMapa.set(v.chaveDeduplicacao, v);
+        if (origens.includes(v.origem)) resultadoMapa.set(v.chaveDeduplicacao, v);
       }
     }
-  } else {
-    for (const v of vagasAnteriores) {
-      if (v.origem === 'prefeitura_indaiatuba') resultadoMapa.set(v.chaveDeduplicacao, v);
-    }
-  }
+  };
+
+  adicionarSimples(resPrefInd, ['prefeitura_indaiatuba']);
+  adicionarSimples(resPrefSalto, ['prefeitura_salto']);
+  adicionarSimples(resCampinas, ['pat_campinas', 'prefeitura_campinas']);
+  adicionarSimples(resMonteMor, ['prefeitura_monte_mor']);
+  adicionarSimples(resItu, ['prefeitura_itu']);
+  adicionarSimples(resEliasFausto, ['prefeitura_elias_fausto']);
 
   const indisponiveis = fontesStatus
     .filter((f) => f.status === 'indisponivel')
     .map((f) => f.nome);
 
   const listaFinal = Array.from(resultadoMapa.values()).filter(
-    (v) => Boolean(v.fonteNome) && Boolean(v.fonteLink)
+    (v) =>
+      Boolean(v.fonteNome) &&
+      Boolean(v.fonteLink) &&
+      String(v.origem) !== 'sine_emprega_brasil'
   );
 
+  const pesoOrigem = (o: OrigemVagaEmprego): number => {
+    if (o.startsWith('prefeitura_')) return 0;
+    if (o === 'pat_campinas') return 1;
+    return 2;
+  };
+
   listaFinal.sort((a, b) => {
-    // Prefeitura (editais datados) primeiro, depois PAT ordenado por quantidade/sem experiência/alfabético
-    if (a.origem !== b.origem) {
-      if (a.origem === 'prefeitura_indaiatuba') return -1;
-      if (b.origem === 'prefeitura_indaiatuba') return 1;
-    }
-    if (a.origem === 'prefeitura_indaiatuba' && b.origem === 'prefeitura_indaiatuba') {
+    const pa = pesoOrigem(a.origem);
+    const pb = pesoOrigem(b.origem);
+    if (pa !== pb) return pa - pb;
+    if (pa < 2) {
       return Date.parse(b.dataPublicacao) - Date.parse(a.dataPublicacao);
     }
     return (b.quantidade || 1) - (a.quantidade || 1) || a.titulo.localeCompare(b.titulo, 'pt-BR');
   });
+
+  const temFonteFuncionando = fontesStatus.some((f) => f.status === 'ok' && f.itensColetados > 0);
 
   return {
     vagas: listaFinal,
     fontes: fontesStatus,
     fontesIndisponiveis: indisponiveis,
     avisoIndisponibilidade:
-      indisponiveis.length > 0
-        ? `Fonte temporariamente indisponível: ${indisponiveis.join(', ')}. Exibindo últimas vagas salvas.`
+      !temFonteFuncionando && indisponiveis.length > 0
+        ? `Fontes temporariamente indisponíveis no momento. Exibindo últimas vagas salvas.`
         : undefined,
     atualizadoEm: agoraIso,
   };
@@ -727,7 +1562,7 @@ export async function gerarCurriculoProfissionalComIA(
   const blocoDados = {
     nome: dados.nome.trim(),
     bairro: dados.bairro.trim(),
-    cidade: 'Indaiatuba - SP',
+    cidade: 'Indaiatuba e Região - SP',
     whatsapp: dados.whatsapp.trim(),
     email: dados.email.trim(),
     cargoDesejado: dados.cargoDesejado.trim(),

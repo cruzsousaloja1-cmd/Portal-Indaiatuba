@@ -1,7 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Briefcase,
-  CalendarDays,
   Crown,
   ExternalLink,
   Gem,
@@ -15,6 +13,7 @@ import {
   Share2,
   Store,
   User,
+  UserPlus,
   X,
 } from 'lucide-react';
 import { AvatarUsuario } from './components/AvatarUsuario';
@@ -87,6 +86,7 @@ import {
   removerRascunhoVideoLocal,
   salvarRascunhoVideoLocal,
 } from './utils/videoRascunhos';
+import { ordenarNoticiasPorRelevanciaEData } from './utils/noticiasRelevancia';
 import { SecaoAcontecendoAgora } from './components/TempoRealIA';
 import { RelogioClimaTopo } from './components/ClimaIndaiatubaCompacto';
 import {
@@ -933,10 +933,10 @@ export default function App() {
     }
   }, []);
 
-  const carregarVagasPortal = useCallback(async () => {
+  const carregarVagasPortal = useCallback(async (forcar = false) => {
     setCarregandoVagas(true);
     try {
-      const resp = await fetch('/api/empregos/vagas');
+      const resp = await fetch(forcar ? '/api/empregos/vagas?forcar=1' : '/api/empregos/vagas');
       if (!resp.ok) return;
       const payload = (await resp.json()) as VagasEstadoPublico;
       if (payload && Array.isArray(payload.vagas)) {
@@ -2296,11 +2296,12 @@ export default function App() {
   const noticiasFiltradasBusca = useMemo(() => {
     const termo = buscaPortal.trim().toLowerCase();
     if (!termo) return [];
-    return (noticiasReais?.noticias || []).filter((n) =>
+    const filtradas = (noticiasReais?.noticias || []).filter((n) =>
       `${n.titulo || ''} ${n.resumo || ''} ${n.categoria || ''} ${n.fonteNome || ''}`
         .toLowerCase()
         .includes(termo)
     );
+    return ordenarNoticiasPorRelevanciaEData(filtradas);
   }, [noticiasReais?.noticias, buscaPortal]);
 
   const categoriaFaixaExibida = useMemo<AcaoCategoriaHome | null>(() => {
@@ -2664,7 +2665,7 @@ export default function App() {
       />
 
       {/* CONTEÚDO PRINCIPAL */}
-      <main className="flex-1 w-full bg-slate-100 overflow-visible pb-8">
+      <main className="flex-1 w-full bg-slate-100 overflow-visible pb-24">
         {/* Carrossel horizontal de botões redondos grandes dos 9 segmentos em TODAS as páginas */}
         <FaixaCategoriasHome
           ativa={categoriaFaixaExibida}
@@ -2973,6 +2974,7 @@ export default function App() {
                 atualizandoNoticias={atualizandoNoticias}
                 filtroTexto={buscaPortal}
                 filtroCategoria={filtroCategoriaNoticia}
+                onSelecionarCategoria={(cat) => setFiltroCategoriaNoticia(cat)}
                 onLimparFiltroCategoria={() => {
                   setFiltroCategoriaNoticia(null);
                   setCategoriaFaixaAtiva('noticias');
@@ -3150,6 +3152,7 @@ export default function App() {
             />
             <SecaoAcontecendoAgora
               estadoNoticias={noticiasReais}
+              comercios={dados.comercios}
               atualizandoAuto={atualizandoNoticias}
               onVoltar={() => aoSelecionarCategoriaHome('inicio')}
               onAtualizar={buscarNoticiasReais}
@@ -3274,7 +3277,7 @@ export default function App() {
               abaInicial={abaInicialEmpregos}
               vagasEstado={vagasEstado}
               carregandoVagas={carregandoVagas}
-              onRecarregarVagas={() => carregarVagasPortal()}
+              onRecarregarVagas={(forcar) => carregarVagasPortal(Boolean(forcar))}
               tokenCandidato={tokenCandidato}
               onTokenCandidatoChange={setTokenCandidato}
               curriculoSalvo={curriculoSalvo}
@@ -4016,7 +4019,7 @@ export default function App() {
       </main>
 
       {/* RODAPÉ DA PÁGINA */}
-      <footer className="bg-[#0B3D24] border-t-2 border-[#FACC15]/45 py-8 pb-24 px-4 text-center text-white">
+      <footer className="bg-[#0B3D24] border-t-2 border-[#FACC15]/45 py-8 pb-28 sm:pb-24 px-4 text-center text-white">
         <div className="max-w-6xl mx-auto flex flex-col items-center gap-4">
           <div className="flex flex-col items-center gap-1.5">
             <IndaNewsLogo tamanho="md" comFundo={false} />
@@ -4097,12 +4100,12 @@ export default function App() {
         </div>
       </footer>
 
-      {/* RODAPÉ FIXO: Início, Empresas, Vagas, Eventos */}
+      {/* RODAPÉ FIXO: Início, Cadastro, Empresas */}
       <nav
         aria-label="Navegação principal do rodapé"
         className="fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-[0_-4px_16px_rgba(15,23,42,0.08)] pb-safe"
       >
-        <div className="max-w-6xl mx-auto grid grid-cols-4 items-center h-16 px-1">
+        <div className="max-w-6xl mx-auto grid grid-cols-3 items-center h-16 px-1">
           <button
             type="button"
             onClick={() => aoSelecionarCategoriaHome('inicio')}
@@ -4124,6 +4127,27 @@ export default function App() {
 
           <button
             type="button"
+            onClick={() => abrirSecao('cadastro')}
+            className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-colors ${
+              secaoAtiva === 'cadastro' || secaoAtiva === 'cadastro_escolha'
+                ? 'text-[#1E3A8A]'
+                : 'text-slate-600 hover:text-slate-950'
+            }`}
+          >
+            <UserPlus className="w-5 h-5 shrink-0" />
+            <span
+              className={`text-[11px] leading-tight whitespace-nowrap ${
+                secaoAtiva === 'cadastro' || secaoAtiva === 'cadastro_escolha'
+                  ? 'font-black underline underline-offset-4'
+                  : 'font-semibold'
+              }`}
+            >
+              Cadastro
+            </span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => aoSelecionarCategoriaHome('empresas')}
             className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-colors ${
               secaoAtiva === 'comercios'
@@ -4138,47 +4162,6 @@ export default function App() {
               }`}
             >
               Empresas
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setAbaInicialEmpregos('vagas');
-              aoSelecionarCategoriaHome('vagas');
-            }}
-            className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-colors ${
-              secaoAtiva === 'empregos'
-                ? 'text-[#1E3A8A]'
-                : 'text-slate-600 hover:text-slate-950'
-            }`}
-          >
-            <Briefcase className="w-5 h-5 shrink-0" />
-            <span
-              className={`text-[11px] leading-tight whitespace-nowrap ${
-                secaoAtiva === 'empregos' ? 'font-black underline underline-offset-4' : 'font-semibold'
-              }`}
-            >
-              Vagas
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => aoSelecionarCategoriaHome('eventos')}
-            className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-colors ${
-              secaoAtiva === 'eventos'
-                ? 'text-[#F97316]'
-                : 'text-slate-600 hover:text-slate-950'
-            }`}
-          >
-            <CalendarDays className="w-5 h-5 shrink-0" />
-            <span
-              className={`text-[11px] leading-tight whitespace-nowrap ${
-                secaoAtiva === 'eventos' ? 'font-black underline underline-offset-4' : 'font-semibold'
-              }`}
-            >
-              Eventos
             </span>
           </button>
         </div>

@@ -17,6 +17,11 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
+import { CapaPadraoNoticia } from './CapaPadraoNoticia';
+import {
+  coletarUrlsFotoRepetidas,
+  ehFotoPropriaNoticiaSeguro,
+} from '../utils/noticiasRelevancia';
 import type {
   CapaInicioConfig,
   NoticiaRealItem,
@@ -44,6 +49,7 @@ export const SecaoAdmNoticias: React.FC<SecaoAdmNoticiasProps> = ({
   const [acaoId, setAcaoId] = useState<string>('');
   const [mensagem, setMensagem] = useState('');
   const [erro, setErro] = useState('');
+  const [fotosComErro, setFotosComErro] = useState<Record<string, boolean>>({});
 
   const headersAdm = useCallback(
     () => ({
@@ -213,6 +219,7 @@ export const SecaoAdmNoticias: React.FC<SecaoAdmNoticiasProps> = ({
 
   const noticias = estado?.noticias || [];
   const fontes: StatusFonteNoticia[] = estado?.fontes || [];
+  const fotosRepetidas = coletarUrlsFotoRepetidas(noticias);
 
   return (
     <div className="space-y-5">
@@ -364,16 +371,20 @@ export const SecaoAdmNoticias: React.FC<SecaoAdmNoticiasProps> = ({
                   item.fixadaUrgente ? 'bg-red-50/50 -mx-3 px-3 rounded-xl' : ''
                 }`}
               >
-                <div className="w-full sm:w-28 h-32 sm:h-20 rounded-xl overflow-hidden bg-slate-100 shrink-0 flex items-center justify-center">
-                  {item.fotoUrl ? (
+                <div className="w-full sm:w-28 h-32 sm:h-20 rounded-xl overflow-hidden bg-slate-900 shrink-0 flex items-center justify-center">
+                  {ehFotoPropriaNoticiaSeguro(item.fotoUrl, undefined, fotosRepetidas) &&
+                  !fotosComErro[item.id] ? (
                     <img
                       src={item.fotoUrl}
                       alt={item.titulo}
                       referrerPolicy="no-referrer"
+                      onError={() =>
+                        setFotosComErro((prev) => ({ ...prev, [item.id]: true }))
+                      }
                       className="w-full h-full object-cover"
                     />
                   ) : (
-                    <Newspaper className="w-7 h-7 text-slate-400" />
+                    <CapaPadraoNoticia categoria={item.categoria} compacta />
                   )}
                 </div>
 

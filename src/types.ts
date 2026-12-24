@@ -877,7 +877,16 @@ export type AreaVagaEmprego = (typeof AREAS_VAGA_EMPREGO)[number];
 export type OrigemVagaEmprego =
   | 'pat_indaiatuba'
   | 'prefeitura_indaiatuba'
-  | 'sine_emprega_brasil'
+  | 'pat_salto'
+  | 'prefeitura_salto'
+  | 'pat_itu'
+  | 'prefeitura_itu'
+  | 'pat_elias_fausto'
+  | 'prefeitura_elias_fausto'
+  | 'pat_monte_mor'
+  | 'prefeitura_monte_mor'
+  | 'pat_campinas'
+  | 'prefeitura_campinas'
   | 'empresa_portal';
 
 export interface VagaEmpregoItem {

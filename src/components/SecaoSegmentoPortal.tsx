@@ -239,7 +239,7 @@ export const SecaoSegmentoEventos: React.FC<SecaoSegmentoEventosProps> = ({
   }, [noticias, publicacoes, busca, categoria]);
 
   return (
-    <div className="space-y-4 pb-16">
+    <div className="space-y-4 pb-28">
       <CabecalhoSegmentoPortal
         segmentoId="eventos"
         onAnunciar={onAnunciar}
@@ -436,7 +436,7 @@ export const SecaoSegmentoCupons: React.FC<SecaoSegmentoCuponsProps> = ({
   }, [comercios, publicacoes, busca, categoria]);
 
   return (
-    <div className="space-y-4 pb-16">
+    <div className="space-y-4 pb-28">
       <CabecalhoSegmentoPortal segmentoId="cupons" onAnunciar={onAnunciar} />
 
       <div className="max-w-6xl mx-auto px-3.5 sm:px-6 space-y-4">
@@ -674,7 +674,7 @@ export const SecaoSegmentoEspecialistas: React.FC<SecaoSegmentoEspecialistasProp
   }, [servicos, comercios, busca, categoria]);
 
   return (
-    <div className="space-y-4 pb-16">
+    <div className="space-y-4 pb-28">
       <CabecalhoSegmentoPortal
         segmentoId="especialistas"
         onAnunciar={onAnunciar}
@@ -885,7 +885,7 @@ export const SecaoSegmentoClassificados: React.FC<SecaoSegmentoClassificadosProp
   }, [publicacoes, busca, categoria]);
 
   return (
-    <div className="space-y-4 pb-16">
+    <div className="space-y-4 pb-28">
       <CabecalhoSegmentoPortal
         segmentoId="classificados"
         onAnunciar={onAnunciar}
@@ -1097,7 +1097,7 @@ export const SecaoSegmentoTurismo: React.FC<SecaoSegmentoTurismoProps> = ({
   }, [noticias, busca]);
 
   return (
-    <div className="space-y-4 pb-16">
+    <div className="space-y-4 pb-28">
       <CabecalhoSegmentoPortal segmentoId="turismo" onAnunciar={onAnunciar} />
 
       <div className="max-w-6xl mx-auto px-3.5 sm:px-6 space-y-4">
@@ -1356,7 +1356,7 @@ export const SecaoSegmentoOrcamentos: React.FC<SecaoSegmentoOrcamentosProps> = (
   };
 
   return (
-    <div className="space-y-4 pb-16">
+    <div className="space-y-4 pb-28">
       <CabecalhoSegmentoPortal
         segmentoId="orcamentos"
         onAnunciar={onAnunciar}

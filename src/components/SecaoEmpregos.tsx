@@ -45,7 +45,7 @@ interface SecaoEmpregosProps {
   abaInicial?: AbaEmpregos;
   vagasEstado: VagasEstadoPublico | null;
   carregandoVagas: boolean;
-  onRecarregarVagas: () => Promise<void> | void;
+  onRecarregarVagas: (forcar?: boolean) => Promise<void> | void;
   tokenCandidato: string;
   onTokenCandidatoChange: (token: string) => void;
   curriculoSalvo: CurriculoSalvo | null;
@@ -83,31 +83,47 @@ function normalizarBusca(texto: string): string {
     .trim();
 }
 
+const CIDADES_REGIAO_VAGAS = [
+  'Todas',
+  'Indaiatuba',
+  'Salto',
+  'Itu',
+  'Elias Fausto',
+  'Monte Mor',
+  'Campinas',
+] as const;
+
+type CidadeFiltroVaga = (typeof CIDADES_REGIAO_VAGAS)[number];
+
 export function identificarCidadeVaga(vaga: VagaEmpregoItem): string {
+  if (vaga.origem === 'pat_salto' || vaga.origem === 'prefeitura_salto') return 'Salto';
+  if (vaga.origem === 'pat_itu' || vaga.origem === 'prefeitura_itu') return 'Itu';
+  if (vaga.origem === 'pat_elias_fausto' || vaga.origem === 'prefeitura_elias_fausto') {
+    return 'Elias Fausto';
+  }
+  if (vaga.origem === 'pat_monte_mor' || vaga.origem === 'prefeitura_monte_mor') {
+    return 'Monte Mor';
+  }
+  if (vaga.origem === 'pat_campinas' || vaga.origem === 'prefeitura_campinas') return 'Campinas';
+  if (vaga.origem === 'pat_indaiatuba' || vaga.origem === 'prefeitura_indaiatuba') {
+    return 'Indaiatuba';
+  }
+
   const texto = normalizarBusca(
-    `${vaga.bairroOuCidade || ''} ${vaga.empresa || ''} ${vaga.fonteNome || ''}`
+    `${vaga.bairroOuCidade || ''} ${vaga.fonteNome || ''}`
   );
   if (/\bsalto\b/.test(texto)) return 'Salto';
   if (/\bitu\b/.test(texto)) return 'Itu';
-  if (/\bmonte mor\b/.test(texto)) return 'Monte Mor';
   if (/\belias fausto\b/.test(texto)) return 'Elias Fausto';
-  if (/\bcapivari\b/.test(texto)) return 'Capivari';
-  if (/\bvalinhos\b/.test(texto)) return 'Valinhos';
-  if (/\bvinhedo\b/.test(texto)) return 'Vinhedo';
+  if (/\bmonte mor\b/.test(texto)) return 'Monte Mor';
   if (/\bcampinas\b/.test(texto)) return 'Campinas';
-  if (
-    /\bindaiatuba\b/.test(texto) ||
-    vaga.origem === 'pat_indaiatuba' ||
-    vaga.origem === 'prefeitura_indaiatuba' ||
-    vaga.origem === 'empresa_portal' ||
-    !vaga.bairroOuCidade
-  ) {
-    return 'Indaiatuba';
-  }
+  if (/\bindaiatuba\b/.test(texto)) return 'Indaiatuba';
+  if (vaga.origem === 'empresa_portal') return 'Indaiatuba';
   return '';
 }
 
 function ehVagaRealPrefeitura(vaga: VagaEmpregoItem): boolean {
+  if (String(vaga.origem) === 'sine_emprega_brasil') return false;
   if (vaga.origem !== 'prefeitura_indaiatuba') return true;
   const tituloNorm = normalizarBusca(vaga.titulo || '');
   return /\b(vaga|vagas|emprego|empregos|pat\b|processo seletivo|concurso publico|contratacao|estagio|jovem aprendiz|indaiatuba emprega|oportunidade de trabalho|mutirao de emprego)\b/.test(
@@ -202,7 +218,7 @@ export const SecaoEmpregos: React.FC<SecaoEmpregosProps> = ({
 
   // Filtros de vagas
   const [busca, setBusca] = useState('');
-  const [filtroCidade, setFiltroCidade] = useState<'Todas' | 'Indaiatuba' | 'Salto' | 'Itu' | 'Monte Mor' | 'Campinas' | 'Região'>('Todas');
+  const [filtroCidade, setFiltroCidade] = useState<CidadeFiltroVaga>('Todas');
   const [filtroArea, setFiltroArea] = useState<string>('todas');
   const [filtroSemExp, setFiltroSemExp] = useState(false);
   const [filtroPcd, setFiltroPcd] = useState(false);
@@ -320,29 +336,34 @@ export const SecaoEmpregos: React.FC<SecaoEmpregosProps> = ({
       Indaiatuba: 0,
       Salto: 0,
       Itu: 0,
+      'Elias Fausto': 0,
       'Monte Mor': 0,
       Campinas: 0,
-      Região: 0,
     };
     for (const v of todasVagas) {
       const cidade = identificarCidadeVaga(v);
       if (cidade && cidade in counts) counts[cidade] += 1;
-      if (cidade && cidade !== 'Indaiatuba') counts['Região'] += 1;
     }
     return counts;
   }, [todasVagas]);
+
+  const cidadesVisiveis = useMemo(
+    () => CIDADES_REGIAO_VAGAS.filter((cid) => (contagemPorCidade[cid] ?? 0) > 0),
+    [contagemPorCidade]
+  );
+
+  useEffect(() => {
+    if (filtroCidade !== 'Todas' && (contagemPorCidade[filtroCidade] ?? 0) === 0) {
+      setFiltroCidade('Todas');
+    }
+  }, [filtroCidade, contagemPorCidade]);
 
   const vagasFiltradas = useMemo(() => {
     const termo = normalizarBusca(busca);
     return todasVagas.filter((v) => {
       const cidade = identificarCidadeVaga(v);
       if (!cidade) return false;
-      if (filtroCidade === 'Indaiatuba' && cidade !== 'Indaiatuba') return false;
-      if (filtroCidade === 'Salto' && cidade !== 'Salto') return false;
-      if (filtroCidade === 'Itu' && cidade !== 'Itu') return false;
-      if (filtroCidade === 'Monte Mor' && cidade !== 'Monte Mor') return false;
-      if (filtroCidade === 'Campinas' && cidade !== 'Campinas') return false;
-      if (filtroCidade === 'Região' && cidade === 'Indaiatuba') return false;
+      if (filtroCidade !== 'Todas' && cidade !== filtroCidade) return false;
 
       if (filtroArea !== 'todas' && v.area !== filtroArea) return false;
       if (filtroSemExp && !v.semExperiencia) return false;
@@ -659,8 +680,8 @@ export const SecaoEmpregos: React.FC<SecaoEmpregosProps> = ({
 
   const totalPorOrigem = {
     empresaPortal: todasVagas.filter((v) => v.origem === 'empresa_portal').length,
-    pat: todasVagas.filter((v) => v.origem === 'pat_indaiatuba').length,
-    prefeitura: todasVagas.filter((v) => v.origem === 'prefeitura_indaiatuba').length,
+    pat: todasVagas.filter((v) => String(v.origem).startsWith('pat_')).length,
+    prefeitura: todasVagas.filter((v) => String(v.origem).startsWith('prefeitura_')).length,
   };
 
   return (
@@ -682,11 +703,11 @@ export const SecaoEmpregos: React.FC<SecaoEmpregosProps> = ({
           <p className="text-xs text-slate-600 font-semibold flex items-center justify-end gap-1">
             <Clock className="w-3.5 h-3.5 shrink-0" />
             <span>
-              {vagasEstado?.atualizadoHora
-                ? `Atualizado às ${vagasEstado.atualizadoHora}`
-                : carregandoVagas
-                  ? 'Atualizando vagas oficiais...'
-                  : 'Fontes oficiais de Indaiatuba'}
+              {carregandoVagas
+                ? 'Atualizando vagas oficiais...'
+                : vagasEstado?.atualizadoHora
+                  ? `Atualizado às ${vagasEstado.atualizadoHora}`
+                  : 'Fontes oficiais da região'}
             </span>
           </p>
         </div>
@@ -742,37 +763,39 @@ export const SecaoEmpregos: React.FC<SecaoEmpregosProps> = ({
             </div>
           )}
 
-          {/* Filtros por Cidade: Todas, Indaiatuba, Salto, Itu, Monte Mor, Campinas e Região */}
-          <div className="rounded-2xl bg-white border border-slate-200 p-3.5 shadow-sm space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-xs font-black text-slate-800 uppercase tracking-wide flex items-center gap-1.5">
-                <MapPin className="w-4 h-4 text-emerald-700 shrink-0" />
-                <span>Cidades com Vagas em Aberto</span>
-              </p>
-              <span className="text-[11px] font-bold text-slate-500">
-                {vagasFiltradas.length} {vagasFiltradas.length === 1 ? 'vaga encontrada' : 'vagas encontradas'}
-              </span>
+          {/* Filtros por Cidade: apenas cidades com vagas reais (> 0) */}
+          {cidadesVisiveis.length > 0 && (
+            <div className="rounded-2xl bg-white border border-slate-200 p-3.5 shadow-sm space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-black text-slate-800 uppercase tracking-wide flex items-center gap-1.5">
+                  <MapPin className="w-4 h-4 text-emerald-700 shrink-0" />
+                  <span>Cidades com Vagas em Aberto</span>
+                </p>
+                <span className="text-[11px] font-bold text-slate-500">
+                  {vagasFiltradas.length} {vagasFiltradas.length === 1 ? 'vaga encontrada' : 'vagas encontradas'}
+                </span>
+              </div>
+              <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
+                {cidadesVisiveis.map((cid) => (
+                  <button
+                    key={cid}
+                    type="button"
+                    onClick={() => {
+                      setFiltroCidade(cid);
+                      setLimiteVagas(30);
+                    }}
+                    className={`min-h-[38px] px-4 py-1.5 rounded-xl text-xs sm:text-sm font-black whitespace-nowrap shrink-0 cursor-pointer transition-all ${
+                      filtroCidade === cid
+                        ? 'bg-emerald-700 text-white shadow-sm ring-2 ring-emerald-500'
+                        : 'bg-slate-100 text-slate-800 hover:bg-slate-200'
+                    }`}
+                  >
+                    {cid} ({contagemPorCidade[cid] ?? 0})
+                  </button>
+                ))}
+              </div>
             </div>
-            <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
-              {(['Todas', 'Indaiatuba', 'Salto', 'Itu', 'Monte Mor', 'Campinas', 'Região'] as const).map((cid) => (
-                <button
-                  key={cid}
-                  type="button"
-                  onClick={() => {
-                    setFiltroCidade(cid);
-                    setLimiteVagas(30);
-                  }}
-                  className={`min-h-[38px] px-4 py-1.5 rounded-xl text-xs sm:text-sm font-black whitespace-nowrap shrink-0 cursor-pointer transition-all ${
-                    filtroCidade === cid
-                      ? 'bg-emerald-700 text-white shadow-sm ring-2 ring-emerald-500'
-                      : 'bg-slate-100 text-slate-800 hover:bg-slate-200'
-                  }`}
-                >
-                  {cid} ({contagemPorCidade[cid] ?? 0})
-                </button>
-              ))}
-            </div>
-          </div>
+          )}
 
           {/* Resumo das fontes oficiais locais */}
           <div className="rounded-2xl bg-white border border-slate-200 p-3.5 shadow-sm flex flex-wrap items-center justify-between gap-2">
@@ -789,7 +812,7 @@ export const SecaoEmpregos: React.FC<SecaoEmpregosProps> = ({
             </div>
             <button
               type="button"
-              onClick={() => void onRecarregarVagas()}
+              onClick={() => void onRecarregarVagas(true)}
               disabled={carregandoVagas}
               className="min-h-[36px] px-3.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-900 text-xs font-black inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
             >
@@ -927,7 +950,7 @@ export const SecaoEmpregos: React.FC<SecaoEmpregosProps> = ({
 
           {carregandoVagas && todasVagas.length === 0 ? (
             <div className="rounded-2xl bg-white border border-slate-200 p-8 text-center text-sm font-bold text-slate-600">
-              Buscando vagas reais no PAT e Prefeitura de Indaiatuba...
+              Buscando vagas reais no PAT e Prefeituras da região...
             </div>
           ) : vagasFiltradas.length === 0 ? (
             <div className="rounded-2xl bg-white border-2 border-dashed border-emerald-400 p-8 text-center space-y-3">
@@ -1021,10 +1044,12 @@ export const SecaoEmpregos: React.FC<SecaoEmpregosProps> = ({
                               </span>
                             )}
                           </h3>
-                          <p className="text-xs font-bold text-slate-700 flex items-center gap-1.5 mt-1">
-                            <Building2 className="w-3.5 h-3.5 shrink-0 text-slate-500" />
-                            <span>{vaga.empresa}</span>
-                          </p>
+                          {vaga.empresa && (
+                            <p className="text-xs font-bold text-slate-700 flex items-center gap-1.5 mt-1">
+                              <Building2 className="w-3.5 h-3.5 shrink-0 text-slate-500" />
+                              <span>{vaga.empresa}</span>
+                            </p>
+                          )}
                         </div>
 
                         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs font-bold text-slate-700">
@@ -1037,7 +1062,9 @@ export const SecaoEmpregos: React.FC<SecaoEmpregosProps> = ({
                               Salário: {vaga.salario}
                             </span>
                           )}
-                          <span className="text-slate-500">Data: {vaga.dataFormatada}</span>
+                          {vaga.dataFormatada && (
+                            <span className="text-slate-500">Data: {vaga.dataFormatada}</span>
+                          )}
                         </div>
 
                         <p className="text-xs text-slate-700 leading-relaxed">
@@ -1045,7 +1072,19 @@ export const SecaoEmpregos: React.FC<SecaoEmpregosProps> = ({
                         </p>
 
                         <p className="text-[11px] font-bold text-slate-500">
-                          Origem: {vaga.fonteNome}
+                          Origem:{' '}
+                          {vaga.origem !== 'empresa_portal' && linkExternoSeguro(vaga.fonteLink) ? (
+                            <a
+                              href={linkExternoSeguro(vaga.fonteLink)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="underline hover:text-slate-800"
+                            >
+                              {vaga.fonteNome}
+                            </a>
+                          ) : (
+                            vaga.fonteNome
+                          )}
                         </p>
                       </div>
 
@@ -1796,7 +1835,9 @@ export const SecaoEmpregos: React.FC<SecaoEmpregosProps> = ({
                 <h2 className="text-xl font-black text-slate-950 leading-tight">
                   {vagaModal.titulo}
                 </h2>
-                <p className="text-sm font-bold text-slate-700">{vagaModal.empresa}</p>
+                {vagaModal.empresa && (
+                  <p className="text-sm font-bold text-slate-700">{vagaModal.empresa}</p>
+                )}
               </div>
               <button
                 type="button"

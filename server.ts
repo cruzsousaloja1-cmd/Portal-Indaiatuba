@@ -156,12 +156,20 @@ import {
   FONTES_NOTICIAS_CONFIANCA,
   INTERVALO_ATUALIZACAO_NOTICIAS_MS,
   buscarESincronizarNoticiasIndaiatuba,
+  buscarOgImagePagina,
   classificarCategoriaDeterministica,
   ehNoticiaPrevisaoTempo,
   horaAtualHHMMIndaiatuba,
   normalizarLinkNoticia,
   testarFonteNoticia,
 } from './server/noticiasIndaiatuba.ts';
+import {
+  calcularRelevanciaLocalNoticia,
+  chaveNormalizadaFotoNoticia,
+  coletarUrlsFotoRepetidas,
+  ehImagemNoticiaValida,
+  ordenarNoticiasPorRelevanciaEData,
+} from './src/utils/noticiasRelevancia.ts';
 import {
   INTERVALO_ATUALIZACAO_VAGAS_MS,
   URL_PAT_INDAIATUBA,
@@ -12788,12 +12796,7 @@ Regras obrigatórias:
   let cacheCapaInicio: CapaInicioConfig | null = null;
 
   const ordenarNoticiasReais = (lista: NoticiaRealItem[]): NoticiaRealItem[] =>
-    [...lista].sort((a, b) => {
-      const fa = a.fixadaUrgente ? 1 : 0;
-      const fb = b.fixadaUrgente ? 1 : 0;
-      if (fa !== fb) return fb - fa;
-      return (Date.parse(b.dataOriginalIso) || 0) - (Date.parse(a.dataOriginalIso) || 0);
-    });
+    ordenarNoticiasPorRelevanciaEData(lista);
 
   const montarFontesStatusPadrao = (cfg: ConfigNoticiasSupabase): StatusFonteNoticia[] => {
     const bloq = new Set(cfg.fontesBloqueadas || []);
@@ -12842,7 +12845,7 @@ Regras obrigatórias:
   const higienizarNoticiasReais = (lista: NoticiaRealItem[]): NoticiaRealItem[] => {
     const ordenadas = ordenarNoticiasReais(lista);
     const titulosVistos = new Set<string>();
-    const resultado: NoticiaRealItem[] = [];
+    const preFiltradas: NoticiaRealItem[] = [];
     for (const item of ordenadas) {
       if (!item?.linkOriginal || !item?.fonteNome || !item?.titulo) continue;
       if (ehNoticiaPrevisaoTempo(item.titulo)) continue;
@@ -12857,13 +12860,51 @@ Regras obrigatórias:
         item.resumo || '',
         item.fonteId
       );
-      resultado.push(
+      preFiltradas.push(
         categoriaCorrigida !== item.categoria
           ? { ...item, categoria: categoriaCorrigida }
           : item
       );
     }
-    return resultado;
+
+    // Remove qualquer foto de notícia repetida em 2+ matérias, ou que seja banner/anúncio/logo/foto de empresa
+    const fotosRepetidas = coletarUrlsFotoRepetidas(preFiltradas);
+    const fotosEmpresasDb = new Set<string>();
+    for (const c of dbCache.comercios || []) {
+      if (c.foto?.trim()) fotosEmpresasDb.add(c.foto.trim());
+      if (c.videoRubi?.posterUrl?.trim()) fotosEmpresasDb.add(c.videoRubi.posterUrl.trim());
+      if (c.videoRubi?.logoFoto?.trim()) fotosEmpresasDb.add(c.videoRubi.logoFoto.trim());
+    }
+
+    const comFotosLimpas = preFiltradas.map((item) => {
+      const f = (item.fotoUrl || '').trim();
+      const chave = chaveNormalizadaFotoNoticia(f);
+      const fotoValida =
+        Boolean(f) &&
+        ehImagemNoticiaValida(f) &&
+        !fotosEmpresasDb.has(f) &&
+        !(chave && fotosRepetidas.has(chave));
+      if (fotoValida) return item;
+      if (!item.fotoUrl) return item;
+      const { fotoUrl: _removida, ...semFoto } = item;
+      return semFoto;
+    });
+
+    // Prioriza Indaiatuba e região (Salto, Itu, Elias Fausto, Monte Mor, Campinas).
+    // Notícia nacional ou de outra região só entra se houver menos de 10 locais/regionais e nunca na frente delas.
+    const locais = comFotosLimpas.filter(
+      (n) => n.fixadaUrgente || calcularRelevanciaLocalNoticia(n) >= 1
+    );
+    if (locais.length >= 10) {
+      return locais;
+    }
+    const nacionais = comFotosLimpas.filter(
+      (n) => !n.fixadaUrgente && calcularRelevanciaLocalNoticia(n) === 0
+    );
+    return [
+      ...locais,
+      ...nacionais.slice(0, Math.max(0, 12 - locais.length)),
+    ];
   };
 
   const garantirCacheNoticiasCarregado = async (): Promise<void> => {
@@ -12999,6 +13040,27 @@ Regras obrigatórias:
             }
           }
           cacheNoticiasReais = higienizarNoticiasReais(Array.from(porId.values())).slice(0, 120);
+        }
+
+        // Recupera og:image real para notícias locais em cache que perderam banner/anúncio na higienização
+        const semFotoLocal = cacheNoticiasReais
+          .filter(
+            (n) =>
+              !n.fotoUrl &&
+              n.fonteId === 'comando_noticia' &&
+              calcularRelevanciaLocalNoticia(n) >= 1
+          )
+          .slice(0, 8);
+        if (semFotoLocal.length > 0) {
+          await Promise.all(
+            semFotoLocal.map(async (item) => {
+              const og = await buscarOgImagePagina(item.linkOriginal).catch(() => '');
+              if (og && ehImagemNoticiaValida(og)) {
+                item.fotoUrl = og;
+              }
+            })
+          );
+          cacheNoticiasReais = higienizarNoticiasReais(cacheNoticiasReais).slice(0, 120);
         }
 
         cacheConfigNoticias = {
@@ -13863,8 +13925,9 @@ Regras obrigatórias:
     const ultimaMs = atual?.atualizadoEm ? Date.parse(atual.atualizadoEm) || 0 : 0;
     const vencida = !ultimaMs || Date.now() - ultimaMs >= INTERVALO_ATUALIZACAO_VAGAS_MS;
     const semVagas = !atual || !Array.isArray(atual.vagas) || atual.vagas.length === 0;
+    const faltandoFontesRegionais = !atual?.fontes?.some((f) => f.id === 'pat_salto');
 
-    if (!forcar && !vencida && !semVagas && atual) {
+    if (!forcar && !vencida && !semVagas && !faltandoFontesRegionais && atual) {
       return atual;
     }
 
@@ -13896,6 +13959,20 @@ Regras obrigatórias:
     return sincronizacaoVagasEmAndamento;
   };
 
+  const detectarCidadeTextoRegional = (texto: string): string => {
+    const norm = String(texto || '')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
+    if (/\bsalto\b/.test(norm)) return 'Salto - SP';
+    if (/\bitu\b/.test(norm)) return 'Itu - SP';
+    if (/\belias fausto\b/.test(norm)) return 'Elias Fausto - SP';
+    if (/\bmonte mor\b/.test(norm)) return 'Monte Mor - SP';
+    if (/\bcampinas\b/.test(norm)) return 'Campinas - SP';
+    if (/\bindaiatuba\b/.test(norm)) return 'Indaiatuba - SP';
+    return '';
+  };
+
   const montarEstadoPublicoVagas = async (forcar = false): Promise<VagasEstadoPublico> => {
     const cachePub = await executarSyncVagasOficiais(forcar);
     const local = obterEmpregosLocal();
@@ -13903,21 +13980,42 @@ Regras obrigatórias:
       'indaiatuba',
       'salto',
       'itu',
-      'monte mor',
       'elias fausto',
-      'capivari',
-      'valinhos',
-      'vinhedo',
+      'monte mor',
       'campinas',
     ];
     const ehCidadePermitida = (v: VagaEmpregoItem) => {
-      const t = `${v.bairroOuCidade || ''} ${v.empresa || ''} ${v.fonteNome || ''}`.toLowerCase();
-      if (!t.trim() || t.includes('indaiatuba') || v.origem === 'pat_indaiatuba' || v.origem === 'prefeitura_indaiatuba') return true;
-      return cidadesPermitidas.some((c) => t.includes(c));
+      if (String(v.origem) === 'sine_emprega_brasil') return false;
+      const origem = String(v.origem || '');
+      if (
+        origem.startsWith('pat_') ||
+        origem.startsWith('prefeitura_')
+      ) {
+        return true;
+      }
+      const t = `${v.bairroOuCidade || ''} ${v.empresa || ''} ${v.fonteNome || ''}`
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '');
+      if (!t.trim()) return true;
+      return cidadesPermitidas.some((c) => t.includes(c)) || v.origem === 'empresa_portal';
     };
 
     const vagasEmpresasAprovadas = (local.vagasEmpresas || [])
-      .filter((v) => v.statusAprovacao === 'aprovado' && ehCidadePermitida(v))
+      .filter((v) => v.statusAprovacao === 'aprovado')
+      .map((v) => {
+        const cidadeExplicita = detectarCidadeTextoRegional(v.bairroOuCidade || '');
+        if (cidadeExplicita) return v;
+        const com = dbCache.comercios.find((c) => c.id === v.empresaPortalId);
+        const cidadeCom = com
+          ? detectarCidadeTextoRegional(`${com.endereco || ''} ${com.bairro || ''}`)
+          : '';
+        return {
+          ...v,
+          bairroOuCidade: cidadeCom || (v.bairroOuCidade ? `${v.bairroOuCidade} - Indaiatuba - SP` : 'Indaiatuba - SP'),
+        };
+      })
+      .filter(ehCidadePermitida)
       .sort((a, b) => Date.parse(b.dataPublicacao) - Date.parse(a.dataPublicacao));
 
     const ehVagaPrefeituraValida = (v: VagaEmpregoItem) => {
@@ -13934,32 +14032,38 @@ Regras obrigatórias:
     const vagasUnificadas = [
       ...vagasEmpresasAprovadas,
       ...(cachePub.vagas || []).filter(
-        (v) => Boolean(v.fonteNome) && ehCidadePermitida(v) && ehVagaPrefeituraValida(v)
+        (v) =>
+          Boolean(v.fonteNome) &&
+          String(v.origem) !== 'sine_emprega_brasil' &&
+          ehCidadePermitida(v) &&
+          ehVagaPrefeituraValida(v)
       ),
     ];
 
-    const fontesPadrao = [
-      {
-        id: 'pat_indaiatuba',
-        nome: 'PAT – Posto de Atendimento ao Trabalhador de Indaiatuba',
-        url: URL_PAT_INDAIATUBA,
-        status: 'ok' as const,
-        itensColetados: 0,
-      },
-      {
-        id: 'prefeitura_indaiatuba',
-        nome: 'Prefeitura Municipal de Indaiatuba',
-        url: URL_PREFEITURA_RSS,
-        status: 'ok' as const,
-        itensColetados: 0,
-      },
-    ];
+    const fontes = Array.isArray(cachePub.fontes) && cachePub.fontes.length > 0
+      ? cachePub.fontes
+      : [
+          {
+            id: 'pat_indaiatuba',
+            nome: 'PAT – Posto de Atendimento ao Trabalhador de Indaiatuba',
+            url: URL_PAT_INDAIATUBA,
+            status: 'ok' as const,
+            itensColetados: 0,
+          },
+          {
+            id: 'prefeitura_indaiatuba',
+            nome: 'Prefeitura Municipal de Indaiatuba',
+            url: URL_PREFEITURA_RSS,
+            status: 'ok' as const,
+            itensColetados: 0,
+          },
+        ];
 
     return {
       vagas: vagasUnificadas,
       atualizadoEm: cachePub.atualizadoEm || '',
       atualizadoHora: cachePub.atualizadoEm ? horaAtualHHMMIndaiatuba(cachePub.atualizadoEm) : '',
-      fontes: fontesPadrao,
+      fontes,
       fontesIndisponiveis: cachePub.fontesIndisponiveis || [],
       avisoIndisponibilidade: cachePub.avisoIndisponibilidade,
     };
@@ -13994,12 +14098,14 @@ Regras obrigatórias:
     let whatsappComercio = '';
     let emailComercio = '';
     let bairroComercio = '';
+    let enderecoComercio = '';
     const comLocal = dbCache.comercios.find((c) => c.id === sessao.usuarioId);
     if (comLocal) {
       nomeComercio = comLocal.nome || '';
       whatsappComercio = comLocal.whatsapp || '';
       emailComercio = (comLocal as Comercio & { email?: string }).email || '';
       bairroComercio = comLocal.bairro || '';
+      enderecoComercio = comLocal.endereco || '';
     }
     if (supabaseAtivo()) {
       const uSupa = await buscarUsuarioPorIdSupabase(sessao.usuarioId);
@@ -14018,21 +14124,26 @@ Regras obrigatórias:
     if (planoInfo.planoAtivo !== 'ouro' && planoInfo.planoAtivo !== 'rubi') {
       return null;
     }
+    const cidadeComercio =
+      detectarCidadeTextoRegional(`${enderecoComercio} ${bairroComercio}`) ||
+      bairroComercio ||
+      'Indaiatuba - SP';
     return {
       comercioId: sessao.usuarioId,
       nome: nomeComercio || 'Empresa do Portal',
       whatsapp: whatsappComercio,
       email: emailComercio,
-      bairro: bairroComercio || 'Indaiatuba - SP',
+      bairro: cidadeComercio,
       plano: planoInfo.planoAtivo,
     };
   };
 
   // --- Rotas públicas ---
-  app.get('/api/empregos/vagas', async (_req, res) => {
+  app.get('/api/empregos/vagas', async (req, res) => {
     try {
       res.setHeader('Cache-Control', 'no-store');
-      const estado = await montarEstadoPublicoVagas(false);
+      const forcar = String(req.query.forcar || '') === '1';
+      const estado = await montarEstadoPublicoVagas(forcar);
       return res.json(estado);
     } catch (err) {
       console.error('Erro ao listar vagas:', err);
@@ -14319,7 +14430,7 @@ Regras obrigatórias:
         candidatoEmail: cur.email || undefined,
         vagaId: vaga.id,
         vagaTitulo: vaga.titulo,
-        empresa: vaga.empresa,
+        empresa: vaga.empresa || vaga.fonteNome,
         origem: vaga.origem,
         via,
         empresaPortalId: vaga.empresaPortalId,
@@ -14397,20 +14508,26 @@ Regras obrigatórias:
         'indaiatuba',
         'salto',
         'itu',
-        'monte mor',
         'elias fausto',
-        'capivari',
-        'valinhos',
-        'vinhedo',
+        'monte mor',
         'campinas',
       ];
-      const cidadeInput = String(body.bairroOuCidade || com.bairro || 'Indaiatuba').trim();
-      const cidadeValida = cidadesPermitidas.some((c) =>
-        cidadeInput.toLowerCase().includes(c)
-      );
+      const cidadeInput = String(body.bairroOuCidade || com.bairro || 'Indaiatuba - SP').trim();
+      const cidadeNorm = cidadeInput
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '');
+      const cidadeValida =
+        cidadesPermitidas.some((c) => cidadeNorm.includes(c)) ||
+        detectarCidadeTextoRegional(com.bairro) !== '';
+      const bairroOuCidadeFinal = detectarCidadeTextoRegional(cidadeInput)
+        ? cidadeInput
+        : detectarCidadeTextoRegional(com.bairro)
+          ? `${cidadeInput} - ${detectarCidadeTextoRegional(com.bairro)}`
+          : cidadeInput;
       if (!cidadeValida) {
         return res.status(400).json({
-          erro: 'A vaga deve ser de uma das cidades permitidas: Indaiatuba, Salto, Itu, Monte Mor, Elias Fausto, Capivari, Valinhos, Vinhedo ou Campinas.',
+          erro: 'A vaga deve ser de uma das cidades da região: Indaiatuba, Salto, Itu, Elias Fausto, Monte Mor ou Campinas.',
         });
       }
 
@@ -14425,7 +14542,7 @@ Regras obrigatórias:
         id: vagaId,
         titulo,
         empresa: com.nome,
-        bairroOuCidade: cidadeInput.slice(0, 100),
+        bairroOuCidade: bairroOuCidadeFinal.slice(0, 100),
         salario: String(body.salario || '').trim().slice(0, 60) || undefined,
         quantidade: Math.max(1, Math.min(99, parseInt(String(body.quantidade || '1'), 10) || 1)),
         experiencia: String(body.experiencia || '').trim().slice(0, 100) || undefined,

@@ -757,7 +757,7 @@ export const SecaoServicos: React.FC<SecaoServicosProps> = ({
   }, [servicos, busca, categoriaAtiva]);
 
   return (
-    <div className="max-w-6xl mx-auto px-3 sm:px-4 pt-3 space-y-4">
+    <div className="max-w-6xl mx-auto px-3 sm:px-4 pt-3 pb-28 space-y-4">
       <BarraVoltar
         titulo="Serviços em Indaiatuba"
         onVoltar={onVoltar}
@@ -1040,7 +1040,7 @@ export const SecaoOferecerServico: React.FC<SecaoOferecerServicoProps> = ({
   };
 
   return (
-    <div className="max-w-3xl mx-auto px-3 sm:px-4 pt-3 space-y-5">
+    <div className="max-w-3xl mx-auto px-3 sm:px-4 pt-3 pb-28 space-y-5">
       <BarraVoltar titulo="Cadastrar meu serviço" onVoltar={onVoltar} />
 
       {ehMonetizador && tokenUsuario && (

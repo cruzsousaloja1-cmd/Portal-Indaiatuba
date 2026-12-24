@@ -21,7 +21,9 @@ import {
   X,
 } from 'lucide-react';
 import { ClimaIndaiatubaCompacto } from './ClimaIndaiatubaCompacto';
+import { CapaPadraoNoticia } from './CapaPadraoNoticia';
 import {
+  CATEGORIAS_NOTICIAS_REAIS,
   formatarWhatsappLink,
   type CategoriaNoticiaReal,
   type Comercio,
@@ -29,6 +31,12 @@ import {
   type NoticiasEstadoPublico,
   type PlanoConfigItem,
 } from '../types';
+import {
+  coletarUrlsFotoRepetidas,
+  ehFotoPropriaNoticiaSeguro,
+  obterEtiquetaLocalNoticia,
+  ordenarNoticiasPorRelevanciaEData,
+} from '../utils/noticiasRelevancia';
 
 import {
   SEGMENTOS_PORTAL,
@@ -598,29 +606,9 @@ interface SecaoNoticiasHomeProps {
   atualizandoNoticias?: boolean;
   filtroTexto: string;
   filtroCategoria: CategoriaNoticiaReal | null;
+  onSelecionarCategoria?: (categoria: CategoriaNoticiaReal | null) => void;
   onLimparFiltroCategoria: () => void;
   onVerTodas: () => void;
-}
-
-function ehFotoPropriaNoticia(url: string | undefined, fotosEmpresas: Set<string>): boolean {
-  const u = (url || '').trim();
-  if (!u) return false;
-  const lower = u.toLowerCase();
-  if (
-    lower.startsWith('data:') ||
-    lower.startsWith('blob:') ||
-    lower.includes('/api/comercios/') ||
-    lower.includes('/api/planos/')
-  ) {
-    return false;
-  }
-  if (!lower.startsWith('http://') && !lower.startsWith('https://')) {
-    return false;
-  }
-  if (fotosEmpresas.has(u)) {
-    return false;
-  }
-  return true;
 }
 
 export const SecaoNoticiasHome: React.FC<SecaoNoticiasHomeProps> = ({
@@ -629,6 +617,7 @@ export const SecaoNoticiasHome: React.FC<SecaoNoticiasHomeProps> = ({
   atualizandoNoticias = false,
   filtroTexto,
   filtroCategoria,
+  onSelecionarCategoria,
   onLimparFiltroCategoria,
   onVerTodas,
 }) => {
@@ -651,14 +640,14 @@ export const SecaoNoticiasHome: React.FC<SecaoNoticiasHomeProps> = ({
 
   const noticias = useMemo(() => estadoNoticias?.noticias || [], [estadoNoticias?.noticias]);
 
+  const fotosRepetidas = useMemo(
+    () => coletarUrlsFotoRepetidas(noticias),
+    [noticias]
+  );
+
   const filtradas = useMemo(() => {
     const termo = filtroTexto.trim().toLowerCase();
-    const ordenadas = [...noticias].sort((a, b) => {
-      const fa = a.fixadaUrgente ? 1 : 0;
-      const fb = b.fixadaUrgente ? 1 : 0;
-      if (fa !== fb) return fb - fa;
-      return (Date.parse(b.dataOriginalIso) || 0) - (Date.parse(a.dataOriginalIso) || 0);
-    });
+    const ordenadas = ordenarNoticiasPorRelevanciaEData(noticias);
     return ordenadas.filter((item) => {
       if (filtroCategoria && item.categoria !== filtroCategoria) return false;
       if (!termo) return true;
@@ -736,16 +725,6 @@ export const SecaoNoticiasHome: React.FC<SecaoNoticiasHomeProps> = ({
               Notícias
             </h2>
             <ClimaIndaiatubaCompacto tema="claro" />
-            {filtroCategoria && (
-              <button
-                type="button"
-                onClick={onLimparFiltroCategoria}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-900 text-xs font-bold cursor-pointer"
-              >
-                <span>{filtroCategoria}</span>
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
           </div>
         </div>
 
@@ -757,6 +736,44 @@ export const SecaoNoticiasHome: React.FC<SecaoNoticiasHomeProps> = ({
           <span>Ver todas</span>
           <ArrowRight className="w-4 h-4 shrink-0" />
         </button>
+      </div>
+
+      {/* Filtros reais por categoria direto na Home */}
+      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+        <button
+          type="button"
+          onClick={onLimparFiltroCategoria}
+          className={`min-h-[34px] px-3 rounded-xl text-xs font-extrabold whitespace-nowrap shrink-0 cursor-pointer transition-colors border ${
+            !filtroCategoria
+              ? 'bg-[#1A386B] border-[#1A386B] text-white shadow-xs'
+              : 'bg-white border-slate-200 text-slate-800 hover:bg-slate-100'
+          }`}
+        >
+          Todas
+        </button>
+        {CATEGORIAS_NOTICIAS_REAIS.map((cat) => {
+          const ativo = filtroCategoria === cat;
+          return (
+            <button
+              key={cat}
+              type="button"
+              onClick={() => {
+                if (ativo) {
+                  onLimparFiltroCategoria();
+                } else if (onSelecionarCategoria) {
+                  onSelecionarCategoria(cat);
+                }
+              }}
+              className={`min-h-[34px] px-3 rounded-xl text-xs font-extrabold whitespace-nowrap shrink-0 cursor-pointer transition-colors border ${
+                ativo
+                  ? 'bg-[#1A386B] border-[#1A386B] text-white shadow-xs'
+                  : 'bg-white border-slate-200 text-slate-800 hover:bg-slate-100'
+              }`}
+            >
+              {cat}
+            </button>
+          );
+        })}
       </div>
 
       {visiveis.length === 0 ? (
@@ -826,7 +843,9 @@ export const SecaoNoticiasHome: React.FC<SecaoNoticiasHomeProps> = ({
                 const estilo =
                   ESTILO_NOTICIA_CATEGORIA[item.categoria] || ESTILO_NOTICIA_CATEGORIA.Cidade;
                 const mostrarFoto =
-                  ehFotoPropriaNoticia(item.fotoUrl, fotosEmpresas) && !fotosComErro[item.id];
+                  ehFotoPropriaNoticiaSeguro(item.fotoUrl, fotosEmpresas, fotosRepetidas) &&
+                  !fotosComErro[item.id];
+                const etiquetaLocal = obterEtiquetaLocalNoticia(item);
 
                 return (
                   <article
@@ -844,38 +863,47 @@ export const SecaoNoticiasHome: React.FC<SecaoNoticiasHomeProps> = ({
                       }}
                       className="text-left flex flex-col sm:flex-row w-full cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1A386B] focus-visible:ring-inset"
                     >
-                      <div className="relative aspect-[16/9] sm:aspect-auto sm:w-[46%] sm:min-h-[270px] overflow-hidden shrink-0 bg-[#0B3D24]">
+                      <div className="relative aspect-[16/9] sm:aspect-auto sm:w-[46%] sm:min-h-[270px] overflow-hidden shrink-0 bg-slate-900">
                         {mostrarFoto ? (
                           <img
                             src={item.fotoUrl}
                             alt={item.titulo}
                             referrerPolicy="no-referrer"
+                            decoding="async"
+                            onLoad={(e) => {
+                              if (
+                                e.currentTarget.naturalWidth < 40 ||
+                                e.currentTarget.naturalHeight < 40
+                              ) {
+                                setFotosComErro((prev) => ({ ...prev, [item.id]: true }));
+                              }
+                            }}
                             onError={() =>
                               setFotosComErro((prev) => ({ ...prev, [item.id]: true }))
                             }
                             className="w-full h-full object-cover"
                           />
                         ) : (
-                          <div className="relative w-full h-full overflow-hidden">
-                            <img
-                              src="/capa-indaiatuba.jpg"
-                              alt="Indaiatuba — INDAIÁ NEWS"
-                              className="w-full h-full object-cover"
-                            />
-                            <div className="absolute inset-0 bg-[#0B3D24]/55 flex flex-col items-center justify-center gap-1 px-3 text-center">
-                              <span className="text-xl sm:text-2xl font-black tracking-tight text-white drop-shadow-md">
-                                INDAIÁ <span className="text-[#FACC15]">NEWS</span>
-                              </span>
-                              <span className="text-[11px] font-bold uppercase tracking-wider text-white/95 drop-shadow-xs">
-                                Indaiatuba · {item.fonteNome}
-                              </span>
-                            </div>
-                          </div>
+                          <CapaPadraoNoticia
+                            categoria={item.categoria}
+                            fonteNome={item.fonteNome}
+                          />
                         )}
                         {item.fixadaUrgente && (
                           <span className="absolute top-3 left-3 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-red-600 text-white text-[11px] font-black uppercase shadow-sm">
                             <Pin className="w-3 h-3 shrink-0" />
                             <span>Urgente</span>
+                          </span>
+                        )}
+                        {!item.fixadaUrgente && etiquetaLocal && (
+                          <span
+                            className={`absolute top-3 left-3 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-[10px] font-black uppercase shadow-sm ${
+                              etiquetaLocal === 'Indaiatuba'
+                                ? 'bg-[#0B3D24]/90 text-[#FACC15] border border-[#FACC15]/50'
+                                : 'bg-slate-900/85 text-white border border-white/25'
+                            }`}
+                          >
+                            {etiquetaLocal}
                           </span>
                         )}
                       </div>
@@ -975,35 +1003,36 @@ export const SecaoNoticiasHome: React.FC<SecaoNoticiasHomeProps> = ({
           aria-labelledby="titulo-noticia-aberta"
           className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
         >
-          <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto bg-white rounded-t-3xl sm:rounded-3xl border border-slate-200 shadow-2xl overflow-hidden">
-            <div className="relative aspect-[16/9] w-full bg-[#0B3D24] overflow-hidden">
-              {ehFotoPropriaNoticia(noticiaAberta.fotoUrl, fotosEmpresas) &&
-              !fotosComErro[noticiaAberta.id] ? (
+          <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto bg-white rounded-t-3xl sm:rounded-3xl border border-slate-200 shadow-2xl overflow-hidden pb-6 sm:pb-0">
+            <div className="relative aspect-[16/9] w-full bg-slate-900 overflow-hidden">
+              {ehFotoPropriaNoticiaSeguro(
+                noticiaAberta.fotoUrl,
+                fotosEmpresas,
+                fotosRepetidas
+              ) && !fotosComErro[noticiaAberta.id] ? (
                 <img
                   src={noticiaAberta.fotoUrl}
                   alt={noticiaAberta.titulo}
                   referrerPolicy="no-referrer"
+                  decoding="async"
+                  onLoad={(e) => {
+                    if (
+                      e.currentTarget.naturalWidth < 40 ||
+                      e.currentTarget.naturalHeight < 40
+                    ) {
+                      setFotosComErro((prev) => ({ ...prev, [noticiaAberta.id]: true }));
+                    }
+                  }}
                   onError={() =>
                     setFotosComErro((prev) => ({ ...prev, [noticiaAberta.id]: true }))
                   }
                   className="w-full h-full object-cover"
                 />
               ) : (
-                <div className="relative w-full h-full overflow-hidden">
-                  <img
-                    src="/capa-indaiatuba.jpg"
-                    alt="Indaiatuba — INDAIÁ NEWS"
-                    className="w-full h-full object-cover"
-                  />
-                  <div className="absolute inset-0 bg-[#0B3D24]/55 flex flex-col items-center justify-center gap-1 px-4 text-center">
-                    <span className="text-2xl font-black tracking-tight text-white drop-shadow-md">
-                      INDAIÁ <span className="text-[#FACC15]">NEWS</span>
-                    </span>
-                    <span className="text-xs font-bold uppercase tracking-wider text-white/95 drop-shadow-xs">
-                      Indaiatuba · {noticiaAberta.fonteNome}
-                    </span>
-                  </div>
-                </div>
+                <CapaPadraoNoticia
+                  categoria={noticiaAberta.categoria}
+                  fonteNome={noticiaAberta.fonteNome}
+                />
               )}
             </div>
             <div className="p-5 space-y-4">
