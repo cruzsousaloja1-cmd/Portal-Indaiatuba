@@ -148,7 +148,7 @@ const SecaoCadastroEInformacoesRepresentante: React.FC<
         </div>
 
         <h2 className="text-2xl sm:text-3xl font-black tracking-tight leading-tight">
-          Divulgue o INDAIA NEWS e ganhe comissão
+          Divulgue o INDAIÁ NEWS e ganhe comissão
         </h2>
 
         <p className="text-sm sm:text-base text-slate-100 max-w-2xl leading-relaxed">
@@ -534,7 +534,7 @@ export const SecaoPainelRepresentante: React.FC<SecaoPainelRepresentanteProps> =
       : '';
 
   const mensagemWhatsappPrincipal = link
-    ? `Olá! Conheça o INDAIA NEWS — Portal de Indaiatuba. Divulgue sua empresa nos planos Ouro ou Rubi com contato direto no seu WhatsApp, sem comissão sobre vendas. Cadastre seu comércio pelo meu link: ${link}`
+    ? `Olá! Conheça o INDAIÁ NEWS — Portal de Indaiatuba. Divulgue sua empresa nos planos Ouro ou Rubi com contato direto no seu WhatsApp, sem comissão sobre vendas. Cadastre seu comércio pelo meu link: ${link}`
     : '';
 
   return (

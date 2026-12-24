@@ -549,7 +549,7 @@ const ModalPrevisaoIndaiatuba: React.FC<{
 };
 
 /**
- * Mostrador compacto fixo no topo, ao lado da logo INDAIA NEWS:
+ * Mostrador compacto fixo no topo, ao lado da logo INDAIÁ NEWS:
  * - Hora atual de Indaiatuba (10:05) atualizando a cada minuto
  * - Temperatura atual direto da Open-Meteo (sem chave e sem servidor próprio)
  * - Enquanto carrega mostra --°, nunca esconde a parte da temperatura

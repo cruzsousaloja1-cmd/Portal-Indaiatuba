@@ -28,11 +28,11 @@ export function baixarCurriculoPDF(
     }
   };
 
-  // Cabeçalho verde escuro INDAIA NEWS
+  // Cabeçalho verde escuro INDAIÁ NEWS
   doc.setFillColor(11, 61, 36);
   doc.rect(0, 0, 210, 40, 'F');
 
-  // Selo INDAIA NEWS no canto superior direito do PDF
+  // Selo INDAIÁ NEWS no canto superior direito do PDF
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10);
   doc.setTextColor(255, 255, 255);
@@ -157,7 +157,7 @@ export function baixarCurriculoPDF(
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
   doc.setTextColor(100, 116, 139);
-  doc.text('Currículo gerado pelo INDAIA NEWS — Portal de Indaiatuba', margem, 290);
+  doc.text('Currículo gerado pelo INDAIÁ NEWS — Portal de Indaiatuba', margem, 290);
 
   doc.save(gerarNomeArquivoCurriculo(dados.nome));
 }

@@ -8,7 +8,6 @@ import {
   CheckCircle2,
   Clock,
   Download,
-  ExternalLink,
   FileText,
   Lock,
   LogOut,
@@ -85,17 +84,19 @@ function normalizarBusca(texto: string): string {
 }
 
 export function identificarCidadeVaga(vaga: VagaEmpregoItem): string {
-  const texto = `${vaga.bairroOuCidade || ''} ${vaga.empresa || ''} ${vaga.fonteNome || ''}`.toLowerCase();
-  if (texto.includes('salto')) return 'Salto';
-  if (texto.includes('itu') && !texto.includes('gratuit')) return 'Itu';
-  if (texto.includes('monte mor')) return 'Monte Mor';
-  if (texto.includes('elias fausto')) return 'Elias Fausto';
-  if (texto.includes('capivari')) return 'Capivari';
-  if (texto.includes('valinhos')) return 'Valinhos';
-  if (texto.includes('vinhedo')) return 'Vinhedo';
-  if (texto.includes('campinas')) return 'Campinas';
+  const texto = normalizarBusca(
+    `${vaga.bairroOuCidade || ''} ${vaga.empresa || ''} ${vaga.fonteNome || ''}`
+  );
+  if (/\bsalto\b/.test(texto)) return 'Salto';
+  if (/\bitu\b/.test(texto)) return 'Itu';
+  if (/\bmonte mor\b/.test(texto)) return 'Monte Mor';
+  if (/\belias fausto\b/.test(texto)) return 'Elias Fausto';
+  if (/\bcapivari\b/.test(texto)) return 'Capivari';
+  if (/\bvalinhos\b/.test(texto)) return 'Valinhos';
+  if (/\bvinhedo\b/.test(texto)) return 'Vinhedo';
+  if (/\bcampinas\b/.test(texto)) return 'Campinas';
   if (
-    texto.includes('indaiatuba') ||
+    /\bindaiatuba\b/.test(texto) ||
     vaga.origem === 'pat_indaiatuba' ||
     vaga.origem === 'prefeitura_indaiatuba' ||
     vaga.origem === 'empresa_portal' ||
@@ -104,6 +105,14 @@ export function identificarCidadeVaga(vaga: VagaEmpregoItem): string {
     return 'Indaiatuba';
   }
   return '';
+}
+
+function ehVagaRealPrefeitura(vaga: VagaEmpregoItem): boolean {
+  if (vaga.origem !== 'prefeitura_indaiatuba') return true;
+  const tituloNorm = normalizarBusca(vaga.titulo || '');
+  return /\b(vaga|vagas|emprego|empregos|pat\b|processo seletivo|concurso publico|contratacao|estagio|jovem aprendiz|indaiatuba emprega|oportunidade de trabalho|mutirao de emprego)\b/.test(
+    tituloNorm
+  );
 }
 
 export function identificarTipoContrato(vaga: VagaEmpregoItem): 'CLT' | 'Temporário' | 'Estágio' | 'Autônomo' {
@@ -297,7 +306,31 @@ export const SecaoEmpregos: React.FC<SecaoEmpregosProps> = ({
     }
   }, [aba, tokenCandidato, carregarCandidaturas]);
 
-  const todasVagas = vagasEstado?.vagas || [];
+  const todasVagas = useMemo(
+    () =>
+      (vagasEstado?.vagas || []).filter(
+        (v) => ehVagaRealPrefeitura(v) && Boolean(identificarCidadeVaga(v))
+      ),
+    [vagasEstado?.vagas]
+  );
+
+  const contagemPorCidade = useMemo(() => {
+    const counts: Record<string, number> = {
+      Todas: todasVagas.length,
+      Indaiatuba: 0,
+      Salto: 0,
+      Itu: 0,
+      'Monte Mor': 0,
+      Campinas: 0,
+      Região: 0,
+    };
+    for (const v of todasVagas) {
+      const cidade = identificarCidadeVaga(v);
+      if (cidade && cidade in counts) counts[cidade] += 1;
+      if (cidade && cidade !== 'Indaiatuba') counts['Região'] += 1;
+    }
+    return counts;
+  }, [todasVagas]);
 
   const vagasFiltradas = useMemo(() => {
     const termo = normalizarBusca(busca);
@@ -624,7 +657,6 @@ export const SecaoEmpregos: React.FC<SecaoEmpregosProps> = ({
     }
   };
 
-  const fontes = vagasEstado?.fontes || [];
   const totalPorOrigem = {
     empresaPortal: todasVagas.filter((v) => v.origem === 'empresa_portal').length,
     pat: todasVagas.filter((v) => v.origem === 'pat_indaiatuba').length,
@@ -736,7 +768,7 @@ export const SecaoEmpregos: React.FC<SecaoEmpregosProps> = ({
                       : 'bg-slate-100 text-slate-800 hover:bg-slate-200'
                   }`}
                 >
-                  {cid}
+                  {cid} ({contagemPorCidade[cid] ?? 0})
                 </button>
               ))}
             </div>
@@ -906,7 +938,7 @@ export const SecaoEmpregos: React.FC<SecaoEmpregosProps> = ({
                 Ainda não há vagas em Indaiatuba e região.
               </p>
               <p className="text-xs sm:text-sm font-medium text-slate-700 max-w-md mx-auto">
-                Empresa, publique sua vaga no INDAIA NEWS.
+                Empresa, publique sua vaga no INDAIÁ NEWS.
               </p>
               <div className="pt-2 flex flex-wrap items-center justify-center gap-2">
                 <button
@@ -937,7 +969,7 @@ export const SecaoEmpregos: React.FC<SecaoEmpregosProps> = ({
                   const cidade = identificarCidadeVaga(vaga);
                   const tipoContrato = identificarTipoContrato(vaga);
                   const whatsNum = (vaga.whatsappEmpresa || '').replace(/\D/g, '') || '19999999999';
-                  const textoWhats = `Olá, vi a vaga de ${vaga.titulo} no INDAIA NEWS e tenho interesse.`;
+                  const textoWhats = `Olá, vi a vaga de ${vaga.titulo} no INDAIÁ NEWS e tenho interesse.`;
                   const linkWhats = formatarWhatsappLink(whatsNum, textoWhats);
 
                   return (
@@ -1819,7 +1851,7 @@ export const SecaoEmpregos: React.FC<SecaoEmpregosProps> = ({
             <div className="space-y-2 pt-1">
               {(() => {
                 const whatsNum = (vagaModal.whatsappEmpresa || '').replace(/\D/g, '') || '19999999999';
-                const textoWhats = `Olá, vi a vaga de ${vagaModal.titulo} no INDAIA NEWS e tenho interesse.`;
+                const textoWhats = `Olá, vi a vaga de ${vagaModal.titulo} no INDAIÁ NEWS e tenho interesse.`;
                 const linkWhats = formatarWhatsappLink(whatsNum, textoWhats);
                 return (
                   <a

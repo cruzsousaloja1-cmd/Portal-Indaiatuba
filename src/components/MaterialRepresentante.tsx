@@ -109,7 +109,7 @@ async function gerarImagemStatus(
   ctx.font = '900 76px system-ui, -apple-system, sans-serif';
   const linhasTitulo = quebrarLinhasCanvas(
     ctx,
-    'Seu comércio no INDAIA NEWS — Portal de Indaiatuba',
+    'Seu comércio no INDAIÁ NEWS — Portal de Indaiatuba',
     920
   );
   let y = 265;
@@ -206,7 +206,7 @@ async function gerarImagemFeed(
   ctx.font = '900 58px system-ui, -apple-system, sans-serif';
   const linhasTitulo = quebrarLinhasCanvas(
     ctx,
-    'Seu comércio no INDAIA NEWS — Portal de Indaiatuba',
+    'Seu comércio no INDAIÁ NEWS — Portal de Indaiatuba',
     944
   );
   let y = 175;
@@ -356,7 +356,7 @@ export const MaterialRepresentante: React.FC<MaterialRepresentanteProps> = ({
       if (nav.share && (!nav.canShare || nav.canShare({ files: [arquivo] }))) {
         await nav.share({
           title: titulo,
-          text: `Seu comércio no INDAIA NEWS — Portal de Indaiatuba! Cadastre-se pelo meu link (${codigoLimpo}): ${linkLimpo}`,
+          text: `Seu comércio no INDAIÁ NEWS — Portal de Indaiatuba! Cadastre-se pelo meu link (${codigoLimpo}): ${linkLimpo}`,
           files: [arquivo],
         });
         return;
@@ -364,7 +364,7 @@ export const MaterialRepresentante: React.FC<MaterialRepresentanteProps> = ({
       if (nav.share) {
         await nav.share({
           title: titulo,
-          text: `Seu comércio no INDAIA NEWS — Portal de Indaiatuba! Cadastre-se pelo meu link (${codigoLimpo}): ${linkLimpo}`,
+          text: `Seu comércio no INDAIÁ NEWS — Portal de Indaiatuba! Cadastre-se pelo meu link (${codigoLimpo}): ${linkLimpo}`,
           url: linkLimpo,
         });
         return;
@@ -383,24 +383,24 @@ export const MaterialRepresentante: React.FC<MaterialRepresentanteProps> = ({
       id: 'texto-comercio',
       categoria: 'Para Comércio',
       titulo: 'Mensagem para cadastrar comércio',
-      texto: `Olá! Tudo bem? Sou ${nomeRepresentante}, representante do INDAIA NEWS — Portal de Indaiatuba. Estamos colocando empresas da cidade em destaque com botão direto para o seu WhatsApp e sem cobrar comissão nas suas vendas. Conheça os planos Ouro e Rubi e faça seu cadastro pelo meu link (${codigoLimpo}): ${linkLimpo}`,
+      texto: `Olá! Tudo bem? Sou ${nomeRepresentante}, representante do INDAIÁ NEWS — Portal de Indaiatuba. Estamos colocando empresas da cidade em destaque com botão direto para o seu WhatsApp e sem cobrar comissão nas suas vendas. Conheça os planos Ouro e Rubi e faça seu cadastro pelo meu link (${codigoLimpo}): ${linkLimpo}`,
     },
     {
       id: 'texto-servico',
       categoria: 'Para Profissional Autônomo',
       titulo: 'Mensagem para profissional de serviço se cadastrar grátis',
-      texto: `Olá! Você presta serviços em Indaiatuba? No INDAIA NEWS — Portal de Indaiatuba o cadastro de profissional autônomo é 100% GRÁTIS no plano básico, e o cliente chama direto no seu WhatsApp sem comissão sobre o serviço fechado. Entre pelo meu link (${codigoLimpo}) e divulgue seu trabalho: ${linkLimpo}`,
+      texto: `Olá! Você presta serviços em Indaiatuba? No INDAIÁ NEWS — Portal de Indaiatuba o cadastro de profissional autônomo é 100% GRÁTIS no plano básico, e o cliente chama direto no seu WhatsApp sem comissão sobre o serviço fechado. Entre pelo meu link (${codigoLimpo}) e divulgue seu trabalho: ${linkLimpo}`,
     },
     {
       id: 'texto-usuario',
       categoria: 'Para Usuário / Morador',
       titulo: 'Mensagem para usuário entrar e ganhar pontos publicando',
-      texto: `Oi! Já conhece o INDAIA NEWS — Portal de Indaiatuba? Lá você acompanha novidades da cidade, participa de sorteios, pega cupons e ainda ganha pontos publicando e indicando amigos! Entre pelo meu link (${codigoLimpo}) e comece agora: ${linkLimpo}`,
+      texto: `Oi! Já conhece o INDAIÁ NEWS — Portal de Indaiatuba? Lá você acompanha novidades da cidade, participa de sorteios, pega cupons e ainda ganha pontos publicando e indicando amigos! Entre pelo meu link (${codigoLimpo}) e comece agora: ${linkLimpo}`,
     },
   ];
 
   const roteiroAbordagem = [
-    '1. Apresentação rápida (15 seg): "Oi! Sou representante do INDAIA NEWS — Portal de Indaiatuba, um guia feito só para moradores e comércios da nossa cidade."',
+    '1. Apresentação rápida (15 seg): "Oi! Sou representante do INDAIÁ NEWS — Portal de Indaiatuba, um guia feito só para moradores e comércios da nossa cidade."',
     '2. Mostre o Portal no celular: abra a vitrine de Empresas, Serviços e Cupom do Dia para o dono ver na hora como o comércio dele aparece.',
     '3. Foque no ganho direto: explique que o cliente clica e cai direto no WhatsApp da loja — o Portal não cobra taxa nem comissão por venda.',
     '4. Apresente a tabela de planos: Ouro (6 meses por R$ 299,40 ou 6x R$ 49,90) ou Rubi (12 meses por R$ 598,80 ou 12x R$ 49,90 — sai metade do preço por mês no ano).',
@@ -441,7 +441,7 @@ export const MaterialRepresentante: React.FC<MaterialRepresentanteProps> = ({
       corHeader: 'bg-amber-400 text-slate-950',
       borda: 'border-amber-400',
       beneficios: [
-        'Cadastro completo na vitrine oficial do INDAIA NEWS — Portal de Indaiatuba',
+        'Cadastro completo na vitrine oficial do INDAIÁ NEWS — Portal de Indaiatuba',
         'Criação de banner e imagem com IA para seus anúncios',
         'Destaque no carrossel de Empresas em Destaque da página inicial',
         'Participação no Cupom do Dia e visibilidade nas buscas do portal',
@@ -633,7 +633,7 @@ export const MaterialRepresentante: React.FC<MaterialRepresentanteProps> = ({
                       void compartilharImagem(
                         artes.statusUrl,
                         `portal-indaiatuba-status-${codigoLimpo}.png`,
-                        'Banner Status — INDAIA NEWS — Portal de Indaiatuba'
+                        'Banner Status — INDAIÁ NEWS — Portal de Indaiatuba'
                       )
                     }
                     className="min-h-[44px] flex-1 px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-black inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
@@ -678,7 +678,7 @@ export const MaterialRepresentante: React.FC<MaterialRepresentanteProps> = ({
                       void compartilharImagem(
                         artes.feedUrl,
                         `portal-indaiatuba-feed-${codigoLimpo}.png`,
-                        'Arte Redes Sociais — INDAIA NEWS — Portal de Indaiatuba'
+                        'Arte Redes Sociais — INDAIÁ NEWS — Portal de Indaiatuba'
                       )
                     }
                     className="min-h-[44px] flex-1 px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-black inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"

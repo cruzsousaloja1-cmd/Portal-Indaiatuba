@@ -15,16 +15,10 @@ const MAX_NOVAS_IA_POR_SYNC = 25;
 export const URL_PAT_INDAIATUBA =
   'https://www.indaiatuba.sp.gov.br/desenvolvimento-economico-industria-comercio-e-turismo/pat/vagas-disponiveis/';
 export const URL_PREFEITURA_RSS = 'https://www.indaiatuba.sp.gov.br/rss/';
-export const URL_EMPREGA_BRASIL = 'https://servicos.mte.gov.br/spmo/';
-export const URL_EMPREGA_SAO_PAULO = 'https://www.empregasaopaulo.sp.gov.br/';
 export const URL_INDAIATUBA_EMPREGA =
   'https://www.indaiatuba.sp.gov.br/desenvolvimento-economico-industria-comercio-e-turismo/indaiatuba-emprega-/';
 
-const DOMINIOS_OFICIAIS_VAGAS = [
-  'indaiatuba.sp.gov.br',
-  'sp.gov.br',
-  'gov.br',
-] as const;
+const DOMINIOS_OFICIAIS_VAGAS = ['indaiatuba.sp.gov.br'] as const;
 
 export const FONTES_OFICIAIS_VAGAS = [
   {
@@ -38,20 +32,6 @@ export const FONTES_OFICIAIS_VAGAS = [
     nome: 'Prefeitura Municipal de Indaiatuba',
     url: URL_PREFEITURA_RSS,
     tipo: 'direta' as const,
-  },
-  {
-    id: 'sine_emprega_brasil',
-    nome: 'SINE / Emprega Brasil (Governo Federal)',
-    url: URL_EMPREGA_BRASIL,
-    tipo: 'somente_link_oficial' as const,
-    observacao: 'Consulta direta com conta Gov.br ou Carteira de Trabalho Digital.',
-  },
-  {
-    id: 'emprega_sao_paulo',
-    nome: 'Emprega São Paulo (Governo do Estado)',
-    url: URL_EMPREGA_SAO_PAULO,
-    tipo: 'somente_link_oficial' as const,
-    observacao: 'Portal estadual integrado ao PAT para cadastro e consulta de vagas.',
   },
 ];
 
@@ -145,7 +125,6 @@ const SIGLAS_PRESERVAR = new Set([
   'NF',
   'SP',
   'PAT',
-  'SINE',
   'II',
   'III',
   'IV',
@@ -490,9 +469,13 @@ export async function buscarVagasPrefeituraRSS(): Promise<{
       const pubDate = limparHtmlTexto(bloco.match(/<pubDate>([\s\S]*?)<\/pubDate>/i)?.[1] || '');
 
       if (!titulo || !linkBruto || !urlOficialPermitida(linkBruto)) continue;
+      const tituloNorm = normalizarTextoBusca(titulo);
       const combinado = normalizarTextoBusca(`${titulo} ${desc}`);
       const ehEmprego =
-        /\b(vaga|vagas|emprego|empregos|pat\b|processo seletivo|concurso publico|contratacao|selecao|estagio|jovem aprendiz|indaiatuba emprega|oportunidade de trabalho)\b/.test(
+        /\b(vaga|vagas|emprego|empregos|pat\b|processo seletivo|concurso publico|contratacao|estagio|jovem aprendiz|indaiatuba emprega|oportunidade de trabalho|mutirao de emprego)\b/.test(
+          tituloNorm
+        ) ||
+        /\b(vagas de emprego|processo seletivo|concurso publico|indaiatuba emprega|mutirao de emprego|oportunidades de emprego|contratacao de profissionais)\b/.test(
           combinado
         );
       if (!ehEmprego) continue;

@@ -306,7 +306,7 @@ export const SecaoSegmentoEventos: React.FC<SecaoSegmentoEventosProps> = ({
               Nenhum evento encontrado no momento.
             </p>
             <p className="text-sm text-slate-600 max-w-md mx-auto">
-              Tem um evento, feira ou programação acontecendo em Indaiatuba? Publique gratuitamente no INDAIA NEWS.
+              Tem um evento, feira ou programação acontecendo em Indaiatuba? Publique gratuitamente no INDAIÁ NEWS.
             </p>
             <button
               type="button"
@@ -548,7 +548,7 @@ export const SecaoSegmentoCupons: React.FC<SecaoSegmentoCuponsProps> = ({
                   <a
                     href={formatarWhatsappLink(
                       c.whatsapp,
-                      `Olá! Vi a promoção de ${c.nome} no INDAIA NEWS — Portal de Indaiatuba.`
+                      `Olá! Vi a promoção de ${c.nome} no INDAIÁ NEWS — Portal de Indaiatuba.`
                     )}
                     target="_blank"
                     rel="noopener noreferrer"
@@ -793,7 +793,7 @@ export const SecaoSegmentoEspecialistas: React.FC<SecaoSegmentoEspecialistasProp
                   <a
                     href={formatarWhatsappLink(
                       it.whatsapp,
-                      `Olá ${it.nome}! Vi seu perfil em Especialistas no INDAIA NEWS — Portal de Indaiatuba.`
+                      `Olá ${it.nome}! Vi seu perfil em Especialistas no INDAIÁ NEWS — Portal de Indaiatuba.`
                     )}
                     target="_blank"
                     rel="noopener noreferrer"

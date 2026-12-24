@@ -3805,7 +3805,7 @@ export async function carregarCapaInicioSupabase(): Promise<CapaInicioConfig | n
         parsed.titulo.trim() &&
         parsed.titulo.trim() !== 'Portal Comercial de Indaiatuba'
           ? parsed.titulo.trim()
-          : 'INDAIA NEWS',
+          : 'INDAIÁ NEWS',
       subtitulo:
         typeof parsed.subtitulo === 'string' && parsed.subtitulo.trim()
           ? parsed.subtitulo.trim()
@@ -4214,8 +4214,8 @@ export async function salvarCandidaturaSupabase(
 
 function corrigirTextoNeuws(valor: string): string {
   return valor
-    .replace(/INDAIA\s+NEUWS/gi, 'INDAIA NEWS')
-    .replace(/INDA\s+NEUWS/gi, 'INDAIA NEWS')
+    .replace(/INDAIA\s+NEUWS|INDAIA\s+NEWS/gi, 'INDAIÁ NEWS')
+    .replace(/INDA\s+NEUWS|INDA\s+NEWS/gi, 'INDAIÁ NEWS')
     .replace(/\bNEUWS\b/gi, 'NEWS');
 }
 

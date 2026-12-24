@@ -565,7 +565,7 @@ export const SecaoComercios: React.FC<{
                       <a
                         href={formatarWhatsappLink(
                           comercio.whatsapp,
-                          `Olá! Vi ${comercio.nome} no INDAIA NEWS — Portal de Indaiatuba.`
+                          `Olá! Vi ${comercio.nome} no INDAIÁ NEWS — Portal de Indaiatuba.`
                         )}
                         target="_blank"
                         rel="noopener noreferrer"
@@ -1271,7 +1271,7 @@ export const TelaCadastro: React.FC<{
         subtitulo={
           comercioLogado
             ? 'Gerencie seus dados, seu saldo e suas publicações no Portal'
-            : 'Cadastre seu comércio ou serviço no INDAIA NEWS — Portal de Indaiatuba'
+            : 'Cadastre seu comércio ou serviço no INDAIÁ NEWS — Portal de Indaiatuba'
         }
         onVoltar={onVoltar}
       />
@@ -3219,7 +3219,7 @@ export const ModalAnuncio: React.FC<{
             <a
               href={formatarWhatsappLink(
                 comercio.whatsapp,
-                `Olá! Vi o anúncio de ${comercio.nome} no INDAIA NEWS — Portal de Indaiatuba.`
+                `Olá! Vi o anúncio de ${comercio.nome} no INDAIÁ NEWS — Portal de Indaiatuba.`
               )}
               target="_blank"
               rel="noopener noreferrer"

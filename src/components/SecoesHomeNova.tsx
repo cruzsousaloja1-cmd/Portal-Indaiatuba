@@ -60,7 +60,7 @@ export const FaixaCategoriasHome: React.FC<FaixaCategoriasHomeProps> = ({
 
   return (
     <section
-      aria-label="Segmentos do INDAIA NEWS"
+      aria-label="Segmentos do INDAIÁ NEWS"
       className="w-full bg-gradient-to-r from-[#082B19] via-[#0B3D24] to-[#082B19] border-b border-yellow-400/25 shadow-md"
     >
       <div
@@ -188,7 +188,7 @@ export const BannerPlanosCarrossel: React.FC<BannerPlanosCarrosselProps> = ({
 
     lista.push({
       id: 'monetizar',
-      selo: 'Participe do INDAIA NEWS',
+      selo: 'Participe do INDAIÁ NEWS',
       titulo: 'Compartilhe e',
       destaque: 'QUERO MONETIZAR',
       subtitulo: 'Publique, comente com respeito, convide amigos e acompanhe seus pontos na carteira.',
@@ -631,7 +631,7 @@ export const SecaoNoticiasHome: React.FC<SecaoNoticiasHomeProps> = ({
                       <div className="relative w-full h-full overflow-hidden">
                         <img
                           src="/capa-indaiatuba.jpg"
-                          alt="Indaiatuba — INDAIA NEWS"
+                          alt="Indaiatuba — INDAIÁ NEWS"
                           className="w-full h-full object-cover"
                         />
                         <div className="absolute inset-0 bg-[#0B3D24]/55 flex flex-col items-center justify-center gap-1 px-3 text-center">
@@ -726,7 +726,7 @@ export const SecaoNoticiasHome: React.FC<SecaoNoticiasHomeProps> = ({
                 <div className="relative w-full h-full overflow-hidden">
                   <img
                     src="/capa-indaiatuba.jpg"
-                    alt="Indaiatuba — INDAIA NEWS"
+                    alt="Indaiatuba — INDAIÁ NEWS"
                     className="w-full h-full object-cover"
                   />
                   <div className="absolute inset-0 bg-[#0B3D24]/55 flex flex-col items-center justify-center gap-1 px-4 text-center">

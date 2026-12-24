@@ -149,111 +149,97 @@ const CardSlideDestaque: React.FC<CardSlideDestaqueProps> = ({
 
   const bordaCard =
     item.plano === 'rubi'
-      ? 'border-rose-500/60'
+      ? 'ring-2 ring-rose-500/70'
       : item.plano === 'ouro'
-        ? 'border-amber-400/75'
-        : 'border-emerald-500/60';
+        ? 'ring-2 ring-amber-400/80'
+        : 'ring-2 ring-emerald-500/70';
 
   return (
     <article
       data-slide-destaque="true"
       onClick={() => onAbrir(item)}
-      className={`relative shrink-0 snap-start rounded-3xl overflow-hidden bg-slate-950 border ${bordaCard} shadow-xl cursor-pointer select-none ${
+      className={`relative shrink-0 snap-start rounded-3xl overflow-hidden ${bordaCard} shadow-xl cursor-pointer select-none aspect-[9/16] max-h-[580px] ${
         unico
-          ? 'w-full max-w-[480px] mx-auto'
-          : 'w-[86vw] max-w-[440px] sm:w-[72vw] sm:max-w-[480px]'
+          ? 'w-full max-w-[360px] sm:max-w-[400px] mx-auto'
+          : 'w-[78vw] max-w-[330px] sm:w-[320px]'
       }`}
     >
-      <div className="relative w-full aspect-[4/5] max-h-[540px] bg-black overflow-hidden">
-        {/* Fundo desfocado para evitar tarjas secas em vídeos/banners de proporções diferentes */}
-        {imgExibir && (
-          <img
-            src={imgExibir}
-            alt=""
-            aria-hidden="true"
-            draggable={false}
-            referrerPolicy="no-referrer"
-            className="absolute inset-0 w-full h-full object-cover scale-110 blur-xl opacity-45 pointer-events-none"
-          />
-        )}
-
-        {temVideo ? (
-          <video
-            ref={videoRef}
-            src={item.videoUrl}
-            poster={item.posterUrl || undefined}
-            muted
-            loop
-            playsInline
-            preload={ativo ? 'auto' : 'metadata'}
-            disablePictureInPicture
-            onError={() => setErroVideo(true)}
-            className="relative z-10 w-full h-full object-contain pointer-events-none"
-          />
-        ) : imgExibir ? (
-          <img
-            src={imgExibir}
-            alt={item.titulo || item.nomeEmpresa}
-            draggable={false}
-            referrerPolicy="no-referrer"
-            onError={() => setErroImagem(true)}
-            className="relative z-10 w-full h-full object-contain pointer-events-none"
-          />
-        ) : (
-          <div className="relative z-10 w-full h-full bg-gradient-to-br from-[#0B3D24] via-slate-900 to-[#123366] flex flex-col items-center justify-center gap-3 px-6 text-center text-white">
-            <Store className="w-12 h-12 text-amber-300" />
-            <p className="text-lg font-black leading-snug line-clamp-3">
-              {corrigirMarcaIndaiaNews(item.titulo || item.nomeEmpresa)}
-            </p>
-          </div>
-        )}
-
-        {/* Gradientes sutis para leitura dos selos */}
-        <div className="absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-black/65 via-black/25 to-transparent z-20 pointer-events-none" />
-        <div className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/75 via-black/30 to-transparent z-20 pointer-events-none" />
-
-        {/* Topo esquerdo: selo do plano + tipo (Vídeo, Banner ou Anúncio) */}
-        <div className="absolute top-3 left-3 right-28 z-30 flex flex-wrap items-center gap-1.5 pointer-events-none">
-          <span
-            className={`px-2.5 py-1 rounded-xl text-[11px] font-black shadow-md backdrop-blur-md inline-flex items-center gap-1 ${seloPlano.classe}`}
-          >
-            {seloPlano.icone}
-            <span>{seloPlano.texto}</span>
-          </span>
-          <span className="px-2.5 py-1 rounded-xl bg-black/75 backdrop-blur-md text-white text-[11px] font-extrabold border border-white/20 shadow-md">
-            {item.tipo}
-          </span>
+      {temVideo ? (
+        <video
+          ref={videoRef}
+          src={item.videoUrl}
+          poster={item.posterUrl || undefined}
+          muted
+          loop
+          playsInline
+          preload={ativo ? 'auto' : 'metadata'}
+          disablePictureInPicture
+          onError={() => setErroVideo(true)}
+          className="absolute inset-0 w-full h-full object-cover pointer-events-none"
+        />
+      ) : imgExibir ? (
+        <img
+          src={imgExibir}
+          alt={item.titulo || item.nomeEmpresa}
+          draggable={false}
+          referrerPolicy="no-referrer"
+          onError={() => setErroImagem(true)}
+          className="absolute inset-0 w-full h-full object-cover pointer-events-none"
+        />
+      ) : (
+        <div className="absolute inset-0 w-full h-full bg-gradient-to-br from-[#0B3D24] via-slate-900 to-[#123366] flex flex-col items-center justify-center gap-3 px-6 text-center text-white">
+          <Store className="w-12 h-12 text-amber-300" />
+          <p className="text-lg font-black leading-snug line-clamp-3">
+            {corrigirMarcaIndaiaNews(item.titulo || item.nomeEmpresa)}
+          </p>
         </div>
+      )}
 
-        {/* Topo direito: botão Sem som (somente para Vídeo) */}
-        {temVideo && (
-          <button
-            type="button"
-            onClick={alternarSom}
-            aria-label={mudo ? 'Ligar som do vídeo' : 'Silenciar vídeo'}
-            className="absolute top-3 right-3 z-30 px-2.5 py-1.5 rounded-xl bg-black/75 hover:bg-black/90 backdrop-blur-md text-white text-[11px] font-extrabold border border-white/20 shadow-md inline-flex items-center gap-1 cursor-pointer transition-colors"
-          >
-            {mudo ? (
-              <>
-                <VolumeX className="w-3.5 h-3.5 text-rose-300 shrink-0" />
-                <span>Sem som</span>
-              </>
-            ) : (
-              <>
-                <Volume2 className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
-                <span>Som</span>
-              </>
-            )}
-          </button>
-        )}
+      {/* Gradientes sutis para leitura dos selos sem escurecer o centro do vídeo */}
+      <div className="absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-black/60 via-black/20 to-transparent z-10 pointer-events-none" />
+      <div className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/65 via-black/20 to-transparent z-10 pointer-events-none" />
 
-        {/* Canto inferior esquerdo: nome da empresa pequeno */}
-        <div className="absolute bottom-3 left-3 right-3 z-30 flex items-center pointer-events-none">
-          <span className="max-w-full px-3 py-1.5 rounded-xl bg-black/75 backdrop-blur-md text-white text-xs font-black border border-white/20 shadow-md inline-flex items-center gap-1.5 truncate">
-            <Store className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-            <span className="truncate">{corrigirMarcaIndaiaNews(item.nomeEmpresa)}</span>
-          </span>
-        </div>
+      {/* Topo esquerdo: selo do plano + tipo (Vídeo, Banner ou Anúncio) */}
+      <div className="absolute top-3 left-3 right-28 z-20 flex flex-wrap items-center gap-1.5 pointer-events-none">
+        <span
+          className={`px-2.5 py-1 rounded-xl text-[11px] font-black shadow-md backdrop-blur-md inline-flex items-center gap-1 ${seloPlano.classe}`}
+        >
+          {seloPlano.icone}
+          <span>{seloPlano.texto}</span>
+        </span>
+        <span className="px-2.5 py-1 rounded-xl bg-black/75 backdrop-blur-md text-white text-[11px] font-extrabold border border-white/20 shadow-md">
+          {item.tipo}
+        </span>
+      </div>
+
+      {/* Topo direito: botão Sem som (somente para Vídeo) */}
+      {temVideo && (
+        <button
+          type="button"
+          onClick={alternarSom}
+          aria-label={mudo ? 'Ligar som do vídeo' : 'Silenciar vídeo'}
+          className="absolute top-3 right-3 z-20 px-2.5 py-1.5 rounded-xl bg-black/75 hover:bg-black/90 backdrop-blur-md text-white text-[11px] font-extrabold border border-white/20 shadow-md inline-flex items-center gap-1 cursor-pointer transition-colors"
+        >
+          {mudo ? (
+            <>
+              <VolumeX className="w-3.5 h-3.5 text-rose-300 shrink-0" />
+              <span>Sem som</span>
+            </>
+          ) : (
+            <>
+              <Volume2 className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+              <span>Som</span>
+            </>
+          )}
+        </button>
+      )}
+
+      {/* Canto inferior esquerdo: nome da empresa pequeno */}
+      <div className="absolute bottom-3 left-3 right-3 z-20 flex items-center pointer-events-none">
+        <span className="max-w-full px-3 py-1.5 rounded-xl bg-black/75 backdrop-blur-md text-white text-xs font-black border border-white/20 shadow-md inline-flex items-center gap-1.5 truncate">
+          <Store className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+          <span className="truncate">{corrigirMarcaIndaiaNews(item.nomeEmpresa)}</span>
+        </span>
       </div>
     </article>
   );
@@ -389,7 +375,7 @@ export const CarrosselDestaquesHome: React.FC<CarrosselDestaquesHomeProps> = ({
         chave: `pub-${pub.id}`,
         plano: planoItem,
         tipo: tipoItem,
-        nomeEmpresa: comercio?.nome || pub.autorNome || 'INDAIA NEWS',
+        nomeEmpresa: comercio?.nome || pub.autorNome || 'INDAIÁ NEWS',
         titulo: pub.titulo || pub.texto?.slice(0, 80) || pub.autorNome,
         videoUrl: temVideoPub ? urlVid : undefined,
         posterUrl: ehUrlImagemValida(pub.autorFoto) ? pub.autorFoto : comercio?.foto,
@@ -444,6 +430,12 @@ export const CarrosselDestaquesHome: React.FC<CarrosselDestaquesHomeProps> = ({
   const total = itens.length;
   const indiceSeguro = total > 0 ? indiceAtivo % total : 0;
 
+  // Quando há 2+ destaques, duplica a lista na trilha para rolagem infinita contínua para a esquerda
+  const itensTrilha = useMemo(
+    () => (total > 1 ? [...itens, ...itens] : itens),
+    [itens, total]
+  );
+
   const pausarPor10s = useCallback(() => {
     pausadoAteRef.current = Date.now() + 10_000;
   }, []);
@@ -474,10 +466,18 @@ export const CarrosselDestaquesHome: React.FC<CarrosselDestaquesHomeProps> = ({
     );
     if (cards.length === 0) return;
     const scrollAtual = container.scrollLeft;
+    const inicioCopia = cards[total]
+      ? Math.max(0, cards[total].offsetLeft - container.offsetLeft)
+      : 0;
+    // Se passou da metade clonada, volta instantaneamente para o início real mantendo a mesma posição visual
+    if (inicioCopia > 0 && scrollAtual >= inicioCopia) {
+      container.scrollLeft = scrollAtual - inicioCopia;
+    }
     let melhorIdx = 0;
     let menorDist = Number.POSITIVE_INFINITY;
-    cards.forEach((card, idx) => {
-      const dist = Math.abs(card.offsetLeft - container.offsetLeft - scrollAtual);
+    const posCheck = container.scrollLeft;
+    cards.slice(0, total).forEach((card, idx) => {
+      const dist = Math.abs(card.offsetLeft - container.offsetLeft - posCheck);
       if (dist < menorDist) {
         menorDist = dist;
         melhorIdx = idx;
@@ -488,30 +488,43 @@ export const CarrosselDestaquesHome: React.FC<CarrosselDestaquesHomeProps> = ({
     }
   }, [indiceAtivo, total]);
 
-  // Avança automaticamente para a esquerda a cada 4 segundos (pausa 10s após interação)
+  // Avança automaticamente para a esquerda a cada 4 segundos em loop infinito (pausa 10s após interação)
   useEffect(() => {
     if (total <= 1) return;
+    let resetTimer = 0;
     const timer = window.setInterval(() => {
       if (Date.now() < pausadoAteRef.current) return;
       if (document.hidden) return;
       setIndiceAtivo((prev) => {
-        const prox = (prev + 1) % total;
+        const proxReal = (prev + 1) % total;
         const container = trilhaRef.current;
         if (container) {
           const cards = container.querySelectorAll<HTMLElement>(
             '[data-slide-destaque="true"]'
           );
-          const card = cards[prox];
+          const alvoDomIdx = prev === total - 1 ? total : proxReal;
+          const card = cards[alvoDomIdx];
           if (card) {
             const left = Math.max(0, card.offsetLeft - container.offsetLeft);
-            scrollProgAteRef.current = Date.now() + 650;
+            scrollProgAteRef.current = Date.now() + 750;
             container.scrollTo({ left, behavior: 'smooth' });
+            if (prev === total - 1) {
+              window.clearTimeout(resetTimer);
+              resetTimer = window.setTimeout(() => {
+                if (trilhaRef.current) {
+                  trilhaRef.current.scrollTo({ left: 0, behavior: 'auto' });
+                }
+              }, 620);
+            }
           }
         }
-        return prox;
+        return proxReal;
       });
     }, 4000);
-    return () => window.clearInterval(timer);
+    return () => {
+      window.clearInterval(timer);
+      window.clearTimeout(resetTimer);
+    };
   }, [total]);
 
   const abrirItem = useCallback(
@@ -580,15 +593,15 @@ export const CarrosselDestaquesHome: React.FC<CarrosselDestaquesHomeProps> = ({
           }
         }}
         onWheel={pausarPor10s}
-        className={`max-w-6xl mx-auto px-3.5 sm:px-6 flex items-stretch gap-3 overflow-x-auto no-scrollbar snap-x snap-mandatory scroll-smooth scroll-pl-3.5 sm:scroll-pl-6 pb-1 ${
-          total === 1 ? 'justify-center' : ''
+        className={`max-w-6xl mx-auto px-3.5 sm:px-6 flex items-stretch gap-3 overflow-x-auto no-scrollbar snap-x snap-mandatory scroll-pl-3.5 sm:scroll-pl-6 pb-1 ${
+          total === 1 ? 'justify-center' : 'justify-start'
         }`}
       >
-        {itens.map((item, idx) => (
+        {itensTrilha.map((item, idx) => (
           <CardSlideDestaque
-            key={item.chave}
+            key={`${item.chave}-${idx >= total ? 'clone' : 'orig'}`}
             item={item}
-            ativo={idx === indiceSeguro}
+            ativo={idx % total === indiceSeguro && idx < total}
             unico={total === 1}
             onAbrir={abrirItem}
           />

@@ -201,7 +201,7 @@ export const SecaoAcontecendoAgora: React.FC<SecaoAcontecendoAgoraProps> = ({
                     <div className="relative w-full h-full overflow-hidden">
                       <img
                         src="/capa-indaiatuba.jpg"
-                        alt="Indaiatuba — INDAIA NEWS"
+                        alt="Indaiatuba — INDAIÁ NEWS"
                         className="w-full h-full object-cover"
                       />
                       <div className="absolute inset-0 bg-[#0B3D24]/55 flex flex-col items-center justify-center gap-1 px-4 text-center">

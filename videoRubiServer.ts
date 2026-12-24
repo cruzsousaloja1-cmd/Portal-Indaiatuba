@@ -632,6 +632,75 @@ function ehNomeIndaNewsVideo(nome: string): boolean {
   return norm.includes('indaia news') || norm.includes('inda news');
 }
 
+export function ehAnuncioDePlanosVideo(titulo: string, preco: string, texto: string): boolean {
+  const norm = `${titulo} ${preco} ${texto}`
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+  return /\b(plano\s*ouro|plano\s*rubi|planos\s+ouro|planos\s+rubi|ouro\s+e\s+rubi|conheca\s+nossos\s+planos|nossos\s+planos|planos\s+do\s+portal|planos\s+de\s+divulgacao|planos\s+para\s+empresas|assinatura\s+do\s+portal)\b/i.test(
+    norm
+  );
+}
+
+export function ehConteudoDeEmpregoVideo(titulo: string, preco: string, texto: string): boolean {
+  const norm = `${titulo} ${preco} ${texto}`
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+  return /\b(vaga|vagas|emprego|empregos|trabalho|curriculo|contrata|contratando|processo\s+seletivo|oportunidade\s+de\s+emprego|buscar\s+emprego|busque\s+seu\s+emprego|mercado\s+de\s+trabalho)\b/i.test(
+    norm
+  );
+}
+
+function extrairFrasesFechamentoContextual(
+  titulo: string,
+  preco: string,
+  comercioNome: string,
+  ehPlanos: boolean,
+  ehEmprego: boolean
+): { linha1: string; linha2: string; sub: string } {
+  if (ehPlanos) {
+    return {
+      linha1: 'CADASTRE-SE',
+      linha2: 'E DIVULGUE',
+      sub:
+        preco && preco.toLowerCase() !== 'condição especial'
+          ? `${preco} · Indaiatuba`
+          : 'Sua empresa em destaque em Indaiatuba',
+    };
+  }
+  if (ehEmprego) {
+    const dest = preco && preco.toLowerCase() !== 'condição especial' ? preco : titulo;
+    return {
+      linha1: 'BUSQUE SUA VAGA',
+      linha2: 'NO INDAIÁ NEWS',
+      sub: dest || 'Empregos em Indaiatuba e região',
+    };
+  }
+  const palavras = (titulo || comercioNome)
+    .toUpperCase()
+    .replace(/\s+/g, ' ')
+    .trim()
+    .split(' ')
+    .filter(Boolean);
+  if (palavras.length <= 2) {
+    return {
+      linha1: palavras.join(' ') || comercioNome.toUpperCase(),
+      linha2: preco && preco.toLowerCase() !== 'condição especial' ? preco.toUpperCase() : 'EM INDAIATUBA',
+      sub: `${comercioNome} · Indaiatuba`,
+    };
+  }
+  const meio = Math.ceil(palavras.length / 2);
+  return {
+    linha1: palavras.slice(0, meio).join(' '),
+    linha2: palavras.slice(meio).join(' '),
+    sub:
+      preco && preco.toLowerCase() !== 'condição especial'
+        ? `${preco} · ${comercioNome}`
+        : `${comercioNome} · Indaiatuba`,
+  };
+}
+
 function dividirTextoEmPartesLegiveis(texto: string): string[] {
   const limpo = (texto || '').replace(/\s+/g, ' ').trim();
   if (!limpo) return [];
@@ -715,6 +784,15 @@ function criarDesenhadorCenaRubi(params: {
   } = params;
 
   const ehIndaNews = ehNomeIndaNewsVideo(comercioNome);
+  const ehPlanos = ehAnuncioDePlanosVideo(titulo, preco, texto);
+  const ehEmprego = !ehPlanos && ehConteudoDeEmpregoVideo(titulo, preco, texto);
+  const fechamento = extrairFrasesFechamentoContextual(
+    titulo,
+    preco,
+    comercioNome,
+    ehPlanos,
+    ehEmprego
+  );
   const partesTexto = dividirTextoEmPartesLegiveis(texto);
   const partesExibir = partesTexto.length > 0 ? partesTexto : [titulo || comercioNome];
 
@@ -763,101 +841,114 @@ function criarDesenhadorCenaRubi(params: {
     ctx.translate(cx, cy);
     ctx.scale(escala, escala);
 
-    const x0 = -largura / 2;
-    const y0 = -altura / 2;
-    const raio = modo === 'destaque' ? 28 : 20;
-
-    desenharRetanguloArredondado(ctx, x0, y0, largura, altura, raio);
-    ctx.fillStyle = ehIndaNews ? '#0B3D24' : '#0F172A';
-    ctx.fill();
-    ctx.lineWidth = modo === 'destaque' ? 4 : 3;
-    ctx.strokeStyle = '#FACC15';
-    ctx.stroke();
-
+    // Quando há logo anexada, desenha GRANDE e nítida sem caixa quadrada em volta,
+    // preservando proporção para nunca esticar nem cortar pin, acento ou faixa NEWS.
     if (imgLogo) {
-      const pad = modo === 'destaque' ? 16 : 10;
-      const boxW = largura - pad * 2;
-      const boxH = altura - pad * 2;
       const iw = imgLogo.width || 1;
       const ih = imgLogo.height || 1;
-      const ratio = Math.min(boxW / iw, boxH / ih);
+      const ratio = Math.min(largura / iw, altura / ih);
       const dw = iw * ratio;
       const dh = ih * ratio;
-      desenharRetanguloArredondado(ctx, -dw / 2 - 4, -dh / 2 - 4, dw + 8, dh + 8, 12);
-      ctx.fillStyle = '#ffffff';
-      ctx.fill();
+      ctx.save();
+      ctx.shadowColor = 'rgba(0,0,0,0.45)';
+      ctx.shadowBlur = modo === 'destaque' ? 18 : 10;
+      ctx.shadowOffsetY = modo === 'destaque' ? 6 : 3;
       ctx.drawImage(imgLogo, -dw / 2, -dh / 2, dw, dh);
+      ctx.restore();
       ctx.restore();
       return;
     }
 
     if (ehIndaNews) {
       if (modo === 'destaque') {
-        const pinW = 48;
-        const pinH = 60;
-        ctx.font = `bold 50px "${FONT_FAMILY}", sans-serif`;
-        const wInda = ctx.measureText('INDAIA').width;
-        ctx.font = `bold 38px "${FONT_FAMILY}", sans-serif`;
+        const pinW = 54;
+        const pinH = 68;
+        ctx.font = `bold 56px "${FONT_FAMILY}", sans-serif`;
+        const wInda = ctx.measureText('INDAIÁ').width;
+        ctx.font = `bold 40px "${FONT_FAMILY}", sans-serif`;
         const wNewsTxt = ctx.measureText('NEWS').width;
-        const boxNewsW = wNewsTxt + 24;
-        const totalRowW = pinW + 12 + wInda + 10 + boxNewsW;
+        const boxNewsW = wNewsTxt + 26;
+        const totalRowW = pinW + 12 + wInda + 12 + boxNewsW;
+        const escalaLinha = Math.min(1, (largura - 12) / totalRowW);
+        ctx.save();
+        ctx.scale(escalaLinha, escalaLinha);
         const startX = -totalRowW / 2;
-        const rowCy = -18;
+        const rowCy = -14;
 
         desenharPinIndaNews(startX, rowCy - pinH / 2 + 4, pinW, pinH);
 
+        ctx.shadowColor = 'rgba(0,0,0,0.45)';
+        ctx.shadowBlur = 10;
+        ctx.shadowOffsetY = 3;
         ctx.fillStyle = '#FFFFFF';
-        ctx.font = `bold 50px "${FONT_FAMILY}", sans-serif`;
+        ctx.font = `bold 56px "${FONT_FAMILY}", sans-serif`;
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
-        ctx.fillText('INDAIA', startX + pinW + 12, rowCy);
+        ctx.fillText('INDAIÁ', startX + pinW + 12, rowCy + 2);
 
-        const bx = startX + pinW + 12 + wInda + 10;
-        desenharRetanguloArredondado(ctx, bx, rowCy - 28, boxNewsW, 56, 13);
+        const bx = startX + pinW + 12 + wInda + 12;
+        desenharRetanguloArredondado(ctx, bx, rowCy - 29, boxNewsW, 58, 13);
         ctx.fillStyle = '#DC2626';
         ctx.fill();
+        ctx.shadowBlur = 0;
         ctx.fillStyle = '#FACC15';
-        ctx.font = `bold 38px "${FONT_FAMILY}", sans-serif`;
+        ctx.font = `bold 40px "${FONT_FAMILY}", sans-serif`;
         ctx.textAlign = 'center';
         ctx.fillText('NEWS', bx + boxNewsW / 2, rowCy + 2);
 
         ctx.fillStyle = '#FACC15';
         ctx.font = `bold 20px "${FONT_FAMILY}", sans-serif`;
         ctx.textAlign = 'center';
-        ctx.fillText('PORTAL DE INDAIATUBA', 0, 52);
+        ctx.fillText('PORTAL DE INDAIATUBA', 0, 54);
+        ctx.restore();
       } else {
-        const pinW = 28;
-        const pinH = 35;
-        ctx.font = `bold 32px "${FONT_FAMILY}", sans-serif`;
-        const wInda = ctx.measureText('INDAIA').width;
-        ctx.font = `bold 25px "${FONT_FAMILY}", sans-serif`;
+        const pinW = 30;
+        const pinH = 38;
+        ctx.font = `bold 34px "${FONT_FAMILY}", sans-serif`;
+        const wInda = ctx.measureText('INDAIÁ').width;
+        ctx.font = `bold 26px "${FONT_FAMILY}", sans-serif`;
         const wNewsTxt = ctx.measureText('NEWS').width;
-        const boxNewsW = wNewsTxt + 18;
-        const totalRowW = pinW + 8 + wInda + 8 + boxNewsW;
+        const boxNewsW = wNewsTxt + 20;
+        const totalRowW = pinW + 8 + wInda + 10 + boxNewsW;
+        const escalaLinha = Math.min(1, (largura - 12) / totalRowW);
+        ctx.save();
+        ctx.scale(escalaLinha, escalaLinha);
         const startX = -totalRowW / 2;
 
         desenharPinIndaNews(startX, -pinH / 2 + 2, pinW, pinH);
 
         ctx.fillStyle = '#FFFFFF';
-        ctx.font = `bold 32px "${FONT_FAMILY}", sans-serif`;
+        ctx.font = `bold 34px "${FONT_FAMILY}", sans-serif`;
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
-        ctx.fillText('INDAIA', startX + pinW + 8, 0);
+        ctx.fillText('INDAIÁ', startX + pinW + 8, 2);
 
-        const bx = startX + pinW + 8 + wInda + 8;
-        desenharRetanguloArredondado(ctx, bx, -19, boxNewsW, 38, 9);
+        const bx = startX + pinW + 8 + wInda + 10;
+        desenharRetanguloArredondado(ctx, bx, -20, boxNewsW, 40, 10);
         ctx.fillStyle = '#DC2626';
         ctx.fill();
         ctx.fillStyle = '#FACC15';
-        ctx.font = `bold 25px "${FONT_FAMILY}", sans-serif`;
+        ctx.font = `bold 26px "${FONT_FAMILY}", sans-serif`;
         ctx.textAlign = 'center';
         ctx.fillText('NEWS', bx + boxNewsW / 2, 1);
+        ctx.restore();
       }
       ctx.restore();
       return;
     }
 
     // Logo tipográfica limpa e grande para qualquer outra empresa sem imagem anexada
+    const x0 = -largura / 2;
+    const y0 = -altura / 2;
+    const raio = modo === 'destaque' ? 28 : 20;
+
+    desenharRetanguloArredondado(ctx, x0, y0, largura, altura, raio);
+    ctx.fillStyle = '#0F172A';
+    ctx.fill();
+    ctx.lineWidth = modo === 'destaque' ? 4 : 3;
+    ctx.strokeStyle = '#FACC15';
+    ctx.stroke();
+
     const maxW = largura - 36;
     const maxH = altura - 28;
     const nomeUpper = comercioNome.toUpperCase();
@@ -867,7 +958,7 @@ function criarDesenhadorCenaRubi(params: {
       alturaMax: maxH,
       fontMax: modo === 'destaque' ? 46 : 30,
       fontMin: 14,
-      maxLinhas: modo === 'destaque' ? 2 : 2,
+      maxLinhas: 2,
       lineHeightRatio: 1.15,
     });
     ctx.fillStyle = '#FFFFFF';
@@ -929,25 +1020,65 @@ function criarDesenhadorCenaRubi(params: {
     });
   };
 
+  const desenharIconeMaletaEmprego = (cx: number, cy: number, tam: number) => {
+    ctx.save();
+    ctx.translate(cx, cy);
+    const w = tam;
+    const h = tam * 0.72;
+    // Alça
+    ctx.strokeStyle = '#FACC15';
+    ctx.lineWidth = Math.max(3, tam * 0.085);
+    desenharRetanguloArredondado(ctx, -w * 0.22, -h * 0.68, w * 0.44, h * 0.34, tam * 0.09);
+    ctx.stroke();
+    // Corpo
+    desenharRetanguloArredondado(ctx, -w / 2, -h * 0.42, w, h, tam * 0.14);
+    ctx.fillStyle = '#FACC15';
+    ctx.fill();
+    // Faixa central
+    ctx.fillStyle = '#0F2D5C';
+    ctx.fillRect(-w / 2, -h * 0.04, w, h * 0.14);
+    // Fecho
+    desenharRetanguloArredondado(ctx, -w * 0.12, -h * 0.12, w * 0.24, h * 0.28, tam * 0.05);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fill();
+    ctx.restore();
+  };
+
   return (elapsedMs: number) => {
     const t = clamp01(elapsedMs / duracaoMs);
     const shift = Math.sin(t * Math.PI * 2) * 35;
 
     const bg = ctx.createLinearGradient(0, 0, W, H);
-    if (elapsedMs < 1300) {
+    if (elapsedMs < 1500) {
       bg.addColorStop(0, '#052E16');
       bg.addColorStop(0.55, '#0B3D24');
-      bg.addColorStop(1, '#14532D');
-    } else if (elapsedMs < 4600) {
-      bg.addColorStop(0, '#0F172A');
-      bg.addColorStop(0.5, '#881337');
-      bg.addColorStop(1, '#0B3D24');
+      bg.addColorStop(1, ehEmprego ? '#0F2D5C' : '#14532D');
+    } else if (elapsedMs < 5000) {
+      if (ehEmprego) {
+        bg.addColorStop(0, '#0B1F3A');
+        bg.addColorStop(0.5, '#123366');
+        bg.addColorStop(1, '#0B3D24');
+      } else {
+        bg.addColorStop(0, '#0F172A');
+        bg.addColorStop(0.5, '#881337');
+        bg.addColorStop(1, '#0B3D24');
+      }
     } else if (elapsedMs < 8200) {
-      bg.addColorStop(0, '#111827');
-      bg.addColorStop(0.45, '#7F1D1D');
-      bg.addColorStop(1, '#78350F');
+      if (ehPlanos) {
+        bg.addColorStop(0, '#111827');
+        bg.addColorStop(0.45, '#7F1D1D');
+        bg.addColorStop(1, '#78350F');
+      } else if (ehEmprego) {
+        bg.addColorStop(0, '#0F2D5C');
+        bg.addColorStop(0.5, '#1E3A8A');
+        bg.addColorStop(1, '#064E3B');
+      } else {
+        bg.addColorStop(0, '#064E3B');
+        bg.addColorStop(0.5, '#0F172A');
+        bg.addColorStop(1, '#0B3D24');
+      }
     } else {
-      bg.addColorStop(0, '#064E3B');
+      bg.addColorStop(0, ehEmprego ? '#0F2D5C' : '#064E3B');
       bg.addColorStop(0.5, '#0B3D24');
       bg.addColorStop(1, '#047857');
     }
@@ -963,9 +1094,9 @@ function criarDesenhadorCenaRubi(params: {
     ctx.arc(70, 820 - shift, 150, 0, Math.PI * 2);
     ctx.fill();
 
-    // Selo superior limpo (nunca corta na direita; diminui fonte ou quebra em 2 linhas centralizadas)
+    // Selo superior limpo
     const textoTopo = ehIndaNews
-      ? 'INDAIA NEWS - PORTAL DE INDAIATUBA'
+      ? 'INDAIÁ NEWS - PORTAL DE INDAIATUBA'
       : `${comercioNome.toUpperCase()} - INDAIATUBA`;
     const ajusteTopo = ajustarTextoEmCaixa(ctx, {
       texto: textoTopo,
@@ -992,46 +1123,86 @@ function criarDesenhadorCenaRubi(params: {
       ctx.fillText(linha, W / 2, topoStartY + i * ajusteTopo.lineHeight);
     });
 
-    // Cena 1 (0 - 1.3s): Logo GRANDE e limpa da empresa + Título
-    if (elapsedMs < 1300) {
-      const p1 = easeOutBack(elapsedMs / 600);
+    // Cena 1 (0 - 1.5s): Logo GRANDE e limpa + Título + Destaque (preco)
+    if (elapsedMs < 1500) {
+      const p1 = easeOutBack(elapsedMs / 550);
       const alpha1 = easeOutCubic(elapsedMs / 320);
       desenharLogoGrandeLimpa({
         cx: W / 2,
-        cy: 296,
-        largura: 468,
-        altura: 204,
+        cy: 274,
+        largura: 472,
+        altura: 224,
         alpha: alpha1,
         escala: 0.78 + 0.22 * p1,
         modo: 'destaque',
       });
 
-      const alphaSub = easeOutCubic((elapsedMs - 180) / 380);
+      const alphaSub = easeOutCubic((elapsedMs - 160) / 360);
       const slideY = (1 - alphaSub) * 28;
       ctx.save();
       ctx.globalAlpha = alphaSub;
-      desenharRetanguloArredondado(ctx, 32, 446 + slideY, W - 64, 184, 24);
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
+
+      const temDestaque = Boolean(preco && preco.toLowerCase() !== 'condição especial');
+      const cardY = temDestaque ? 430 : 458;
+      const cardH = temDestaque ? 248 : 204;
+
+      desenharRetanguloArredondado(ctx, 32, cardY + slideY, W - 64, cardH, 26);
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
       ctx.fill();
-      ctx.lineWidth = 2.5;
-      ctx.strokeStyle = 'rgba(250, 204, 21, 0.75)';
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(250, 204, 21, 0.85)';
       ctx.stroke();
 
-      desenharTextoGrandeBloco(
-        titulo || comercioNome,
-        W / 2,
-        538 + slideY,
-        W - 108,
-        152,
-        { fontMax: 34, fontMin: 15, maxLinhas: 4 }
-      );
+      if (temDestaque) {
+        const ajusteDest = ajustarTextoEmCaixa(ctx, {
+          texto: preco.toUpperCase(),
+          larguraMax: W - 124,
+          alturaMax: 44,
+          fontMax: 18,
+          fontMin: 12,
+          maxLinhas: 2,
+          lineHeightRatio: 1.18,
+        });
+        const pillH = Math.max(40, ajusteDest.linhas.length * ajusteDest.lineHeight + 14);
+        const pillY = cardY + 22 + slideY;
+        desenharRetanguloArredondado(ctx, 56, pillY, W - 112, pillH, 16);
+        ctx.fillStyle = '#FACC15';
+        ctx.fill();
+        ctx.fillStyle = '#0F172A';
+        ctx.font = `bold ${ajusteDest.fontSize}px "${FONT_FAMILY}", sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        const dStartY =
+          pillY + pillH / 2 - ((ajusteDest.linhas.length - 1) * ajusteDest.lineHeight) / 2;
+        ajusteDest.linhas.forEach((l, i) => {
+          ctx.fillText(l, W / 2, dStartY + i * ajusteDest.lineHeight);
+        });
+
+        desenharTextoGrandeBloco(
+          titulo || comercioNome,
+          W / 2,
+          pillY + pillH + (cardY + cardH + slideY - (pillY + pillH)) / 2,
+          W - 108,
+          Math.max(100, cardY + cardH + slideY - (pillY + pillH) - 18),
+          { fontMax: 36, fontMin: 16, maxLinhas: 4 }
+        );
+      } else {
+        desenharTextoGrandeBloco(
+          titulo || comercioNome,
+          W / 2,
+          cardY + cardH / 2 + slideY,
+          W - 108,
+          cardH - 36,
+          { fontMax: 36, fontMin: 16, maxLinhas: 4 }
+        );
+      }
       ctx.restore();
     }
 
-    // Cena 2 (1.3s - 4.6s): Texto do vídeo na tela em partes grandes e legíveis
-    if (elapsedMs >= 1300 && elapsedMs < 4600) {
-      const janelaMs = 3300;
-      const localTotalMs = elapsedMs - 1300;
+    // Cena 2 (1.5s - 5.0s): Texto do vídeo na tela em partes grandes e legíveis
+    if (elapsedMs >= 1500 && elapsedMs < 5000) {
+      const janelaMs = 3500;
+      const localTotalMs = elapsedMs - 1500;
       const qtdPartes = partesExibir.length;
       const msPorParte = janelaMs / qtdPartes;
       const idxParte = Math.min(qtdPartes - 1, Math.floor(localTotalMs / msPorParte));
@@ -1042,7 +1213,7 @@ function criarDesenhadorCenaRubi(params: {
         cx: W / 2,
         cy: 152,
         largura: 468,
-        altura: 86,
+        altura: 96,
         alpha: 1,
         escala: 1,
         modo: 'cabecalho',
@@ -1066,7 +1237,7 @@ function criarDesenhadorCenaRubi(params: {
           texto: titulo.toUpperCase(),
           larguraMax: W - 116,
           alturaMax: 72,
-          fontMax: 17,
+          fontMax: 18,
           fontMin: 12,
           maxLinhas: 3,
           lineHeightRatio: 1.24,
@@ -1113,191 +1284,248 @@ function criarDesenhadorCenaRubi(params: {
       ctx.restore();
     }
 
-    // Cena 3 (4.6s - 8.2s = 3.6s juntos!): Dois cards grandes no meio, um embaixo do outro
-    if (elapsedMs >= 4600 && elapsedMs < 8200) {
-      const localMs = elapsedMs - 4600;
-      const desenharDiamante = (cxDia: number, cyDia: number, tam: number) => {
-        ctx.save();
-        ctx.translate(cxDia, cyDia);
-        const hw = tam * 0.54;
-        const mw = tam * 0.34;
-        const topY = -tam * 0.42;
-        const midY = -tam * 0.08;
-        const botY = tam * 0.5;
+    // Cena 3 (5.0s - 8.2s): SOMENTE mostra Planos Ouro/Rubi se o texto falar de planos!
+    // Caso contrário, destaca o título, destaque (preco) e texto que a pessoa escreveu.
+    if (elapsedMs >= 5000 && elapsedMs < 8200) {
+      const localMs = elapsedMs - 5000;
 
-        // Silhueta externa do diamante
-        ctx.beginPath();
-        ctx.moveTo(-mw, topY);
-        ctx.lineTo(mw, topY);
-        ctx.lineTo(hw, midY);
-        ctx.lineTo(0, botY);
-        ctx.lineTo(-hw, midY);
-        ctx.closePath();
-        const gradDia = ctx.createLinearGradient(0, topY, 0, botY);
-        gradDia.addColorStop(0, '#FFFFFF');
-        gradDia.addColorStop(0.45, '#BAE6FD');
-        gradDia.addColorStop(1, '#38BDF8');
-        ctx.fillStyle = gradDia;
+      if (ehPlanos) {
+        const desenharDiamante = (cxDia: number, cyDia: number, tam: number) => {
+          ctx.save();
+          ctx.translate(cxDia, cyDia);
+          const hw = tam * 0.54;
+          const mw = tam * 0.34;
+          const topY = -tam * 0.42;
+          const midY = -tam * 0.08;
+          const botY = tam * 0.5;
+
+          ctx.beginPath();
+          ctx.moveTo(-mw, topY);
+          ctx.lineTo(mw, topY);
+          ctx.lineTo(hw, midY);
+          ctx.lineTo(0, botY);
+          ctx.lineTo(-hw, midY);
+          ctx.closePath();
+          const gradDia = ctx.createLinearGradient(0, topY, 0, botY);
+          gradDia.addColorStop(0, '#FFFFFF');
+          gradDia.addColorStop(0.45, '#BAE6FD');
+          gradDia.addColorStop(1, '#38BDF8');
+          ctx.fillStyle = gradDia;
+          ctx.fill();
+          ctx.lineWidth = 2;
+          ctx.strokeStyle = '#FACC15';
+          ctx.stroke();
+
+          ctx.beginPath();
+          ctx.moveTo(-hw, midY);
+          ctx.lineTo(hw, midY);
+          ctx.moveTo(-mw, topY);
+          ctx.lineTo(-tam * 0.16, midY);
+          ctx.lineTo(0, botY);
+          ctx.moveTo(mw, topY);
+          ctx.lineTo(tam * 0.16, midY);
+          ctx.lineTo(0, botY);
+          ctx.moveTo(-tam * 0.16, midY);
+          ctx.lineTo(0, topY);
+          ctx.lineTo(tam * 0.16, midY);
+          ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+          ctx.lineWidth = 1.4;
+          ctx.stroke();
+          ctx.restore();
+        };
+
+        desenharLogoGrandeLimpa({
+          cx: W / 2,
+          cy: 138,
+          largura: 468,
+          altura: 80,
+          alpha: 1,
+          escala: 1,
+          modo: 'cabecalho',
+        });
+
+        ctx.fillStyle = '#FEF08A';
+        desenharLinhaUnicaAjustada('CONHEÇA NOSSOS PLANOS', W / 2, 198, W - 72, 20, 14);
+
+        const animOuro = easeOutBack(localMs / 360);
+        ctx.save();
+        ctx.globalAlpha = easeOutCubic(localMs / 240);
+        ctx.translate(W / 2, 326);
+        ctx.scale(0.88 + 0.12 * animOuro, 0.88 + 0.12 * animOuro);
+
+        desenharRetanguloArredondado(ctx, -226, -94, 452, 188, 26);
+        const gradOuro = ctx.createLinearGradient(-226, -94, 226, 94);
+        gradOuro.addColorStop(0, '#92400E');
+        gradOuro.addColorStop(0.5, '#D97706');
+        gradOuro.addColorStop(1, '#F59E0B');
+        ctx.fillStyle = gradOuro;
         ctx.fill();
-        ctx.lineWidth = 2;
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = '#FEF08A';
+        ctx.stroke();
+
+        ctx.fillStyle = '#FFFFFF';
+        desenharLinhaUnicaAjustada('PLANO OURO - 6 MESES', 0, -40, 412, 32, 20);
+
+        desenharRetanguloArredondado(ctx, -172, -2, 344, 42, 14);
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+        ctx.fill();
+        ctx.fillStyle = '#FACC15';
+        desenharLinhaUnicaAjustada('6 MESES DE DIVULGAÇÃO', 0, 19, 320, 20, 13);
+
+        ctx.fillStyle = '#FEF9C3';
+        desenharLinhaUnicaAjustada('Anúncios com IA em Indaiatuba', 0, 62, 410, 17, 12);
+        ctx.restore();
+
+        const animRubi = easeOutBack((localMs - 70) / 360);
+        const pulsoRubi = 1 + Math.sin((localMs / 1000) * Math.PI * 3.2) * 0.018;
+        ctx.save();
+        ctx.globalAlpha = easeOutCubic((localMs - 70) / 240);
+        ctx.translate(W / 2, 594);
+        ctx.scale((0.88 + 0.12 * animRubi) * pulsoRubi, (0.88 + 0.12 * animRubi) * pulsoRubi);
+
+        desenharRetanguloArredondado(ctx, -250, -146, 500, 292, 34);
+        ctx.fillStyle = 'rgba(250, 204, 21, 0.22)';
+        ctx.fill();
+
+        desenharRetanguloArredondado(ctx, -244, -140, 488, 280, 30);
+        const gradRubi = ctx.createLinearGradient(-244, -140, 244, 140);
+        gradRubi.addColorStop(0, '#7F1D1D');
+        gradRubi.addColorStop(0.5, '#DC2626');
+        gradRubi.addColorStop(1, '#991B1B');
+        ctx.fillStyle = gradRubi;
+        ctx.fill();
+        ctx.lineWidth = 5;
         ctx.strokeStyle = '#FACC15';
         ctx.stroke();
 
-        // Facetas internas
-        ctx.beginPath();
-        ctx.moveTo(-hw, midY);
-        ctx.lineTo(hw, midY);
-        ctx.moveTo(-mw, topY);
-        ctx.lineTo(-tam * 0.16, midY);
-        ctx.lineTo(0, botY);
-        ctx.moveTo(mw, topY);
-        ctx.lineTo(tam * 0.16, midY);
-        ctx.lineTo(0, botY);
-        ctx.moveTo(-tam * 0.16, midY);
-        ctx.lineTo(0, topY);
-        ctx.lineTo(tam * 0.16, midY);
-        ctx.strokeStyle = 'rgba(255,255,255,0.85)';
-        ctx.lineWidth = 1.4;
+        desenharRetanguloArredondado(ctx, -160, -118, 320, 40, 20);
+        ctx.fillStyle = '#FACC15';
+        ctx.fill();
+        desenharDiamante(-128, -98, 24);
+        desenharDiamante(128, -98, 24);
+        ctx.fillStyle = '#7F1D1D';
+        desenharLinhaUnicaAjustada('MAIS COMPLETO', 0, -98, 216, 21, 14);
+
+        desenharDiamante(-172, -34, 42);
+        ctx.fillStyle = '#FFFFFF';
+        desenharLinhaUnicaAjustada('PLANO RUBI', 20, -34, 320, 44, 26);
+
+        desenharRetanguloArredondado(ctx, -206, 8, 412, 52, 16);
+        ctx.fillStyle = '#FFF1F2';
+        ctx.fill();
+        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = '#FACC15';
         ctx.stroke();
+        ctx.fillStyle = '#991B1B';
+        desenharLinhaUnicaAjustada('12 MESES - MAIS COMPLETO', 0, 34, 388, 25, 16);
+
+        ctx.fillStyle = '#FFFFFF';
+        desenharLinhaUnicaAjustada('Vídeos, Catálogo e Anúncios completos', 0, 86, 444, 18, 12);
+
+        ctx.fillStyle = '#FEF08A';
+        desenharLinhaUnicaAjustada('Máxima visibilidade em toda Indaiatuba', 0, 116, 444, 15, 11);
         ctx.restore();
-      };
+      } else {
+        // Cena fiel ao texto da pessoa (ex.: Vagas de Emprego, Promoção, Comunicado)
+        desenharLogoGrandeLimpa({
+          cx: W / 2,
+          cy: 162,
+          largura: 468,
+          altura: 112,
+          alpha: 1,
+          escala: 1,
+          modo: 'cabecalho',
+        });
 
-      desenharLogoGrandeLimpa({
-        cx: W / 2,
-        cy: 138,
-        largura: 468,
-        altura: 76,
-        alpha: 1,
-        escala: 1,
-        modo: 'cabecalho',
-      });
+        const animCard = easeOutBack(localMs / 400);
+        ctx.save();
+        ctx.globalAlpha = easeOutCubic(localMs / 260);
+        ctx.translate(W / 2, 504);
+        ctx.scale(0.9 + 0.1 * animCard, 0.9 + 0.1 * animCard);
 
-      ctx.fillStyle = '#FEF08A';
-      desenharLinhaUnicaAjustada('CONHEÇA NOSSOS PLANOS', W / 2, 198, W - 72, 20, 14);
+        desenharRetanguloArredondado(ctx, -238, -250, 476, 500, 32);
+        const gradDest = ctx.createLinearGradient(-238, -250, 238, 250);
+        if (ehEmprego) {
+          gradDest.addColorStop(0, '#0F2D5C');
+          gradDest.addColorStop(0.6, '#1D4ED8');
+          gradDest.addColorStop(1, '#065F46');
+        } else {
+          gradDest.addColorStop(0, '#0B3D24');
+          gradDest.addColorStop(1, '#14532D');
+        }
+        ctx.fillStyle = gradDest;
+        ctx.fill();
+        ctx.lineWidth = 5;
+        ctx.strokeStyle = '#FACC15';
+        ctx.stroke();
 
-      // Card 1 (cima, dourado): PLANO OURO - 6 MESES
-      const animOuro = easeOutBack(localMs / 360);
-      ctx.save();
-      ctx.globalAlpha = easeOutCubic(localMs / 240);
-      ctx.translate(W / 2, 326);
-      ctx.scale(0.88 + 0.12 * animOuro, 0.88 + 0.12 * animOuro);
+        if (ehEmprego) {
+          desenharIconeMaletaEmprego(0, -172, 66);
+        }
 
-      desenharRetanguloArredondado(ctx, -226, -94, 452, 188, 26);
-      const gradOuro = ctx.createLinearGradient(-226, -94, 226, 94);
-      gradOuro.addColorStop(0, '#92400E');
-      gradOuro.addColorStop(0.5, '#D97706');
-      gradOuro.addColorStop(1, '#F59E0B');
-      ctx.fillStyle = gradOuro;
-      ctx.fill();
-      ctx.lineWidth = 4;
-      ctx.strokeStyle = '#FEF08A';
-      ctx.stroke();
+        const destaqueTexto =
+          (preco && preco.toLowerCase() !== 'condição especial' ? preco : '') ||
+          titulo ||
+          comercioNome;
+        const yPillDest = ehEmprego ? -102 : -180;
+        desenharRetanguloArredondado(ctx, -210, yPillDest, 420, 74, 18);
+        ctx.fillStyle = '#FACC15';
+        ctx.fill();
+        desenharTextoGrandeBloco(destaqueTexto.toUpperCase(), 0, yPillDest + 37, 392, 60, {
+          fontMax: 24,
+          fontMin: 13,
+          maxLinhas: 2,
+          cor: '#0F172A',
+        });
 
-      ctx.save();
-      ctx.shadowColor = 'rgba(0,0,0,0.45)';
-      ctx.shadowBlur = 6;
-      ctx.shadowOffsetY = 2;
-      ctx.fillStyle = '#FFFFFF';
-      desenharLinhaUnicaAjustada('PLANO OURO - 6 MESES', 0, -40, 412, 32, 20);
-      ctx.restore();
-
-      desenharRetanguloArredondado(ctx, -172, -2, 344, 42, 14);
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
-      ctx.fill();
-      ctx.fillStyle = '#FACC15';
-      desenharLinhaUnicaAjustada('6 MESES DE DIVULGAÇÃO', 0, 19, 320, 20, 13);
-
-      ctx.fillStyle = '#FEF9C3';
-      desenharLinhaUnicaAjustada('Anúncios com IA em Indaiatuba', 0, 62, 410, 17, 12);
-      ctx.restore();
-
-      // Card 2 (baixo, vermelho, MAIOR e mais chamativo, com diamante): PLANO RUBI - 12 MESES - MAIS COMPLETO
-      const animRubi = easeOutBack((localMs - 70) / 360);
-      const pulsoRubi = 1 + Math.sin((localMs / 1000) * Math.PI * 3.2) * 0.018;
-      ctx.save();
-      ctx.globalAlpha = easeOutCubic((localMs - 70) / 240);
-      ctx.translate(W / 2, 594);
-      ctx.scale((0.88 + 0.12 * animRubi) * pulsoRubi, (0.88 + 0.12 * animRubi) * pulsoRubi);
-
-      // Brilho externo chamativo
-      desenharRetanguloArredondado(ctx, -250, -146, 500, 292, 34);
-      ctx.fillStyle = 'rgba(250, 204, 21, 0.22)';
-      ctx.fill();
-
-      desenharRetanguloArredondado(ctx, -244, -140, 488, 280, 30);
-      const gradRubi = ctx.createLinearGradient(-244, -140, 244, 140);
-      gradRubi.addColorStop(0, '#7F1D1D');
-      gradRubi.addColorStop(0.5, '#DC2626');
-      gradRubi.addColorStop(1, '#991B1B');
-      ctx.fillStyle = gradRubi;
-      ctx.fill();
-      ctx.lineWidth = 5;
-      ctx.strokeStyle = '#FACC15';
-      ctx.stroke();
-
-      // Selo MAIS COMPLETO com diamante no topo do card
-      desenharRetanguloArredondado(ctx, -160, -118, 320, 40, 20);
-      ctx.fillStyle = '#FACC15';
-      ctx.fill();
-      desenharDiamante(-128, -98, 24);
-      desenharDiamante(128, -98, 24);
-      ctx.fillStyle = '#7F1D1D';
-      desenharLinhaUnicaAjustada('MAIS COMPLETO', 0, -98, 216, 21, 14);
-
-      // Título grande PLANO RUBI com diamante lateral
-      desenharDiamante(-172, -34, 42);
-      ctx.save();
-      ctx.shadowColor = 'rgba(0,0,0,0.45)';
-      ctx.shadowBlur = 8;
-      ctx.shadowOffsetY = 2;
-      ctx.fillStyle = '#FFFFFF';
-      desenharLinhaUnicaAjustada('PLANO RUBI', 20, -34, 320, 44, 26);
-      ctx.restore();
-
-      // Faixa central 12 MESES - MAIS COMPLETO
-      desenharRetanguloArredondado(ctx, -206, 8, 412, 52, 16);
-      ctx.fillStyle = '#FFF1F2';
-      ctx.fill();
-      ctx.lineWidth = 2.5;
-      ctx.strokeStyle = '#FACC15';
-      ctx.stroke();
-      ctx.fillStyle = '#991B1B';
-      desenharLinhaUnicaAjustada('12 MESES - MAIS COMPLETO', 0, 34, 388, 25, 16);
-
-      ctx.fillStyle = '#FFFFFF';
-      desenharLinhaUnicaAjustada('Vídeos, Catálogo e Anúncios completos', 0, 86, 444, 18, 12);
-
-      ctx.fillStyle = '#FEF08A';
-      desenharLinhaUnicaAjustada('Máxima visibilidade em toda Indaiatuba', 0, 116, 444, 15, 11);
-      ctx.restore();
+        const yCentroCorpo = ehEmprego ? 82 : 48;
+        const hCorpo = ehEmprego ? 240 : 300;
+        const textoResumo =
+          partesExibir.length > 1
+            ? partesExibir[partesExibir.length - 1]
+            : texto || titulo || comercioNome;
+        desenharTextoGrandeBloco(textoResumo, 0, yCentroCorpo, 420, hCorpo, {
+          fontMax: 32,
+          fontMin: 15,
+          maxLinhas: 6,
+          cor: '#FFFFFF',
+        });
+        ctx.restore();
+      }
     }
 
-    // Cena 4 (8.2s - 10.0s): CADASTRE-SE E DIVULGUE bem grande (WhatsApp só se solicitado)
+    // Cena 4 (8.2s - 10.0s): Fechamento contextual seguindo o texto
     if (elapsedMs >= 8200) {
       const localMs = elapsedMs - 8200;
       const animFinal = easeOutBack(localMs / 500);
-      const pulso = 1 + Math.sin((localMs / 1000) * Math.PI * 3.5) * 0.025;
+      const pulso = 1 + Math.sin((localMs / 1000) * Math.PI * 3.5) * 0.022;
 
       desenharLogoGrandeLimpa({
         cx: W / 2,
-        cy: 182,
-        largura: 468,
-        altura: 156,
+        cy: 196,
+        largura: 472,
+        altura: 184,
         alpha: 1,
         escala: 1,
         modo: 'destaque',
       });
 
-      const ctaCy = exibirWhatsapp ? 464 : 518;
-      const ctaH = exibirWhatsapp ? 300 : 376;
+      const ctaCy = exibirWhatsapp ? 472 : 528;
+      const ctaH = exibirWhatsapp ? 290 : 356;
 
       ctx.save();
       ctx.translate(W / 2, ctaCy);
       ctx.scale((0.86 + 0.14 * animFinal) * pulso, (0.86 + 0.14 * animFinal) * pulso);
       desenharRetanguloArredondado(ctx, -236, -ctaH / 2, 472, ctaH, 32);
       const gradCta = ctx.createLinearGradient(-236, -ctaH / 2, 236, ctaH / 2);
-      gradCta.addColorStop(0, '#047857');
-      gradCta.addColorStop(1, '#065F46');
+      if (ehEmprego) {
+        gradCta.addColorStop(0, '#123366');
+        gradCta.addColorStop(1, '#065F46');
+      } else {
+        gradCta.addColorStop(0, '#047857');
+        gradCta.addColorStop(1, '#065F46');
+      }
       ctx.fillStyle = gradCta;
       ctx.fill();
       ctx.lineWidth = 5;
@@ -1305,19 +1533,29 @@ function criarDesenhadorCenaRubi(params: {
       ctx.stroke();
 
       ctx.fillStyle = '#FFFFFF';
-      desenharLinhaUnicaAjustada('CADASTRE-SE', 0, exibirWhatsapp ? -54 : -64, 424, 50, 30);
+      desenharLinhaUnicaAjustada(
+        fechamento.linha1,
+        0,
+        exibirWhatsapp ? -58 : -68,
+        424,
+        46,
+        24
+      );
 
       ctx.fillStyle = '#FACC15';
-      desenharLinhaUnicaAjustada('E DIVULGUE', 0, exibirWhatsapp ? 16 : 10, 424, 52, 30);
+      desenharLinhaUnicaAjustada(
+        fechamento.linha2,
+        0,
+        exibirWhatsapp ? 10 : 6,
+        424,
+        46,
+        22
+      );
 
-      const subCta =
-        preco && preco.toLowerCase() !== 'condição especial'
-          ? `${preco} · Indaiatuba`
-          : 'Sua empresa em destaque em Indaiatuba';
       ctx.fillStyle = '#ECFDF5';
-      desenharTextoGrandeBloco(subCta, 0, exibirWhatsapp ? 88 : 96, 420, 62, {
-        fontMax: 18,
-        fontMin: 12,
+      desenharTextoGrandeBloco(fechamento.sub, 0, exibirWhatsapp ? 84 : 96, 420, 68, {
+        fontMax: 20,
+        fontMin: 13,
         maxLinhas: 2,
         cor: '#ECFDF5',
       });
@@ -1338,7 +1576,7 @@ function criarDesenhadorCenaRubi(params: {
     }
 
     // Rodapé + barra de progresso
-    const textoRodape = 'INDAIA NEWS - Indaiatuba ligada 24h para você, com você sempre';
+    const textoRodape = 'INDAIÁ NEWS - Indaiatuba ligada 24h para você, com você sempre';
     let fontRodape = 15;
     while (fontRodape > 11) {
       ctx.font = `bold ${fontRodape}px "${FONT_FAMILY}", sans-serif`;
@@ -1375,18 +1613,20 @@ export async function gerarVideoRubiNoServidor(
 
   const limparNeuws = (s: string) =>
     s
-      .replace(/INDAIA\s+NEUWS/gi, 'INDAIA NEWS')
-      .replace(/INDA\s+NEUWS/gi, 'INDAIA NEWS')
+      .replace(/INDAIA\s+NEUWS/gi, 'INDAIÁ NEWS')
+      .replace(/INDA\s+NEUWS/gi, 'INDAIÁ NEWS')
+      .replace(/INDAIA\s+NEWS/gi, 'INDAIÁ NEWS')
+      .replace(/INDA\s+NEWS/gi, 'INDAIÁ NEWS')
       .replace(/\bNEUWS\b/gi, 'NEWS');
 
-  const comercioNome = limparNeuws(String(params.comercioNome || '').trim()) || 'INDAIA NEWS';
+  const comercioNome = limparNeuws(String(params.comercioNome || '').trim()) || 'INDAIÁ NEWS';
   const texto = limparNeuws(
     String(params.texto || '').trim() ||
       String(params.titulo || '').trim() ||
-      `Aproveite hoje em ${comercioNome}!`
+      `Confira no ${comercioNome}!`
   );
   const titulo = limparNeuws(String(params.titulo || '').trim() || '');
-  const preco = String(params.preco || '').trim() || '';
+  const preco = limparNeuws(String(params.preco || '').trim() || '');
   const whatsapp = String(params.whatsapp || '').trim() || '';
   const exibirWhatsapp =
     Boolean(params.mostrarWhatsapp) || /\b(whats\s*app|whatsapp|zap)\b/i.test(texto);
@@ -1399,10 +1639,8 @@ export async function gerarVideoRubiNoServidor(
   const arquivosTemp: string[] = [];
 
   try {
-    const ehInda = ehNomeIndaNewsVideo(comercioNome);
-    const [imgLogo] = ehInda
-      ? [null]
-      : await Promise.all([carregarLogoSegura(params.logoFoto)]);
+    // Sempre carrega a logo anexada pelo usuário (mesmo quando o nome é INDAIÁ NEWS)
+    const [imgLogo] = await Promise.all([carregarLogoSegura(params.logoFoto)]);
 
     const canvas = createCanvas(W, H);
     const ctx = canvas.getContext('2d');

@@ -890,7 +890,7 @@ export async function gerarImagemCatalogoRubi(params: {
   ctx.fillStyle = '#64748b';
   ctx.font = '700 20px system-ui, -apple-system, sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText('INDAIA NEWS · Catálogo Digital Plano Rubi', W / 2, H - 55);
+  ctx.fillText('INDAIÁ NEWS · Catálogo Digital Plano Rubi', W / 2, H - 55);
 
   return canvas.toDataURL('image/jpeg', 0.9);
 }

@@ -802,8 +802,8 @@ export function calcularPontosPublicacao(visualizacoes: number): number {
 export function corrigirMarcaIndaiaNews(valor: string): string {
   if (!valor) return valor;
   return valor
-    .replace(/INDAIA\s+NEUWS/gi, 'INDAIA NEWS')
-    .replace(/INDA\s+NEUWS/gi, 'INDAIA NEWS')
+    .replace(/INDAIA\s+NEUWS|INDAIA\s+NEWS/gi, 'INDAIÁ NEWS')
+    .replace(/INDA\s+NEUWS|INDA\s+NEWS/gi, 'INDAIÁ NEWS')
     .replace(/\bNEUWS\b/gi, 'NEWS');
 }
 
@@ -848,7 +848,7 @@ export function montarLinkCatalogoPublico(comercioIdOuSlug?: string): string {
 export function montarMensagemIndicacao(codigoIndicacao: string): string {
   const codigoLimpo = codigoIndicacao.trim().toUpperCase();
   const link = montarLinkIndicacaoPublico(codigoLimpo);
-  return `Oi! Entre no INDAIA NEWS — Portal de Indaiatuba com meu código ${codigoLimpo} para ganhar dinheiro postando e participando de sorteios:\n${link}`;
+  return `Oi! Entre no INDAIÁ NEWS — Portal de Indaiatuba com meu código ${codigoLimpo} para ganhar dinheiro postando e participando de sorteios:\n${link}`;
 }
 
 export const AREAS_VAGA_EMPREGO = [

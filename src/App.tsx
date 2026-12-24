@@ -2398,15 +2398,15 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-slate-100 text-slate-900 flex flex-col">
-      {/* TOPO VERDE ESCURO: Logo INDAIA NEWS maior à esquerda, Conta e Menu 3 linhas à direita */}
+      {/* TOPO VERDE ESCURO: Logo INDAIÁ NEWS maior à esquerda, Conta e Menu 3 linhas à direita */}
       <header className="sticky top-0 z-40 bg-[#0B3D24] border-b border-yellow-400/30 shadow-md">
         <div className="max-w-6xl mx-auto px-2 sm:px-6 h-16 sm:h-[68px] flex items-center justify-between gap-1.5 sm:gap-3">
-          {/* Esquerda: Logo INDAIA NEWS + Mostrador automático de hora e temperatura */}
+          {/* Esquerda: Logo INDAIÁ NEWS + Mostrador automático de hora e temperatura */}
           <div className="flex items-center gap-1.5 sm:gap-3 min-w-0">
             <button
               type="button"
               onClick={() => aoSelecionarCategoriaHome('inicio')}
-              aria-label="INDAIA NEWS — Portal de Indaiatuba - Início"
+              aria-label="INDAIÁ NEWS — Portal de Indaiatuba - Início"
               className="flex items-center shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15] rounded-xl py-1"
             >
               <IndaNewsLogo tamanho="md" comFundo={false} />

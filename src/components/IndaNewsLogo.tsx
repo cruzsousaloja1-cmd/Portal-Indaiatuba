@@ -1,6 +1,6 @@
 import React from 'react';
 
-export const MARCA_NOME = 'INDAIA NEWS';
+export const MARCA_NOME = 'INDAIÁ NEWS';
 export const MARCA_SUBTITULO = 'Portal de Indaiatuba';
 export const MARCA_SLOGAN = 'Notícias, comércio, serviços e empregos da nossa cidade.';
 
@@ -11,7 +11,7 @@ interface IndaNewsLogoProps {
   comFundo?: boolean;
   /** Mostra "Portal de Indaiatuba" abaixo da logo */
   mostrarSubtitulo?: boolean;
-  /** Esconde o texto em telas muito estreitas (mantém pin + INDAIA NEWS compacto) */
+  /** Esconde o texto em telas muito estreitas (mantém pin + INDAIÁ NEWS compacto) */
   className?: string;
 }
 
@@ -90,16 +90,16 @@ export const IndaNewsLogo: React.FC<IndaNewsLogoProps> = ({
   const s = ESCALAS[tamanho];
   return (
     <span
-      className={`inline-flex flex-col items-start leading-none select-none shrink-0 ${
+      className={`inline-flex flex-col items-start leading-tight select-none shrink-0 ${
         comFundo
           ? `bg-[#0B3D24] border border-yellow-400/30 shadow-sm ${s.wrap}`
           : 'gap-1'
       } ${className}`}
     >
-      <span className="inline-flex items-center gap-1 sm:gap-2 whitespace-nowrap">
+      <span className="inline-flex items-center gap-1 sm:gap-2 whitespace-nowrap pt-1 overflow-visible">
         <IndaNewsPinIcon className={s.pin} />
-        <span className={`font-display font-black text-white leading-none ${s.inda}`}>
-          INDAIA
+        <span className={`font-display font-black text-white leading-[1.08] overflow-visible ${s.inda}`}>
+          INDAIÁ
         </span>
         <span
           className={`inline-flex items-center justify-center bg-[#DC2626] leading-none shadow-xs ${s.newsBox}`}
