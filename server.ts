@@ -6850,6 +6850,7 @@ Regras obrigatórias:
         return {
           ...conv,
           vencimentoEm: conv.vencimentoEm || loc?.vencimentoEm,
+          rascunhosVideos: Array.isArray(loc?.rascunhosVideos) ? loc.rascunhosVideos : [],
         };
       })
       .sort((a, b) => (Date.parse(b.criadoEm) || 0) - (Date.parse(a.criadoEm) || 0));
@@ -6923,6 +6924,23 @@ Regras obrigatórias:
             ativos.find((p) => p.videoGerado && p.videoGerado.videoUrl)?.videoGerado ||
             null
           : null;
+      const rascunhosMap = new Map<string, VideoRubiGerado>();
+      if (planoAtivo === 'rubi') {
+        for (const p of ativos) {
+          const listaRasc = Array.isArray(p.rascunhosVideos) ? p.rascunhosVideos : [];
+          for (const rv of listaRasc) {
+            if (rv && rv.id && rv.videoUrl && !rascunhosMap.has(rv.id)) {
+              rascunhosMap.set(rv.id, rv);
+            }
+          }
+          if (p.videoGerado?.id && p.videoGerado.videoUrl && !p.videoGerado.publicacaoId && !rascunhosMap.has(p.videoGerado.id)) {
+            rascunhosMap.set(p.videoGerado.id, { ...p.videoGerado, rascunho: true });
+          }
+        }
+      }
+      const rascunhosVideos = Array.from(rascunhosMap.values())
+        .sort((a, b) => (Date.parse(b.criadoEm || '') || 0) - (Date.parse(a.criadoEm || '') || 0))
+        .slice(0, 12);
       return {
         pedidoAtual: pedidoNormalizado,
         planoAtivo,
@@ -6930,6 +6948,7 @@ Regras obrigatórias:
         dataVencimento,
         catalogo: catalogoSalvo,
         videoGerado: videoSalvo,
+        rascunhosVideos,
       };
     }
 
@@ -7491,6 +7510,7 @@ Regras obrigatórias:
         // Contas pendentes, sem plano ou Ouro nunca recebem catálogo nem vídeo Rubi
         status.catalogo = [];
         status.videoGerado = null;
+        status.rascunhosVideos = [];
       }
 
       if (
@@ -8786,6 +8806,7 @@ Regras obrigatórias:
       historicoVideosMes: historicoAtualizado,
       criadoEm: agoraIso,
       pedidoPlanoId: pedidoAlvo.id,
+      rascunho: true,
     };
 
     let salvoNoSupabase = false;
@@ -8837,6 +8858,13 @@ Regras obrigatórias:
     if (!Array.isArray(reg.pedidosPlanos)) reg.pedidosPlanos = [];
     const localPed = reg.pedidosPlanos.find((p) => p.id === pedidoAlvo.id);
     if (localPed) {
+      const rascExistentes = Array.isArray(localPed.rascunhosVideos)
+        ? localPed.rascunhosVideos
+        : [];
+      localPed.rascunhosVideos = [
+        videoGerado,
+        ...rascExistentes.filter((rv) => rv.id !== videoGerado.id),
+      ].slice(0, 10);
       localPed.videoGerado = videoGerado;
       localPed.atualizadoEm = agoraIso;
     }
@@ -8845,15 +8873,7 @@ Regras obrigatórias:
     if (comerciosAtualizados.length > 0) {
       dbCache.comercios = comerciosAtualizados;
     }
-    const comLocal = dbCache.comercios.find(
-      (c) =>
-        c.id === comercioIdPublico ||
-        (userMatch?.id && c.id === userMatch.id) ||
-        c.nome.trim().toLowerCase() === comercioNome.toLowerCase()
-    );
-    if (comLocal) {
-      comLocal.videoRubi = sanitizarVideoParaPortal(comLocal.id, videoGerado) || videoGerado;
-    }
+    // Vídeo recém-gerado fica salvo como Rascunho em Meus Vídeos; só vai para o portal ao clicar em Publicar
     saveDb(dbCache);
 
     const comerciosSanitizados = dbCache.comercios.map((c) => {
@@ -9138,8 +9158,11 @@ Regras obrigatórias:
       const nomeLower = comercioNome.toLowerCase();
 
       const pedidosParaLimpar = todosPedidos.filter((p) => {
+        if (videoIdAlvo) {
+          const temNoRasc = Array.isArray(p.rascunhosVideos) && p.rascunhosVideos.some((rv) => rv.id === videoIdAlvo);
+          return p.videoGerado?.id === videoIdAlvo || temNoRasc;
+        }
         if (pedidoPlanoIdBody && p.id === pedidoPlanoIdBody) return true;
-        if (videoIdAlvo && p.videoGerado?.id === videoIdAlvo) return true;
         if (
           sessao?.usuarioId &&
           (p.usuarioId === sessao.usuarioId || p.comercioId === sessao.usuarioId) &&
@@ -9166,36 +9189,39 @@ Regras obrigatórias:
       const agoraIso = new Date().toISOString();
       const publicacoesParaExcluir = new Set<string>();
       for (const ped of pedidosParaLimpar) {
-        if (ped.videoGerado?.videoUrl && ehUrlVideoPublicaPermanente(ped.videoGerado.videoUrl)) {
-          void excluirVideoRubiStorageSupabase(ped.videoGerado.videoUrl);
-        }
-        if (ped.videoGerado?.publicacaoId) {
-          publicacoesParaExcluir.add(ped.videoGerado.publicacaoId);
-        }
-        if (supabaseAtivo()) {
-          const patchLimpo: Record<string, unknown> = {
-            video_gerado: null,
-            atualizado_em: agoraIso,
-          };
-          if (ped.anuncioGerado && typeof ped.anuncioGerado === 'object') {
-            const copiaAnuncio = { ...(ped.anuncioGerado as unknown as Record<string, unknown>) };
-            if ('videoRubi' in copiaAnuncio) {
-              delete copiaAnuncio.videoRubi;
-              patchLimpo.anuncio_gerado = copiaAnuncio;
-            }
+        const limparPrincipal = !videoIdAlvo || ped.videoGerado?.id === videoIdAlvo;
+        if (limparPrincipal) {
+          if (ped.videoGerado?.videoUrl && ehUrlVideoPublicaPermanente(ped.videoGerado.videoUrl)) {
+            void excluirVideoRubiStorageSupabase(ped.videoGerado.videoUrl);
           }
-          const resPed = await atualizarPedidoPlanoSupabase(
-            ped.id,
-            patchLimpo as Partial<PedidoPlanoSupabaseRow>
-          );
-          if (!resPed.ok && resPed.erro?.toLowerCase().includes('video_gerado')) {
+          if (ped.videoGerado?.publicacaoId) {
+            publicacoesParaExcluir.add(ped.videoGerado.publicacaoId);
+          }
+          if (supabaseAtivo()) {
+            const patchLimpo: Record<string, unknown> = {
+              video_gerado: null,
+              atualizado_em: agoraIso,
+            };
             if (ped.anuncioGerado && typeof ped.anuncioGerado === 'object') {
               const copiaAnuncio = { ...(ped.anuncioGerado as unknown as Record<string, unknown>) };
-              delete copiaAnuncio.videoRubi;
-              await atualizarPedidoPlanoSupabase(ped.id, {
-                anuncio_gerado: copiaAnuncio,
-                atualizado_em: agoraIso,
-              });
+              if ('videoRubi' in copiaAnuncio) {
+                delete copiaAnuncio.videoRubi;
+                patchLimpo.anuncio_gerado = copiaAnuncio;
+              }
+            }
+            const resPed = await atualizarPedidoPlanoSupabase(
+              ped.id,
+              patchLimpo as Partial<PedidoPlanoSupabaseRow>
+            );
+            if (!resPed.ok && resPed.erro?.toLowerCase().includes('video_gerado')) {
+              if (ped.anuncioGerado && typeof ped.anuncioGerado === 'object') {
+                const copiaAnuncio = { ...(ped.anuncioGerado as unknown as Record<string, unknown>) };
+                delete copiaAnuncio.videoRubi;
+                await atualizarPedidoPlanoSupabase(ped.id, {
+                  anuncio_gerado: copiaAnuncio,
+                  atualizado_em: agoraIso,
+                });
+              }
             }
           }
         }
@@ -9204,14 +9230,24 @@ Regras obrigatórias:
       const reg = dbCache as unknown as { pedidosPlanos?: PedidoPlano[] };
       if (Array.isArray(reg.pedidosPlanos)) {
         for (const p of reg.pedidosPlanos) {
-          if (
+          const batePedido =
             pedidosParaLimpar.some((alvo) => alvo.id === p.id) ||
-            (videoIdAlvo && p.videoGerado?.id === videoIdAlvo)
-          ) {
-            p.videoGerado = undefined;
-            p.atualizadoEm = agoraIso;
-            if (p.anuncioGerado && typeof p.anuncioGerado === 'object') {
-              delete (p.anuncioGerado as unknown as Record<string, unknown>).videoRubi;
+            (videoIdAlvo &&
+              (p.videoGerado?.id === videoIdAlvo ||
+                (Array.isArray(p.rascunhosVideos) &&
+                  p.rascunhosVideos.some((rv) => rv.id === videoIdAlvo))));
+          if (batePedido) {
+            if (Array.isArray(p.rascunhosVideos)) {
+              p.rascunhosVideos = videoIdAlvo
+                ? p.rascunhosVideos.filter((rv) => rv.id !== videoIdAlvo)
+                : [];
+            }
+            if (!videoIdAlvo || p.videoGerado?.id === videoIdAlvo) {
+              p.videoGerado = undefined;
+              p.atualizadoEm = agoraIso;
+              if (p.anuncioGerado && typeof p.anuncioGerado === 'object') {
+                delete (p.anuncioGerado as unknown as Record<string, unknown>).videoRubi;
+              }
             }
           }
         }
@@ -9230,12 +9266,12 @@ Regras obrigatórias:
       }
 
       for (const c of dbCache.comercios) {
-        const bate =
-          (videoIdAlvo && c.videoRubi?.id === videoIdAlvo) ||
-          (comercioIdBody && c.id === comercioIdBody) ||
-          (sessao?.usuarioId && c.id === sessao.usuarioId) ||
-          (digAlvo.length >= 8 && normalizarDigitsWhatsapp(c.whatsapp) === digAlvo) ||
-          (nomeLower && c.nome.trim().toLowerCase() === nomeLower);
+        const bate = videoIdAlvo
+          ? c.videoRubi?.id === videoIdAlvo
+          : (comercioIdBody && c.id === comercioIdBody) ||
+            (sessao?.usuarioId && c.id === sessao.usuarioId) ||
+            (digAlvo.length >= 8 && normalizarDigitsWhatsapp(c.whatsapp) === digAlvo) ||
+            (nomeLower && c.nome.trim().toLowerCase() === nomeLower);
         if (bate && c.videoRubi) {
           c.videoRubi = null;
           for (const k of videosPersistidosCache.keys()) {
@@ -9456,6 +9492,7 @@ Regras obrigatórias:
         publicacaoId: pubId,
         publicadoEm: agoraIso,
         videoInvalido: false,
+        rascunho: false,
         pedidoPlanoId: pedidoAlvo.id,
         criadoEm: videoIn.criadoEm || agoraIso,
       };
@@ -9501,6 +9538,11 @@ Regras obrigatórias:
       const localPed = reg.pedidosPlanos.find((p) => p.id === pedidoAlvo.id);
       if (localPed) {
         localPed.videoGerado = videoAtualizado;
+        if (Array.isArray(localPed.rascunhosVideos)) {
+          localPed.rascunhosVideos = localPed.rascunhosVideos.filter(
+            (rv) => rv.id !== videoAtualizado.id
+          );
+        }
         localPed.atualizadoEm = agoraIso;
       }
 

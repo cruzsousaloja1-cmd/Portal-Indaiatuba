@@ -69,6 +69,11 @@ import {
   prepararLinksDownloadVideoRubi,
   publicarVideoRubiServidorApi,
 } from '../utils/videoRubiHelper';
+import {
+  normalizarChaveContaVideo,
+  removerRascunhoVideoLocal,
+  salvarRascunhoVideoLocal,
+} from '../utils/videoRascunhos';
 import { IndaNewsLogo } from './IndaNewsLogo';
 import { PainelArquivosRubi } from './PainelArquivosRubi';
 import { BarraVoltar } from './SecoesInternas';
@@ -1414,27 +1419,50 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
       }
 
       const salvo = res.videoGerado;
-      setVidResultado(salvo);
+      const salvoRascunho: VideoRubiGerado = {
+        ...salvo,
+        rascunho: !salvo.publicacaoId,
+      };
+      const chaveConta = normalizarChaveContaVideo([
+        catComercioIdSalvo ||
+          meuPlano?.pedidoAtual?.comercioId ||
+          meuPlano?.pedidoAtual?.id ||
+          contaAtiva?.id,
+        salvoRascunho.whatsapp ||
+          catWhatsapp ||
+          vidWhatsapp ||
+          meuPlano?.pedidoAtual?.whatsapp ||
+          contaAtiva?.whatsapp,
+        salvoRascunho.comercioNome ||
+          catComercio ||
+          vidComercio ||
+          meuPlano?.pedidoAtual?.nomeComercio ||
+          contaAtiva?.nome,
+      ]);
+      void salvarRascunhoVideoLocal(chaveConta, salvoRascunho);
+
+      setVidResultado(salvoRascunho);
       setVidPreviewMudo(false);
       setVidPreviewTocando(false);
-      if (salvo.downloadUrl || salvo.streamUrl) {
+      if (salvoRascunho.downloadUrl || salvoRascunho.streamUrl) {
         setVidLinksHttp({
           nomeArquivo:
-            salvo.nomeArquivoDownload || montarNomeArquivoVideoRubi(salvo),
-          downloadUrl: salvo.downloadUrl,
-          streamUrl: salvo.streamUrl,
+            salvoRascunho.nomeArquivoDownload ||
+            montarNomeArquivoVideoRubi(salvoRascunho),
+          downloadUrl: salvoRascunho.downloadUrl,
+          streamUrl: salvoRascunho.streamUrl,
         });
       }
 
       if (res.salvoNoSupabase) {
-        setVidSalvoMsg('Vídeo MP4 gerado no servidor e salvo no painel do seu comércio!');
+        setVidSalvoMsg('Vídeo MP4 salvo como Rascunho em Conta → Meus Vídeos!');
       } else if (res.avisoSalvamento) {
-        setVidSalvoMsg(`Vídeo MP4 pronto! (${res.avisoSalvamento})`);
+        setVidSalvoMsg(`Vídeo MP4 salvo como Rascunho no aparelho! (${res.avisoSalvamento})`);
       } else {
-        setVidSalvoMsg('Vídeo MP4 gerado no servidor e pronto para baixar ou publicar!');
+        setVidSalvoMsg('Vídeo MP4 salvo como Rascunho em Conta → Meus Vídeos!');
       }
 
-      onVideoRubiSalvo?.({ videoGerado: salvo, comercios: res.comercios });
+      onVideoRubiSalvo?.({ videoGerado: salvoRascunho, comercios: res.comercios });
       onPedidoCriado?.();
     } catch (err) {
       setVidErro(
@@ -1522,11 +1550,31 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
         pedidoPlanoId: alvo.pedidoPlanoId || meuPlano?.pedidoAtual?.id,
         tokenUsuario,
       });
+      const chaveContaPub = normalizarChaveContaVideo([
+        catComercioIdSalvo ||
+          meuPlano?.pedidoAtual?.comercioId ||
+          meuPlano?.pedidoAtual?.id ||
+          contaAtiva?.id,
+        res.videoGerado.whatsapp ||
+          catWhatsapp ||
+          vidWhatsapp ||
+          meuPlano?.pedidoAtual?.whatsapp ||
+          contaAtiva?.whatsapp,
+        res.videoGerado.comercioNome ||
+          catComercio ||
+          vidComercio ||
+          meuPlano?.pedidoAtual?.nomeComercio ||
+          contaAtiva?.nome,
+      ]);
+      void removerRascunhoVideoLocal(chaveContaPub, res.videoGerado.id);
+      if (alvo.id && alvo.id !== res.videoGerado.id) {
+        void removerRascunhoVideoLocal(chaveContaPub, alvo.id);
+      }
       setVidResultado(res.videoGerado);
-      setVidSalvoMsg('Vídeo publicado no feed, em Empresas e no card do seu comércio!');
+      setVidSalvoMsg('Vídeo publicado no feed, em Empresas e em Minhas Publicações!');
       setVidAcaoInfo({
         tipo: 'sucesso',
-        mensagem: 'Vídeo publicado no Portal! As visualizações serão contadas automaticamente.',
+        mensagem: 'Vídeo publicado no Portal! Ele permanece salvo em Minhas Publicações.',
         streamUrl: res.videoGerado.streamUrl || vidLinksHttp?.streamUrl,
         downloadUrl: res.videoGerado.downloadUrl || vidLinksHttp?.downloadUrl,
         nomeArquivo: res.videoGerado.nomeArquivoDownload || vidLinksHttp?.nomeArquivo,
@@ -1560,6 +1608,23 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
         tokenUsuario,
       });
       const idRemovido = vidResultado.id;
+      const chaveContaDel = normalizarChaveContaVideo([
+        catComercioIdSalvo ||
+          meuPlano?.pedidoAtual?.comercioId ||
+          meuPlano?.pedidoAtual?.id ||
+          contaAtiva?.id,
+        vidResultado.whatsapp ||
+          catWhatsapp ||
+          vidWhatsapp ||
+          meuPlano?.pedidoAtual?.whatsapp ||
+          contaAtiva?.whatsapp,
+        vidResultado.comercioNome ||
+          catComercio ||
+          vidComercio ||
+          meuPlano?.pedidoAtual?.nomeComercio ||
+          contaAtiva?.nome,
+      ]);
+      void removerRascunhoVideoLocal(chaveContaDel, idRemovido);
       setVidResultado(null);
       setVidLinksHttp(null);
       setVidSalvoMsg('');
@@ -2177,58 +2242,60 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
           </div>
         ) : null}
 
-        {(vidResultado || catItens.length > 0) && (
-          <PainelArquivosRubi
-            comercioNome={
-              catComercio ||
-              vidComercio ||
-              meuPlano?.pedidoAtual?.nomeComercio ||
-              contaAtiva?.nome ||
-              'Seu Comércio'
-            }
-            comercioId={
-              catComercioIdSalvo ||
-              meuPlano?.pedidoAtual?.comercioId ||
-              meuPlano?.pedidoAtual?.id
-            }
-            whatsapp={
-              catWhatsapp ||
-              vidWhatsapp ||
-              meuPlano?.pedidoAtual?.whatsapp ||
-              contaAtiva?.whatsapp
-            }
-            tokenUsuario={tokenUsuario}
-            videoGerado={vidResultado}
-            catalogo={catItens}
-            onAbrirCatalogo={
-              onAbrirCatalogo
-                ? () =>
-                    onAbrirCatalogo(
-                      catComercioIdSalvo ||
-                        meuPlano?.pedidoAtual?.comercioId ||
-                        meuPlano?.pedidoAtual?.id ||
-                        catComercio ||
-                        contaAtiva?.nome ||
-                        '',
-                      catItens
-                    )
-                : undefined
-            }
-            onIrCriarRubi={(aba) => abrirModalIAComPlano(PLANOS[1], aba)}
-            onVideoRubiPublicado={(payload) => {
-              setVidResultado(payload.videoGerado);
-              onVideoRubiPublicado?.(payload);
-              onPedidoCriado?.();
-            }}
-            onVideoRubiExcluido={(payload) => {
+        <PainelArquivosRubi
+          comercioNome={
+            catComercio ||
+            vidComercio ||
+            meuPlano?.pedidoAtual?.nomeComercio ||
+            contaAtiva?.nome ||
+            'Seu Comércio'
+          }
+          comercioId={
+            catComercioIdSalvo ||
+            meuPlano?.pedidoAtual?.comercioId ||
+            meuPlano?.pedidoAtual?.id ||
+            contaAtiva?.id
+          }
+          whatsapp={
+            catWhatsapp ||
+            vidWhatsapp ||
+            meuPlano?.pedidoAtual?.whatsapp ||
+            contaAtiva?.whatsapp
+          }
+          tokenUsuario={tokenUsuario}
+          videoGerado={vidResultado}
+          rascunhosServidor={meuPlano?.rascunhosVideos || []}
+          catalogo={catItens}
+          onAbrirCatalogo={
+            onAbrirCatalogo
+              ? () =>
+                  onAbrirCatalogo(
+                    catComercioIdSalvo ||
+                      meuPlano?.pedidoAtual?.comercioId ||
+                      meuPlano?.pedidoAtual?.id ||
+                      catComercio ||
+                      contaAtiva?.nome ||
+                      '',
+                    catItens
+                  )
+              : undefined
+          }
+          onIrCriarRubi={(aba) => abrirModalIAComPlano(PLANOS[1], aba)}
+          onVideoRubiPublicado={(payload) => {
+            setVidResultado(payload.videoGerado);
+            onVideoRubiPublicado?.(payload);
+            onPedidoCriado?.();
+          }}
+          onVideoRubiExcluido={(payload) => {
+            if (!payload.videoId || vidResultado?.id === payload.videoId) {
               setVidResultado(null);
               setVidLinksHttp(null);
               setVidSalvoMsg('');
-              onVideoRubiExcluido?.(payload);
-              onPedidoCriado?.();
-            }}
-          />
-        )}
+            }
+            onVideoRubiExcluido?.(payload);
+            onPedidoCriado?.();
+          }}
+        />
 
         <div
           id="planos-assinatura-lista"
@@ -3715,78 +3782,81 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
               {/* ABA 4 EXCLUSIVA PLANO RUBI: MEUS VÍDEOS */}
               {modalIAPlano.id === 'rubi' && abaModalRubi === 'meus_videos' && (
                 <div className="space-y-4">
-                  {vidResultado ? (
-                    <PainelArquivosRubi
-                      comercioNome={
-                        catComercio ||
-                        vidComercio ||
-                        meuPlano?.pedidoAtual?.nomeComercio ||
-                        contaAtiva?.nome ||
-                        'Seu Comércio'
-                      }
-                      comercioId={
-                        catComercioIdSalvo ||
-                        meuPlano?.pedidoAtual?.comercioId ||
-                        meuPlano?.pedidoAtual?.id
-                      }
-                      whatsapp={
-                        catWhatsapp ||
-                        vidWhatsapp ||
-                        meuPlano?.pedidoAtual?.whatsapp ||
-                        contaAtiva?.whatsapp
-                      }
-                      tokenUsuario={tokenUsuario}
-                      videoGerado={vidResultado}
-                      catalogo={catItens}
-                      onAbrirCatalogo={
-                        onAbrirCatalogo
-                          ? () =>
-                              onAbrirCatalogo(
-                                catComercioIdSalvo ||
-                                  meuPlano?.pedidoAtual?.comercioId ||
-                                  meuPlano?.pedidoAtual?.id ||
-                                  catComercio ||
-                                  contaAtiva?.nome ||
-                                  '',
-                                catItens
-                              )
-                          : undefined
-                      }
-                      onIrCriarRubi={(aba) => setAbaModalRubi(aba)}
-                      onVideoRubiPublicado={(payload) => {
-                        setVidResultado(payload.videoGerado);
-                        onVideoRubiPublicado?.(payload);
-                        onPedidoCriado?.();
-                      }}
-                      onVideoRubiExcluido={(payload) => {
+                  <PainelArquivosRubi
+                    comercioNome={
+                      catComercio ||
+                      vidComercio ||
+                      meuPlano?.pedidoAtual?.nomeComercio ||
+                      contaAtiva?.nome ||
+                      'Seu Comércio'
+                    }
+                    comercioId={
+                      catComercioIdSalvo ||
+                      meuPlano?.pedidoAtual?.comercioId ||
+                      meuPlano?.pedidoAtual?.id ||
+                      contaAtiva?.id
+                    }
+                    whatsapp={
+                      catWhatsapp ||
+                      vidWhatsapp ||
+                      meuPlano?.pedidoAtual?.whatsapp ||
+                      contaAtiva?.whatsapp
+                    }
+                    tokenUsuario={tokenUsuario}
+                    videoGerado={vidResultado}
+                    rascunhosServidor={meuPlano?.rascunhosVideos || []}
+                    catalogo={catItens}
+                    onAbrirCatalogo={
+                      onAbrirCatalogo
+                        ? () =>
+                            onAbrirCatalogo(
+                              catComercioIdSalvo ||
+                                meuPlano?.pedidoAtual?.comercioId ||
+                                meuPlano?.pedidoAtual?.id ||
+                                catComercio ||
+                                contaAtiva?.nome ||
+                                '',
+                              catItens
+                            )
+                        : undefined
+                    }
+                    onIrCriarRubi={(aba) => setAbaModalRubi(aba)}
+                    onVideoRubiPublicado={(payload) => {
+                      setVidResultado(payload.videoGerado);
+                      onVideoRubiPublicado?.(payload);
+                      onPedidoCriado?.();
+                    }}
+                    onVideoRubiExcluido={(payload) => {
+                      if (!payload.videoId || vidResultado?.id === payload.videoId) {
                         setVidResultado(null);
-                        onVideoRubiExcluido?.(payload);
-                        onPedidoCriado?.();
-                      }}
-                    />
-                  ) : (
-                    <div className="rounded-2xl bg-slate-50 border-2 border-dashed border-slate-300 p-8 text-center space-y-3">
-                      <div className="w-12 h-12 rounded-2xl bg-rose-100 text-rose-700 flex items-center justify-center mx-auto">
-                        <Film className="w-6 h-6" />
+                      }
+                      onVideoRubiExcluido?.(payload);
+                      onPedidoCriado?.();
+                    }}
+                    fallbackVazio={
+                      <div className="rounded-2xl bg-slate-50 border-2 border-dashed border-slate-300 p-8 text-center space-y-3">
+                        <div className="w-12 h-12 rounded-2xl bg-rose-100 text-rose-700 flex items-center justify-center mx-auto">
+                          <Film className="w-6 h-6" />
+                        </div>
+                        <div className="space-y-1">
+                          <h4 className="text-base font-black text-slate-950">
+                            Nenhum vídeo salvo no painel
+                          </h4>
+                          <p className="text-xs sm:text-sm text-slate-600 max-w-sm mx-auto">
+                            Todo vídeo gerado fica salvo aqui como Rascunho para publicar, baixar ou excluir depois.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setAbaModalRubi('video')}
+                          className="min-h-[44px] px-5 rounded-xl bg-rose-700 hover:bg-rose-800 text-white font-black text-sm inline-flex items-center gap-2 cursor-pointer shadow-md"
+                        >
+                          <Film className="w-4 h-4" />
+                          <span>Criar Vídeo Agora</span>
+                        </button>
                       </div>
-                      <div className="space-y-1">
-                        <h4 className="text-base font-black text-slate-950">
-                          Nenhum vídeo salvo no painel
-                        </h4>
-                        <p className="text-xs sm:text-sm text-slate-600 max-w-sm mx-auto">
-                          Gere seu primeiro vídeo vertical de 10s com logo, oferta e trilha sonora na aba Criar Vídeo.
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setAbaModalRubi('video')}
-                        className="min-h-[44px] px-5 rounded-xl bg-rose-700 hover:bg-rose-800 text-white font-black text-sm inline-flex items-center gap-2 cursor-pointer shadow-md"
-                      >
-                        <Film className="w-4 h-4" />
-                        <span>Criar Vídeo Agora</span>
-                      </button>
-                    </div>
-                  )}
+                    }
+                  />
                 </div>
               )}
             </div>

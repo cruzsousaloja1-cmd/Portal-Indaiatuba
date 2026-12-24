@@ -1587,8 +1587,10 @@ export const TelaCadastro: React.FC<{
         )}
 
         {comercioLogado &&
-          meuPlano?.planoAtivo === 'rubi' &&
-          (meuPlano?.videoGerado || (meuPlano?.catalogo?.length || 0) > 0) && (
+          (meuPlano?.planoAtivo === 'rubi' ||
+            Boolean(meuPlano?.videoGerado) ||
+            (meuPlano?.rascunhosVideos?.length || 0) > 0 ||
+            (meuPlano?.catalogo?.length || 0) > 0) && (
             <PainelArquivosRubi
               comercioNome={
                 meuPlano?.pedidoAtual?.nomeComercio || comercioLogado.nome
@@ -1603,6 +1605,7 @@ export const TelaCadastro: React.FC<{
               }
               tokenUsuario={tokenUsuario}
               videoGerado={meuPlano?.videoGerado}
+              rascunhosServidor={meuPlano?.rascunhosVideos || []}
               catalogo={meuPlano?.catalogo || []}
               onAbrirCatalogo={
                 onAbrirCatalogo

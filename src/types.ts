@@ -611,6 +611,7 @@ export interface VideoRubiGerado {
   nomeArquivoDownload?: string;
   publicacaoId?: string;
   publicadoEm?: string;
+  rascunho?: boolean;
   videoInvalido?: boolean;
   avisoVideoInvalido?: string;
   historicoVideosMes?: Array<{ id: string; criadoEm: string }>;
@@ -634,6 +635,7 @@ export interface PedidoPlano {
   catalogo?: CatalogoItem[];
   anuncioGerado?: AnuncioPlanoGerado | null;
   videoGerado?: VideoRubiGerado | null;
+  rascunhosVideos?: VideoRubiGerado[];
   temLogin?: boolean;
   loginCriado?: string;
   criadoEm: string;
@@ -649,6 +651,7 @@ export interface MeuPlanoStatus {
   dataVencimento?: string;
   catalogo: CatalogoItem[];
   videoGerado?: VideoRubiGerado | null;
+  rascunhosVideos?: VideoRubiGerado[];
   videosNoMes?: number;
   limiteVideosMes?: number;
   dataLiberacaoVideos?: string;

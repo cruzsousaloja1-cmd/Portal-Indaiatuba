@@ -1087,38 +1087,37 @@ export const SecaoMonetizar: React.FC<SecaoMonetizarProps> = ({
               </div>
             </div>
 
-            {(meuPlano?.videoGerado || (meuPlano?.catalogo?.length || 0) > 0) && (
-              <PainelArquivosRubi
-                comercioNome={
-                  meuPlano?.pedidoAtual?.nomeComercio || monetizador.nome
-                }
-                comercioId={
-                  meuPlano?.pedidoAtual?.comercioId ||
-                  meuPlano?.pedidoAtual?.id ||
-                  monetizador.id
-                }
-                whatsapp={
-                  meuPlano?.pedidoAtual?.whatsapp || monetizador.whatsapp
-                }
-                tokenUsuario={tokenUsuario}
-                videoGerado={meuPlano?.videoGerado}
-                catalogo={meuPlano?.catalogo || []}
-                onAbrirCatalogo={
-                  onAbrirCatalogo
-                    ? () =>
-                        onAbrirCatalogo(
-                          meuPlano?.pedidoAtual?.comercioId ||
-                            meuPlano?.pedidoAtual?.id ||
-                            monetizador.id,
-                          meuPlano?.catalogo || []
-                        )
-                    : undefined
-                }
-                onIrCriarRubi={onAbrirRubiAba}
-                onVideoRubiPublicado={onVideoRubiPublicado}
-                onVideoRubiExcluido={onVideoRubiExcluido}
-              />
-            )}
+            <PainelArquivosRubi
+              comercioNome={
+                meuPlano?.pedidoAtual?.nomeComercio || monetizador.nome
+              }
+              comercioId={
+                meuPlano?.pedidoAtual?.comercioId ||
+                meuPlano?.pedidoAtual?.id ||
+                monetizador.id
+              }
+              whatsapp={
+                meuPlano?.pedidoAtual?.whatsapp || monetizador.whatsapp
+              }
+              tokenUsuario={tokenUsuario}
+              videoGerado={meuPlano?.videoGerado}
+              rascunhosServidor={meuPlano?.rascunhosVideos || []}
+              catalogo={meuPlano?.catalogo || []}
+              onAbrirCatalogo={
+                onAbrirCatalogo
+                  ? () =>
+                      onAbrirCatalogo(
+                        meuPlano?.pedidoAtual?.comercioId ||
+                          meuPlano?.pedidoAtual?.id ||
+                          monetizador.id,
+                        meuPlano?.catalogo || []
+                      )
+                  : undefined
+              }
+              onIrCriarRubi={onAbrirRubiAba}
+              onVideoRubiPublicado={onVideoRubiPublicado}
+              onVideoRubiExcluido={onVideoRubiExcluido}
+            />
 
             {tokenUsuario && onEditarPublicacao && onExcluirPublicacao && (
               <MinhasPublicacoes

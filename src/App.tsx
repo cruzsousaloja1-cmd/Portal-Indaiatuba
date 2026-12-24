@@ -67,7 +67,16 @@ import {
   SecaoNoticiasHome,
   type AcaoCategoriaHome,
 } from './components/SecoesHomeNova';
-import { CarrosselDestaquesHome } from './components/CarrosselDestaquesHome';
+import {
+  CarrosselDestaquesHome,
+  type ItemDestaqueHome,
+} from './components/CarrosselDestaquesHome';
+import { ModalDestaquePostagem } from './components/ModalDestaquePostagem';
+import {
+  normalizarChaveContaVideo,
+  removerRascunhoVideoLocal,
+  salvarRascunhoVideoLocal,
+} from './utils/videoRascunhos';
 import { SecaoAcontecendoAgora } from './components/TempoRealIA';
 import { RelogioClimaTopo } from './components/ClimaIndaiatubaCompacto';
 import {
@@ -342,6 +351,10 @@ export default function App() {
   );
   const [comercioModal, setComercioModal] = useState<Comercio | null>(null);
   const [autoPlayVideoModal, setAutoPlayVideoModal] = useState(false);
+  const [destaqueAberto, setDestaqueAberto] = useState<{
+    item: ItemDestaqueHome;
+    scrollY: number;
+  } | null>(null);
   const [catalogoAlvo, setCatalogoAlvo] = useState<{
     comercio: Comercio | null;
     catalogo: CatalogoItem[];
@@ -2642,6 +2655,9 @@ export default function App() {
               comercios={empresasDestaque}
               publicacoes={dados.publicacoes}
               onVerComercio={(comercio) => setComercioModal(comercio)}
+              onAbrirDestaque={(item) => {
+                setDestaqueAberto({ item, scrollY: window.scrollY });
+              }}
               onAbrirPublicacao={() => {
                 feedPortalRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
               }}
@@ -3306,14 +3322,29 @@ export default function App() {
               abrirSecao('planos');
             }}
             onVideoRubiPublicado={(payload) => {
+              const chaveConta = normalizarChaveContaVideo([
+                meuPlano?.pedidoAtual?.comercioId ||
+                  meuPlano?.pedidoAtual?.id ||
+                  contaAtiva?.id,
+                payload.videoGerado.whatsapp || contaAtiva?.whatsapp,
+                payload.videoGerado.comercioNome || contaAtiva?.nome,
+              ]);
+              void removerRascunhoVideoLocal(chaveConta, payload.videoGerado.id);
               setMeuPlano((prev) =>
                 prev
-                  ? { ...prev, videoGerado: payload.videoGerado }
+                  ? {
+                      ...prev,
+                      videoGerado: payload.videoGerado,
+                      rascunhosVideos: (prev.rascunhosVideos || []).filter(
+                        (v) => v.id !== payload.videoGerado.id
+                      ),
+                    }
                   : {
                       planoAtivo: 'rubi',
                       pedidoAtual: null,
                       catalogo: [],
                       videoGerado: payload.videoGerado,
+                      rascunhosVideos: [],
                     }
               );
               const atualizado: PortalData = {
@@ -3332,7 +3363,30 @@ export default function App() {
               setChavePublicacoes((n) => n + 1);
             }}
             onVideoRubiExcluido={(payload) => {
-              setMeuPlano((prev) => (prev ? { ...prev, videoGerado: null } : prev));
+              if (payload.videoId) {
+                const chaveConta = normalizarChaveContaVideo([
+                  meuPlano?.pedidoAtual?.comercioId ||
+                    meuPlano?.pedidoAtual?.id ||
+                    contaAtiva?.id,
+                  contaAtiva?.whatsapp,
+                  contaAtiva?.nome,
+                ]);
+                void removerRascunhoVideoLocal(chaveConta, payload.videoId);
+              }
+              setMeuPlano((prev) =>
+                prev
+                  ? {
+                      ...prev,
+                      videoGerado:
+                        !payload.videoId || prev.videoGerado?.id === payload.videoId
+                          ? null
+                          : prev.videoGerado,
+                      rascunhosVideos: payload.videoId
+                        ? (prev.rascunhosVideos || []).filter((v) => v.id !== payload.videoId)
+                        : [],
+                    }
+                  : prev
+              );
               const removidas = new Set(payload.publicacoesRemovidas || []);
               persistirDadosLocal({
                 ...dados,
@@ -3401,44 +3455,87 @@ export default function App() {
               );
             }}
             onVideoRubiSalvo={(payload) => {
-              setMeuPlano((prev) =>
-                prev
-                  ? { ...prev, videoGerado: payload.videoGerado }
-                  : {
-                      planoAtivo: 'rubi',
-                      pedidoAtual: null,
-                      catalogo: [],
-                      videoGerado: payload.videoGerado,
-                    }
-              );
-              const listaBase = Array.isArray(payload.comercios)
-                ? payload.comercios
-                : dados.comercios;
-              const digVid = (payload.videoGerado.whatsapp || '').replace(/\D/g, '');
-              const nomeVid = (payload.videoGerado.comercioNome || '').trim().toLowerCase();
-              const comerciosAtualizados = listaBase.map((c) => {
-                const digC = (c.whatsapp || '').replace(/\D/g, '');
-                const bate =
-                  (contaAtiva?.id && c.id === contaAtiva.id) ||
-                  (digVid.length >= 8 && digC === digVid) ||
-                  (nomeVid && c.nome.trim().toLowerCase() === nomeVid);
-                if (!bate) return c;
-                if (c.videoRubi?.id === payload.videoGerado.id && c.videoRubi?.streamUrl) {
-                  return c;
+              const videoRascunho = {
+                ...payload.videoGerado,
+                rascunho: !payload.videoGerado.publicacaoId,
+              };
+              const chaveConta = normalizarChaveContaVideo([
+                meuPlano?.pedidoAtual?.comercioId ||
+                  meuPlano?.pedidoAtual?.id ||
+                  contaAtiva?.id,
+                videoRascunho.whatsapp || contaAtiva?.whatsapp,
+                videoRascunho.comercioNome || contaAtiva?.nome,
+              ]);
+              void salvarRascunhoVideoLocal(chaveConta, videoRascunho);
+              setMeuPlano((prev) => {
+                const atuais = prev?.rascunhosVideos || [];
+                const novosRascunhos = [
+                  videoRascunho,
+                  ...atuais.filter((v) => v.id !== videoRascunho.id),
+                ].slice(0, 12);
+                if (!prev) {
+                  return {
+                    planoAtivo: 'rubi',
+                    pedidoAtual: null,
+                    catalogo: [],
+                    videoGerado: videoRascunho,
+                    rascunhosVideos: novosRascunhos,
+                  };
                 }
-                return { ...c, videoRubi: payload.videoGerado };
+                return {
+                  ...prev,
+                  videoGerado: prev.videoGerado?.publicacaoId
+                    ? prev.videoGerado
+                    : videoRascunho,
+                  rascunhosVideos: novosRascunhos,
+                };
               });
-              persistirDadosLocal({ ...dados, comercios: comerciosAtualizados });
+              // Não publica rascunho em dados.comercios[].videoRubi até clicar em Publicar no Portal
+              if (payload.videoGerado.publicacaoId) {
+                const listaBase = Array.isArray(payload.comercios)
+                  ? payload.comercios
+                  : dados.comercios;
+                const digVid = (payload.videoGerado.whatsapp || '').replace(/\D/g, '');
+                const nomeVid = (payload.videoGerado.comercioNome || '').trim().toLowerCase();
+                const comerciosAtualizados = listaBase.map((c) => {
+                  const digC = (c.whatsapp || '').replace(/\D/g, '');
+                  const bate =
+                    (contaAtiva?.id && c.id === contaAtiva.id) ||
+                    (digVid.length >= 8 && digC === digVid) ||
+                    (nomeVid && c.nome.trim().toLowerCase() === nomeVid);
+                  if (!bate) return c;
+                  if (c.videoRubi?.id === payload.videoGerado.id && c.videoRubi?.streamUrl) {
+                    return c;
+                  }
+                  return { ...c, videoRubi: payload.videoGerado };
+                });
+                persistirDadosLocal({ ...dados, comercios: comerciosAtualizados });
+              }
             }}
             onVideoRubiPublicado={(payload) => {
+              const chaveConta = normalizarChaveContaVideo([
+                meuPlano?.pedidoAtual?.comercioId ||
+                  meuPlano?.pedidoAtual?.id ||
+                  contaAtiva?.id,
+                payload.videoGerado.whatsapp || contaAtiva?.whatsapp,
+                payload.videoGerado.comercioNome || contaAtiva?.nome,
+              ]);
+              void removerRascunhoVideoLocal(chaveConta, payload.videoGerado.id);
               setMeuPlano((prev) =>
                 prev
-                  ? { ...prev, videoGerado: payload.videoGerado }
+                  ? {
+                      ...prev,
+                      videoGerado: payload.videoGerado,
+                      rascunhosVideos: (prev.rascunhosVideos || []).filter(
+                        (v) => v.id !== payload.videoGerado.id
+                      ),
+                    }
                   : {
                       planoAtivo: 'rubi',
                       pedidoAtual: null,
                       catalogo: [],
                       videoGerado: payload.videoGerado,
+                      rascunhosVideos: [],
                     }
               );
               const atualizado: PortalData = {
@@ -3460,7 +3557,30 @@ export default function App() {
               );
             }}
             onVideoRubiExcluido={(payload) => {
-              setMeuPlano((prev) => (prev ? { ...prev, videoGerado: null } : prev));
+              if (payload.videoId) {
+                const chaveConta = normalizarChaveContaVideo([
+                  meuPlano?.pedidoAtual?.comercioId ||
+                    meuPlano?.pedidoAtual?.id ||
+                    contaAtiva?.id,
+                  contaAtiva?.whatsapp,
+                  contaAtiva?.nome,
+                ]);
+                void removerRascunhoVideoLocal(chaveConta, payload.videoId);
+              }
+              setMeuPlano((prev) =>
+                prev
+                  ? {
+                      ...prev,
+                      videoGerado:
+                        !payload.videoId || prev.videoGerado?.id === payload.videoId
+                          ? null
+                          : prev.videoGerado,
+                      rascunhosVideos: payload.videoId
+                        ? (prev.rascunhosVideos || []).filter((v) => v.id !== payload.videoId)
+                        : [],
+                    }
+                  : prev
+              );
               const removidas = new Set(payload.publicacoesRemovidas || []);
               persistirDadosLocal({
                 ...dados,
@@ -3548,14 +3668,29 @@ export default function App() {
               abrirSecao('planos');
             }}
             onVideoRubiPublicado={(payload) => {
+              const chaveConta = normalizarChaveContaVideo([
+                meuPlano?.pedidoAtual?.comercioId ||
+                  meuPlano?.pedidoAtual?.id ||
+                  contaAtiva?.id,
+                payload.videoGerado.whatsapp || contaAtiva?.whatsapp,
+                payload.videoGerado.comercioNome || contaAtiva?.nome,
+              ]);
+              void removerRascunhoVideoLocal(chaveConta, payload.videoGerado.id);
               setMeuPlano((prev) =>
                 prev
-                  ? { ...prev, videoGerado: payload.videoGerado }
+                  ? {
+                      ...prev,
+                      videoGerado: payload.videoGerado,
+                      rascunhosVideos: (prev.rascunhosVideos || []).filter(
+                        (v) => v.id !== payload.videoGerado.id
+                      ),
+                    }
                   : {
                       planoAtivo: 'rubi',
                       pedidoAtual: null,
                       catalogo: [],
                       videoGerado: payload.videoGerado,
+                      rascunhosVideos: [],
                     }
               );
               const atualizado: PortalData = {
@@ -3574,7 +3709,30 @@ export default function App() {
               setChavePublicacoes((n) => n + 1);
             }}
             onVideoRubiExcluido={(payload) => {
-              setMeuPlano((prev) => (prev ? { ...prev, videoGerado: null } : prev));
+              if (payload.videoId) {
+                const chaveConta = normalizarChaveContaVideo([
+                  meuPlano?.pedidoAtual?.comercioId ||
+                    meuPlano?.pedidoAtual?.id ||
+                    contaAtiva?.id,
+                  contaAtiva?.whatsapp,
+                  contaAtiva?.nome,
+                ]);
+                void removerRascunhoVideoLocal(chaveConta, payload.videoId);
+              }
+              setMeuPlano((prev) =>
+                prev
+                  ? {
+                      ...prev,
+                      videoGerado:
+                        !payload.videoId || prev.videoGerado?.id === payload.videoId
+                          ? null
+                          : prev.videoGerado,
+                      rascunhosVideos: payload.videoId
+                        ? (prev.rascunhosVideos || []).filter((v) => v.id !== payload.videoId)
+                        : [],
+                    }
+                  : prev
+              );
               const removidas = new Set(payload.publicacoesRemovidas || []);
               persistirDadosLocal({
                 ...dados,
@@ -3883,6 +4041,22 @@ export default function App() {
               irParaCupomDoDia();
               break;
           }
+        }}
+      />
+
+      {/* Modal Ver Destaque (postagem completa + Voltar para a mesma posição dos Destaques) */}
+      <ModalDestaquePostagem
+        item={destaqueAberto?.item || null}
+        onVoltar={() => {
+          const scrollPos = destaqueAberto?.scrollY ?? 0;
+          setDestaqueAberto(null);
+          window.requestAnimationFrame(() => {
+            window.scrollTo({ top: scrollPos, behavior: 'auto' });
+          });
+        }}
+        onVerEmpresa={(comercio) => {
+          setDestaqueAberto(null);
+          setComercioModal(comercio);
         }}
       />
 
