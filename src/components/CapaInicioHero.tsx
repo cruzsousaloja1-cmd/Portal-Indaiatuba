@@ -110,7 +110,7 @@ export const CapaInicioHero: React.FC<CapaInicioHeroProps> = ({
   return (
     <section
       aria-label="Capa INDAIA NEWS — Portal de Indaiatuba"
-      className="relative w-full min-h-[370px] sm:min-h-[430px] lg:min-h-[476px] overflow-hidden bg-[#0B3D24] flex items-end"
+      className="relative w-full min-h-[250px] sm:min-h-[285px] overflow-hidden bg-[#0B3D24] flex items-start"
     >
       {ehVideo ? (
         <video
@@ -140,7 +140,7 @@ export const CapaInicioHero: React.FC<CapaInicioHeroProps> = ({
         className="absolute inset-0 bg-gradient-to-r from-[#062616]/72 via-[#0B3D24]/25 to-transparent"
       />
 
-      <div className="relative z-10 w-full max-w-6xl mx-auto px-4 sm:px-6 pt-5 sm:pt-8 pb-5 sm:pb-7 space-y-3.5">
+      <div className="relative z-10 w-full max-w-6xl mx-auto px-4 sm:px-6 pt-3 sm:pt-4 pb-4 sm:pb-5 space-y-2.5 sm:space-y-3">
         <div className="faixa-chamada-hero relative w-full overflow-hidden bg-[#041C10]/85 backdrop-blur-[2px] rounded-xl px-2.5 py-2 sm:px-4 sm:py-3 border-2 border-[#FACC15] shadow-lg text-center">
           <span
             aria-hidden="true"
