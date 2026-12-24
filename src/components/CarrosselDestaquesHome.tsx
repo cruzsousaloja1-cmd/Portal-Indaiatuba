@@ -1,5 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Crown, Gem, Sparkles, Store, Volume2, VolumeX } from 'lucide-react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  Crown,
+  Gem,
+  Sparkles,
+  Store,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
 import {
   corrigirMarcaIndaiaNews,
   type Comercio,
@@ -27,6 +36,7 @@ export interface ItemDestaqueHome {
 interface CarrosselDestaquesHomeProps {
   comercios: Comercio[];
   publicacoes: Publicacao[];
+  pausado?: boolean;
   onVerComercio: (comercio: Comercio) => void;
   onAbrirPublicacao?: (publicacao: Publicacao) => void;
   onAbrirDestaque?: (item: ItemDestaqueHome) => void;
@@ -71,15 +81,26 @@ function ehBannerTexto(pub: Publicacao): boolean {
 interface CardSlideDestaqueProps {
   item: ItemDestaqueHome;
   ativo: boolean;
+  ehUnico: boolean;
+  ehClone: boolean;
+  prepararProximo: boolean;
   onAbrir: (item: ItemDestaqueHome) => void;
+  onVideoTerminou: (chave: string) => void;
+  onVideoIndisponivel: (chave: string) => void;
 }
 
 const CardSlideDestaque: React.FC<CardSlideDestaqueProps> = ({
   item,
   ativo,
+  ehUnico,
+  ehClone,
+  prepararProximo,
   onAbrir,
+  onVideoTerminou,
+  onVideoIndisponivel,
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const estavaAtivoRef = useRef(false);
   const [mudo, setMudo] = useState(true);
   const [erroVideo, setErroVideo] = useState(false);
   const [erroImagem, setErroImagem] = useState(false);
@@ -89,28 +110,54 @@ const CardSlideDestaque: React.FC<CardSlideDestaqueProps> = ({
     (item.imagemUrl && !erroImagem ? item.imagemUrl : '') ||
     (item.posterUrl && !erroImagem ? item.posterUrl : '');
 
+  // Controla início/pausa do vídeo somente quando muda o estado ativo (não reinicia ao alternar Sem som)
   useEffect(() => {
     const el = videoRef.current;
-    if (!el || !temVideo) return;
+    if (!el || !temVideo || ehClone) {
+      estavaAtivoRef.current = false;
+      return;
+    }
+
     if (ativo) {
-      el.muted = mudo;
-      el.defaultMuted = true;
+      const acabouDeEntrar = !estavaAtivoRef.current;
+      estavaAtivoRef.current = true;
+
+      if (acabouDeEntrar) {
+        try {
+          el.currentTime = 0;
+        } catch {
+          // ignora se metadados ainda não carregaram
+        }
+        el.muted = true;
+        el.defaultMuted = true;
+        setMudo(true);
+      }
+
       const p = el.play();
       if (p && typeof p.catch === 'function') {
         p.catch(() => {
           el.muted = true;
           setMudo(true);
-          el.play().catch(() => {});
+          el.play().catch(() => {
+            // Se o navegador bloqueou autoplay completamente mesmo mudo, evita travar infinito
+            onVideoIndisponivel(item.chave);
+          });
         });
       }
     } else {
+      estavaAtivoRef.current = false;
       el.pause();
+      try {
+        el.currentTime = 0;
+      } catch {
+        // ignora
+      }
       if (!el.muted) {
         el.muted = true;
         setMudo(true);
       }
     }
-  }, [ativo, mudo, temVideo]);
+  }, [ativo, temVideo, ehClone, item.chave, onVideoIndisponivel]);
 
   const alternarSom = (e: React.MouseEvent | React.TouchEvent | React.PointerEvent) => {
     e.stopPropagation();
@@ -120,11 +167,15 @@ const CardSlideDestaque: React.FC<CardSlideDestaqueProps> = ({
     const el = videoRef.current;
     if (el) {
       el.muted = proximo;
+      el.defaultMuted = proximo;
       if (!proximo) {
+        el.removeAttribute('muted');
         el.volume = 1;
         if (el.paused) {
           el.play().catch(() => {});
         }
+      } else {
+        el.setAttribute('muted', '');
       }
     }
   };
@@ -160,11 +211,19 @@ const CardSlideDestaque: React.FC<CardSlideDestaqueProps> = ({
           src={item.videoUrl}
           poster={item.posterUrl || undefined}
           muted
-          loop
+          loop={ehUnico}
           playsInline
-          preload={ativo ? 'auto' : 'metadata'}
+          preload={ativo || prepararProximo || ehClone ? 'auto' : 'metadata'}
           disablePictureInPicture
-          onError={() => setErroVideo(true)}
+          onEnded={() => {
+            if (ativo && !ehClone && !ehUnico) {
+              onVideoTerminou(item.chave);
+            }
+          }}
+          onError={() => {
+            setErroVideo(true);
+            onVideoIndisponivel(item.chave);
+          }}
           className="absolute inset-0 w-full h-full object-cover pointer-events-none"
         />
       ) : imgExibir ? (
@@ -245,6 +304,7 @@ const CardSlideDestaque: React.FC<CardSlideDestaqueProps> = ({
 export const CarrosselDestaquesHome: React.FC<CarrosselDestaquesHomeProps> = ({
   comercios,
   publicacoes,
+  pausado = false,
   onVerComercio,
   onAbrirPublicacao,
   onAbrirDestaque,
@@ -254,7 +314,7 @@ export const CarrosselDestaquesHome: React.FC<CarrosselDestaquesHomeProps> = ({
   const deltaXRef = useRef(0);
   const [domIndex, setDomIndex] = useState(0);
   const [comTransicao, setComTransicao] = useState(true);
-  const [cicloNonce, setCicloNonce] = useState(0);
+  const [videosIndisponiveis, setVideosIndisponiveis] = useState<Record<string, boolean>>({});
 
   const itens = useMemo<ItemDestaqueHome[]>(() => {
     const comercioPorId = new Map<string, Comercio>();
@@ -437,6 +497,7 @@ export const CarrosselDestaquesHome: React.FC<CarrosselDestaquesHomeProps> = ({
 
   const total = itens.length;
   const indiceReal = total > 0 ? ((domIndex % total) + total) % total : 0;
+  const itemAtivo = total > 0 && domIndex < total ? itens[domIndex] : null;
 
   // Anexa o primeiro slide ao final quando há 2+ destaques para deslizamento infinito contínuo à esquerda
   const slidesRender = useMemo(
@@ -472,7 +533,6 @@ export const CarrosselDestaquesHome: React.FC<CarrosselDestaquesHomeProps> = ({
       if (prev >= total) return prev;
       return prev + 1;
     });
-    setCicloNonce((n) => n + 1);
   }, [total]);
 
   const voltarAnterior = useCallback(() => {
@@ -490,21 +550,36 @@ export const CarrosselDestaquesHome: React.FC<CarrosselDestaquesHomeProps> = ({
       setComTransicao(true);
       setDomIndex((prev) => prev - 1);
     }
-    setCicloNonce((n) => n + 1);
   }, [domIndex, total]);
 
-  // Ciclo automático: fica parado tocando por 5 segundos e depois desliza para a esquerda
+  // Segurança caso onTransitionEnd no clone não dispare
   useEffect(() => {
-    if (total <= 1) return;
+    if (total <= 1 || domIndex < total) return undefined;
+    const timerReset = window.setTimeout(() => {
+      setComTransicao(false);
+      setDomIndex(0);
+    }, 600);
+    return () => window.clearTimeout(timerReset);
+  }, [total, domIndex]);
+
+  // Para destaque só com imagem ou anúncio (sem vídeo reproduzindo), troca após 6 segundos.
+  // Para destaque com vídeo ativo, NÃO usa timer fixo — espera o evento onEnded real do vídeo.
+  const ehVideoAtivoReproduzindo = Boolean(
+    itemAtivo &&
+      itemAtivo.tipo === 'Vídeo' &&
+      itemAtivo.videoUrl &&
+      !videosIndisponiveis[itemAtivo.chave]
+  );
+
+  useEffect(() => {
+    if (pausado || total <= 1 || domIndex >= total) return undefined;
+    if (ehVideoAtivoReproduzindo) return undefined;
+
     const timer = window.setTimeout(() => {
-      if (!document.hidden) {
-        avancarProximo();
-      } else {
-        setCicloNonce((n) => n + 1);
-      }
-    }, 5000);
+      avancarProximo();
+    }, 6000);
     return () => window.clearTimeout(timer);
-  }, [total, domIndex, cicloNonce, avancarProximo]);
+  }, [pausado, total, domIndex, ehVideoAtivoReproduzindo, avancarProximo]);
 
   const aoFinalizarTransicao = () => {
     if (total > 1 && domIndex >= total) {
@@ -512,6 +587,20 @@ export const CarrosselDestaquesHome: React.FC<CarrosselDestaquesHomeProps> = ({
       setDomIndex(0);
     }
   };
+
+  const aoVideoTerminou = useCallback(
+    (chave: string) => {
+      if (pausado || total <= 1) return;
+      if (itemAtivo && itemAtivo.chave === chave) {
+        avancarProximo();
+      }
+    },
+    [pausado, total, itemAtivo, avancarProximo]
+  );
+
+  const aoVideoIndisponivel = useCallback((chave: string) => {
+    setVideosIndisponiveis((prev) => (prev[chave] ? prev : { ...prev, [chave]: true }));
+  }, []);
 
   const iniciarArrasto = (clientX: number) => {
     inicioXRef.current = clientX;
@@ -576,9 +665,14 @@ export const CarrosselDestaquesHome: React.FC<CarrosselDestaquesHomeProps> = ({
           <span className="w-7 h-7 rounded-xl bg-rose-700 text-amber-300 flex items-center justify-center shrink-0 shadow-xs">
             <Gem className="w-4 h-4" />
           </span>
-          <h2 className="text-lg sm:text-xl font-black text-slate-950 tracking-tight truncate">
-            Destaques
-          </h2>
+          <div className="min-w-0">
+            <p className="text-[10px] font-black uppercase tracking-widest text-rose-700 leading-none">
+              Divulgação em movimento
+            </p>
+            <h2 className="text-lg sm:text-xl font-black text-slate-950 tracking-tight truncate leading-tight">
+              Destaques
+            </h2>
+          </div>
         </div>
         {total > 1 && (
           <span className="text-xs font-extrabold text-slate-600 tabular-nums shrink-0">
@@ -588,7 +682,7 @@ export const CarrosselDestaquesHome: React.FC<CarrosselDestaquesHomeProps> = ({
       </div>
 
       <div
-        className="w-full overflow-hidden touch-pan-y"
+        className="relative w-full overflow-hidden touch-pan-y"
         onTouchStart={(e) => {
           const x = e.touches[0]?.clientX;
           if (typeof x === 'number') iniciarArrasto(x);
@@ -615,17 +709,61 @@ export const CarrosselDestaquesHome: React.FC<CarrosselDestaquesHomeProps> = ({
           className="flex w-full will-change-transform"
         >
           {slidesRender.map((item, idx) => {
-            const ativo = idx === domIndex || (total === 1 && idx === 0);
+            const ehClone = total > 1 && idx >= total;
+            const ativo = !pausado && !ehClone && idx === domIndex;
+            const prepararProximo =
+              total > 1 && !ehClone && idx === (domIndex + 1) % total;
             return (
               <CardSlideDestaque
-                key={`${item.chave}-${idx >= total ? 'clone' : 'orig'}`}
+                key={`${item.chave}-${ehClone ? 'clone' : 'orig'}`}
                 item={item}
                 ativo={ativo}
+                ehUnico={total === 1}
+                ehClone={ehClone}
+                prepararProximo={prepararProximo}
                 onAbrir={abrirItem}
+                onVideoTerminou={aoVideoTerminou}
+                onVideoIndisponivel={aoVideoIndisponivel}
               />
             );
           })}
         </div>
+
+        {total > 1 && (
+          <>
+            <button
+              type="button"
+              aria-label="Destaque anterior"
+              onClick={(e) => {
+                e.stopPropagation();
+                voltarAnterior();
+              }}
+              onTouchStart={(e) => e.stopPropagation()}
+              onTouchEnd={(e) => e.stopPropagation()}
+              onPointerDown={(e) => e.stopPropagation()}
+              onMouseDown={(e) => e.stopPropagation()}
+              className="absolute left-2.5 sm:left-4 top-1/2 -translate-y-1/2 z-30 w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-black/65 hover:bg-black/85 text-white border border-white/35 shadow-lg flex items-center justify-center cursor-pointer transition-transform active:scale-95"
+            >
+              <ChevronLeft className="w-5 h-5 sm:w-6 sm:h-6" />
+            </button>
+
+            <button
+              type="button"
+              aria-label="Próximo destaque"
+              onClick={(e) => {
+                e.stopPropagation();
+                avancarProximo();
+              }}
+              onTouchStart={(e) => e.stopPropagation()}
+              onTouchEnd={(e) => e.stopPropagation()}
+              onPointerDown={(e) => e.stopPropagation()}
+              onMouseDown={(e) => e.stopPropagation()}
+              className="absolute right-2.5 sm:right-4 top-1/2 -translate-y-1/2 z-30 w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-black/65 hover:bg-black/85 text-white border border-white/35 shadow-lg flex items-center justify-center cursor-pointer transition-transform active:scale-95"
+            >
+              <ChevronRight className="w-5 h-5 sm:w-6 sm:h-6" />
+            </button>
+          </>
+        )}
       </div>
     </section>
   );

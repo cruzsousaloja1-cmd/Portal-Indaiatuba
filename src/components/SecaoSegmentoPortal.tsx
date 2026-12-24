@@ -989,3 +989,535 @@ export const SecaoSegmentoClassificados: React.FC<SecaoSegmentoClassificadosProp
     </div>
   );
 };
+
+interface SecaoSegmentoTurismoProps {
+  noticias: NoticiaRealItem[];
+  comercios: Comercio[];
+  onAnunciar: () => void;
+  onVerComercio: (comercio: Comercio) => void;
+}
+
+const PONTOS_TURISTICOS_INDAIATUBA = [
+  {
+    id: 'parque-ecologico',
+    nome: 'Parque Ecológico de Indaiatuba',
+    categoria: 'Parques e Natureza',
+    regiao: 'Av. Eng. Fábio Roberto Barnabé',
+    descricao:
+      'Cartão-postal de Indaiatuba com pistas de caminhada, ciclovia, lagos, quadras esportivas e áreas de lazer ao ar livre.',
+  },
+  {
+    id: 'parque-do-mirim',
+    nome: 'Parque do Mirim',
+    categoria: 'Parques e Natureza',
+    regiao: 'Barragem do Rio Capivari-Mirim',
+    descricao:
+      'Mirante panorâmico, deck sobre a represa, trilhas, playground infantil e espaço para contemplar o pôr do sol.',
+  },
+  {
+    id: 'casarao-pau-preto',
+    nome: 'Casarão Pau Preto (Museu e Bosque)',
+    categoria: 'Cultura e História',
+    regiao: 'Jardim Pau Preto · Centro',
+    descricao:
+      'Patrimônio histórico com museu municipal, biblioteca, exposições culturais e bosque preservado.',
+  },
+  {
+    id: 'museu-ferroviario',
+    nome: 'Museu Ferroviário de Indaiatuba',
+    categoria: 'Cultura e História',
+    regiao: 'Praça Newton Prado · Estação Ferroviária',
+    descricao:
+      'Antiga estação preservada com locomotiva a vapor histórica, vagão de madeira e acervo ferroviário da cidade.',
+  },
+  {
+    id: 'parque-da-crianca',
+    nome: 'Parque da Criança',
+    categoria: 'Lazer em Família',
+    regiao: 'Av. Eng. Fábio Roberto Barnabé',
+    descricao:
+      'Parque aquático gratuito para crianças, tirolesa, pista de skate, parede de escalada e áreas para piquenique.',
+  },
+];
+
+export const SecaoSegmentoTurismo: React.FC<SecaoSegmentoTurismoProps> = ({
+  noticias,
+  comercios,
+  onAnunciar,
+  onVerComercio,
+}) => {
+  const seg = MAPA_SEGMENTOS_PORTAL.turismo;
+  const [busca, setBusca] = useState('');
+  const [categoria, setCategoria] = useState('Todos');
+
+  const categorias = ['Todos', 'Parques e Natureza', 'Cultura e História', 'Lazer em Família', 'Gastronomia e Hospedagem'];
+
+  const pontosFiltrados = useMemo(() => {
+    const q = busca.trim().toLowerCase();
+    return PONTOS_TURISTICOS_INDAIATUBA.filter((p) => {
+      if (categoria !== 'Todos' && p.categoria !== categoria) return false;
+      if (!q) return true;
+      return `${p.nome} ${p.categoria} ${p.regiao} ${p.descricao}`.toLowerCase().includes(q);
+    });
+  }, [busca, categoria]);
+
+  const comerciosTurismo = useMemo(() => {
+    const q = busca.trim().toLowerCase();
+    const lista = comercios.filter((c) => {
+      const txt = `${c.categoria} ${c.nome} ${c.descricao} ${c.anuncioTitulo || ''}`.toLowerCase();
+      const ehTurismo =
+        /restaurante|pizzaria|lanchonete|lanche|hotel|hospedagem|pousada|bar|sorvete|cafe|café|parque|passeio|turismo/.test(
+          txt
+        );
+      if (!ehTurismo) return false;
+      if (
+        categoria !== 'Todos' &&
+        categoria !== 'Gastronomia e Hospedagem'
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      return txt.includes(q) || (c.bairro || '').toLowerCase().includes(q);
+    });
+    return lista;
+  }, [comercios, busca, categoria]);
+
+  const noticiasTurismo = useMemo(() => {
+    const q = busca.trim().toLowerCase();
+    return noticias.filter((n) => {
+      const txt = `${n.titulo} ${n.resumo} ${n.categoria}`.toLowerCase();
+      const bate =
+        n.categoria === 'Cultura' ||
+        n.categoria === 'Meio Ambiente' ||
+        /parque|turismo|passeio|lazer|museu|cultura|feira|mirim/.test(txt);
+      if (!bate) return false;
+      if (!q) return true;
+      return txt.includes(q);
+    });
+  }, [noticias, busca]);
+
+  return (
+    <div className="space-y-4 pb-16">
+      <CabecalhoSegmentoPortal segmentoId="turismo" onAnunciar={onAnunciar} />
+
+      <div className="max-w-6xl mx-auto px-3.5 sm:px-6 space-y-4">
+        <BannerCarrosselSegmento comercios={comercios} onVerComercio={onVerComercio} />
+
+        <div className="relative flex items-center">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3.5" />
+          <input
+            type="search"
+            value={busca}
+            onChange={(e) => setBusca(e.target.value)}
+            placeholder={seg.placeholderBusca}
+            className="w-full h-11 pl-10 pr-10 rounded-xl bg-white border border-slate-200 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-600 shadow-xs"
+          />
+          {busca && (
+            <button
+              type="button"
+              onClick={() => setBusca('')}
+              aria-label="Limpar busca"
+              className="absolute right-2.5 p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
+          {categorias.map((cat) => {
+            const ativo = categoria === cat;
+            return (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setCategoria(cat)}
+                className={`min-h-[36px] px-3.5 rounded-full text-xs sm:text-sm font-bold whitespace-nowrap cursor-pointer transition-colors border ${
+                  ativo
+                    ? 'bg-teal-600 border-teal-700 text-white shadow-xs'
+                    : 'bg-white border-slate-200 text-slate-700 hover:bg-teal-50'
+                }`}
+              >
+                {cat}
+              </button>
+            );
+          })}
+        </div>
+
+        {pontosFiltrados.length > 0 && (
+          <div className="space-y-2.5">
+            <h2 className="text-base sm:text-lg font-black text-slate-950">
+              Pontos turísticos e lazer em Indaiatuba
+            </h2>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {pontosFiltrados.map((p) => (
+                <article
+                  key={p.id}
+                  className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs flex flex-col gap-2"
+                >
+                  <span className="self-start px-2.5 py-0.5 rounded-md bg-teal-50 text-teal-800 text-[11px] font-black uppercase">
+                    {p.categoria}
+                  </span>
+                  <h3 className="text-base font-black text-slate-950">{p.nome}</h3>
+                  <p className="text-xs font-bold text-teal-700">{p.regiao}</p>
+                  <p className="text-xs sm:text-sm text-slate-600 leading-relaxed flex-1">
+                    {p.descricao}
+                  </p>
+                </article>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {comerciosTurismo.length > 0 && (
+          <div className="space-y-2.5">
+            <h2 className="text-base sm:text-lg font-black text-slate-950">
+              Gastronomia, lazer e hospedagem cadastrados
+            </h2>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {comerciosTurismo.map((c) => (
+                <article
+                  key={c.id}
+                  className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs flex flex-col"
+                >
+                  {c.foto && (
+                    <img
+                      src={c.foto}
+                      alt={c.nome}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-36 object-cover bg-slate-100"
+                    />
+                  )}
+                  <div className="p-4 flex-1 flex flex-col gap-2">
+                    <span className="self-start px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 text-[10px] font-black uppercase">
+                      {c.categoria}
+                    </span>
+                    <h3 className="text-base font-black text-slate-950">{c.nome}</h3>
+                    <p className="text-xs text-slate-600 line-clamp-2 flex-1">
+                      {c.anuncioTitulo || c.descricao || c.bairro}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => onVerComercio(c)}
+                      className="min-h-[40px] px-3 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs sm:text-sm font-black cursor-pointer"
+                    >
+                      Ver detalhes
+                    </button>
+                  </div>
+                </article>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {noticiasTurismo.length > 0 && (
+          <div className="space-y-2.5">
+            <h2 className="text-base sm:text-lg font-black text-slate-950">
+              Notícias de cultura e passeios
+            </h2>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {noticiasTurismo.slice(0, 4).map((n) => (
+                <article
+                  key={n.id}
+                  className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs flex flex-col gap-2"
+                >
+                  <div className="flex items-center justify-between text-[11px] font-bold text-slate-500">
+                    <span className="text-teal-700 uppercase">{n.categoria}</span>
+                    <span>{n.dataHoraFormatada}</span>
+                  </div>
+                  <h3 className="text-sm sm:text-base font-black text-slate-950 line-clamp-2">
+                    {n.titulo}
+                  </h3>
+                  <a
+                    href={n.linkOriginal}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-xs font-black text-teal-700 hover:text-teal-800 inline-flex items-center gap-1 mt-auto"
+                  >
+                    <span>Ler na fonte</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                </article>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {pontosFiltrados.length === 0 && comerciosTurismo.length === 0 && (
+          <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center space-y-2">
+            <p className="text-base font-black text-slate-900">
+              Nenhum resultado encontrado em Turismo para essa busca.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setBusca('');
+                setCategoria('Todos');
+              }}
+              className="min-h-[40px] px-4 rounded-xl bg-teal-600 text-white text-sm font-black cursor-pointer"
+            >
+              Limpar filtro
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+interface SecaoSegmentoOrcamentosProps {
+  comercios: Comercio[];
+  servicos: ServicoAutonomo[];
+  onAnunciar: () => void;
+  onOferecerServico: () => void;
+  onVerComercio: (comercio: Comercio) => void;
+}
+
+export const SecaoSegmentoOrcamentos: React.FC<SecaoSegmentoOrcamentosProps> = ({
+  comercios,
+  servicos,
+  onAnunciar,
+  onOferecerServico,
+  onVerComercio,
+}) => {
+  const seg = MAPA_SEGMENTOS_PORTAL.orcamentos;
+  const [busca, setBusca] = useState('');
+  const [categoriaEscolhida, setCategoriaEscolhida] = useState('Todas');
+  const [descricaoPedido, setDescricaoPedido] = useState('');
+  const [bairroPedido, setBairroPedido] = useState('');
+
+  const categoriasDisponiveis = useMemo(() => {
+    const base = new Set<string>(['Todas']);
+    servicos.forEach((s) => {
+      if (s.profissao) base.add(String(s.profissao));
+    });
+    comercios.forEach((c) => {
+      if (c.categoria) base.add(c.categoria);
+    });
+    return Array.from(base).slice(0, 12);
+  }, [servicos, comercios]);
+
+  const prestadores = useMemo(() => {
+    const q = busca.trim().toLowerCase();
+    const itens: Array<{
+      id: string;
+      nome: string;
+      especialidade: string;
+      bairro: string;
+      whatsapp: string;
+      descricao: string;
+      comercio?: Comercio;
+    }> = [];
+
+    for (const s of servicos) {
+      itens.push({
+        id: `srv-${s.id}`,
+        nome: s.nome,
+        especialidade: String(s.profissao || 'Serviço'),
+        bairro: s.bairros || 'Indaiatuba',
+        whatsapp: s.whatsapp,
+        descricao: s.descricao || '',
+      });
+    }
+
+    for (const c of comercios) {
+      itens.push({
+        id: `com-${c.id}`,
+        nome: c.nome,
+        especialidade: c.categoria,
+        bairro: c.bairro || 'Indaiatuba',
+        whatsapp: c.whatsapp,
+        descricao: c.anuncioTitulo || c.descricao || '',
+        comercio: c,
+      });
+    }
+
+    return itens.filter((it) => {
+      if (categoriaEscolhida !== 'Todas' && it.especialidade !== categoriaEscolhida) {
+        return false;
+      }
+      if (!q) return true;
+      return `${it.nome} ${it.especialidade} ${it.bairro} ${it.descricao}`
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [servicos, comercios, busca, categoriaEscolhida]);
+
+  const montarMensagemOrcamento = (nomeAlvo: string) => {
+    const partes = [
+      `Olá ${nomeAlvo}! Encontrei seu contato em Orçamentos no INDAIÁ NEWS — Indaiatuba.`,
+      categoriaEscolhida !== 'Todas' ? `Categoria: ${categoriaEscolhida}` : '',
+      bairroPedido.trim() ? `Bairro: ${bairroPedido.trim()}` : '',
+      descricaoPedido.trim()
+        ? `Preciso de orçamento para: ${descricaoPedido.trim()}`
+        : 'Gostaria de solicitar um orçamento.',
+    ].filter(Boolean);
+    return partes.join('\n');
+  };
+
+  return (
+    <div className="space-y-4 pb-16">
+      <CabecalhoSegmentoPortal
+        segmentoId="orcamentos"
+        onAnunciar={onAnunciar}
+        acaoExtra={
+          <button
+            type="button"
+            onClick={onOferecerServico}
+            className="min-h-[42px] px-3.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/40 text-white text-xs sm:text-sm font-bold cursor-pointer whitespace-nowrap"
+          >
+            Cadastrar meu serviço
+          </button>
+        }
+      />
+
+      <div className="max-w-6xl mx-auto px-3.5 sm:px-6 space-y-4">
+        {/* Card para preparar os detalhes do orçamento e enviar direto para empresas/profissionais */}
+        <div className="bg-white border border-amber-200 rounded-2xl p-4 sm:p-5 shadow-xs space-y-3">
+          <div>
+            <p className="text-[11px] font-black uppercase tracking-wider text-amber-700">
+              Solicitação direta
+            </p>
+            <h2 className="text-lg font-black text-slate-950">
+              Descreva o orçamento que você precisa
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-600">
+              Sua mensagem vai pronta direto para o WhatsApp da empresa ou profissional escolhido abaixo.
+            </p>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-3">
+            <select
+              value={categoriaEscolhida}
+              onChange={(e) => setCategoriaEscolhida(e.target.value)}
+              aria-label="Selecionar categoria de orçamento"
+              className="h-11 px-3 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500"
+            >
+              {categoriasDisponiveis.map((cat) => (
+                <option key={cat} value={cat}>
+                  {cat === 'Todas' ? 'Todas as categorias' : cat}
+                </option>
+              ))}
+            </select>
+
+            <input
+              type="text"
+              value={bairroPedido}
+              onChange={(e) => setBairroPedido(e.target.value)}
+              placeholder="Seu bairro em Indaiatuba"
+              className="h-11 px-3 rounded-xl border border-slate-300 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500"
+            />
+
+            <input
+              type="text"
+              value={descricaoPedido}
+              onChange={(e) => setDescricaoPedido(e.target.value)}
+              placeholder="O que precisa? Ex: troca de disjuntor..."
+              className="h-11 px-3 rounded-xl border border-slate-300 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500"
+            />
+          </div>
+        </div>
+
+        <div className="relative flex items-center">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3.5" />
+          <input
+            type="search"
+            value={busca}
+            onChange={(e) => setBusca(e.target.value)}
+            placeholder={seg.placeholderBusca}
+            className="w-full h-11 pl-10 pr-10 rounded-xl bg-white border border-slate-200 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500 shadow-xs"
+          />
+          {busca && (
+            <button
+              type="button"
+              onClick={() => setBusca('')}
+              aria-label="Limpar busca"
+              className="absolute right-2.5 p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+
+        {prestadores.length === 0 ? (
+          <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center space-y-3 shadow-xs">
+            <p className="text-base font-black text-slate-900">
+              Nenhuma empresa ou profissional encontrado nessa categoria.
+            </p>
+            <p className="text-sm text-slate-600 max-w-md mx-auto">
+              Limpe os filtros acima ou cadastre seu serviço gratuitamente para receber pedidos de orçamento em Indaiatuba.
+            </p>
+            <div className="flex flex-wrap justify-center gap-2">
+              {(busca || categoriaEscolhida !== 'Todas') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBusca('');
+                    setCategoriaEscolhida('Todas');
+                  }}
+                  className="min-h-[42px] px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-900 text-sm font-bold cursor-pointer"
+                >
+                  Ver todos
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onOferecerServico}
+                className="min-h-[42px] px-5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-sm font-black cursor-pointer"
+              >
+                Cadastrar meu serviço
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {prestadores.map((item) => (
+              <article
+                key={item.id}
+                className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs flex flex-col gap-2.5"
+              >
+                <div className="space-y-1">
+                  <span className="inline-block px-2 py-0.5 rounded-md bg-amber-50 text-amber-900 text-[10px] font-black uppercase">
+                    {item.especialidade}
+                  </span>
+                  <h3 className="text-base font-black text-slate-950 truncate">{item.nome}</h3>
+                  <p className="text-xs font-semibold text-slate-500 truncate">
+                    {item.bairro} · Indaiatuba
+                  </p>
+                </div>
+                {item.descricao && (
+                  <p className="text-xs sm:text-sm text-slate-600 line-clamp-2 flex-1">
+                    {item.descricao}
+                  </p>
+                )}
+                <div className="flex items-center gap-2 pt-1 mt-auto">
+                  {item.comercio && (
+                    <button
+                      type="button"
+                      onClick={() => onVerComercio(item.comercio!)}
+                      className="min-h-[40px] px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-900 text-xs sm:text-sm font-bold cursor-pointer"
+                    >
+                      Ver
+                    </button>
+                  )}
+                  <a
+                    href={formatarWhatsappLink(
+                      item.whatsapp,
+                      montarMensagemOrcamento(item.nome)
+                    )}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex-1 min-h-[40px] px-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-black inline-flex items-center justify-center gap-1.5"
+                  >
+                    <Phone className="w-3.5 h-3.5" />
+                    <span>Pedir Orçamento</span>
+                  </a>
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

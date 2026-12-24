@@ -1,19 +1,21 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Bell,
   Briefcase,
+  CalendarDays,
   Crown,
+  ExternalLink,
   Gem,
-  Handshake,
   Home,
-  LogOut,
-  Megaphone,
+  Instagram,
+  MapPin,
   Menu,
+  MessageCircle,
+  Newspaper,
+  Search,
+  Share2,
   Store,
-  Tv,
   User,
-  Users,
-  Wallet,
+  X,
 } from 'lucide-react';
 import { AvatarUsuario } from './components/AvatarUsuario';
 import { BotaoInstalarApp } from './components/BotaoInstalarApp';
@@ -62,8 +64,8 @@ import {
 } from './components/SecoesAtracao';
 import {
   BannerPlanosCarrossel,
-  CarrosselComerciosHome,
   FaixaCategoriasHome,
+  SecaoEmpresasListagemHome,
   SecaoNoticiasHome,
   type AcaoCategoriaHome,
 } from './components/SecoesHomeNova';
@@ -72,6 +74,14 @@ import {
   type ItemDestaqueHome,
 } from './components/CarrosselDestaquesHome';
 import { ModalDestaquePostagem } from './components/ModalDestaquePostagem';
+import {
+  MenuLateralPortal,
+  type FiltroGuiaComercial,
+} from './components/MenuLateralPortal';
+import {
+  ModaisInstitucionaisFooter,
+  type TipoModalFooter,
+} from './components/ModaisInstitucionaisFooter';
 import {
   normalizarChaveContaVideo,
   removerRascunhoVideoLocal,
@@ -85,6 +95,8 @@ import {
   SecaoSegmentoCupons,
   SecaoSegmentoEspecialistas,
   SecaoSegmentoEventos,
+  SecaoSegmentoOrcamentos,
+  SecaoSegmentoTurismo,
 } from './components/SecaoSegmentoPortal';
 import { TelaTransicaoSegmento } from './components/TelaTransicaoSegmento';
 import {
@@ -373,6 +385,8 @@ export default function App() {
   const [reacoes, setReacoes] = useState<ReacoesUsuario>(carregarReacoesLocais);
   const [menuTresPontosAberto, setMenuTresPontosAberto] = useState(false);
   const [buscaPortal, setBuscaPortal] = useState('');
+  const [filtroGuiaComercial, setFiltroGuiaComercial] = useState<FiltroGuiaComercial | null>(null);
+  const [modalFooter, setModalFooter] = useState<TipoModalFooter | null>(null);
   const [categoriaFaixaAtiva, setCategoriaFaixaAtiva] = useState<AcaoCategoriaHome>('inicio');
   const [segmentoTransicao, setSegmentoTransicao] = useState<SegmentoPortalId | null>(null);
   const timerTransicaoSegmentoRef = useRef<number | null>(null);
@@ -2269,6 +2283,26 @@ export default function App() {
     );
   }, [dados.comercios, buscaPortal]);
 
+  const vagasFiltradasBusca = useMemo(() => {
+    const termo = buscaPortal.trim().toLowerCase();
+    if (!termo) return [];
+    return (vagasEstado?.vagas || []).filter((v) =>
+      `${v.titulo || ''} ${v.empresa || ''} ${v.bairroOuCidade || ''} ${v.resumoIA || ''} ${v.requisitos || ''} ${v.area || ''} ${v.tipoContrato || ''}`
+        .toLowerCase()
+        .includes(termo)
+    );
+  }, [vagasEstado?.vagas, buscaPortal]);
+
+  const noticiasFiltradasBusca = useMemo(() => {
+    const termo = buscaPortal.trim().toLowerCase();
+    if (!termo) return [];
+    return (noticiasReais?.noticias || []).filter((n) =>
+      `${n.titulo || ''} ${n.resumo || ''} ${n.categoria || ''} ${n.fonteNome || ''}`
+        .toLowerCase()
+        .includes(termo)
+    );
+  }, [noticiasReais?.noticias, buscaPortal]);
+
   const categoriaFaixaExibida = useMemo<AcaoCategoriaHome | null>(() => {
     if (secaoAtiva === 'comercios') return 'empresas';
     if (secaoAtiva === 'servicos' || secaoAtiva === 'oferecer_servico') return 'servicos';
@@ -2278,6 +2312,8 @@ export default function App() {
     if (secaoAtiva === 'cupons') return 'cupons';
     if (secaoAtiva === 'especialistas') return 'especialistas';
     if (secaoAtiva === 'classificados') return 'classificados';
+    if (secaoAtiva === 'turismo') return 'turismo';
+    if (secaoAtiva === 'orcamentos') return 'orcamentos';
     if (secaoAtiva === 'voz_do_povo') return 'voz_do_povo';
     if (secaoAtiva === 'inicio' && categoriaFaixaAtiva !== 'inicio') {
       return categoriaFaixaAtiva;
@@ -2305,10 +2341,12 @@ export default function App() {
       switch (categoria) {
         case 'inicio':
           setFiltroCategoriaNoticia(null);
+          setFiltroGuiaComercial(null);
           setBuscaPortal('');
           abrirSecao('inicio');
           break;
         case 'empresas':
+          setFiltroGuiaComercial(null);
           abrirSecao('comercios');
           break;
         case 'vagas':
@@ -2339,17 +2377,19 @@ export default function App() {
           abrirSecao('classificados');
           break;
         case 'turismo':
-          setFiltroCategoriaNoticia(null);
-          setBuscaPortal('Parque');
-          abrirSecao('inicio');
-          rolarParaElemento('secao-noticias-home');
+          setBuscaPortal('');
+          abrirSecao('turismo');
+          break;
+        case 'orcamentos':
+          setBuscaPortal('');
+          abrirSecao('orcamentos');
           break;
         case 'voz_do_povo':
           abrirSecao('voz_do_povo');
           break;
       }
     },
-    [rolarParaElemento]
+    []
   );
 
   const aoSelecionarCategoriaHome = useCallback(
@@ -2392,7 +2432,7 @@ export default function App() {
         timerTransicaoSegmentoRef.current = null;
         abrirDestinoSegmento(categoria);
         setSegmentoTransicao(null);
-      }, 1200);
+      }, 1000);
     },
     [abrirDestinoSegmento, categoriaFaixaExibida]
   );
@@ -2401,9 +2441,10 @@ export default function App() {
     (e: React.FormEvent) => {
       e.preventDefault();
       setSecaoAtiva('inicio');
+      setCategoriaFaixaAtiva('inicio');
       setFiltroCategoriaNoticia(null);
       if (buscaPortal.trim()) {
-        rolarParaElemento('secao-noticias-home');
+        rolarParaElemento('resultados-busca-portal');
       }
     },
     [buscaPortal, rolarParaElemento]
@@ -2411,25 +2452,50 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-slate-100 text-slate-900 flex flex-col">
-      {/* TOPO VERDE ESCURO: Logo INDAIÁ NEWS maior à esquerda, Conta e Menu 3 linhas à direita */}
+      {/* TOPO VERDE ESCURO: Logo à esquerda, Buscar no Portal, Clima/Hora, Conta e Menu 3 riscos à direita */}
       <header className="sticky top-0 z-40 bg-[#0B3D24] border-b border-yellow-400/30 shadow-md">
-        <div className="max-w-6xl mx-auto px-2 sm:px-6 h-16 sm:h-[68px] flex items-center justify-between gap-1.5 sm:gap-3">
-          {/* Esquerda: Logo INDAIÁ NEWS + Mostrador automático de hora e temperatura */}
-          <div className="flex items-center gap-1.5 sm:gap-3 min-w-0">
-            <button
-              type="button"
-              onClick={() => aoSelecionarCategoriaHome('inicio')}
-              aria-label="INDAIÁ NEWS — Portal de Indaiatuba - Início"
-              className="flex items-center shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15] rounded-xl py-1"
-            >
-              <IndaNewsLogo tamanho="md" comFundo={false} />
-            </button>
+        <div className="max-w-6xl mx-auto px-2.5 sm:px-6 h-14 sm:h-[68px] flex items-center justify-between gap-2 sm:gap-3">
+          {/* Esquerda: Logo INDAIÁ NEWS */}
+          <button
+            type="button"
+            onClick={() => aoSelecionarCategoriaHome('inicio')}
+            aria-label="INDAIÁ NEWS — Portal de Indaiatuba - Início"
+            className="flex items-center shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15] rounded-xl py-0.5"
+          >
+            <IndaNewsLogo tamanho="sm" comFundo={false} className="sm:hidden" />
+            <IndaNewsLogo tamanho="md" comFundo={false} className="hidden sm:inline-flex" />
+          </button>
 
+          {/* Centro (desktop/tablet): Buscar no Portal */}
+          <form
+            onSubmit={aoEnviarBuscaPortal}
+            className="hidden sm:flex flex-1 max-w-sm items-center relative"
+          >
+            <Search className="w-4 h-4 text-emerald-100/80 absolute left-3 pointer-events-none" />
+            <input
+              type="search"
+              value={buscaPortal}
+              onChange={(e) => setBuscaPortal(e.target.value)}
+              placeholder="Buscar no Portal"
+              aria-label="Buscar no Portal"
+              className="w-full h-10 pl-9 pr-9 rounded-xl bg-white/15 focus:bg-white text-white focus:text-slate-950 placeholder:text-emerald-100/85 focus:placeholder:text-slate-400 border border-white/30 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-[#FACC15] transition-colors"
+            />
+            {buscaPortal && (
+              <button
+                type="button"
+                onClick={() => setBuscaPortal('')}
+                aria-label="Limpar busca"
+                className="absolute right-2.5 p-1 text-emerald-100 hover:text-white cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </form>
+
+          {/* Direita: Temperatura + Hora, Ícone Conta e Menu 3 riscos */}
+          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
             <RelogioClimaTopo />
-          </div>
 
-          {/* Direita: Ícone Conta e Menu de 3 linhas */}
-          <div className="flex items-center gap-1 sm:gap-2.5 shrink-0 relative">
             <button
               type="button"
               onClick={() =>
@@ -2442,7 +2508,7 @@ export default function App() {
                 )
               }
               aria-label={usuarioLogado ? 'Minha conta' : 'Entrar ou cadastrar'}
-              className="w-9 h-9 sm:w-11 sm:h-11 rounded-full bg-white/15 hover:bg-white/25 border border-yellow-300/40 text-white flex items-center justify-center cursor-pointer overflow-hidden shrink-0 transition-colors"
+              className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white/15 hover:bg-white/25 border border-yellow-300/45 text-white flex items-center justify-center cursor-pointer overflow-hidden shrink-0 transition-colors"
             >
               {usuarioLogado && contaAtiva ? (
                 <AvatarUsuario
@@ -2468,177 +2534,125 @@ export default function App() {
                 }
                 setMenuTresPontosAberto((v) => !v);
               }}
-              className="w-9 h-9 sm:w-11 sm:h-11 rounded-xl hover:bg-white/15 text-white flex items-center justify-center cursor-pointer shrink-0 transition-colors"
-              aria-label="Menu de seções"
+              className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+              aria-label="Abrir menu lateral"
               aria-expanded={menuTresPontosAberto}
             >
-              <Menu className="w-6 h-6 sm:w-7 sm:h-7 stroke-[2.2]" />
+              <Menu className="w-5 h-5 sm:w-6 sm:h-6 stroke-[2.2]" />
             </button>
-
-            {menuTresPontosAberto && (
-              <>
-                <div
-                  className="fixed inset-0 z-40"
-                  onClick={() => setMenuTresPontosAberto(false)}
-                />
-                <div className="absolute right-0 top-12 z-50 w-64 max-h-[82vh] overflow-y-auto bg-white border border-slate-200 rounded-2xl shadow-xl overflow-x-hidden pb-1.5">
-                  <div className="bg-[#0B3D24] px-4 py-3 border-b border-yellow-400/40">
-                    <IndaNewsLogo tamanho="sm" comFundo={false} mostrarSubtitulo />
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCategoriaFaixaAtiva('inicio');
-                      abrirSecao('inicio');
-                    }}
-                    className="w-full px-4 py-3 text-left text-base font-bold text-slate-950 hover:bg-emerald-50 flex items-center gap-3 cursor-pointer"
-                  >
-                    <Home className="w-5 h-5 text-emerald-800 shrink-0" />
-                    <span>Início</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => abrirSecao('planos')}
-                    className="w-full px-4 py-3 text-left text-base font-black text-slate-950 bg-gradient-to-r from-amber-300 via-yellow-300 to-amber-400 hover:from-amber-400 hover:to-amber-500 border-y border-amber-500 flex items-center gap-3 cursor-pointer shadow-xs"
-                  >
-                    <Megaphone className="w-5 h-5 text-amber-950 shrink-0" />
-                    <span>Anunciar</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      abrirSecao(
-                        usuarioLogado
-                          ? monetizador
-                            ? 'monetizar'
-                            : 'cadastro'
-                          : 'cadastro_escolha'
-                      )
-                    }
-                    className="w-full px-4 py-3 text-left text-base font-black text-white bg-gradient-to-r from-emerald-700 via-emerald-600 to-emerald-700 hover:from-emerald-800 hover:to-emerald-800 border-b border-emerald-800 flex items-center gap-3 cursor-pointer shadow-xs"
-                  >
-                    <User className="w-5 h-5 text-white shrink-0" />
-                    <span>{usuarioLogado ? 'Minha Conta' : 'Cadastro'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => abrirSecao('videos')}
-                    className="w-full px-4 py-3 text-left text-base font-bold text-slate-950 hover:bg-emerald-50 flex items-center gap-3 cursor-pointer"
-                  >
-                    <Tv className="w-5 h-5 text-emerald-800 shrink-0" />
-                    <span>Vídeos</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCategoriaFaixaAtiva('empresas');
-                      abrirSecao('comercios');
-                    }}
-                    className="w-full px-4 py-3 text-left text-base font-bold text-slate-950 hover:bg-emerald-50 flex items-center gap-3 cursor-pointer"
-                  >
-                    <Store className="w-5 h-5 text-emerald-800 shrink-0" />
-                    <span>Comércios</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCategoriaFaixaAtiva('vagas');
-                      setAbaInicialEmpregos('vagas');
-                      abrirSecao('empregos');
-                    }}
-                    className="w-full px-4 py-3 text-left text-base font-bold text-slate-950 hover:bg-sky-50 flex items-center gap-3 cursor-pointer"
-                  >
-                    <Briefcase className="w-5 h-5 text-[#123366] shrink-0" />
-                    <span>Empregos e Currículo IA</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      abrirSecao('colunistas');
-                    }}
-                    className="w-full px-4 py-3 text-left text-base font-bold text-slate-950 hover:bg-emerald-50 flex items-center gap-3 cursor-pointer"
-                  >
-                    <Users className="w-5 h-5 text-emerald-800 shrink-0" />
-                    <span>Colunistas</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCategoriaFaixaAtiva('voz_do_povo');
-                      abrirSecao('voz_do_povo');
-                    }}
-                    className="w-full px-4 py-3 text-left text-base font-bold text-slate-950 hover:bg-emerald-50 flex items-center gap-3 cursor-pointer"
-                  >
-                    <Bell className="w-5 h-5 text-amber-600 shrink-0" />
-                    <span>Voz do Povo</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => abrirSecao('painel_representante')}
-                    className="w-full px-4 py-3 text-left text-base font-bold text-slate-950 hover:bg-amber-50 flex items-center gap-3 cursor-pointer"
-                  >
-                    <Handshake className="w-5 h-5 text-[#123366] shrink-0" />
-                    <span>Painel do Representante</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => abrirSecao('adm')}
-                    className="w-full px-4 py-2.5 text-left text-xs font-medium text-slate-500 hover:text-slate-800 hover:bg-slate-50 border-t border-slate-100 cursor-pointer"
-                  >
-                    <span>ADM</span>
-                  </button>
-                  {(usuarioLogado || temSessaoRepresentante || Boolean(tokenAdm)) && (
-                    <div className="border-t border-slate-200 mt-1 pt-1 bg-rose-50/50">
-                      {usuarioLogado && Boolean(monetizador) && (
-                        <button
-                          type="button"
-                          onClick={sairContaVoltarInicio}
-                          className="w-full px-4 py-2.5 text-left text-sm font-black text-rose-700 hover:bg-rose-100 flex items-center gap-2.5 cursor-pointer"
-                        >
-                          <LogOut className="w-4 h-4 shrink-0" />
-                          <span>Sair (Monetizador)</span>
-                        </button>
-                      )}
-                      {usuarioLogado && !monetizador && Boolean(comercioLogado) && (
-                        <button
-                          type="button"
-                          onClick={sairContaVoltarInicio}
-                          className="w-full px-4 py-2.5 text-left text-sm font-black text-rose-700 hover:bg-rose-100 flex items-center gap-2.5 cursor-pointer"
-                        >
-                          <LogOut className="w-4 h-4 shrink-0" />
-                          <span>
-                            Sair ({comercioLogado?.tipo === 'Colunista' ? 'Colunista' : 'Comércio'})
-                          </span>
-                        </button>
-                      )}
-                      {temSessaoRepresentante && (
-                        <button
-                          type="button"
-                          onClick={sairRepresentante}
-                          className="w-full px-4 py-2.5 text-left text-sm font-black text-rose-700 hover:bg-rose-100 flex items-center gap-2.5 cursor-pointer"
-                        >
-                          <LogOut className="w-4 h-4 shrink-0" />
-                          <span>Sair (Representante)</span>
-                        </button>
-                      )}
-                      {Boolean(tokenAdm) && (
-                        <button
-                          type="button"
-                          onClick={sairAdm}
-                          className="w-full px-4 py-2.5 text-left text-sm font-black text-rose-700 hover:bg-rose-100 flex items-center gap-2.5 cursor-pointer"
-                        >
-                          <LogOut className="w-4 h-4 shrink-0" />
-                          <span>Sair (ADM)</span>
-                        </button>
-                      )}
-                    </div>
-                  )}
-                </div>
-              </>
-            )}
           </div>
         </div>
+
+        {/* Mobile: Campo Buscar no Portal compacto na base do topo */}
+        <div className="sm:hidden px-2.5 pb-2">
+          <form onSubmit={aoEnviarBuscaPortal} className="relative flex items-center gap-1.5">
+            <div className="relative flex-1 min-w-0">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                value={buscaPortal}
+                onChange={(e) => setBuscaPortal(e.target.value)}
+                placeholder="Buscar no Portal"
+                aria-label="Buscar no Portal"
+                className="w-full h-9 pl-9 pr-8 rounded-xl bg-white text-slate-900 placeholder:text-slate-400 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-[#FACC15]"
+              />
+              {buscaPortal && (
+                <button
+                  type="button"
+                  onClick={() => setBuscaPortal('')}
+                  aria-label="Limpar busca"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+            <button
+              type="submit"
+              className="h-9 px-3 rounded-xl bg-[#FACC15] hover:bg-yellow-300 text-[#0B3D24] text-xs font-black shrink-0 cursor-pointer"
+            >
+              Buscar
+            </button>
+          </form>
+        </div>
       </header>
+
+      {/* MENU LATERAL 3 RISCOS (abre da esquerda com Guia Comercial, busca e sociais) */}
+      <MenuLateralPortal
+        aberto={menuTresPontosAberto}
+        onFechar={() => setMenuTresPontosAberto(false)}
+        buscaInicial={buscaPortal}
+        onBuscar={(termo) => {
+          setBuscaPortal(termo);
+          setFiltroCategoriaNoticia(null);
+          setCategoriaFaixaAtiva('inicio');
+          abrirSecao('inicio');
+          if (termo) {
+            rolarParaElemento('resultados-busca-portal');
+          }
+        }}
+        usuarioLogado={usuarioLogado}
+        nomeContaAtiva={contaAtiva?.nome}
+        monetizadorAtivo={Boolean(monetizador)}
+        comercioTipo={comercioLogado?.tipo}
+        temSessaoRepresentante={temSessaoRepresentante}
+        temSessaoAdm={Boolean(tokenAdm)}
+        onIrMinhaConta={() =>
+          abrirSecao(
+            usuarioLogado
+              ? monetizador
+                ? 'monetizar'
+                : 'cadastro'
+              : 'cadastro_escolha'
+          )
+        }
+        onIrInicio={() => {
+          setCategoriaFaixaAtiva('inicio');
+          setFiltroGuiaComercial(null);
+          abrirSecao('inicio');
+        }}
+        onIrNoticias={() => {
+          setCategoriaFaixaAtiva('noticias');
+          abrirSecao('acontecendo_agora');
+        }}
+        onIrOrcamentos={() => {
+          setCategoriaFaixaAtiva('orcamentos');
+          abrirSecao('orcamentos');
+        }}
+        onIrEspecialistas={() => {
+          setCategoriaFaixaAtiva('especialistas');
+          abrirSecao('especialistas');
+        }}
+        onIrGuiaCategoria={(filtro) => {
+          setFiltroGuiaComercial(filtro);
+          setCategoriaFaixaAtiva('empresas');
+          abrirSecao('comercios');
+        }}
+        onIrVagas={() => {
+          setCategoriaFaixaAtiva('vagas');
+          setAbaInicialEmpregos('vagas');
+          abrirSecao('empregos');
+        }}
+        onIrCurriculo={() => {
+          setCategoriaFaixaAtiva('vagas');
+          setAbaInicialEmpregos('curriculo');
+          abrirSecao('empregos');
+        }}
+        onIrCupons={() => {
+          setCategoriaFaixaAtiva('cupons');
+          abrirSecao('cupons');
+        }}
+        onIrVozDoPovo={() => {
+          setCategoriaFaixaAtiva('voz_do_povo');
+          abrirSecao('voz_do_povo');
+        }}
+        onIrPlanos={() => abrirSecao('planos')}
+        onIrRepresentante={() => abrirSecao('painel_representante')}
+        onIrAdm={() => abrirSecao('adm')}
+        onSairConta={sairContaVoltarInicio}
+        onSairRepresentante={sairRepresentante}
+        onSairAdm={sairAdm}
+      />
 
       {/* CONTEÚDO PRINCIPAL */}
       <main className="flex-1 w-full bg-slate-100 overflow-visible pb-8">
@@ -2654,6 +2668,7 @@ export default function App() {
             <CarrosselDestaquesHome
               comercios={empresasDestaque}
               publicacoes={dados.publicacoes}
+              pausado={Boolean(destaqueAberto || comercioModal || segmentoTransicao)}
               onVerComercio={(comercio) => setComercioModal(comercio)}
               onAbrirDestaque={(item) => {
                 setDestaqueAberto({ item, scrollY: window.scrollY });
@@ -2690,133 +2705,255 @@ export default function App() {
                 />
               )}
 
-              {/* Resultados de Empresas na busca do topo */}
-              {buscaPortal.trim().length > 0 && comerciosFiltradosBusca.length > 0 && (
-                <section aria-label="Empresas encontradas" className="space-y-3">
-                  <div className="flex items-center justify-between gap-2 px-1">
+              {/* Resultados unificados da busca do topo (Empresas, Serviços, Vagas e Notícias) */}
+              {buscaPortal.trim().length > 0 && (
+                <div id="resultados-busca-portal" className="space-y-4 scroll-mt-24">
+                  <div className="bg-white border border-emerald-200 rounded-2xl p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-2 shadow-xs">
                     <div>
                       <p className="text-[11px] font-black uppercase tracking-wider text-emerald-700">
-                        Busca no portal
+                        Busca no Portal
                       </p>
-                      <h2 className="text-xl sm:text-2xl font-black text-slate-950 tracking-tight">
-                        Empresas encontradas
+                      <h2 className="text-base sm:text-lg font-black text-slate-950">
+                        Resultados para &ldquo;{buscaPortal.trim()}&rdquo;
                       </h2>
                     </div>
                     <button
                       type="button"
-                      onClick={() => aoSelecionarCategoriaHome('empresas')}
-                      className="min-h-[38px] px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-black cursor-pointer whitespace-nowrap"
+                      onClick={() => setBuscaPortal('')}
+                      className="min-h-[36px] px-3.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-900 text-xs font-black inline-flex items-center gap-1 cursor-pointer"
                     >
-                      Ver todas
+                      <X className="w-3.5 h-3.5" />
+                      <span>Limpar busca</span>
                     </button>
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-                    {comerciosFiltradosBusca.slice(0, 6).map((comercio) => (
-                      <article
-                        key={comercio.id}
-                        className="rounded-2xl bg-white border border-slate-200 shadow-sm overflow-hidden flex flex-col justify-between"
-                      >
-                        <div className="relative aspect-[16/10] w-full bg-slate-900 overflow-hidden">
-                          {comercio.foto ? (
-                            <>
-                              <img
-                                src={comercio.foto}
-                                alt=""
-                                aria-hidden="true"
-                                referrerPolicy="no-referrer"
-                                className="absolute inset-0 w-full h-full object-cover scale-110 blur-md opacity-45 pointer-events-none"
-                              />
-                              <img
-                                src={comercio.foto}
-                                alt={comercio.nome}
-                                referrerPolicy="no-referrer"
-                                className="relative z-10 w-full h-full object-contain"
-                              />
-                            </>
-                          ) : (
-                            <div className="w-full h-full bg-gradient-to-br from-emerald-800 to-teal-700 flex items-center justify-center text-amber-200">
-                              <Store className="w-9 h-9" />
-                            </div>
-                          )}
-                          {(comercio.planoDestaque === 'ouro' ||
-                            comercio.planoDestaque === 'rubi') && (
-                            <span
-                              className={`absolute top-2 left-2 px-2.5 py-1 rounded-lg text-[11px] font-black inline-flex items-center gap-1 shadow-sm ${
-                                comercio.planoDestaque === 'rubi'
-                                  ? 'bg-rose-700 text-white'
-                                  : 'bg-amber-400 text-slate-950'
-                              }`}
-                            >
-                              {comercio.planoDestaque === 'rubi' ? (
-                                <Gem className="w-3.5 h-3.5 shrink-0" />
-                              ) : (
-                                <Crown className="w-3.5 h-3.5 shrink-0" />
-                              )}
-                              <span>
-                                {comercio.planoDestaque === 'rubi'
-                                  ? 'Plano Rubi'
-                                  : 'Plano Ouro'}
-                              </span>
-                            </span>
-                          )}
-                        </div>
-                        <div className="p-3.5 space-y-2">
-                          <div>
-                            <p className="text-[11px] font-extrabold uppercase tracking-wide text-emerald-700 truncate">
-                              {comercio.categoria} · {comercio.bairro}
-                            </p>
-                            <h3 className="text-base font-black text-slate-950 truncate">
-                              {comercio.nome}
-                            </h3>
-                            {comercio.anuncioTitulo && (
-                              <p className="text-xs font-semibold text-slate-600 line-clamp-1">
-                                {comercio.anuncioTitulo}
-                              </p>
-                            )}
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => setComercioModal(comercio)}
-                            className="w-full min-h-[40px] px-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-black cursor-pointer"
+
+                  {comerciosFiltradosBusca.length === 0 &&
+                    servicosFiltradosBusca.length === 0 &&
+                    vagasFiltradasBusca.length === 0 &&
+                    noticiasFiltradasBusca.length === 0 && (
+                      <div className="bg-white border border-slate-200 rounded-2xl p-6 text-center space-y-2 shadow-xs">
+                        <p className="text-base font-black text-slate-900">
+                          Nenhuma empresa, serviço, vaga ou notícia encontrada para &ldquo;{buscaPortal.trim()}&rdquo;.
+                        </p>
+                        <p className="text-xs sm:text-sm text-slate-600">
+                          Tente buscar outro nome, bairro, cargo ou palavra-chave.
+                        </p>
+                      </div>
+                    )}
+
+                  {/* Empresas encontradas */}
+                  {comerciosFiltradosBusca.length > 0 && (
+                    <section aria-label="Empresas encontradas" className="space-y-3">
+                      <div className="flex items-center justify-between gap-2 px-1">
+                        <h3 className="text-lg sm:text-xl font-black text-slate-950 tracking-tight">
+                          Empresas encontradas ({comerciosFiltradosBusca.length})
+                        </h3>
+                        <button
+                          type="button"
+                          onClick={() => aoSelecionarCategoriaHome('empresas')}
+                          className="min-h-[36px] px-3.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-black cursor-pointer whitespace-nowrap"
+                        >
+                          Ver todas
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                        {comerciosFiltradosBusca.slice(0, 6).map((comercio) => (
+                          <article
+                            key={comercio.id}
+                            className="rounded-2xl bg-white border border-slate-200 shadow-sm overflow-hidden flex flex-col justify-between"
                           >
-                            Ver Anúncio
-                          </button>
-                        </div>
-                      </article>
-                    ))}
-                  </div>
-                </section>
+                            <div className="relative aspect-[16/10] w-full bg-slate-900 overflow-hidden">
+                              {comercio.foto ? (
+                                <>
+                                  <img
+                                    src={comercio.foto}
+                                    alt=""
+                                    aria-hidden="true"
+                                    referrerPolicy="no-referrer"
+                                    className="absolute inset-0 w-full h-full object-cover scale-110 blur-md opacity-45 pointer-events-none"
+                                  />
+                                  <img
+                                    src={comercio.foto}
+                                    alt={comercio.nome}
+                                    referrerPolicy="no-referrer"
+                                    className="relative z-10 w-full h-full object-contain"
+                                  />
+                                </>
+                              ) : (
+                                <div className="w-full h-full bg-gradient-to-br from-emerald-800 to-teal-700 flex items-center justify-center text-amber-200">
+                                  <Store className="w-9 h-9" />
+                                </div>
+                              )}
+                              {(comercio.planoDestaque === 'ouro' ||
+                                comercio.planoDestaque === 'rubi') && (
+                                <span
+                                  className={`absolute top-2 left-2 z-20 px-2.5 py-1 rounded-lg text-[11px] font-black inline-flex items-center gap-1 shadow-sm ${
+                                    comercio.planoDestaque === 'rubi'
+                                      ? 'bg-rose-700 text-white'
+                                      : 'bg-amber-400 text-slate-950'
+                                  }`}
+                                >
+                                  {comercio.planoDestaque === 'rubi' ? (
+                                    <Gem className="w-3.5 h-3.5 shrink-0" />
+                                  ) : (
+                                    <Crown className="w-3.5 h-3.5 shrink-0" />
+                                  )}
+                                  <span>DESTAQUE</span>
+                                </span>
+                              )}
+                            </div>
+                            <div className="p-3.5 space-y-2">
+                              <div>
+                                <p className="text-[11px] font-extrabold uppercase tracking-wide text-emerald-700 truncate">
+                                  {comercio.categoria} · {comercio.bairro ? `${comercio.bairro} · Indaiatuba` : 'Indaiatuba'}
+                                </p>
+                                <h4 className="text-base font-black text-slate-950 truncate">
+                                  {comercio.nome}
+                                </h4>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => setComercioModal(comercio)}
+                                className="w-full min-h-[40px] px-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-black cursor-pointer"
+                              >
+                                Ver Anúncio
+                              </button>
+                            </div>
+                          </article>
+                        ))}
+                      </div>
+                    </section>
+                  )}
+
+                  {/* Serviços encontrados */}
+                  {servicosFiltradosBusca.length > 0 && (
+                    <section aria-label="Serviços encontrados" className="space-y-3">
+                      <div className="flex items-center justify-between gap-2 px-1">
+                        <h3 className="text-lg sm:text-xl font-black text-slate-950 tracking-tight">
+                          Serviços encontrados ({servicosFiltradosBusca.length})
+                        </h3>
+                        <button
+                          type="button"
+                          onClick={() => aoSelecionarCategoriaHome('servicos')}
+                          className="min-h-[36px] px-3.5 rounded-xl bg-[#16366B] hover:bg-[#0F254A] text-white text-xs font-black cursor-pointer whitespace-nowrap"
+                        >
+                          Ver todos
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                        {servicosFiltradosBusca.slice(0, 6).map((servico) => (
+                          <CardServicoPublico key={servico.id} servico={servico} />
+                        ))}
+                      </div>
+                    </section>
+                  )}
+
+                  {/* Vagas encontradas */}
+                  {vagasFiltradasBusca.length > 0 && (
+                    <section aria-label="Vagas encontradas" className="space-y-3">
+                      <div className="flex items-center justify-between gap-2 px-1">
+                        <h3 className="text-lg sm:text-xl font-black text-slate-950 tracking-tight">
+                          Vagas encontradas ({vagasFiltradasBusca.length})
+                        </h3>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAbaInicialEmpregos('vagas');
+                            setCategoriaFaixaAtiva('vagas');
+                            abrirSecao('empregos');
+                          }}
+                          className="min-h-[36px] px-3.5 rounded-xl bg-[#1E3A8A] hover:bg-[#122D5C] text-white text-xs font-black cursor-pointer whitespace-nowrap"
+                        >
+                          Ver todas
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                        {vagasFiltradasBusca.slice(0, 6).map((v) => (
+                          <article
+                            key={v.id}
+                            className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs flex flex-col justify-between gap-2"
+                          >
+                            <div className="space-y-1">
+                              <span className="inline-block px-2 py-0.5 rounded-md bg-indigo-50 text-[#1E3A8A] text-[10px] font-black uppercase">
+                                {v.tipoContrato || 'Vaga'}
+                              </span>
+                              <h4 className="text-base font-black text-slate-950 line-clamp-2">
+                                {v.titulo}
+                              </h4>
+                              <p className="text-xs font-bold text-slate-600 inline-flex items-center gap-1">
+                                <MapPin className="w-3.5 h-3.5 shrink-0 text-slate-400" />
+                                <span>{v.empresa} · {v.bairroOuCidade || 'Indaiatuba'}</span>
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setAbaInicialEmpregos('vagas');
+                                setCategoriaFaixaAtiva('vagas');
+                                abrirSecao('empregos');
+                              }}
+                              className="w-full min-h-[38px] px-3 rounded-xl bg-[#1E3A8A] hover:bg-[#122D5C] text-white text-xs font-black cursor-pointer"
+                            >
+                              Ver vaga
+                            </button>
+                          </article>
+                        ))}
+                      </div>
+                    </section>
+                  )}
+
+                  {/* Notícias encontradas */}
+                  {noticiasFiltradasBusca.length > 0 && (
+                    <section aria-label="Notícias encontradas" className="space-y-3">
+                      <div className="flex items-center justify-between gap-2 px-1">
+                        <h3 className="text-lg sm:text-xl font-black text-slate-950 tracking-tight">
+                          Notícias encontradas ({noticiasFiltradasBusca.length})
+                        </h3>
+                        <button
+                          type="button"
+                          onClick={() => abrirSecao('acontecendo_agora')}
+                          className="min-h-[36px] px-3.5 rounded-xl bg-[#DC2626] hover:bg-red-700 text-white text-xs font-black cursor-pointer whitespace-nowrap"
+                        >
+                          Ver todas
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                        {noticiasFiltradasBusca.slice(0, 6).map((n) => (
+                          <article
+                            key={n.id}
+                            className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs flex flex-col justify-between gap-2"
+                          >
+                            <div className="space-y-1">
+                              <div className="flex items-center justify-between gap-2 text-[11px] font-bold">
+                                <span className="text-[#DC2626] uppercase inline-flex items-center gap-1">
+                                  <Newspaper className="w-3 h-3" />
+                                  <span>{n.categoria}</span>
+                                </span>
+                                <span className="text-slate-500 truncate">{n.fonteNome}</span>
+                              </div>
+                              <h4 className="text-sm font-black text-slate-950 line-clamp-2">
+                                {n.titulo}
+                              </h4>
+                              <p className="text-[11px] font-semibold text-slate-500">{n.dataHoraFormatada}</p>
+                            </div>
+                            <a
+                              href={n.linkOriginal}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="w-full min-h-[38px] px-3 rounded-xl bg-slate-100 hover:bg-[#1A386B] text-[#1A386B] hover:text-white text-xs font-black inline-flex items-center justify-center gap-1.5 transition-colors"
+                            >
+                              <span>Ler na fonte</span>
+                              <ExternalLink className="w-3.5 h-3.5" />
+                            </a>
+                          </article>
+                        ))}
+                      </div>
+                    </section>
+                  )}
+                </div>
               )}
 
-              {/* Resultados de Serviços na busca do topo */}
-              {buscaPortal.trim().length > 0 && servicosFiltradosBusca.length > 0 && (
-                <section aria-label="Serviços encontrados" className="space-y-3">
-                  <div className="flex items-center justify-between gap-2 px-1">
-                    <div>
-                      <p className="text-[11px] font-black uppercase tracking-wider text-amber-700">
-                        Busca no portal
-                      </p>
-                      <h2 className="text-xl sm:text-2xl font-black text-slate-950 tracking-tight">
-                        Serviços encontrados
-                      </h2>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => aoSelecionarCategoriaHome('servicos')}
-                      className="min-h-[38px] px-4 rounded-xl bg-[#16366B] hover:bg-[#0F254A] text-white text-xs sm:text-sm font-black cursor-pointer whitespace-nowrap"
-                    >
-                      Ver todos
-                    </button>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-                    {servicosFiltradosBusca.slice(0, 6).map((servico) => (
-                      <CardServicoPublico key={servico.id} servico={servico} />
-                    ))}
-                  </div>
-                </section>
-              )}
-
-              {/* Seção Notícias reais com botão "Ver todas" */}
+              {/* Seção Notícias em carrossel de cards grandes com setas, bolinhas e botão "Ver todas" */}
               <SecaoNoticiasHome
                 estadoNoticias={noticiasReais}
                 comercios={dados.comercios}
@@ -2830,6 +2967,13 @@ export default function App() {
                 onVerTodas={() => abrirSecao('acontecendo_agora')}
               />
 
+              {/* Seção LISTAGEM / Outras empresas com Mostrando X de Y empresas */}
+              <SecaoEmpresasListagemHome
+                comercios={dados.comercios}
+                onVerComercio={(comercio) => setComercioModal(comercio)}
+                onVerTodas={() => aoSelecionarCategoriaHome('empresas')}
+                onAnunciar={() => abrirSecao('planos')}
+              />
 
               {/* Serviços autônomos (carrossel horizontal contínuo suave) */}
               <CarrosselServicosAutonomos
@@ -3031,6 +3175,8 @@ export default function App() {
             />
             <SecaoComercios
               comercios={dados.comercios}
+              filtroGuiaInicial={filtroGuiaComercial}
+              onLimparFiltroGuia={() => setFiltroGuiaComercial(null)}
               avisoSucesso={avisoEmpresas}
               onFecharAvisoSucesso={() => setAvisoEmpresas('')}
               onVoltar={() => aoSelecionarCategoriaHome('inicio')}
@@ -3184,6 +3330,25 @@ export default function App() {
             onSolicitarLogin={() => abrirSecao('cadastro_escolha')}
             onEditar={iniciarEdicaoPublicacao}
             onExcluir={excluirPublicacao}
+          />
+        )}
+
+        {secaoAtiva === 'turismo' && (
+          <SecaoSegmentoTurismo
+            noticias={noticiasReais?.noticias || []}
+            comercios={dados.comercios}
+            onAnunciar={() => abrirSecao('planos')}
+            onVerComercio={(comercio) => setComercioModal(comercio)}
+          />
+        )}
+
+        {secaoAtiva === 'orcamentos' && (
+          <SecaoSegmentoOrcamentos
+            comercios={dados.comercios}
+            servicos={servicosAprovados}
+            onAnunciar={() => abrirSecao('planos')}
+            onOferecerServico={() => abrirSecao('oferecer_servico')}
+            onVerComercio={(comercio) => setComercioModal(comercio)}
           />
         )}
 
@@ -3837,20 +4002,89 @@ export default function App() {
           ))}
       </main>
 
-      {/* RODAPÉ */}
-      <footer className="bg-[#0B3D24] border-t border-yellow-400/35 py-7 pb-24 px-4 text-center">
-        <div className="max-w-6xl mx-auto flex flex-col items-center gap-2">
-          <IndaNewsLogo tamanho="md" comFundo={false} />
-          <p className="text-xs font-extrabold uppercase tracking-[0.16em] text-[#FACC15]">
-            {MARCA_SUBTITULO}
-          </p>
-          <p className="text-sm text-white/90 font-medium max-w-md">
-            {MARCA_SLOGAN}
-          </p>
+      {/* RODAPÉ DA PÁGINA */}
+      <footer className="bg-[#0B3D24] border-t-2 border-[#FACC15]/45 py-8 pb-24 px-4 text-center text-white">
+        <div className="max-w-6xl mx-auto flex flex-col items-center gap-4">
+          <div className="flex flex-col items-center gap-1.5">
+            <IndaNewsLogo tamanho="md" comFundo={false} />
+            <p className="text-xs font-extrabold uppercase tracking-[0.16em] text-[#FACC15]">
+              {MARCA_SUBTITULO}
+            </p>
+            <p className="text-sm text-white/90 font-medium max-w-md">
+              {MARCA_SLOGAN}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-center gap-2.5">
+            <a
+              href="https://www.instagram.com/indaianews/"
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Instagram do INDAIÁ NEWS"
+              className="w-10 h-10 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white flex items-center justify-center transition-colors"
+            >
+              <Instagram className="w-5 h-5" />
+            </a>
+            <a
+              href={`https://wa.me/?text=${encodeURIComponent('Olá! Estou no INDAIÁ NEWS — Portal de Indaiatuba.')}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="WhatsApp do INDAIÁ NEWS"
+              className="w-10 h-10 rounded-xl bg-emerald-600 hover:bg-emerald-500 border border-emerald-400/50 text-white flex items-center justify-center transition-colors"
+            >
+              <MessageCircle className="w-5 h-5" />
+            </a>
+            <a
+              href="https://www.facebook.com/indaianews/"
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Facebook do INDAIÁ NEWS"
+              className="w-10 h-10 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white flex items-center justify-center transition-colors"
+            >
+              <Share2 className="w-5 h-5" />
+            </a>
+            <button
+              type="button"
+              onClick={() => setModalFooter('fale_conosco')}
+              className="min-h-[40px] px-4 rounded-xl bg-[#FACC15] hover:bg-yellow-300 text-[#0B3D24] text-xs sm:text-sm font-black inline-flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors"
+            >
+              <MessageCircle className="w-4 h-4 shrink-0" />
+              <span>Fale conosco</span>
+            </button>
+          </div>
+
+          <div className="pt-3 border-t border-white/15 w-full max-w-2xl flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-emerald-100/90">
+            <p className="font-semibold">
+              © 2026 INDAIÁ NEWS — Portal de Indaiatuba. Todos os direitos reservados.
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-3 font-bold">
+              <button
+                type="button"
+                onClick={() => setModalFooter('termos')}
+                className="hover:text-[#FACC15] underline underline-offset-4 cursor-pointer"
+              >
+                Termos de Uso
+              </button>
+              <button
+                type="button"
+                onClick={() => setModalFooter('privacidade')}
+                className="hover:text-[#FACC15] underline underline-offset-4 cursor-pointer"
+              >
+                Privacidade
+              </button>
+              <button
+                type="button"
+                onClick={() => setModalFooter('cookies')}
+                className="hover:text-[#FACC15] underline underline-offset-4 cursor-pointer"
+              >
+                Cookies
+              </button>
+            </div>
+          </div>
         </div>
       </footer>
 
-      {/* RODAPÉ FIXO: Início, Empresas, Conta, Meu Saldo */}
+      {/* RODAPÉ FIXO: Início, Empresas, Vagas, Eventos */}
       <nav
         aria-label="Navegação principal do rodapé"
         className="fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-[0_-4px_16px_rgba(15,23,42,0.08)] pb-safe"
@@ -3861,7 +4095,7 @@ export default function App() {
             onClick={() => aoSelecionarCategoriaHome('inicio')}
             className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-colors ${
               secaoAtiva === 'inicio'
-                ? 'text-rose-600'
+                ? 'text-[#DC2626]'
                 : 'text-slate-600 hover:text-slate-950'
             }`}
           >
@@ -3880,7 +4114,7 @@ export default function App() {
             onClick={() => aoSelecionarCategoriaHome('empresas')}
             className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-colors ${
               secaoAtiva === 'comercios'
-                ? 'text-emerald-700'
+                ? 'text-[#059669]'
                 : 'text-slate-600 hover:text-slate-950'
             }`}
           >
@@ -3896,57 +4130,42 @@ export default function App() {
 
           <button
             type="button"
-            onClick={() =>
-              abrirSecao(
-                usuarioLogado
-                  ? monetizador
-                    ? 'monetizar'
-                    : 'cadastro'
-                  : tokenProfissional
-                    ? 'painel_profissional'
-                    : 'cadastro_escolha'
-              )
-            }
+            onClick={() => {
+              setAbaInicialEmpregos('vagas');
+              aoSelecionarCategoriaHome('vagas');
+            }}
             className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-colors ${
-              secaoAtiva === 'monetizar' ||
-              secaoAtiva === 'cadastro' ||
-              secaoAtiva === 'cadastro_escolha' ||
-              secaoAtiva === 'painel_profissional'
-                ? 'text-[#123366]'
+              secaoAtiva === 'empregos'
+                ? 'text-[#1E3A8A]'
                 : 'text-slate-600 hover:text-slate-950'
             }`}
           >
-            <User className="w-5 h-5 shrink-0" />
+            <Briefcase className="w-5 h-5 shrink-0" />
             <span
               className={`text-[11px] leading-tight whitespace-nowrap ${
-                secaoAtiva === 'monetizar' ||
-                secaoAtiva === 'cadastro' ||
-                secaoAtiva === 'cadastro_escolha' ||
-                secaoAtiva === 'painel_profissional'
-                  ? 'font-black underline underline-offset-4'
-                  : 'font-semibold'
+                secaoAtiva === 'empregos' ? 'font-black underline underline-offset-4' : 'font-semibold'
               }`}
             >
-              Conta
+              Vagas
             </span>
           </button>
 
           <button
             type="button"
-            onClick={() => abrirSecao('meu_saldo')}
+            onClick={() => aoSelecionarCategoriaHome('eventos')}
             className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-colors ${
-              secaoAtiva === 'meu_saldo'
-                ? 'text-emerald-700'
+              secaoAtiva === 'eventos'
+                ? 'text-[#F97316]'
                 : 'text-slate-600 hover:text-slate-950'
             }`}
           >
-            <Wallet className="w-5 h-5 shrink-0" />
+            <CalendarDays className="w-5 h-5 shrink-0" />
             <span
               className={`text-[11px] leading-tight whitespace-nowrap ${
-                secaoAtiva === 'meu_saldo' ? 'font-black underline underline-offset-4' : 'font-semibold'
+                secaoAtiva === 'eventos' ? 'font-black underline underline-offset-4' : 'font-semibold'
               }`}
             >
-              {usuarioLogado ? formatarMoedaBRL(saldoEstimadoUsuario) : 'Meu Saldo'}
+              Eventos
             </span>
           </button>
         </div>
@@ -4073,7 +4292,13 @@ export default function App() {
         }}
       />
 
-      {/* Tela cheia colorida de transição (1,2 segundo) ao trocar de segmento */}
+      {/* Modais Fale Conosco, Termos, Privacidade e Cookies do rodapé */}
+      <ModaisInstitucionaisFooter
+        tipo={modalFooter}
+        onFechar={() => setModalFooter(null)}
+      />
+
+      {/* Tela cheia colorida de transição (1 segundo) ao trocar de segmento */}
       <TelaTransicaoSegmento segmentoId={segmentoTransicao} />
     </div>
   );

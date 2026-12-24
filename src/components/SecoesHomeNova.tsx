@@ -1,8 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
-  Briefcase,
-  CalendarDays,
   ChevronLeft,
   ChevronRight,
   Clock,
@@ -13,22 +11,23 @@ import {
   MapPin,
   Megaphone,
   Newspaper,
+  Phone,
   Pin,
   RefreshCw,
+  Sparkles,
   Store,
-  Tag,
-  Ticket,
   VolumeX,
   Wrench,
   X,
 } from 'lucide-react';
 import { ClimaIndaiatubaCompacto } from './ClimaIndaiatubaCompacto';
-import type {
-  CategoriaNoticiaReal,
-  Comercio,
-  NoticiaRealItem,
-  NoticiasEstadoPublico,
-  PlanoConfigItem,
+import {
+  formatarWhatsappLink,
+  type CategoriaNoticiaReal,
+  type Comercio,
+  type NoticiaRealItem,
+  type NoticiasEstadoPublico,
+  type PlanoConfigItem,
 } from '../types';
 
 import {
@@ -36,7 +35,7 @@ import {
   type SegmentoPortalId,
 } from '../config/segmentosPortal';
 
-export type AcaoCategoriaHome = 'inicio' | SegmentoPortalId | 'turismo';
+export type AcaoCategoriaHome = 'inicio' | SegmentoPortalId;
 
 interface FaixaCategoriasHomeProps {
   ativa: AcaoCategoriaHome | null;
@@ -48,15 +47,85 @@ export const FaixaCategoriasHome: React.FC<FaixaCategoriasHomeProps> = ({
   onSelecionar,
 }) => {
   const scrollRef = useRef<HTMLDivElement | null>(null);
-  const botoesRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const grupoBaseRef = useRef<HTMLDivElement | null>(null);
+  const posSubpixelRef = useRef(0);
+  const interagindoRef = useRef(false);
+  const pausadoAteRef = useRef(0);
+  const moveuArrastoRef = useRef(false);
+  const inicioToqueXRef = useRef<number | null>(null);
+  const scrollInicialDragRef = useRef(0);
+  const mouseArrastandoRef = useRef(false);
 
-  useEffect(() => {
-    if (!ativa || ativa === 'inicio') return;
-    const btn = botoesRefs.current[ativa];
-    if (btn && scrollRef.current) {
-      btn.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+  const blocos = useMemo(() => [0, 1, 2], []);
+
+  const normalizarPosicao = useCallback(() => {
+    const el = scrollRef.current;
+    const grupo = grupoBaseRef.current;
+    if (!el || !grupo) return 0;
+    const larguraGrupo = grupo.offsetWidth;
+    if (larguraGrupo <= 0) return 0;
+
+    if (el.scrollLeft < larguraGrupo * 0.4) {
+      el.scrollLeft += larguraGrupo;
+      posSubpixelRef.current = el.scrollLeft;
+    } else if (el.scrollLeft >= larguraGrupo * 2.1) {
+      el.scrollLeft -= larguraGrupo;
+      posSubpixelRef.current = el.scrollLeft;
     }
-  }, [ativa]);
+    return larguraGrupo;
+  }, []);
+
+  // Posiciona inicialmente no bloco do meio para permitir arrasto infinito para esquerda e direita
+  useEffect(() => {
+    const el = scrollRef.current;
+    const grupo = grupoBaseRef.current;
+    if (!el || !grupo) return;
+    const larguraGrupo = grupo.offsetWidth;
+    if (larguraGrupo > 0) {
+      el.scrollLeft = larguraGrupo;
+      posSubpixelRef.current = larguraGrupo;
+    }
+  }, []);
+
+  // Loop contínuo suave movendo os botões para a esquerda devagar em repetição infinita
+  useEffect(() => {
+    let rafId = 0;
+    let ultimoTs = performance.now();
+    const velocidadePxPorSeg = 28;
+
+    const passo = (agora: number) => {
+      const dt = Math.min(0.08, Math.max(0, (agora - ultimoTs) / 1000));
+      ultimoTs = agora;
+
+      const el = scrollRef.current;
+      const grupo = grupoBaseRef.current;
+      if (el && grupo && !document.hidden) {
+        const larguraGrupo = grupo.offsetWidth;
+        if (larguraGrupo > 0) {
+          if (interagindoRef.current || Date.now() < pausadoAteRef.current) {
+            posSubpixelRef.current = el.scrollLeft;
+          } else {
+            posSubpixelRef.current += velocidadePxPorSeg * dt;
+            if (posSubpixelRef.current >= larguraGrupo * 2) {
+              posSubpixelRef.current -= larguraGrupo;
+            } else if (posSubpixelRef.current < larguraGrupo * 0.4) {
+              posSubpixelRef.current += larguraGrupo;
+            }
+            el.scrollLeft = posSubpixelRef.current;
+          }
+        }
+      }
+
+      rafId = window.requestAnimationFrame(passo);
+    };
+
+    rafId = window.requestAnimationFrame(passo);
+    return () => window.cancelAnimationFrame(rafId);
+  }, []);
+
+  const pausarBreve = useCallback((ms = 1200) => {
+    pausadoAteRef.current = Date.now() + ms;
+  }, []);
 
   return (
     <section
@@ -65,47 +134,134 @@ export const FaixaCategoriasHome: React.FC<FaixaCategoriasHomeProps> = ({
     >
       <div
         ref={scrollRef}
-        className="max-w-6xl mx-auto px-3 sm:px-6 py-3 flex items-start gap-3.5 sm:gap-5 overflow-x-auto no-scrollbar scroll-smooth"
+        onTouchStart={(e) => {
+          interagindoRef.current = true;
+          moveuArrastoRef.current = false;
+          inicioToqueXRef.current = e.touches[0]?.clientX ?? null;
+        }}
+        onTouchMove={(e) => {
+          interagindoRef.current = true;
+          if (inicioToqueXRef.current !== null && e.touches[0]) {
+            if (Math.abs(e.touches[0].clientX - inicioToqueXRef.current) > 8) {
+              moveuArrastoRef.current = true;
+            }
+          }
+          normalizarPosicao();
+        }}
+        onTouchEnd={() => {
+          interagindoRef.current = false;
+          inicioToqueXRef.current = null;
+          normalizarPosicao();
+          pausarBreve(1200);
+        }}
+        onTouchCancel={() => {
+          interagindoRef.current = false;
+          inicioToqueXRef.current = null;
+          pausarBreve(1200);
+        }}
+        onMouseDown={(e) => {
+          mouseArrastandoRef.current = true;
+          interagindoRef.current = true;
+          moveuArrastoRef.current = false;
+          inicioToqueXRef.current = e.clientX;
+          scrollInicialDragRef.current = scrollRef.current?.scrollLeft ?? 0;
+        }}
+        onMouseMove={(e) => {
+          if (!mouseArrastandoRef.current || inicioToqueXRef.current === null || !scrollRef.current) {
+            return;
+          }
+          const dx = e.clientX - inicioToqueXRef.current;
+          if (Math.abs(dx) > 6) {
+            moveuArrastoRef.current = true;
+          }
+          scrollRef.current.scrollLeft = scrollInicialDragRef.current - dx;
+          normalizarPosicao();
+        }}
+        onMouseUp={() => {
+          if (!mouseArrastandoRef.current) return;
+          mouseArrastandoRef.current = false;
+          interagindoRef.current = false;
+          inicioToqueXRef.current = null;
+          normalizarPosicao();
+          pausarBreve(1200);
+        }}
+        onMouseLeave={() => {
+          if (!mouseArrastandoRef.current) return;
+          mouseArrastandoRef.current = false;
+          interagindoRef.current = false;
+          inicioToqueXRef.current = null;
+          pausarBreve(1200);
+        }}
+        onScroll={() => {
+          if (interagindoRef.current) {
+            normalizarPosicao();
+            if (scrollRef.current) {
+              posSubpixelRef.current = scrollRef.current.scrollLeft;
+            }
+          }
+        }}
+        onWheel={() => {
+          pausarBreve(1500);
+          normalizarPosicao();
+          if (scrollRef.current) {
+            posSubpixelRef.current = scrollRef.current.scrollLeft;
+          }
+        }}
+        className="w-full py-3 flex items-start overflow-x-auto no-scrollbar touch-pan-x select-none"
       >
-        {SEGMENTOS_PORTAL.map((item) => {
-          const Icone = item.icone;
-          const selecionada = ativa === item.id;
-          return (
-            <button
-              key={item.id}
-              ref={(el) => {
-                botoesRefs.current[item.id] = el;
-              }}
-              type="button"
-              onClick={() => onSelecionar(item.id)}
-              aria-current={selecionada ? 'page' : undefined}
-              className="flex flex-col items-center gap-1.5 shrink-0 min-w-[68px] sm:min-w-[78px] cursor-pointer group focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15] rounded-2xl py-0.5"
-            >
-              <span
-                className={`w-[58px] h-[58px] sm:w-[66px] sm:h-[66px] rounded-full bg-gradient-to-br ${item.gradienteBotao} flex items-center justify-center shadow-lg transition-all duration-200 group-hover:scale-105 group-active:scale-95 ${
-                  selecionada
-                    ? 'ring-4 ring-white border-2 border-white scale-105 shadow-xl'
-                    : 'border-2 border-white/80'
-                }`}
-              >
-                <Icone className="w-6 h-6 sm:w-7 sm:h-7 text-white drop-shadow-xs" />
-              </span>
-              <span
-                className={`text-[11px] sm:text-xs leading-tight whitespace-nowrap ${
-                  selecionada ? 'font-black text-white' : 'font-semibold text-white/90'
-                }`}
-              >
-                {item.rotulo}
-              </span>
-              <span
-                aria-hidden="true"
-                className={`h-1 rounded-full transition-all duration-200 ${
-                  selecionada ? 'w-7 bg-white' : 'w-0 bg-transparent'
-                }`}
-              />
-            </button>
-          );
-        })}
+        {blocos.map((copiaIdx) => (
+          <div
+            key={`seg-bloco-${copiaIdx}`}
+            ref={copiaIdx === 0 ? grupoBaseRef : undefined}
+            aria-hidden={copiaIdx !== 0 ? true : undefined}
+            className="flex items-start gap-3.5 sm:gap-5 pr-3.5 sm:pr-5 shrink-0"
+          >
+            {SEGMENTOS_PORTAL.map((item) => {
+              const Icone = item.icone;
+              const selecionada = ativa === item.id;
+              return (
+                <button
+                  key={`${copiaIdx}-${item.id}`}
+                  type="button"
+                  tabIndex={copiaIdx === 0 ? 0 : -1}
+                  onClick={() => {
+                    if (moveuArrastoRef.current) {
+                      moveuArrastoRef.current = false;
+                      return;
+                    }
+                    pausarBreve(1000);
+                    onSelecionar(item.id);
+                  }}
+                  aria-current={copiaIdx === 0 && selecionada ? 'page' : undefined}
+                  className="flex flex-col items-center gap-1.5 shrink-0 min-w-[68px] sm:min-w-[78px] cursor-pointer group focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15] rounded-2xl py-0.5"
+                >
+                  <span
+                    className={`w-[58px] h-[58px] sm:w-[66px] sm:h-[66px] rounded-full bg-gradient-to-br ${item.gradienteBotao} flex items-center justify-center shadow-lg transition-all duration-200 group-hover:scale-105 group-active:scale-95 ${
+                      selecionada
+                        ? 'ring-4 ring-white border-2 border-white scale-105 shadow-xl'
+                        : 'border-2 border-white/80'
+                    }`}
+                  >
+                    <Icone className="w-6 h-6 sm:w-7 sm:h-7 text-white drop-shadow-xs" />
+                  </span>
+                  <span
+                    className={`text-[11px] sm:text-xs leading-tight whitespace-nowrap ${
+                      selecionada ? 'font-black text-white' : 'font-semibold text-white/90'
+                    }`}
+                  >
+                    {item.rotulo}
+                  </span>
+                  <span
+                    aria-hidden="true"
+                    className={`h-1 rounded-full transition-all duration-200 ${
+                      selecionada ? 'w-7 bg-white' : 'w-0 bg-transparent'
+                    }`}
+                  />
+                </button>
+              );
+            })}
+          </div>
+        ))}
       </div>
     </section>
   );
@@ -478,6 +634,10 @@ export const SecaoNoticiasHome: React.FC<SecaoNoticiasHomeProps> = ({
 }) => {
   const [noticiaAberta, setNoticiaAberta] = useState<NoticiaRealItem | null>(null);
   const [fotosComErro, setFotosComErro] = useState<Record<string, boolean>>({});
+  const [indiceSlide, setIndiceSlide] = useState(0);
+  const pausadoAteRef = useRef(0);
+  const toqueInicioXRef = useRef<number | null>(null);
+  const moveuArrastoRef = useRef(false);
 
   const fotosEmpresas = useMemo(() => {
     const s = new Set<string>();
@@ -511,7 +671,40 @@ export const SecaoNoticiasHome: React.FC<SecaoNoticiasHomeProps> = ({
     });
   }, [noticias, filtroTexto, filtroCategoria]);
 
-  const visiveis = filtradas.slice(0, 6);
+  const visiveis = filtradas.slice(0, 8);
+  const totalSlides = visiveis.length;
+  const indiceSeguro = totalSlides > 0 ? indiceSlide % totalSlides : 0;
+
+  useEffect(() => {
+    setIndiceSlide(0);
+  }, [filtroTexto, filtroCategoria, totalSlides]);
+
+  const pausarPor10Segundos = useCallback(() => {
+    pausadoAteRef.current = Date.now() + 10000;
+  }, []);
+
+  useEffect(() => {
+    if (totalSlides <= 1 || noticiaAberta) return;
+    const timer = window.setInterval(() => {
+      if (Date.now() < pausadoAteRef.current) return;
+      setIndiceSlide((prev) => (prev + 1) % totalSlides);
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [totalSlides, noticiaAberta]);
+
+  const anteriorNoticia = (e?: React.MouseEvent) => {
+    e?.stopPropagation();
+    pausarPor10Segundos();
+    if (totalSlides <= 1) return;
+    setIndiceSlide((prev) => (prev - 1 + totalSlides) % totalSlides);
+  };
+
+  const proximaNoticia = (e?: React.MouseEvent) => {
+    e?.stopPropagation();
+    pausarPor10Segundos();
+    if (totalSlides <= 1) return;
+    setIndiceSlide((prev) => (prev + 1) % totalSlides);
+  };
 
   return (
     <section
@@ -523,7 +716,7 @@ export const SecaoNoticiasHome: React.FC<SecaoNoticiasHomeProps> = ({
         <div className="min-w-0">
           <div className="flex items-center gap-2 flex-wrap">
             <p className="text-[11px] font-extrabold tracking-widest text-amber-700 uppercase">
-              Fontes oficiais e jornais locais
+              Indaiatuba e região
             </p>
             {estadoNoticias?.atualizadoHora && (
               <span className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-600 tabular-nums">
@@ -540,7 +733,7 @@ export const SecaoNoticiasHome: React.FC<SecaoNoticiasHomeProps> = ({
           </div>
           <div className="flex items-center gap-x-2.5 gap-y-1 mt-0.5 flex-wrap">
             <h2 className="text-2xl sm:text-3xl font-black text-slate-950 tracking-tight leading-none">
-              Notícias de Indaiatuba
+              Notícias
             </h2>
             <ClimaIndaiatubaCompacto tema="claro" />
             {filtroCategoria && (
@@ -594,111 +787,184 @@ export const SecaoNoticiasHome: React.FC<SecaoNoticiasHomeProps> = ({
           )}
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-4 items-stretch">
-          {visiveis.map((item) => {
-            const estilo =
-              ESTILO_NOTICIA_CATEGORIA[item.categoria] || ESTILO_NOTICIA_CATEGORIA.Cidade;
-            const mostrarFoto =
-              ehFotoPropriaNoticia(item.fotoUrl, fotosEmpresas) && !fotosComErro[item.id];
+        <div className="space-y-3">
+          <div
+            className="relative overflow-hidden rounded-2xl shadow-md border border-slate-200 bg-white touch-pan-y"
+            onTouchStart={(e) => {
+              pausarPor10Segundos();
+              moveuArrastoRef.current = false;
+              toqueInicioXRef.current = e.touches[0]?.clientX ?? null;
+            }}
+            onTouchMove={(e) => {
+              if (toqueInicioXRef.current !== null && e.touches[0]) {
+                if (Math.abs(e.touches[0].clientX - toqueInicioXRef.current) > 10) {
+                  moveuArrastoRef.current = true;
+                }
+              }
+            }}
+            onTouchEnd={(e) => {
+              pausarPor10Segundos();
+              if (toqueInicioXRef.current === null) return;
+              const fimX = e.changedTouches[0]?.clientX ?? toqueInicioXRef.current;
+              const dx = fimX - toqueInicioXRef.current;
+              toqueInicioXRef.current = null;
+              if (totalSlides > 1 && Math.abs(dx) >= 40) {
+                moveuArrastoRef.current = true;
+                if (dx < 0) {
+                  setIndiceSlide((prev) => (prev + 1) % totalSlides);
+                } else {
+                  setIndiceSlide((prev) => (prev - 1 + totalSlides) % totalSlides);
+                }
+              }
+            }}
+          >
+            <div
+              className="flex w-full transition-transform duration-500 ease-out will-change-transform"
+              style={{ transform: `translate3d(-${indiceSeguro * 100}%, 0, 0)` }}
+            >
+              {visiveis.map((item) => {
+                const estilo =
+                  ESTILO_NOTICIA_CATEGORIA[item.categoria] || ESTILO_NOTICIA_CATEGORIA.Cidade;
+                const mostrarFoto =
+                  ehFotoPropriaNoticia(item.fotoUrl, fotosEmpresas) && !fotosComErro[item.id];
 
-            return (
-              <article
-                key={item.id}
-                className={`bg-white rounded-2xl overflow-hidden shadow-sm flex flex-col h-full hover:shadow-md transition-shadow border ${
-                  item.fixadaUrgente ? 'border-red-400 ring-1 ring-red-200' : 'border-slate-200/80'
-                }`}
-              >
+                return (
+                  <article
+                    key={item.id}
+                    className="w-full shrink-0 bg-white flex flex-col sm:flex-row"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (moveuArrastoRef.current) {
+                          moveuArrastoRef.current = false;
+                          return;
+                        }
+                        setNoticiaAberta(item);
+                      }}
+                      className="text-left flex flex-col sm:flex-row w-full cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1A386B] focus-visible:ring-inset"
+                    >
+                      <div className="relative aspect-[16/9] sm:aspect-auto sm:w-[46%] sm:min-h-[270px] overflow-hidden shrink-0 bg-[#0B3D24]">
+                        {mostrarFoto ? (
+                          <img
+                            src={item.fotoUrl}
+                            alt={item.titulo}
+                            referrerPolicy="no-referrer"
+                            onError={() =>
+                              setFotosComErro((prev) => ({ ...prev, [item.id]: true }))
+                            }
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <div className="relative w-full h-full overflow-hidden">
+                            <img
+                              src="/capa-indaiatuba.jpg"
+                              alt="Indaiatuba — INDAIÁ NEWS"
+                              className="w-full h-full object-cover"
+                            />
+                            <div className="absolute inset-0 bg-[#0B3D24]/55 flex flex-col items-center justify-center gap-1 px-3 text-center">
+                              <span className="text-xl sm:text-2xl font-black tracking-tight text-white drop-shadow-md">
+                                INDAIÁ <span className="text-[#FACC15]">NEWS</span>
+                              </span>
+                              <span className="text-[11px] font-bold uppercase tracking-wider text-white/95 drop-shadow-xs">
+                                Indaiatuba · {item.fonteNome}
+                              </span>
+                            </div>
+                          </div>
+                        )}
+                        {item.fixadaUrgente && (
+                          <span className="absolute top-3 left-3 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-red-600 text-white text-[11px] font-black uppercase shadow-sm">
+                            <Pin className="w-3 h-3 shrink-0" />
+                            <span>Urgente</span>
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="p-4 sm:p-6 flex flex-col flex-1 justify-between gap-3">
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between gap-2 flex-wrap">
+                            <div
+                              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 text-[11px] font-black uppercase tracking-wide ${estilo.texto}`}
+                            >
+                              <span
+                                className={`w-2 h-2 rounded-xs shrink-0 ${estilo.ponto}`}
+                                aria-hidden="true"
+                              />
+                              <span className="truncate">{item.categoria}</span>
+                            </div>
+                            <span className="text-xs font-bold text-slate-500 truncate">
+                              {item.fonteNome}
+                            </span>
+                          </div>
+                          <h3 className="text-lg sm:text-2xl font-black text-slate-950 leading-snug line-clamp-3">
+                            {item.titulo}
+                          </h3>
+                          {item.resumo && (
+                            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed line-clamp-3">
+                              {item.resumo}
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-500 tabular-nums truncate">
+                            <Clock className="w-3.5 h-3.5 shrink-0" />
+                            <span className="truncate">{item.dataHoraFormatada}</span>
+                          </span>
+                          <span className="text-xs font-black text-[#1A386B] shrink-0 inline-flex items-center gap-1">
+                            <span>Ler notícia</span>
+                            <ArrowRight className="w-3.5 h-3.5" />
+                          </span>
+                        </div>
+                      </div>
+                    </button>
+                  </article>
+                );
+              })}
+            </div>
+
+            {totalSlides > 1 && (
+              <>
                 <button
                   type="button"
-                  onClick={() => setNoticiaAberta(item)}
-                  className="text-left flex flex-col flex-1 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1A386B] focus-visible:ring-inset"
+                  onClick={anteriorNoticia}
+                  aria-label="Notícia anterior"
+                  className="absolute left-2.5 top-[27%] sm:top-1/2 -translate-y-1/2 z-20 w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white/95 hover:bg-white text-[#1A386B] border border-slate-200 shadow-lg flex items-center justify-center cursor-pointer transition-transform active:scale-95"
                 >
-                  <div
-                    className={`h-1 w-full ${item.fixadaUrgente ? 'bg-red-600' : estilo.topo} shrink-0`}
-                  />
-                  <div className="relative aspect-[16/10] w-full overflow-hidden shrink-0 bg-[#0B3D24]">
-                    {mostrarFoto ? (
-                      <img
-                        src={item.fotoUrl}
-                        alt={item.titulo}
-                        referrerPolicy="no-referrer"
-                        onError={() =>
-                          setFotosComErro((prev) => ({ ...prev, [item.id]: true }))
-                        }
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      <div className="relative w-full h-full overflow-hidden">
-                        <img
-                          src="/capa-indaiatuba.jpg"
-                          alt="Indaiatuba — INDAIÁ NEWS"
-                          className="w-full h-full object-cover"
-                        />
-                        <div className="absolute inset-0 bg-[#0B3D24]/55 flex flex-col items-center justify-center gap-1 px-3 text-center">
-                          <span className="text-lg sm:text-xl font-black tracking-tight text-white drop-shadow-md">
-                            INDAIA <span className="text-[#FACC15]">NEWS</span>
-                          </span>
-                          <span className="text-[11px] font-bold uppercase tracking-wider text-white/95 drop-shadow-xs">
-                            Indaiatuba · {item.fonteNome}
-                          </span>
-                        </div>
-                      </div>
-                    )}
-                    {item.fixadaUrgente && (
-                      <span className="absolute top-2 left-2 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-red-600 text-white text-[11px] font-black uppercase shadow-sm">
-                        <Pin className="w-3 h-3 shrink-0" />
-                        <span>Urgente</span>
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="p-3.5 flex flex-col flex-1 justify-between gap-2.5">
-                    <div className="space-y-1.5">
-                      <div className="flex items-center justify-between gap-2 flex-wrap">
-                        <div
-                          className={`flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wide ${estilo.texto}`}
-                        >
-                          <span
-                            className={`w-2 h-2 rounded-xs shrink-0 ${estilo.ponto}`}
-                            aria-hidden="true"
-                          />
-                          <span className="truncate">{item.categoria}</span>
-                        </div>
-                        <span className="text-[11px] font-bold text-slate-600 truncate">
-                          {item.fonteNome}
-                        </span>
-                      </div>
-                      <h3 className="text-sm sm:text-base font-black text-slate-950 leading-snug line-clamp-3">
-                        {item.titulo}
-                      </h3>
-                      {item.resumo && (
-                        <p className="text-xs sm:text-[13px] text-slate-600 leading-relaxed line-clamp-3">
-                          {item.resumo}
-                        </p>
-                      )}
-                    </div>
-
-                    <div className="pt-2 border-t border-slate-100 flex items-center gap-1 text-[11px] font-semibold text-slate-500 tabular-nums">
-                      <Clock className="w-3.5 h-3.5 shrink-0" />
-                      <span className="truncate">{item.dataHoraFormatada}</span>
-                    </div>
-                  </div>
+                  <ChevronLeft className="w-5 h-5" />
                 </button>
+                <button
+                  type="button"
+                  onClick={proximaNoticia}
+                  aria-label="Próxima notícia"
+                  className="absolute right-2.5 top-[27%] sm:top-1/2 -translate-y-1/2 z-20 w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white/95 hover:bg-white text-[#1A386B] border border-slate-200 shadow-lg flex items-center justify-center cursor-pointer transition-transform active:scale-95"
+                >
+                  <ChevronRight className="w-5 h-5" />
+                </button>
+              </>
+            )}
+          </div>
 
-                <div className="px-3.5 pb-3.5 pt-0 flex items-center justify-between gap-2">
-                  <a
-                    href={item.linkOriginal}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="w-full min-h-[38px] px-3 rounded-xl bg-slate-100 hover:bg-[#1A386B] text-[#1A386B] hover:text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-colors"
-                  >
-                    <span>Ler na fonte</span>
-                    <ExternalLink className="w-3.5 h-3.5 shrink-0" />
-                  </a>
-                </div>
-              </article>
-            );
-          })}
+          {totalSlides > 1 && (
+            <div className="flex items-center justify-center gap-1.5">
+              {visiveis.map((it, idx) => (
+                <button
+                  key={it.id}
+                  type="button"
+                  aria-label={`Ir para notícia ${idx + 1}: ${it.titulo}`}
+                  onClick={() => {
+                    pausarPor10Segundos();
+                    setIndiceSlide(idx);
+                  }}
+                  className={`h-2 rounded-full transition-all duration-200 cursor-pointer ${
+                    idx === indiceSeguro
+                      ? 'w-6 bg-[#1A386B]'
+                      : 'w-2 bg-slate-300 hover:bg-slate-400'
+                  }`}
+                />
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -731,7 +997,7 @@ export const SecaoNoticiasHome: React.FC<SecaoNoticiasHomeProps> = ({
                   />
                   <div className="absolute inset-0 bg-[#0B3D24]/55 flex flex-col items-center justify-center gap-1 px-4 text-center">
                     <span className="text-2xl font-black tracking-tight text-white drop-shadow-md">
-                      INDAIA <span className="text-[#FACC15]">NEWS</span>
+                      INDAIÁ <span className="text-[#FACC15]">NEWS</span>
                     </span>
                     <span className="text-xs font-bold uppercase tracking-wider text-white/95 drop-shadow-xs">
                       Indaiatuba · {noticiaAberta.fonteNome}
@@ -1436,4 +1702,176 @@ export const SecaoVideosRubiFeedHome: React.FC<SecaoVideosRubiFeedHomeProps> = (
     </div>
   );
 };
+
+interface SecaoEmpresasListagemHomeProps {
+  comercios: Comercio[];
+  onVerComercio: (comercio: Comercio) => void;
+  onVerTodas: () => void;
+  onAnunciar: () => void;
+}
+
+export const SecaoEmpresasListagemHome: React.FC<SecaoEmpresasListagemHomeProps> = ({
+  comercios,
+  onVerComercio,
+  onVerTodas,
+  onAnunciar,
+}) => {
+  const [fotosComErro, setFotosComErro] = useState<Record<string, boolean>>({});
+
+  const ordenadas = useMemo(() => {
+    const peso = (c: Comercio) =>
+      c.planoDestaque === 'rubi' ? 3 : c.planoDestaque === 'ouro' ? 2 : 1;
+    return [...(comercios || [])]
+      .filter((c) => !c.statusAprovacao || c.statusAprovacao === 'aprovado')
+      .sort((a, b) => {
+        const d = peso(b) - peso(a);
+        if (d !== 0) return d;
+        return (Date.parse(b.criadoEm || '') || 0) - (Date.parse(a.criadoEm || '') || 0);
+      });
+  }, [comercios]);
+
+  const visiveis = ordenadas.slice(0, 6);
+
+  return (
+    <section
+      id="secao-listagem-empresas-home"
+      aria-label="Listagem de Empresas"
+      className="w-full space-y-3.5"
+    >
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-[11px] font-black uppercase tracking-widest text-emerald-700">
+            LISTAGEM
+          </p>
+          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+            <h2 className="text-xl sm:text-2xl font-black text-slate-950 tracking-tight">
+              Outras empresas
+            </h2>
+            <span className="text-xs sm:text-sm font-bold text-slate-500 tabular-nums">
+              Mostrando {visiveis.length} de {ordenadas.length}{' '}
+              {ordenadas.length === 1 ? 'empresa' : 'empresas'}
+            </span>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={onVerTodas}
+          className="min-h-[40px] px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-black inline-flex items-center gap-1.5 shadow-xs cursor-pointer shrink-0 transition-colors"
+        >
+          <span>Ver todas</span>
+          <ArrowRight className="w-4 h-4 shrink-0" />
+        </button>
+      </div>
+
+      {visiveis.length === 0 ? (
+        <div className="bg-white border border-dashed border-emerald-400 rounded-2xl p-6 text-center space-y-2.5 shadow-xs">
+          <Store className="w-9 h-9 text-emerald-700 mx-auto" />
+          <h3 className="text-base font-black text-slate-950">
+            Sua empresa em destaque no INDAIÁ NEWS
+          </h3>
+          <p className="text-xs sm:text-sm text-slate-600 max-w-md mx-auto">
+            Cadastre seu comércio de Indaiatuba para aparecer nesta listagem com atendimento direto no WhatsApp.
+          </p>
+          <button
+            type="button"
+            onClick={onAnunciar}
+            className="min-h-[42px] px-5 rounded-xl bg-[#FACC15] hover:bg-yellow-300 text-[#0B3D24] text-sm font-black cursor-pointer"
+          >
+            Anunciar minha empresa
+          </button>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+          {visiveis.map((c) => {
+            const ehDestaque = c.planoDestaque === 'rubi' || c.planoDestaque === 'ouro';
+            const temFoto = Boolean(c.foto) && !fotosComErro[c.id];
+            const whatsDig = (c.whatsapp || '').replace(/\D/g, '');
+
+            return (
+              <article
+                key={c.id}
+                onClick={() => onVerComercio(c)}
+                className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs hover:shadow-md transition-shadow flex flex-col cursor-pointer group"
+              >
+                <div className="relative aspect-[16/10] w-full bg-slate-900 overflow-hidden shrink-0">
+                  {temFoto ? (
+                    <>
+                      <img
+                        src={c.foto}
+                        alt=""
+                        aria-hidden="true"
+                        referrerPolicy="no-referrer"
+                        className="absolute inset-0 w-full h-full object-cover scale-110 blur-md opacity-45 pointer-events-none"
+                      />
+                      <img
+                        src={c.foto}
+                        alt={c.nome}
+                        referrerPolicy="no-referrer"
+                        onError={() =>
+                          setFotosComErro((prev) => ({ ...prev, [c.id]: true }))
+                        }
+                        className="relative z-10 w-full h-full object-contain group-hover:scale-[1.02] transition-transform"
+                      />
+                    </>
+                  ) : (
+                    <div className="w-full h-full bg-gradient-to-br from-[#0B3D24] to-emerald-800 flex items-center justify-center text-amber-300">
+                      <Store className="w-10 h-10" />
+                    </div>
+                  )}
+
+                  {ehDestaque && (
+                    <span className="absolute top-2.5 left-2.5 z-20 px-2.5 py-1 rounded-lg bg-[#FACC15] text-[#0B3D24] text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1 shadow-md">
+                      <Sparkles className="w-3 h-3 shrink-0" />
+                      <span>DESTAQUE</span>
+                    </span>
+                  )}
+                </div>
+
+                <div className="p-3.5 flex-1 flex flex-col justify-between gap-2.5">
+                  <div className="space-y-1 min-w-0">
+                    <span className="inline-block text-[11px] font-extrabold uppercase tracking-wide text-emerald-700 truncate max-w-full">
+                      {c.categoria}
+                    </span>
+                    <h3 className="text-base font-black text-slate-950 leading-snug truncate">
+                      {c.nome}
+                    </h3>
+                    <p className="text-xs font-semibold text-slate-500 inline-flex items-center gap-1 truncate max-w-full">
+                      <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                      <span className="truncate">
+                        {c.bairro ? `${c.bairro} · Indaiatuba` : 'Indaiatuba'}
+                      </span>
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-2 pt-1">
+                    {whatsDig.length >= 8 && (
+                      <a
+                        href={formatarWhatsappLink(
+                          c.whatsapp,
+                          `Olá! Vi ${c.nome} no INDAIÁ NEWS — Portal de Indaiatuba.`
+                        )}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={(e) => e.stopPropagation()}
+                        className="flex-1 min-h-[38px] px-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-black inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
+                      >
+                        <Phone className="w-3.5 h-3.5 shrink-0" />
+                        <span>WhatsApp</span>
+                      </a>
+                    )}
+                    <span className="min-h-[38px] px-3 rounded-xl bg-slate-100 group-hover:bg-slate-200 text-slate-900 text-xs font-extrabold inline-flex items-center justify-center shrink-0">
+                      Ver empresa
+                    </span>
+                  </div>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+    </section>
+  );
+};
+
 

@@ -2,6 +2,8 @@ import type React from 'react';
 import {
   Briefcase,
   CalendarDays,
+  ClipboardList,
+  Compass,
   Megaphone,
   Newspaper,
   Stethoscope,
@@ -13,13 +15,15 @@ import {
 
 export type SegmentoPortalId =
   | 'empresas'
-  | 'servicos'
-  | 'noticias'
   | 'vagas'
   | 'eventos'
+  | 'noticias'
   | 'cupons'
   | 'especialistas'
   | 'classificados'
+  | 'turismo'
+  | 'orcamentos'
+  | 'servicos'
   | 'voz_do_povo';
 
 export interface ConfigSegmentoPortal {
@@ -57,38 +61,6 @@ export const SEGMENTOS_PORTAL: ConfigSegmentoPortal[] = [
     placeholderBusca: 'Buscar empresas, lojas ou bairros...',
   },
   {
-    id: 'servicos',
-    rotulo: 'Serviços',
-    frase: 'Profissionais da cidade',
-    descricaoPagina:
-      'Eletricistas, encanadores, pedreiros, manutenção e prestadores de serviço em Indaiatuba.',
-    icone: Wrench,
-    corHex: '#2563EB',
-    gradienteBotao: 'from-blue-500 via-blue-600 to-blue-700',
-    gradienteSplash: 'from-blue-600 via-blue-700 to-sky-800',
-    anelAtivo: 'ring-white',
-    badgeBg: 'bg-blue-50',
-    badgeTexto: 'text-blue-800',
-    iconeBg: 'bg-blue-600',
-    placeholderBusca: 'Buscar serviços ou profissionais...',
-  },
-  {
-    id: 'noticias',
-    rotulo: 'Notícias',
-    frase: 'O que acontece em Indaiatuba',
-    descricaoPagina:
-      'Acompanhe notícias reais e atualizações de Indaiatuba em fontes oficiais e regionais.',
-    icone: Newspaper,
-    corHex: '#DC2626',
-    gradienteBotao: 'from-red-500 via-red-600 to-rose-700',
-    gradienteSplash: 'from-red-600 via-red-700 to-rose-800',
-    anelAtivo: 'ring-white',
-    badgeBg: 'bg-red-50',
-    badgeTexto: 'text-red-800',
-    iconeBg: 'bg-red-600',
-    placeholderBusca: 'Buscar notícias de Indaiatuba...',
-  },
-  {
     id: 'vagas',
     rotulo: 'Vagas',
     frase: 'Emprego em Indaiatuba e região',
@@ -119,6 +91,22 @@ export const SEGMENTOS_PORTAL: ConfigSegmentoPortal[] = [
     badgeTexto: 'text-orange-800',
     iconeBg: 'bg-orange-500',
     placeholderBusca: 'Buscar eventos, feiras ou cultura...',
+  },
+  {
+    id: 'noticias',
+    rotulo: 'Notícias',
+    frase: 'O que acontece em Indaiatuba',
+    descricaoPagina:
+      'Acompanhe notícias reais e atualizações de Indaiatuba em fontes oficiais e regionais.',
+    icone: Newspaper,
+    corHex: '#DC2626',
+    gradienteBotao: 'from-red-500 via-red-600 to-rose-700',
+    gradienteSplash: 'from-red-600 via-red-700 to-rose-800',
+    anelAtivo: 'ring-white',
+    badgeBg: 'bg-red-50',
+    badgeTexto: 'text-red-800',
+    iconeBg: 'bg-red-600',
+    placeholderBusca: 'Buscar notícias de Indaiatuba...',
   },
   {
     id: 'cupons',
@@ -167,6 +155,54 @@ export const SEGMENTOS_PORTAL: ConfigSegmentoPortal[] = [
     badgeTexto: 'text-teal-900',
     iconeBg: 'bg-teal-700',
     placeholderBusca: 'Buscar anúncios ou achados...',
+  },
+  {
+    id: 'turismo',
+    rotulo: 'Turismo',
+    frase: 'Passeios e lazer em Indaiatuba',
+    descricaoPagina:
+      'Parques, museus, pontos turísticos, gastronomia e programação ao ar livre em Indaiatuba.',
+    icone: Compass,
+    corHex: '#0D9488',
+    gradienteBotao: 'from-teal-500 via-emerald-600 to-teal-700',
+    gradienteSplash: 'from-teal-600 via-emerald-700 to-cyan-800',
+    anelAtivo: 'ring-white',
+    badgeBg: 'bg-teal-50',
+    badgeTexto: 'text-teal-800',
+    iconeBg: 'bg-teal-600',
+    placeholderBusca: 'Buscar parques, lazer ou passeios...',
+  },
+  {
+    id: 'orcamentos',
+    rotulo: 'Orçamentos',
+    frase: 'Peça orçamentos na cidade',
+    descricaoPagina:
+      'Solicite orçamento grátis direto com empresas e profissionais cadastrados em Indaiatuba.',
+    icone: ClipboardList,
+    corHex: '#D97706',
+    gradienteBotao: 'from-amber-500 via-amber-600 to-orange-700',
+    gradienteSplash: 'from-amber-600 via-orange-600 to-amber-800',
+    anelAtivo: 'ring-white',
+    badgeBg: 'bg-amber-50',
+    badgeTexto: 'text-amber-900',
+    iconeBg: 'bg-amber-600',
+    placeholderBusca: 'Buscar serviço ou empresa para orçamento...',
+  },
+  {
+    id: 'servicos',
+    rotulo: 'Serviços',
+    frase: 'Profissionais da cidade',
+    descricaoPagina:
+      'Eletricistas, encanadores, pedreiros, manutenção e prestadores de serviço em Indaiatuba.',
+    icone: Wrench,
+    corHex: '#2563EB',
+    gradienteBotao: 'from-blue-500 via-blue-600 to-blue-700',
+    gradienteSplash: 'from-blue-600 via-blue-700 to-sky-800',
+    anelAtivo: 'ring-white',
+    badgeBg: 'bg-blue-50',
+    badgeTexto: 'text-blue-800',
+    iconeBg: 'bg-blue-600',
+    placeholderBusca: 'Buscar serviços ou profissionais...',
   },
   {
     id: 'voz_do_povo',

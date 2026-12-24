@@ -215,6 +215,8 @@ export type SecaoAtiva =
   | 'cupons'
   | 'especialistas'
   | 'classificados'
+  | 'turismo'
+  | 'orcamentos'
   | 'adm';
 
 export type StatusRepresentante = 'pendente' | 'aprovado' | 'rejeitado';
