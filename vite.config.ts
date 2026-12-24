@@ -15,8 +15,8 @@ export default defineConfig(() => {
         includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png', 'og-inda-news.jpg'],
         manifest: {
           id: '/',
-          name: 'INDA NEWS — Portal de Indaiatuba',
-          short_name: 'INDA NEWS',
+          name: 'INDAIA NEWS — Portal de Indaiatuba',
+          short_name: 'INDAIA NEWS',
           description: 'Notícias, comércio, serviços e empregos da nossa cidade.',
           theme_color: '#0B3D24',
           background_color: '#0B3D24',

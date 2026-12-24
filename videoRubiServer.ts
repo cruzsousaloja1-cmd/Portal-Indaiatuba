@@ -625,11 +625,11 @@ function sintetizarTrilhaWavBuffer(params: {
 // ---------- Desenho das cenas animadas 540x960 no servidor ----------
 
 function ehNomeIndaNewsVideo(nome: string): boolean {
-  return (nome || '')
+  const norm = (nome || '')
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .includes('inda news');
+    .toLowerCase();
+  return norm.includes('indaia news') || norm.includes('inda news');
 }
 
 function dividirTextoEmPartesLegiveis(texto: string): string[] {
@@ -793,31 +793,31 @@ function criarDesenhadorCenaRubi(params: {
 
     if (ehIndaNews) {
       if (modo === 'destaque') {
-        const pinW = 54;
-        const pinH = 68;
-        ctx.font = `bold 58px "${FONT_FAMILY}", sans-serif`;
-        const wInda = ctx.measureText('INDA').width;
-        ctx.font = `bold 44px "${FONT_FAMILY}", sans-serif`;
+        const pinW = 48;
+        const pinH = 60;
+        ctx.font = `bold 50px "${FONT_FAMILY}", sans-serif`;
+        const wInda = ctx.measureText('INDAIA').width;
+        ctx.font = `bold 38px "${FONT_FAMILY}", sans-serif`;
         const wNewsTxt = ctx.measureText('NEWS').width;
-        const boxNewsW = wNewsTxt + 26;
-        const totalRowW = pinW + 14 + wInda + 12 + boxNewsW;
+        const boxNewsW = wNewsTxt + 24;
+        const totalRowW = pinW + 12 + wInda + 10 + boxNewsW;
         const startX = -totalRowW / 2;
         const rowCy = -18;
 
         desenharPinIndaNews(startX, rowCy - pinH / 2 + 4, pinW, pinH);
 
         ctx.fillStyle = '#FFFFFF';
-        ctx.font = `bold 58px "${FONT_FAMILY}", sans-serif`;
+        ctx.font = `bold 50px "${FONT_FAMILY}", sans-serif`;
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
-        ctx.fillText('INDA', startX + pinW + 14, rowCy);
+        ctx.fillText('INDAIA', startX + pinW + 12, rowCy);
 
-        const bx = startX + pinW + 14 + wInda + 12;
-        desenharRetanguloArredondado(ctx, bx, rowCy - 31, boxNewsW, 62, 14);
+        const bx = startX + pinW + 12 + wInda + 10;
+        desenharRetanguloArredondado(ctx, bx, rowCy - 28, boxNewsW, 56, 13);
         ctx.fillStyle = '#DC2626';
         ctx.fill();
         ctx.fillStyle = '#FACC15';
-        ctx.font = `bold 44px "${FONT_FAMILY}", sans-serif`;
+        ctx.font = `bold 38px "${FONT_FAMILY}", sans-serif`;
         ctx.textAlign = 'center';
         ctx.fillText('NEWS', bx + boxNewsW / 2, rowCy + 2);
 
@@ -826,30 +826,30 @@ function criarDesenhadorCenaRubi(params: {
         ctx.textAlign = 'center';
         ctx.fillText('PORTAL DE INDAIATUBA', 0, 52);
       } else {
-        const pinW = 30;
-        const pinH = 38;
-        ctx.font = `bold 36px "${FONT_FAMILY}", sans-serif`;
-        const wInda = ctx.measureText('INDA').width;
-        ctx.font = `bold 28px "${FONT_FAMILY}", sans-serif`;
+        const pinW = 28;
+        const pinH = 35;
+        ctx.font = `bold 32px "${FONT_FAMILY}", sans-serif`;
+        const wInda = ctx.measureText('INDAIA').width;
+        ctx.font = `bold 25px "${FONT_FAMILY}", sans-serif`;
         const wNewsTxt = ctx.measureText('NEWS').width;
-        const boxNewsW = wNewsTxt + 20;
-        const totalRowW = pinW + 10 + wInda + 10 + boxNewsW;
+        const boxNewsW = wNewsTxt + 18;
+        const totalRowW = pinW + 8 + wInda + 8 + boxNewsW;
         const startX = -totalRowW / 2;
 
         desenharPinIndaNews(startX, -pinH / 2 + 2, pinW, pinH);
 
         ctx.fillStyle = '#FFFFFF';
-        ctx.font = `bold 36px "${FONT_FAMILY}", sans-serif`;
+        ctx.font = `bold 32px "${FONT_FAMILY}", sans-serif`;
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
-        ctx.fillText('INDA', startX + pinW + 10, 0);
+        ctx.fillText('INDAIA', startX + pinW + 8, 0);
 
-        const bx = startX + pinW + 10 + wInda + 10;
-        desenharRetanguloArredondado(ctx, bx, -21, boxNewsW, 42, 10);
+        const bx = startX + pinW + 8 + wInda + 8;
+        desenharRetanguloArredondado(ctx, bx, -19, boxNewsW, 38, 9);
         ctx.fillStyle = '#DC2626';
         ctx.fill();
         ctx.fillStyle = '#FACC15';
-        ctx.font = `bold 28px "${FONT_FAMILY}", sans-serif`;
+        ctx.font = `bold 25px "${FONT_FAMILY}", sans-serif`;
         ctx.textAlign = 'center';
         ctx.fillText('NEWS', bx + boxNewsW / 2, 1);
       }
@@ -965,7 +965,7 @@ function criarDesenhadorCenaRubi(params: {
 
     // Selo superior limpo (nunca corta na direita; diminui fonte ou quebra em 2 linhas centralizadas)
     const textoTopo = ehIndaNews
-      ? 'INDA NEWS - PORTAL DE INDAIATUBA'
+      ? 'INDAIA NEWS - PORTAL DE INDAIATUBA'
       : `${comercioNome.toUpperCase()} - INDAIATUBA`;
     const ajusteTopo = ajustarTextoEmCaixa(ctx, {
       texto: textoTopo,
@@ -1338,7 +1338,7 @@ function criarDesenhadorCenaRubi(params: {
     }
 
     // Rodapé + barra de progresso
-    const textoRodape = 'INDA NEWS - Indaiatuba ligada 24h para você, com você sempre';
+    const textoRodape = 'INDAIA NEWS - Indaiatuba ligada 24h para você, com você sempre';
     let fontRodape = 15;
     while (fontRodape > 11) {
       ctx.font = `bold ${fontRodape}px "${FONT_FAMILY}", sans-serif`;
@@ -1373,7 +1373,7 @@ export async function gerarVideoRubiNoServidor(
   const DURACAO_MS = DURACAO_S * 1000;
   const TOTAL_FRAMES = Math.round(DURACAO_S * FPS);
 
-  const comercioNome = String(params.comercioNome || '').trim() || 'INDA NEWS';
+  const comercioNome = String(params.comercioNome || '').trim() || 'INDAIA NEWS';
   const texto =
     String(params.texto || '').trim() ||
     String(params.titulo || '').trim() ||

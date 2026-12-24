@@ -900,7 +900,7 @@ export function resolverRegraLocalDinho(
   if (falaSobrePortal) {
     return {
       resposta:
-        'O INDA NEWS — Portal de Indaiatuba conecta moradores, empresas e profissionais da cidade em um só lugar:\n' +
+        'O INDAIA NEWS — Portal de Indaiatuba conecta moradores, empresas e profissionais da cidade em um só lugar:\n' +
         '• Início: capa da cidade, busca, destaques, feed e notícias.\n' +
         '• Empresas e Serviços: comércios (Ouro/Rubi) e profissionais autônomos grátis.\n' +
         '• Notícias, Vagas, Turismo e Classificados: notícias automáticas de fontes oficiais e publicações locais.\n' +
@@ -1080,7 +1080,7 @@ export function resolverRegraLocalDinho(
   if (falaVantagensPostar || falaDivulgarGenerico) {
     return {
       resposta:
-        `Vantagens de postar e participar do INDA NEWS — Portal de Indaiatuba:\n` +
+        `Vantagens de postar e participar do INDAIA NEWS — Portal de Indaiatuba:\n` +
         `• Comércio Ouro (${dados.ouroParcelado} ou ${dados.ouroPix} no Pix): foto, até ${dados.limiteBannersOuro} banners IA/mês, vitrine e WhatsApp.\n` +
         `• Comércio Rubi (${dados.rubiParcelado} ou ${dados.rubiPix} no Pix): tudo do Ouro + catálogo e até ${dados.limiteVideosRubi} vídeos IA/mês.\n` +
         `• Serviço Profissional: grátis, com foto redonda, 4 fotos e vídeo até 60s.\n` +
@@ -1369,7 +1369,7 @@ export function resolverRegraLocalDinho(
   if (ehSaudacao && norm.split(' ').length <= 5) {
     return {
       resposta:
-        'Olá! Sou o Dinho do INDA NEWS. Posso explicar tudo sobre o Portal de Indaiatuba (Ouro/Rubi, Serviços grátis, Monetizador, Representante, Conta, Notícias, Cupons, Vagas, Voz do Povo), mostrar dados reais ou endereços oficiais da cidade. Escolha um atalho:',
+        'Olá! Sou o Dinho do INDAIA NEWS. Posso explicar tudo sobre o Portal de Indaiatuba (Ouro/Rubi, Serviços grátis, Monetizador, Representante, Conta, Notícias, Cupons, Vagas, Voz do Povo), mostrar dados reais ou endereços oficiais da cidade. Escolha um atalho:',
       comerciosIds: [],
       servicosIds: [],
       acoes: [

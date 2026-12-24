@@ -3803,7 +3803,7 @@ export async function carregarCapaInicioSupabase(): Promise<CapaInicioConfig | n
         parsed.titulo.trim() &&
         parsed.titulo.trim() !== 'Portal Comercial de Indaiatuba'
           ? parsed.titulo.trim()
-          : 'INDA NEWS',
+          : 'INDAIA NEWS',
       subtitulo:
         typeof parsed.subtitulo === 'string' && parsed.subtitulo.trim()
           ? parsed.subtitulo.trim()

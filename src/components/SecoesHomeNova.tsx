@@ -31,257 +31,81 @@ import type {
   PlanoConfigItem,
 } from '../types';
 
-export type AcaoCategoriaHome =
-  | 'inicio'
-  | 'empresas'
-  | 'vagas'
-  | 'eventos'
-  | 'noticias'
-  | 'cupons'
-  | 'servicos'
-  | 'classificados'
-  | 'turismo'
-  | 'voz_do_povo';
+import {
+  SEGMENTOS_PORTAL,
+  type SegmentoPortalId,
+} from '../config/segmentosPortal';
 
-interface CategoriaItem {
-  id: Exclude<AcaoCategoriaHome, 'inicio'>;
-  rotulo: string;
-  icone: React.ComponentType<{ className?: string }>;
-  gradiente: string;
-  anel: string;
-}
-
-const CATEGORIAS_FAIXA: CategoriaItem[] = [
-  {
-    id: 'empresas',
-    rotulo: 'Empresas',
-    icone: Store,
-    gradiente: 'from-emerald-500 via-teal-600 to-emerald-800',
-    anel: 'ring-amber-300/70',
-  },
-  {
-    id: 'vagas',
-    rotulo: 'Vagas',
-    icone: Briefcase,
-    gradiente: 'from-blue-500 via-blue-600 to-indigo-800',
-    anel: 'ring-sky-300/70',
-  },
-  {
-    id: 'eventos',
-    rotulo: 'Eventos',
-    icone: CalendarDays,
-    gradiente: 'from-amber-500 via-orange-600 to-amber-700',
-    anel: 'ring-amber-300/75',
-  },
-  {
-    id: 'noticias',
-    rotulo: 'Notícias',
-    icone: Newspaper,
-    gradiente: 'from-red-500 via-red-600 to-rose-800',
-    anel: 'ring-orange-300/70',
-  },
-  {
-    id: 'cupons',
-    rotulo: 'Cupons',
-    icone: Ticket,
-    gradiente: 'from-orange-500 via-amber-500 to-orange-700',
-    anel: 'ring-yellow-300/75',
-  },
-  {
-    id: 'servicos',
-    rotulo: 'Serviços',
-    icone: Wrench,
-    gradiente: 'from-violet-500 via-purple-600 to-indigo-700',
-    anel: 'ring-violet-300/70',
-  },
-  {
-    id: 'classificados',
-    rotulo: 'Classificados',
-    icone: Tag,
-    gradiente: 'from-cyan-500 via-sky-600 to-cyan-800',
-    anel: 'ring-cyan-300/70',
-  },
-  {
-    id: 'turismo',
-    rotulo: 'Turismo',
-    icone: MapPin,
-    gradiente: 'from-lime-500 via-emerald-600 to-green-800',
-    anel: 'ring-lime-300/70',
-  },
-  {
-    id: 'voz_do_povo',
-    rotulo: 'Voz do Povo',
-    icone: Megaphone,
-    gradiente: 'from-yellow-500 via-amber-500 to-orange-600',
-    anel: 'ring-yellow-200/80',
-  },
-];
+export type AcaoCategoriaHome = 'inicio' | SegmentoPortalId | 'turismo';
 
 interface FaixaCategoriasHomeProps {
   ativa: AcaoCategoriaHome | null;
   onSelecionar: (categoria: AcaoCategoriaHome) => void;
 }
 
-const DURACAO_CICLO_CATEGORIAS_MS = 28000;
-
 export const FaixaCategoriasHome: React.FC<FaixaCategoriasHomeProps> = ({
   ativa,
   onSelecionar,
 }) => {
-  const trackRef = useRef<HTMLDivElement | null>(null);
-  const primeiroBlocoRef = useRef<HTMLDivElement | null>(null);
-  const posRef = useRef(0);
-  const arrastandoRef = useRef(false);
-  const eixoHorizontalRef = useRef(false);
-  const inicioXRef = useRef(0);
-  const inicioYRef = useRef(0);
-  const posInicialRef = useRef(0);
-  const moveuRef = useRef(false);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const botoesRefs = useRef<Record<string, HTMLButtonElement | null>>({});
 
-  const aplicarPosicao = useCallback((valor: number, bloco: number) => {
-    if (!trackRef.current || bloco <= 0) return;
-    let ajustado = valor % bloco;
-    if (ajustado < 0) ajustado += bloco;
-    posRef.current = ajustado;
-    trackRef.current.style.transform = `translate3d(${-ajustado}px, 0, 0)`;
-  }, []);
-
-  // Movimento contínuo, bem devagar e constante (28s por volta completa), sem acelerar nem pular
   useEffect(() => {
-    if (
-      typeof window !== 'undefined' &&
-      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-    ) {
-      return;
+    if (!ativa || ativa === 'inicio') return;
+    const btn = botoesRefs.current[ativa];
+    if (btn && scrollRef.current) {
+      btn.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
     }
-
-    let frameId = 0;
-    let ultimoTempo = performance.now();
-
-    const animar = (agora: number) => {
-      const dt = Math.min(100, Math.max(0, agora - ultimoTempo));
-      ultimoTempo = agora;
-      const blocoEl = primeiroBlocoRef.current;
-      if (!arrastandoRef.current && blocoEl && trackRef.current) {
-        const bloco = blocoEl.getBoundingClientRect().width;
-        if (bloco > 0) {
-          const velocidade = bloco / DURACAO_CICLO_CATEGORIAS_MS;
-          aplicarPosicao(posRef.current + dt * velocidade, bloco);
-        }
-      }
-      frameId = window.requestAnimationFrame(animar);
-    };
-
-    frameId = window.requestAnimationFrame(animar);
-    return () => {
-      window.cancelAnimationFrame(frameId);
-    };
-  }, [aplicarPosicao]);
-
-  const iniciarArraste = (clientX: number, clientY: number) => {
-    arrastandoRef.current = true;
-    eixoHorizontalRef.current = false;
-    moveuRef.current = false;
-    inicioXRef.current = clientX;
-    inicioYRef.current = clientY;
-    posInicialRef.current = posRef.current;
-  };
-
-  const moverArraste = (clientX: number, clientY: number) => {
-    if (!arrastandoRef.current || !primeiroBlocoRef.current) return;
-    const dx = clientX - inicioXRef.current;
-    const dy = clientY - inicioYRef.current;
-    if (!eixoHorizontalRef.current) {
-      if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
-      if (Math.abs(dy) > Math.abs(dx)) {
-        // Rolagem vertical da página: solta o arraste imediatamente
-        arrastandoRef.current = false;
-        return;
-      }
-      eixoHorizontalRef.current = true;
-    }
-    if (Math.abs(dx) > 5) moveuRef.current = true;
-    const bloco = primeiroBlocoRef.current.getBoundingClientRect().width;
-    aplicarPosicao(posInicialRef.current - dx, bloco);
-  };
-
-  const finalizarArraste = () => {
-    arrastandoRef.current = false;
-    eixoHorizontalRef.current = false;
-  };
-
-  const renderBloco = (copiaIdx: number) => (
-    <div
-      key={`copia-${copiaIdx}`}
-      ref={copiaIdx === 0 ? primeiroBlocoRef : undefined}
-      aria-hidden={copiaIdx > 0 ? true : undefined}
-      className="flex items-start gap-4 sm:gap-6 shrink-0 pr-4 sm:pr-6"
-    >
-      {CATEGORIAS_FAIXA.map((item) => {
-        const Icone = item.icone;
-        const selecionada = ativa === item.id;
-        return (
-          <button
-            key={`${copiaIdx}-${item.id}`}
-            type="button"
-            tabIndex={copiaIdx > 0 ? -1 : undefined}
-            onClick={() => {
-              if (moveuRef.current) {
-                moveuRef.current = false;
-                return;
-              }
-              onSelecionar(item.id);
-            }}
-            className="flex flex-col items-center gap-1.5 shrink-0 min-w-[70px] sm:min-w-[82px] cursor-pointer group focus:outline-none focus-visible:ring-2 focus-visible:ring-white/80 rounded-xl py-0.5"
-          >
-            <span
-              className={`w-[54px] h-[54px] sm:w-[58px] sm:h-[58px] rounded-full bg-gradient-to-br ${item.gradiente} border-[3px] border-white ring-2 ${item.anel} shadow-lg flex items-center justify-center transition-transform duration-200 group-hover:scale-105 group-active:scale-95`}
-            >
-              <Icone className="w-6 h-6 text-white drop-shadow-xs" />
-            </span>
-            <span
-              className={`text-[11px] sm:text-xs leading-tight whitespace-nowrap ${
-                selecionada ? 'font-black text-white' : 'font-semibold text-slate-100/95'
-              }`}
-            >
-              {item.rotulo}
-            </span>
-            <span
-              aria-hidden="true"
-              className={`h-1 rounded-full transition-all duration-200 ${
-                selecionada ? 'w-6 bg-white' : 'w-0 bg-transparent'
-              }`}
-            />
-          </button>
-        );
-      })}
-    </div>
-  );
+  }, [ativa]);
 
   return (
     <section
-      aria-label="Categorias do Portal"
-      className="w-full bg-gradient-to-r from-[#0B234A] via-[#123366] to-[#0B234A] shadow-md rounded-b-3xl overflow-hidden"
+      aria-label="Segmentos do INDAIA NEWS"
+      className="w-full bg-gradient-to-r from-[#082B19] via-[#0B3D24] to-[#082B19] border-b border-yellow-400/25 shadow-md"
     >
       <div
-        className="w-full py-3 overflow-hidden touch-pan-y select-none cursor-grab active:cursor-grabbing"
-        onTouchStart={(e) => iniciarArraste(e.touches[0].clientX, e.touches[0].clientY)}
-        onTouchMove={(e) => moverArraste(e.touches[0].clientX, e.touches[0].clientY)}
-        onTouchEnd={finalizarArraste}
-        onTouchCancel={finalizarArraste}
-        onMouseDown={(e) => iniciarArraste(e.clientX, e.clientY)}
-        onMouseMove={(e) => moverArraste(e.clientX, e.clientY)}
-        onMouseUp={finalizarArraste}
-        onMouseLeave={finalizarArraste}
+        ref={scrollRef}
+        className="max-w-6xl mx-auto px-3 sm:px-6 py-3 flex items-start gap-3.5 sm:gap-5 overflow-x-auto no-scrollbar scroll-smooth"
       >
-        <div
-          ref={trackRef}
-          className="flex w-max will-change-transform"
-        >
-          {renderBloco(0)}
-          {renderBloco(1)}
-          {renderBloco(2)}
-        </div>
+        {SEGMENTOS_PORTAL.map((item) => {
+          const Icone = item.icone;
+          const selecionada = ativa === item.id;
+          return (
+            <button
+              key={item.id}
+              ref={(el) => {
+                botoesRefs.current[item.id] = el;
+              }}
+              type="button"
+              onClick={() => onSelecionar(item.id)}
+              aria-current={selecionada ? 'page' : undefined}
+              className="flex flex-col items-center gap-1.5 shrink-0 min-w-[68px] sm:min-w-[78px] cursor-pointer group focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15] rounded-2xl py-0.5"
+            >
+              <span
+                className={`w-[58px] h-[58px] sm:w-[66px] sm:h-[66px] rounded-full bg-gradient-to-br ${item.gradienteBotao} flex items-center justify-center shadow-lg transition-all duration-200 group-hover:scale-105 group-active:scale-95 ${
+                  selecionada
+                    ? 'ring-4 ring-white border-2 border-white scale-105 shadow-xl'
+                    : 'border-2 border-white/80'
+                }`}
+              >
+                <Icone className="w-6 h-6 sm:w-7 sm:h-7 text-white drop-shadow-xs" />
+              </span>
+              <span
+                className={`text-[11px] sm:text-xs leading-tight whitespace-nowrap ${
+                  selecionada ? 'font-black text-white' : 'font-semibold text-white/90'
+                }`}
+              >
+                {item.rotulo}
+              </span>
+              <span
+                aria-hidden="true"
+                className={`h-1 rounded-full transition-all duration-200 ${
+                  selecionada ? 'w-7 bg-white' : 'w-0 bg-transparent'
+                }`}
+              />
+            </button>
+          );
+        })}
       </div>
     </section>
   );
@@ -364,7 +188,7 @@ export const BannerPlanosCarrossel: React.FC<BannerPlanosCarrosselProps> = ({
 
     lista.push({
       id: 'monetizar',
-      selo: 'Participe do INDA NEWS',
+      selo: 'Participe do INDAIA NEWS',
       titulo: 'Compartilhe e',
       destaque: 'QUERO MONETIZAR',
       subtitulo: 'Publique, comente com respeito, convide amigos e acompanhe seus pontos na carteira.',

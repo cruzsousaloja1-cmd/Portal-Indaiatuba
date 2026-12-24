@@ -343,7 +343,7 @@ export const SecaoMonetizar: React.FC<SecaoMonetizarProps> = ({
     try {
       if (navigator.share) {
         await navigator.share({
-          title: 'INDA NEWS — Portal de Indaiatuba',
+          title: 'INDAIA NEWS — Portal de Indaiatuba',
           text: mensagemIndicacao,
         });
       }

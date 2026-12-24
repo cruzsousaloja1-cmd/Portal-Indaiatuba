@@ -170,7 +170,7 @@ function renderizarBannerPng(
 
   ctx.fillStyle = 'rgba(255,255,255,0.85)';
   ctx.font = '700 22px system-ui, -apple-system, sans-serif';
-  ctx.fillText('INDA NEWS · Portal de Indaiatuba', 800, 586);
+  ctx.fillText('INDAIA NEWS · Portal de Indaiatuba', 800, 586);
 
   return canvas.toDataURL('image/png');
 }
@@ -301,7 +301,7 @@ async function renderizarVideoAnimadoWebm(
       : [
           { titulo: comercioNome, texto: dados.subtitulo, destaque: dados.selo },
           { titulo: dados.precoDestaque, texto: dados.titulo, destaque: 'Só hoje em Indaiatuba' },
-          { titulo: 'Fale agora!', texto: dados.chamada, destaque: 'INDA NEWS · Portal de Indaiatuba' },
+          { titulo: 'Fale agora!', texto: dados.chamada, destaque: 'INDAIA NEWS · Portal de Indaiatuba' },
         ];
 
   const paletas = [

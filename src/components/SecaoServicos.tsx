@@ -29,7 +29,7 @@ import {
 } from './ServicoMidiaEditor';
 
 export const MENSAGEM_WHATSAPP_SERVICO =
-  'Olá, vi seu serviço no INDA NEWS — Portal de Indaiatuba';
+  'Olá, vi seu serviço no INDAIA NEWS — Portal de Indaiatuba';
 
 function abrirWhatsappServico(servico: ServicoAutonomo) {
   // Conta cada clique no Supabase sem cobrar nada e sem bloquear o botão

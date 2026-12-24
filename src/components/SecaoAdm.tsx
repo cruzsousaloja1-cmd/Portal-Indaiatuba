@@ -1816,7 +1816,7 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
     <div className="space-y-5 pb-24">
       <BarraVoltar
         titulo="Painel ADM"
-        subtitulo="Administração do INDA NEWS — Portal de Indaiatuba"
+        subtitulo="Administração do INDAIA NEWS — Portal de Indaiatuba"
         onVoltar={onVoltar}
         acaoDireita={
           <div className="flex items-center gap-2">
@@ -3745,7 +3745,7 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
 
                           const whatsDigits = String(rep?.whatsapp || '').replace(/\D/g, '');
                           const urlWhats = whatsDigits
-                            ? `https://wa.me/55${whatsDigits}?text=${encodeURIComponent(`Olá ${repNomeSeguro}, referente ao seu cadastro de Representante (${repCodigoSeguro || 'INDA NEWS'}) no INDA NEWS:`)}`
+                            ? `https://wa.me/55${whatsDigits}?text=${encodeURIComponent(`Olá ${repNomeSeguro}, referente ao seu cadastro de Representante (${repCodigoSeguro || 'INDAIA NEWS'}) no INDAIA NEWS:`)}`
                             : '';
                           const abertoDetalhe = repDetalheId === repIdSeguro;
 

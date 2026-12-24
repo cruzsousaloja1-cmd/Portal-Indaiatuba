@@ -192,6 +192,10 @@ export type SecaoAtiva =
   | 'editar_cadastro'
   | 'catalogo_comercio'
   | 'empregos'
+  | 'eventos'
+  | 'cupons'
+  | 'especialistas'
+  | 'classificados'
   | 'adm';
 
 export type StatusRepresentante = 'pendente' | 'aprovado' | 'rejeitado';
@@ -815,7 +819,7 @@ export function montarLinkCatalogoPublico(comercioIdOuSlug?: string): string {
 export function montarMensagemIndicacao(codigoIndicacao: string): string {
   const codigoLimpo = codigoIndicacao.trim().toUpperCase();
   const link = montarLinkIndicacaoPublico(codigoLimpo);
-  return `Oi! Entre no INDA NEWS — Portal de Indaiatuba com meu código ${codigoLimpo} para ganhar dinheiro postando e participando de sorteios:\n${link}`;
+  return `Oi! Entre no INDAIA NEWS — Portal de Indaiatuba com meu código ${codigoLimpo} para ganhar dinheiro postando e participando de sorteios:\n${link}`;
 }
 
 export const AREAS_VAGA_EMPREGO = [

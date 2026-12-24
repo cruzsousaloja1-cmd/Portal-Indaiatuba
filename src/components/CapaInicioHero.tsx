@@ -31,7 +31,8 @@ function ehTituloPadrao(titulo?: string): boolean {
     !t ||
     t === 'portal comercial de indaiatuba' ||
     t === 'portal indaiatuba' ||
-    t === 'inda news'
+    t === 'inda news' ||
+    t === 'indaia news'
   );
 }
 
@@ -111,7 +112,7 @@ export const CapaInicioHero: React.FC<CapaInicioHeroProps> = ({
 
   return (
     <section
-      aria-label="Capa INDA NEWS — Portal de Indaiatuba"
+      aria-label="Capa INDAIA NEWS — Portal de Indaiatuba"
       className="relative w-full min-h-[370px] sm:min-h-[430px] lg:min-h-[476px] overflow-hidden bg-[#0B3D24] flex items-end"
     >
       {ehVideo ? (
@@ -126,7 +127,7 @@ export const CapaInicioHero: React.FC<CapaInicioHeroProps> = ({
       ) : (
         <img
           src={ativa.url}
-          alt={temTituloCustom ? ativa.titulo : 'INDA NEWS — Portal de Indaiatuba'}
+          alt={temTituloCustom ? ativa.titulo : 'INDAIA NEWS — Portal de Indaiatuba'}
           referrerPolicy="no-referrer"
           className="absolute inset-0 w-full h-full object-cover object-center"
         />
@@ -181,7 +182,7 @@ export const CapaInicioHero: React.FC<CapaInicioHeroProps> = ({
           )}
 
           {!temTituloCustom && (
-            <h1 className="sr-only">INDA NEWS — Portal de Indaiatuba</h1>
+            <h1 className="sr-only">INDAIA NEWS — Portal de Indaiatuba</h1>
           )}
 
           <p className="text-sm sm:text-base lg:text-lg font-semibold text-white/95 leading-snug drop-shadow-[0_2px_8px_rgba(0,0,0,0.55)] max-w-xl">
@@ -200,7 +201,7 @@ export const CapaInicioHero: React.FC<CapaInicioHeroProps> = ({
               value={busca}
               onChange={(e) => onBuscaChange(e.target.value)}
               placeholder="Buscar empresas, serviços, notícias ou empregos..."
-              aria-label="Buscar no INDA NEWS"
+              aria-label="Buscar no INDAIA NEWS"
               className="w-full h-12 sm:h-13 pl-4 pr-14 rounded-2xl bg-white/95 text-slate-950 placeholder:text-slate-500 text-sm sm:text-base font-medium shadow-xl border border-yellow-300/60 focus:outline-none focus:ring-2 focus:ring-[#FACC15]"
             />
             {busca && (

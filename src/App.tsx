@@ -9,11 +9,13 @@ import {
   LogOut,
   Megaphone,
   Menu,
+  Search,
   Store,
   Tv,
   User,
   Users,
   Wallet,
+  X,
 } from 'lucide-react';
 import { AvatarUsuario } from './components/AvatarUsuario';
 import { BotaoInstalarApp } from './components/BotaoInstalarApp';
@@ -69,6 +71,19 @@ import {
   type AcaoCategoriaHome,
 } from './components/SecoesHomeNova';
 import { SecaoAcontecendoAgora } from './components/TempoRealIA';
+import { ClimaIndaiatubaCompacto } from './components/ClimaIndaiatubaCompacto';
+import {
+  CabecalhoSegmentoPortal,
+  SecaoSegmentoClassificados,
+  SecaoSegmentoCupons,
+  SecaoSegmentoEspecialistas,
+  SecaoSegmentoEventos,
+} from './components/SecaoSegmentoPortal';
+import { TelaTransicaoSegmento } from './components/TelaTransicaoSegmento';
+import {
+  MAPA_SEGMENTOS_PORTAL,
+  type SegmentoPortalId,
+} from './config/segmentosPortal';
 import { DADOS_INICIAIS } from './data/seedData';
 import {
   formatarMoedaBRL,
@@ -348,6 +363,8 @@ export default function App() {
   const [menuTresPontosAberto, setMenuTresPontosAberto] = useState(false);
   const [buscaPortal, setBuscaPortal] = useState('');
   const [categoriaFaixaAtiva, setCategoriaFaixaAtiva] = useState<AcaoCategoriaHome>('inicio');
+  const [segmentoTransicao, setSegmentoTransicao] = useState<SegmentoPortalId | null>(null);
+  const timerTransicaoSegmentoRef = useRef<number | null>(null);
   const [filtroCategoriaNoticia, setFiltroCategoriaNoticia] =
     useState<CategoriaNoticiaReal | null>(null);
   const [noticiasReais, setNoticiasReais] = useState<NoticiasEstadoPublico | null>(null);
@@ -2238,8 +2255,13 @@ export default function App() {
   const categoriaFaixaExibida = useMemo<AcaoCategoriaHome | null>(() => {
     if (secaoAtiva === 'comercios') return 'empresas';
     if (secaoAtiva === 'servicos' || secaoAtiva === 'oferecer_servico') return 'servicos';
-    if (secaoAtiva === 'voz_do_povo') return 'voz_do_povo';
     if (secaoAtiva === 'acontecendo_agora') return 'noticias';
+    if (secaoAtiva === 'empregos') return 'vagas';
+    if (secaoAtiva === 'eventos') return 'eventos';
+    if (secaoAtiva === 'cupons') return 'cupons';
+    if (secaoAtiva === 'especialistas') return 'especialistas';
+    if (secaoAtiva === 'classificados') return 'classificados';
+    if (secaoAtiva === 'voz_do_povo') return 'voz_do_povo';
     if (secaoAtiva === 'inicio' && categoriaFaixaAtiva !== 'inicio') {
       return categoriaFaixaAtiva;
     }
@@ -2253,10 +2275,16 @@ export default function App() {
     }, 80);
   }, []);
 
-  const aoSelecionarCategoriaHome = useCallback(
+  useEffect(() => {
+    return () => {
+      if (timerTransicaoSegmentoRef.current !== null) {
+        window.clearTimeout(timerTransicaoSegmentoRef.current);
+      }
+    };
+  }, []);
+
+  const abrirDestinoSegmento = useCallback(
     (categoria: AcaoCategoriaHome) => {
-      setCategoriaFaixaAtiva(categoria);
-      setMenuTresPontosAberto(false);
       switch (categoria) {
         case 'inicio':
           setFiltroCategoriaNoticia(null);
@@ -2273,27 +2301,25 @@ export default function App() {
           break;
         case 'eventos':
           setBuscaPortal('');
-          setFiltroCategoriaNoticia('Cultura');
-          abrirSecao('inicio');
-          rolarParaElemento('secao-noticias-home');
+          abrirSecao('eventos');
           break;
         case 'noticias':
           setBuscaPortal('');
           setFiltroCategoriaNoticia(null);
-          abrirSecao('inicio');
-          rolarParaElemento('secao-noticias-home');
+          abrirSecao('acontecendo_agora');
           break;
         case 'cupons':
-          irParaCupomDoDia();
+          abrirSecao('cupons');
           break;
         case 'servicos':
           abrirSecao('servicos');
           break;
+        case 'especialistas':
+          abrirSecao('especialistas');
+          break;
         case 'classificados':
           setBuscaPortal('');
-          setFiltroCategoriaNoticia(null);
-          abrirSecao('inicio');
-          rolarParaElemento('feed-portal');
+          abrirSecao('classificados');
           break;
         case 'turismo':
           setFiltroCategoriaNoticia(null);
@@ -2306,7 +2332,52 @@ export default function App() {
           break;
       }
     },
-    [irParaCupomDoDia, rolarParaElemento]
+    [rolarParaElemento]
+  );
+
+  const aoSelecionarCategoriaHome = useCallback(
+    (categoria: AcaoCategoriaHome) => {
+      setMenuTresPontosAberto(false);
+
+      // Voltar para o Início nunca mostra tela colorida
+      if (categoria === 'inicio') {
+        if (timerTransicaoSegmentoRef.current !== null) {
+          window.clearTimeout(timerTransicaoSegmentoRef.current);
+          timerTransicaoSegmentoRef.current = null;
+        }
+        setSegmentoTransicao(null);
+        setCategoriaFaixaAtiva('inicio');
+        abrirDestinoSegmento('inicio');
+        return;
+      }
+
+      // Tocar no mesmo segmento já aberto não repete a tela colorida
+      if (categoria === categoriaFaixaExibida) {
+        return;
+      }
+
+      setCategoriaFaixaAtiva(categoria);
+
+      const ehSegmentoComTela =
+        categoria in MAPA_SEGMENTOS_PORTAL;
+
+      if (!ehSegmentoComTela) {
+        abrirDestinoSegmento(categoria);
+        return;
+      }
+
+      if (timerTransicaoSegmentoRef.current !== null) {
+        window.clearTimeout(timerTransicaoSegmentoRef.current);
+      }
+
+      setSegmentoTransicao(categoria as SegmentoPortalId);
+      timerTransicaoSegmentoRef.current = window.setTimeout(() => {
+        timerTransicaoSegmentoRef.current = null;
+        abrirDestinoSegmento(categoria);
+        setSegmentoTransicao(null);
+      }, 1200);
+    },
+    [abrirDestinoSegmento, categoriaFaixaExibida]
   );
 
   const aoEnviarBuscaPortal = useCallback(
@@ -2323,14 +2394,14 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-slate-100 text-slate-900 flex flex-col">
-      {/* TOPO VERDE ESCURO: Logo INDA NEWS maior à esquerda, Conta e Menu 3 linhas à direita */}
+      {/* TOPO VERDE ESCURO: Logo INDAIA NEWS maior à esquerda, Conta e Menu 3 linhas à direita */}
       <header className="sticky top-0 z-40 bg-[#0B3D24] border-b border-yellow-400/30 shadow-md">
         <div className="max-w-6xl mx-auto px-3.5 sm:px-6 h-16 sm:h-[68px] flex items-center justify-between gap-4">
-          {/* Esquerda: Logo INDA NEWS (tocar volta para Início) */}
+          {/* Esquerda: Logo INDAIA NEWS (tocar volta para Início) */}
           <button
             type="button"
             onClick={() => aoSelecionarCategoriaHome('inicio')}
-            aria-label="INDA NEWS — Portal de Indaiatuba - Início"
+            aria-label="INDAIA NEWS — Portal de Indaiatuba - Início"
             className="flex items-center shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15] rounded-xl py-1"
           >
             <IndaNewsLogo tamanho="md" comFundo={false} />
@@ -2550,7 +2621,47 @@ export default function App() {
 
       {/* CONTEÚDO PRINCIPAL */}
       <main className="flex-1 w-full bg-slate-100 overflow-visible pb-8">
-        {/* Faixa azul escura com botões redondos coloridos roláveis em TODAS as páginas */}
+        {/* Barra compacta de busca e temperatura logo abaixo da logo e acima dos segmentos */}
+        <div className="bg-[#0B3D24] border-b border-yellow-400/20">
+          <div className="max-w-6xl mx-auto px-3.5 sm:px-6 pb-2.5 flex items-center gap-2 sm:gap-3">
+            <form
+              onSubmit={aoEnviarBuscaPortal}
+              role="search"
+              className="relative flex-1 flex items-center min-w-0"
+            >
+              <input
+                type="search"
+                value={buscaPortal}
+                onChange={(e) => setBuscaPortal(e.target.value)}
+                placeholder="Buscar no INDAIA NEWS..."
+                aria-label="Buscar no INDAIA NEWS"
+                className="w-full h-9 sm:h-10 pl-3.5 pr-16 rounded-full bg-white/95 text-slate-950 placeholder:text-slate-500 text-xs sm:text-sm font-medium focus:outline-none focus:ring-2 focus:ring-[#FACC15]"
+              />
+              {buscaPortal && (
+                <button
+                  type="button"
+                  onClick={() => setBuscaPortal('')}
+                  aria-label="Limpar busca"
+                  className="absolute right-8 w-6 h-6 rounded-full hover:bg-slate-200 text-slate-600 flex items-center justify-center cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+              <button
+                type="submit"
+                aria-label="Pesquisar"
+                className="absolute right-1 w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-[#0B3D24] text-[#FACC15] flex items-center justify-center cursor-pointer"
+              >
+                <Search className="w-3.5 h-3.5" />
+              </button>
+            </form>
+            <div className="shrink-0">
+              <ClimaIndaiatubaCompacto tema="escuro" />
+            </div>
+          </div>
+        </div>
+
+        {/* Carrossel horizontal de botões redondos grandes dos 9 segmentos em TODAS as páginas */}
         <FaixaCategoriasHome
           ativa={categoriaFaixaExibida}
           onSelecionar={aoSelecionarCategoriaHome}
@@ -2888,18 +2999,24 @@ export default function App() {
         )}
 
         {secaoAtiva === 'acontecendo_agora' && (
-          <SecaoAcontecendoAgora
-            estadoNoticias={noticiasReais}
-            atualizandoAuto={atualizandoNoticias}
-            onVoltar={() => abrirSecao('inicio')}
-            onAtualizar={buscarNoticiasReais}
-          />
+          <div>
+            <CabecalhoSegmentoPortal
+              segmentoId="noticias"
+              onAnunciar={() => abrirSecao('planos')}
+            />
+            <SecaoAcontecendoAgora
+              estadoNoticias={noticiasReais}
+              atualizandoAuto={atualizandoNoticias}
+              onVoltar={() => aoSelecionarCategoriaHome('inicio')}
+              onAtualizar={buscarNoticiasReais}
+            />
+          </div>
         )}
 
         {secaoAtiva === 'videos' && (
           <SecaoVideos
             videos={publicacoesVideos}
-            onVoltar={() => abrirSecao('inicio')}
+            onVoltar={() => aoSelecionarCategoriaHome('inicio')}
             onIrAnuncio={() => abrirSecao('anuncio')}
             curtidasIds={curtidasSet}
             amadasIds={amadasSet}
@@ -2920,27 +3037,33 @@ export default function App() {
         )}
 
         {secaoAtiva === 'comercios' && (
-          <SecaoComercios
-            comercios={dados.comercios}
-            avisoSucesso={avisoEmpresas}
-            onFecharAvisoSucesso={() => setAvisoEmpresas('')}
-            onVoltar={() => abrirSecao('inicio')}
-            onVerAnuncio={(comercio) => {
-              setAutoPlayVideoModal(false);
-              setComercioModal(comercio);
-            }}
-            onVerVideoRubi={(comercio) => {
-              setAutoPlayVideoModal(true);
-              setComercioModal(comercio);
-            }}
-            onVerCatalogo={(comercio) => {
-              void abrirPaginaCatalogo(comercio, comercio.catalogo);
-            }}
-            onIrCadastro={() => abrirSecao('cadastro')}
-            onIrPlanos={() => abrirSecao('planos')}
-            comercioLogado={tokenUsuario ? comercioLogado : null}
-            planoAtivo={meuPlano?.planoAtivo || null}
-          />
+          <div>
+            <CabecalhoSegmentoPortal
+              segmentoId="empresas"
+              onAnunciar={() => abrirSecao('planos')}
+            />
+            <SecaoComercios
+              comercios={dados.comercios}
+              avisoSucesso={avisoEmpresas}
+              onFecharAvisoSucesso={() => setAvisoEmpresas('')}
+              onVoltar={() => aoSelecionarCategoriaHome('inicio')}
+              onVerAnuncio={(comercio) => {
+                setAutoPlayVideoModal(false);
+                setComercioModal(comercio);
+              }}
+              onVerVideoRubi={(comercio) => {
+                setAutoPlayVideoModal(true);
+                setComercioModal(comercio);
+              }}
+              onVerCatalogo={(comercio) => {
+                void abrirPaginaCatalogo(comercio, comercio.catalogo);
+              }}
+              onIrCadastro={() => abrirSecao('cadastro')}
+              onIrPlanos={() => abrirSecao('planos')}
+              comercioLogado={tokenUsuario ? comercioLogado : null}
+              planoAtivo={meuPlano?.planoAtivo || null}
+            />
+          </div>
         )}
 
         {secaoAtiva === 'catalogo_comercio' && (
@@ -2954,12 +3077,18 @@ export default function App() {
         )}
 
         {secaoAtiva === 'servicos' && (
-          <SecaoServicos
-            servicos={servicosAprovados}
-            onVoltar={() => abrirSecao('inicio')}
-            onOferecerServico={() => abrirSecao('oferecer_servico')}
-            onVerPlanos={() => abrirSecao('planos')}
-          />
+          <div>
+            <CabecalhoSegmentoPortal
+              segmentoId="servicos"
+              onAnunciar={() => abrirSecao('planos')}
+            />
+            <SecaoServicos
+              servicos={servicosAprovados}
+              onVoltar={() => aoSelecionarCategoriaHome('inicio')}
+              onOferecerServico={() => abrirSecao('oferecer_servico')}
+              onVerPlanos={() => abrirSecao('planos')}
+            />
+          </div>
         )}
 
         {secaoAtiva === 'oferecer_servico' && (
@@ -2990,20 +3119,84 @@ export default function App() {
         )}
 
         {secaoAtiva === 'empregos' && (
-          <SecaoEmpregos
-            abaInicial={abaInicialEmpregos}
-            vagasEstado={vagasEstado}
-            carregandoVagas={carregandoVagas}
-            onRecarregarVagas={() => carregarVagasPortal()}
-            tokenCandidato={tokenCandidato}
-            onTokenCandidatoChange={setTokenCandidato}
-            curriculoSalvo={curriculoSalvo}
-            onCurriculoSalvoChange={setCurriculoSalvo}
-            onVoltar={() => {
-              setCategoriaFaixaAtiva('inicio');
-              abrirSecao('inicio');
-            }}
-            onIrCadastroEmpresa={() => abrirSecao('cadastro_escolha')}
+          <div>
+            <CabecalhoSegmentoPortal
+              segmentoId="vagas"
+              onAnunciar={() => abrirSecao('planos')}
+            />
+            <SecaoEmpregos
+              abaInicial={abaInicialEmpregos}
+              vagasEstado={vagasEstado}
+              carregandoVagas={carregandoVagas}
+              onRecarregarVagas={() => carregarVagasPortal()}
+              tokenCandidato={tokenCandidato}
+              onTokenCandidatoChange={setTokenCandidato}
+              curriculoSalvo={curriculoSalvo}
+              onCurriculoSalvoChange={setCurriculoSalvo}
+              onVoltar={() => aoSelecionarCategoriaHome('inicio')}
+              onIrCadastroEmpresa={() => abrirSecao('cadastro_escolha')}
+            />
+          </div>
+        )}
+
+        {secaoAtiva === 'eventos' && (
+          <SecaoSegmentoEventos
+            noticias={noticiasReais?.noticias || []}
+            publicacoes={dados.publicacoes}
+            comercios={dados.comercios}
+            onAnunciar={() => abrirSecao('planos')}
+            onPostar={() => abrirSecao('anuncio')}
+            onVerComercio={(comercio) => setComercioModal(comercio)}
+          />
+        )}
+
+        {secaoAtiva === 'cupons' && (
+          <SecaoSegmentoCupons
+            comercios={dados.comercios}
+            publicacoes={dados.publicacoes}
+            cupomConfig={dados.cupomConfig}
+            visitas={visitas}
+            codigoCupomHoje={codigoCupomHoje}
+            totalResgatesCupomHoje={totalResgatesCupomHoje}
+            resgatandoCupom={resgatandoCupom}
+            onResgatarCupom={resgatarCupomDoDia}
+            onVerComercio={(comercio) => setComercioModal(comercio)}
+            onAnunciar={() => abrirSecao('planos')}
+          />
+        )}
+
+        {secaoAtiva === 'especialistas' && (
+          <SecaoSegmentoEspecialistas
+            servicos={servicosAprovados}
+            comercios={dados.comercios}
+            onAnunciar={() => abrirSecao('planos')}
+            onOferecerServico={() => abrirSecao('oferecer_servico')}
+            onVerComercio={(comercio) => setComercioModal(comercio)}
+          />
+        )}
+
+        {secaoAtiva === 'classificados' && (
+          <SecaoSegmentoClassificados
+            publicacoes={dados.publicacoes}
+            comercios={dados.comercios}
+            onAnunciar={() => abrirSecao('planos')}
+            onPostar={() => abrirSecao('anuncio')}
+            onVerComercio={(comercio) => setComercioModal(comercio)}
+            curtidasIds={curtidasSet}
+            amadasIds={amadasSet}
+            apoiadasIds={apoiadasSet}
+            onCurtir={(id) => alternarReacao(id, 'curtir')}
+            onAmei={(id) => alternarReacao(id, 'amei')}
+            onApoiar={(id) => alternarReacao(id, 'apoiar')}
+            onComentar={enviarComentario}
+            onVisualizar={registrarVisualizacao}
+            codigoIndicacaoUsuario={usuarioLogado ? contaAtiva?.codigoIndicacao : undefined}
+            usuarioLogadoId={usuarioLogado ? contaAtiva?.id : undefined}
+            usuarioLogadoNome={usuarioLogado ? contaAtiva?.nome : undefined}
+            usuarioLogadoFoto={usuarioLogado ? contaAtiva?.foto : undefined}
+            onSolicitarLogin={() => abrirSecao('cadastro_escolha')}
+            onEditar={iniciarEdicaoPublicacao}
+            onExcluir={excluirPublicacao}
           />
         )}
 
@@ -3080,26 +3273,32 @@ export default function App() {
         )}
 
         {secaoAtiva === 'voz_do_povo' && (
-          <SecaoVozDoPovo
-            publicacoes={publicacoesVozDoPovo}
-            onVoltar={() => abrirSecao('inicio')}
-            onPublicarVoz={publicarVoz}
-            curtidasIds={curtidasSet}
-            amadasIds={amadasSet}
-            apoiadasIds={apoiadasSet}
-            onCurtir={(id) => alternarReacao(id, 'curtir')}
-            onAmei={(id) => alternarReacao(id, 'amei')}
-            onApoiar={(id) => alternarReacao(id, 'apoiar')}
-            onComentar={enviarComentario}
-            onVisualizar={registrarVisualizacao}
-            codigoIndicacaoUsuario={usuarioLogado ? contaAtiva?.codigoIndicacao : undefined}
-            usuarioLogadoId={usuarioLogado ? contaAtiva?.id : undefined}
-            usuarioLogadoNome={usuarioLogado ? contaAtiva?.nome : undefined}
-            usuarioLogadoFoto={usuarioLogado ? contaAtiva?.foto : undefined}
-            onSolicitarLogin={() => abrirSecao('cadastro_escolha')}
-            onEditar={iniciarEdicaoPublicacao}
-            onExcluir={excluirPublicacao}
-          />
+          <div>
+            <CabecalhoSegmentoPortal
+              segmentoId="voz_do_povo"
+              onAnunciar={() => abrirSecao('planos')}
+            />
+            <SecaoVozDoPovo
+              publicacoes={publicacoesVozDoPovo}
+              onVoltar={() => aoSelecionarCategoriaHome('inicio')}
+              onPublicarVoz={publicarVoz}
+              curtidasIds={curtidasSet}
+              amadasIds={amadasSet}
+              apoiadasIds={apoiadasSet}
+              onCurtir={(id) => alternarReacao(id, 'curtir')}
+              onAmei={(id) => alternarReacao(id, 'amei')}
+              onApoiar={(id) => alternarReacao(id, 'apoiar')}
+              onComentar={enviarComentario}
+              onVisualizar={registrarVisualizacao}
+              codigoIndicacaoUsuario={usuarioLogado ? contaAtiva?.codigoIndicacao : undefined}
+              usuarioLogadoId={usuarioLogado ? contaAtiva?.id : undefined}
+              usuarioLogadoNome={usuarioLogado ? contaAtiva?.nome : undefined}
+              usuarioLogadoFoto={usuarioLogado ? contaAtiva?.foto : undefined}
+              onSolicitarLogin={() => abrirSecao('cadastro_escolha')}
+              onEditar={iniciarEdicaoPublicacao}
+              onExcluir={excluirPublicacao}
+            />
+          </div>
         )}
 
         {secaoAtiva === 'monetizar' && (
@@ -3722,6 +3921,9 @@ export default function App() {
           void abrirPaginaCatalogo(comercio, comercio.catalogo);
         }}
       />
+
+      {/* Tela cheia colorida de transição (1,2 segundo) ao trocar de segmento */}
+      <TelaTransicaoSegmento segmentoId={segmentoTransicao} />
     </div>
   );
 }

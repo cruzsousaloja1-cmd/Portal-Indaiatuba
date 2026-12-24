@@ -1,6 +1,6 @@
 import React from 'react';
 
-export const MARCA_NOME = 'INDA NEWS';
+export const MARCA_NOME = 'INDAIA NEWS';
 export const MARCA_SUBTITULO = 'Portal de Indaiatuba';
 export const MARCA_SLOGAN = 'Notícias, comércio, serviços e empregos da nossa cidade.';
 
@@ -11,7 +11,7 @@ interface IndaNewsLogoProps {
   comFundo?: boolean;
   /** Mostra "Portal de Indaiatuba" abaixo da logo */
   mostrarSubtitulo?: boolean;
-  /** Esconde o texto em telas muito estreitas (mantém pin + INDA NEWS compacto) */
+  /** Esconde o texto em telas muito estreitas (mantém pin + INDAIA NEWS compacto) */
   className?: string;
 }
 
@@ -42,41 +42,41 @@ const ESCALAS = {
   xs: {
     wrap: 'px-2 py-1 rounded-lg gap-1',
     pin: 'w-4 h-5',
-    inda: 'text-[14px] tracking-tight',
+    inda: 'text-[13px] tracking-tight',
     newsBox: 'px-1.5 py-0.5 rounded-[5px]',
-    news: 'text-[10px] tracking-tight',
+    news: 'text-[9.5px] tracking-tight',
     sub: 'text-[9px] tracking-wide',
   },
   sm: {
     wrap: 'px-2 sm:px-2.5 py-1.5 rounded-xl gap-1 sm:gap-1.5',
     pin: 'w-[18px] h-[22px] sm:w-5 sm:h-6',
-    inda: 'text-[16px] sm:text-[19px] tracking-tight',
+    inda: 'text-[15px] sm:text-[18px] tracking-tight',
     newsBox: 'px-1.5 sm:px-2 py-0.5 rounded-md',
-    news: 'text-[11px] sm:text-[13px] tracking-tight',
+    news: 'text-[10.5px] sm:text-[12px] tracking-tight',
     sub: 'text-[10px] tracking-wide',
   },
   md: {
     wrap: 'px-3 py-2 rounded-xl gap-2',
     pin: 'w-6 h-7',
-    inda: 'text-2xl tracking-tight',
-    newsBox: 'px-2.5 py-1 rounded-lg',
-    news: 'text-base tracking-tight',
+    inda: 'text-xl sm:text-2xl tracking-tight',
+    newsBox: 'px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-lg',
+    news: 'text-sm sm:text-base tracking-tight',
     sub: 'text-[11px] tracking-wider',
   },
   lg: {
     wrap: 'px-4 py-2.5 rounded-2xl gap-2.5',
     pin: 'w-8 h-9',
-    inda: 'text-3xl sm:text-4xl tracking-tight',
-    newsBox: 'px-3 py-1 rounded-lg',
-    news: 'text-xl sm:text-2xl tracking-tight',
+    inda: 'text-2xl sm:text-4xl tracking-tight',
+    newsBox: 'px-2.5 py-1 rounded-lg',
+    news: 'text-lg sm:text-2xl tracking-tight',
     sub: 'text-xs tracking-widest',
   },
   hero: {
-    wrap: 'px-4 py-3 sm:px-5 sm:py-3.5 rounded-2xl gap-2.5 sm:gap-3.5',
-    pin: 'w-9 h-11 sm:w-12 sm:h-14',
-    inda: 'text-4xl sm:text-6xl tracking-tight',
-    newsBox: 'px-2.5 py-1 sm:px-4 sm:py-1.5 rounded-xl',
-    news: 'text-2xl sm:text-4xl tracking-tight',
+    wrap: 'px-4 py-3 sm:px-5 sm:py-3.5 rounded-2xl gap-2 sm:gap-3.5',
+    pin: 'w-8 h-10 sm:w-12 sm:h-14',
+    inda: 'text-3xl sm:text-6xl tracking-tight',
+    newsBox: 'px-2 py-1 sm:px-4 sm:py-1.5 rounded-xl',
+    news: 'text-xl sm:text-4xl tracking-tight',
     sub: 'text-xs sm:text-sm tracking-[0.16em]',
   },
 };
@@ -96,10 +96,10 @@ export const IndaNewsLogo: React.FC<IndaNewsLogoProps> = ({
           : 'gap-1'
       } ${className}`}
     >
-      <span className="inline-flex items-center gap-1.5 sm:gap-2 whitespace-nowrap">
+      <span className="inline-flex items-center gap-1 sm:gap-2 whitespace-nowrap">
         <IndaNewsPinIcon className={s.pin} />
         <span className={`font-display font-black text-white leading-none ${s.inda}`}>
-          INDA
+          INDAIA
         </span>
         <span
           className={`inline-flex items-center justify-center bg-[#DC2626] leading-none shadow-xs ${s.newsBox}`}
