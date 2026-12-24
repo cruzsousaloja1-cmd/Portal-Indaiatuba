@@ -79,6 +79,7 @@ export const SecaoAcontecendoAgora: React.FC<SecaoAcontecendoAgoraProps> = ({
   onAtualizar,
 }) => {
   const [filtroCategoria, setFiltroCategoria] = useState<string>('Todas');
+  const [fotosComErro, setFotosComErro] = useState<Record<string, boolean>>({});
 
   const noticiasLista = useMemo(() => {
     const base = [...(estadoNoticias?.noticias || [])].sort((a, b) => {
@@ -181,8 +182,9 @@ export const SecaoAcontecendoAgora: React.FC<SecaoAcontecendoAgoraProps> = ({
                   item.fixadaUrgente ? 'border-red-400 ring-1 ring-red-300' : 'border-slate-200'
                 }`}
               >
-                <div className="relative aspect-[16/10] w-full bg-slate-100 overflow-hidden shrink-0">
+                <div className="relative aspect-[16/10] w-full bg-[#0B3D24] overflow-hidden shrink-0">
                   {item.fotoUrl &&
+                  !fotosComErro[item.id] &&
                   /^https?:\/\//i.test(item.fotoUrl.trim()) &&
                   !item.fotoUrl.toLowerCase().includes('/api/comercios/') &&
                   !item.fotoUrl.toLowerCase().includes('/api/planos/') ? (
@@ -190,14 +192,26 @@ export const SecaoAcontecendoAgora: React.FC<SecaoAcontecendoAgoraProps> = ({
                       src={item.fotoUrl}
                       alt={item.titulo}
                       referrerPolicy="no-referrer"
+                      onError={() =>
+                        setFotosComErro((prev) => ({ ...prev, [item.id]: true }))
+                      }
                       className="w-full h-full object-cover"
                     />
                   ) : (
-                    <div className="w-full h-full bg-gradient-to-br from-[#0F2D5C] to-[#1D4E89] flex flex-col items-center justify-center gap-1.5 text-white/90 px-4 text-center">
-                      <Newspaper className="w-9 h-9" />
-                      <span className="text-xs font-extrabold uppercase tracking-wide">
-                        {item.fonteNome}
-                      </span>
+                    <div className="relative w-full h-full overflow-hidden">
+                      <img
+                        src="/capa-indaiatuba.jpg"
+                        alt="Indaiatuba — INDAIA NEWS"
+                        className="w-full h-full object-cover"
+                      />
+                      <div className="absolute inset-0 bg-[#0B3D24]/55 flex flex-col items-center justify-center gap-1 px-4 text-center">
+                        <span className="text-lg sm:text-xl font-black tracking-tight text-white drop-shadow-md">
+                          INDAIA <span className="text-[#FACC15]">NEWS</span>
+                        </span>
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-white/95 drop-shadow-xs">
+                          Indaiatuba · {item.fonteNome}
+                        </span>
+                      </div>
                     </div>
                   )}
                   {item.fixadaUrgente && (

@@ -40,8 +40,8 @@ function IconeTempo({
   className?: string;
   tema?: 'claro' | 'escuro';
 }) {
-  const corSol = tema === 'escuro' ? 'text-amber-300' : 'text-amber-500';
-  const corNuvem = tema === 'escuro' ? 'text-slate-100' : 'text-slate-500';
+  const corSol = tema === 'escuro' ? 'text-yellow-300' : 'text-amber-500';
+  const corNuvem = tema === 'escuro' ? 'text-white' : 'text-slate-500';
   const corChuva = tema === 'escuro' ? 'text-sky-300' : 'text-blue-600';
   const corRaio = tema === 'escuro' ? 'text-yellow-300' : 'text-amber-600';
 
@@ -314,7 +314,7 @@ export const RelogioClimaTopo: React.FC = () => {
     return (
       <div
         aria-label={`Hora atual em Indaiatuba: ${hora}`}
-        className="inline-flex items-center px-2 py-1 rounded-xl bg-white/10 border border-white/15 text-white text-xs sm:text-sm font-black tabular-nums whitespace-nowrap shrink-0"
+        className="inline-flex items-center px-2.5 py-1.5 rounded-xl bg-[#145C37] border border-white/80 shadow-sm text-white text-[13px] sm:text-base font-black tabular-nums whitespace-nowrap shrink-0 leading-none"
       >
         <span>{hora}</span>
       </div>
@@ -327,16 +327,16 @@ export const RelogioClimaTopo: React.FC = () => {
         type="button"
         onClick={() => setAberto(true)}
         aria-label={`Hora ${hora} e tempo ${clima.temperaturaC} graus em Indaiatuba. Toque para ver previsão.`}
-        className="inline-flex flex-col items-center justify-center px-1.5 sm:px-2.5 py-1 rounded-xl bg-white/10 hover:bg-white/20 border border-yellow-300/30 text-white transition-colors cursor-pointer shrink-0 leading-none"
+        className="inline-flex flex-col items-center justify-center px-2 sm:px-3 py-1 sm:py-1.5 rounded-xl bg-[#145C37] hover:bg-[#196E42] border border-white/80 shadow-sm text-white transition-colors cursor-pointer shrink-0 leading-none"
       >
-        <div className="flex items-center gap-1 sm:gap-1.5 text-[11px] sm:text-sm font-black tabular-nums whitespace-nowrap">
+        <div className="flex items-center gap-1 sm:gap-1.5 text-[13px] sm:text-base font-black text-white tabular-nums whitespace-nowrap">
           <span>{hora}</span>
-          <span className="w-px h-2.5 sm:h-3 bg-white/30" aria-hidden="true" />
+          <span className="w-px h-3 sm:h-3.5 bg-white/60" aria-hidden="true" />
           <IconeTempo code={clima.weatherCode} tema="escuro" className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-          <span className="text-amber-300">{clima.temperaturaC}°</span>
+          <span className="text-white font-black">{clima.temperaturaC}°</span>
         </div>
         {temMinMax && (
-          <span className="text-[8.5px] sm:text-[10px] font-bold text-white/85 tabular-nums whitespace-nowrap mt-0.5">
+          <span className="text-[9.5px] sm:text-[11px] font-bold text-white tabular-nums whitespace-nowrap mt-0.5">
             {typeof clima.minimaC === 'number' ? `mín ${clima.minimaC}°` : ''}
             {typeof clima.minimaC === 'number' && typeof clima.maximaC === 'number'
               ? ' '

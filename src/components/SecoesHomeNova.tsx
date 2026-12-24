@@ -215,13 +215,13 @@ export const BannerPlanosCarrossel: React.FC<BannerPlanosCarrosselProps> = ({
     pausadoAteRef.current = Date.now() + 10000;
   }, []);
 
-  // Troca de slide automaticamente a cada 5 segundos (pausando por 10s após interação)
+  // Troca de slide automaticamente para a esquerda a cada 4 segundos (pausando por 10s após interação)
   useEffect(() => {
     if (slides.length <= 1) return;
     const timer = window.setInterval(() => {
       if (Date.now() < pausadoAteRef.current) return;
       setIndice((prev) => (prev + 1) % slides.length);
-    }, 5000);
+    }, 4000);
     return () => window.clearInterval(timer);
   }, [slides.length]);
 
@@ -242,6 +242,10 @@ export const BannerPlanosCarrossel: React.FC<BannerPlanosCarrosselProps> = ({
     touchYRef.current = t.clientY;
   };
 
+  const aoMoverToque = () => {
+    pausarPor10Segundos();
+  };
+
   const aoFinalizarToque = (e: React.TouchEvent) => {
     pausarPor10Segundos();
     if (touchXRef.current === null || touchYRef.current === null) return;
@@ -250,7 +254,7 @@ export const BannerPlanosCarrossel: React.FC<BannerPlanosCarrosselProps> = ({
     const dy = t.clientY - touchYRef.current;
     touchXRef.current = null;
     touchYRef.current = null;
-    if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+    if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.1) {
       if (dx < 0) {
         setIndice((prev) => (prev + 1) % slides.length);
       } else {
@@ -266,65 +270,76 @@ export const BannerPlanosCarrossel: React.FC<BannerPlanosCarrosselProps> = ({
     >
       <div
         onTouchStart={aoIniciarToque}
+        onTouchMove={aoMoverToque}
         onTouchEnd={aoFinalizarToque}
         onMouseDown={pausarPor10Segundos}
-        className={`overflow-hidden rounded-2xl bg-gradient-to-r ${slideAtual.fundo} border ${slideAtual.borda} shadow-lg min-h-[184px] sm:min-h-[210px] px-2 sm:px-4 py-5 flex items-center gap-2 sm:gap-4 text-white touch-auto transition-colors duration-300`}
+        className={`relative overflow-hidden rounded-2xl border ${slideAtual.borda} shadow-lg min-h-[192px] sm:min-h-[214px] text-white touch-pan-y transition-colors duration-300`}
       >
-        {/* Seta Esquerda em coluna própria (nunca fica por cima do texto) */}
+        {/* Trilha horizontal deslizando suavemente para a esquerda */}
+        <div
+          className="flex w-full h-full transition-transform duration-500 ease-out"
+          style={{ transform: `translateX(-${indiceSeguro * 100}%)` }}
+        >
+          {slides.map((s) => (
+            <div
+              key={s.id}
+              className={`w-full shrink-0 min-h-[192px] sm:min-h-[214px] bg-gradient-to-r ${s.fundo} px-12 sm:px-16 py-5 flex items-center justify-between gap-4`}
+            >
+              <div className="min-w-0 flex-1 space-y-1.5 sm:space-y-2">
+                <p className="text-[11px] sm:text-xs font-bold text-amber-200 tracking-wide">
+                  {s.selo}
+                </p>
+                <h2 className="text-lg sm:text-3xl font-black tracking-tight leading-tight">
+                  {s.titulo}{' '}
+                  <span className="inline-block bg-amber-400 text-slate-950 px-2 py-0.5 rounded-md mt-0.5 sm:mt-0">
+                    {s.destaque}
+                  </span>
+                </h2>
+                <p className="text-xs sm:text-sm text-slate-100/95 max-w-xl leading-snug">
+                  {s.subtitulo}
+                </p>
+                <div className="pt-1 flex flex-wrap items-center gap-2 sm:gap-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      pausarPor10Segundos();
+                      s.aoClicar();
+                    }}
+                    className="min-h-[40px] px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs sm:text-sm font-black shadow-sm cursor-pointer transition-colors whitespace-nowrap"
+                  >
+                    {s.cta}
+                  </button>
+                  <span className="text-xs sm:text-sm font-extrabold text-amber-300 tabular-nums">
+                    {s.precoLinha}
+                  </span>
+                </div>
+              </div>
+
+              <div className="hidden sm:flex w-28 h-28 md:w-32 md:h-32 rounded-2xl bg-white/10 border border-white/25 items-center justify-center shrink-0">
+                {s.icone === 'ouro' && <Crown className="w-14 h-14 text-amber-300" />}
+                {s.icone === 'rubi' && <Gem className="w-14 h-14 text-rose-300" />}
+                {s.icone === 'monetizar' && <Coins className="w-14 h-14 text-amber-300" />}
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {/* Seta Esquerda fixa na lateral */}
         <button
           type="button"
           onClick={anterior}
           aria-label="Banner anterior"
-          className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white hover:bg-slate-100 text-[#0F2D5C] border border-amber-400/70 shadow-md flex items-center justify-center cursor-pointer shrink-0 transition-transform active:scale-95"
+          className="absolute left-2 sm:left-3 top-1/2 -translate-y-1/2 z-10 w-8 h-8 sm:w-10 sm:h-10 rounded-full bg-white hover:bg-slate-100 text-[#0F2D5C] border border-amber-400/70 shadow-md flex items-center justify-center cursor-pointer transition-transform active:scale-95"
         >
           <ChevronLeft className="w-5 h-5" />
         </button>
 
-        {/* Área central do texto e ícone */}
-        <div className="min-w-0 flex-1 flex items-center justify-between gap-4">
-          <div className="min-w-0 flex-1 space-y-1.5 sm:space-y-2">
-            <p className="text-[11px] sm:text-xs font-bold text-amber-200 tracking-wide">
-              {slideAtual.selo}
-            </p>
-            <h2 className="text-lg sm:text-3xl font-black tracking-tight leading-tight">
-              {slideAtual.titulo}{' '}
-              <span className="inline-block bg-amber-400 text-slate-950 px-2 py-0.5 rounded-md mt-0.5 sm:mt-0">
-                {slideAtual.destaque}
-              </span>
-            </h2>
-            <p className="text-xs sm:text-sm text-slate-100/95 max-w-xl leading-snug">
-              {slideAtual.subtitulo}
-            </p>
-            <div className="pt-1 flex flex-wrap items-center gap-2 sm:gap-3">
-              <button
-                type="button"
-                onClick={() => {
-                  pausarPor10Segundos();
-                  slideAtual.aoClicar();
-                }}
-                className="min-h-[40px] px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs sm:text-sm font-black shadow-sm cursor-pointer transition-colors whitespace-nowrap"
-              >
-                {slideAtual.cta}
-              </button>
-              <span className="text-xs sm:text-sm font-extrabold text-amber-300 tabular-nums">
-                {slideAtual.precoLinha}
-              </span>
-            </div>
-          </div>
-
-          <div className="hidden sm:flex w-28 h-28 md:w-32 md:h-32 rounded-2xl bg-white/10 border border-white/25 items-center justify-center shrink-0">
-            {slideAtual.icone === 'ouro' && <Crown className="w-14 h-14 text-amber-300" />}
-            {slideAtual.icone === 'rubi' && <Gem className="w-14 h-14 text-rose-300" />}
-            {slideAtual.icone === 'monetizar' && <Coins className="w-14 h-14 text-amber-300" />}
-          </div>
-        </div>
-
-        {/* Seta Direita em coluna própria (nunca fica por cima do texto) */}
+        {/* Seta Direita fixa na lateral */}
         <button
           type="button"
           onClick={proximo}
           aria-label="Próximo banner"
-          className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white hover:bg-slate-100 text-[#0F2D5C] border border-amber-400/70 shadow-md flex items-center justify-center cursor-pointer shrink-0 transition-transform active:scale-95"
+          className="absolute right-2 sm:right-3 top-1/2 -translate-y-1/2 z-10 w-8 h-8 sm:w-10 sm:h-10 rounded-full bg-white hover:bg-slate-100 text-[#0F2D5C] border border-amber-400/70 shadow-md flex items-center justify-center cursor-pointer transition-transform active:scale-95"
         >
           <ChevronRight className="w-5 h-5" />
         </button>
@@ -601,7 +616,7 @@ export const SecaoNoticiasHome: React.FC<SecaoNoticiasHomeProps> = ({
                   <div
                     className={`h-1 w-full ${item.fixadaUrgente ? 'bg-red-600' : estilo.topo} shrink-0`}
                   />
-                  <div className="relative aspect-[16/10] w-full overflow-hidden shrink-0 bg-slate-900">
+                  <div className="relative aspect-[16/10] w-full overflow-hidden shrink-0 bg-[#0B3D24]">
                     {mostrarFoto ? (
                       <img
                         src={item.fotoUrl}
@@ -613,13 +628,20 @@ export const SecaoNoticiasHome: React.FC<SecaoNoticiasHomeProps> = ({
                         className="w-full h-full object-cover"
                       />
                     ) : (
-                      <div
-                        className={`w-full h-full bg-gradient-to-br ${estilo.gradiente} flex flex-col items-center justify-center gap-1.5 text-white px-3 text-center`}
-                      >
-                        <Newspaper className="w-9 h-9 text-white/90" />
-                        <span className="text-[11px] font-extrabold uppercase tracking-wider text-white/90">
-                          {item.fonteNome}
-                        </span>
+                      <div className="relative w-full h-full overflow-hidden">
+                        <img
+                          src="/capa-indaiatuba.jpg"
+                          alt="Indaiatuba — INDAIA NEWS"
+                          className="w-full h-full object-cover"
+                        />
+                        <div className="absolute inset-0 bg-[#0B3D24]/55 flex flex-col items-center justify-center gap-1 px-3 text-center">
+                          <span className="text-lg sm:text-xl font-black tracking-tight text-white drop-shadow-md">
+                            INDAIA <span className="text-[#FACC15]">NEWS</span>
+                          </span>
+                          <span className="text-[11px] font-bold uppercase tracking-wider text-white/95 drop-shadow-xs">
+                            Indaiatuba · {item.fonteNome}
+                          </span>
+                        </div>
                       </div>
                     )}
                     {item.fixadaUrgente && (
@@ -688,17 +710,36 @@ export const SecaoNoticiasHome: React.FC<SecaoNoticiasHomeProps> = ({
           className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
         >
           <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto bg-white rounded-t-3xl sm:rounded-3xl border border-slate-200 shadow-2xl overflow-hidden">
-            {ehFotoPropriaNoticia(noticiaAberta.fotoUrl, fotosEmpresas) &&
-              !fotosComErro[noticiaAberta.id] && (
-              <div className="aspect-[16/9] w-full bg-slate-900 overflow-hidden">
+            <div className="relative aspect-[16/9] w-full bg-[#0B3D24] overflow-hidden">
+              {ehFotoPropriaNoticia(noticiaAberta.fotoUrl, fotosEmpresas) &&
+              !fotosComErro[noticiaAberta.id] ? (
                 <img
                   src={noticiaAberta.fotoUrl}
                   alt={noticiaAberta.titulo}
                   referrerPolicy="no-referrer"
+                  onError={() =>
+                    setFotosComErro((prev) => ({ ...prev, [noticiaAberta.id]: true }))
+                  }
                   className="w-full h-full object-cover"
                 />
-              </div>
-            )}
+              ) : (
+                <div className="relative w-full h-full overflow-hidden">
+                  <img
+                    src="/capa-indaiatuba.jpg"
+                    alt="Indaiatuba — INDAIA NEWS"
+                    className="w-full h-full object-cover"
+                  />
+                  <div className="absolute inset-0 bg-[#0B3D24]/55 flex flex-col items-center justify-center gap-1 px-4 text-center">
+                    <span className="text-2xl font-black tracking-tight text-white drop-shadow-md">
+                      INDAIA <span className="text-[#FACC15]">NEWS</span>
+                    </span>
+                    <span className="text-xs font-bold uppercase tracking-wider text-white/95 drop-shadow-xs">
+                      Indaiatuba · {noticiaAberta.fonteNome}
+                    </span>
+                  </div>
+                </div>
+              )}
+            </div>
             <div className="p-5 space-y-4">
               <div className="flex items-start justify-between gap-3">
                 <div className="space-y-1 min-w-0">
