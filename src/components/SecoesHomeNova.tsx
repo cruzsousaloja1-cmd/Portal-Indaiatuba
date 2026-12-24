@@ -423,6 +423,7 @@ const ESTILO_NOTICIA_CATEGORIA: Record<CategoriaNoticiaReal, EstiloNoticia> = {
 
 interface SecaoNoticiasHomeProps {
   estadoNoticias?: NoticiasEstadoPublico | null;
+  comercios?: Comercio[];
   atualizandoNoticias?: boolean;
   filtroTexto: string;
   filtroCategoria: CategoriaNoticiaReal | null;
@@ -430,8 +431,30 @@ interface SecaoNoticiasHomeProps {
   onVerTodas: () => void;
 }
 
+function ehFotoPropriaNoticia(url: string | undefined, fotosEmpresas: Set<string>): boolean {
+  const u = (url || '').trim();
+  if (!u) return false;
+  const lower = u.toLowerCase();
+  if (
+    lower.startsWith('data:') ||
+    lower.startsWith('blob:') ||
+    lower.includes('/api/comercios/') ||
+    lower.includes('/api/planos/')
+  ) {
+    return false;
+  }
+  if (!lower.startsWith('http://') && !lower.startsWith('https://')) {
+    return false;
+  }
+  if (fotosEmpresas.has(u)) {
+    return false;
+  }
+  return true;
+}
+
 export const SecaoNoticiasHome: React.FC<SecaoNoticiasHomeProps> = ({
   estadoNoticias,
+  comercios = [],
   atualizandoNoticias = false,
   filtroTexto,
   filtroCategoria,
@@ -440,6 +463,16 @@ export const SecaoNoticiasHome: React.FC<SecaoNoticiasHomeProps> = ({
 }) => {
   const [noticiaAberta, setNoticiaAberta] = useState<NoticiaRealItem | null>(null);
   const [fotosComErro, setFotosComErro] = useState<Record<string, boolean>>({});
+
+  const fotosEmpresas = useMemo(() => {
+    const s = new Set<string>();
+    for (const c of comercios) {
+      if (c.foto?.trim()) s.add(c.foto.trim());
+      if (c.videoRubi?.posterUrl?.trim()) s.add(c.videoRubi.posterUrl.trim());
+      if (c.videoRubi?.logoFoto?.trim()) s.add(c.videoRubi.logoFoto.trim());
+    }
+    return s;
+  }, [comercios]);
 
   const noticias = useMemo(() => estadoNoticias?.noticias || [], [estadoNoticias?.noticias]);
 
@@ -550,7 +583,8 @@ export const SecaoNoticiasHome: React.FC<SecaoNoticiasHomeProps> = ({
           {visiveis.map((item) => {
             const estilo =
               ESTILO_NOTICIA_CATEGORIA[item.categoria] || ESTILO_NOTICIA_CATEGORIA.Cidade;
-            const mostrarFoto = Boolean(item.fotoUrl && !fotosComErro[item.id]);
+            const mostrarFoto =
+              ehFotoPropriaNoticia(item.fotoUrl, fotosEmpresas) && !fotosComErro[item.id];
 
             return (
               <article
@@ -654,7 +688,8 @@ export const SecaoNoticiasHome: React.FC<SecaoNoticiasHomeProps> = ({
           className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
         >
           <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto bg-white rounded-t-3xl sm:rounded-3xl border border-slate-200 shadow-2xl overflow-hidden">
-            {noticiaAberta.fotoUrl && !fotosComErro[noticiaAberta.id] && (
+            {ehFotoPropriaNoticia(noticiaAberta.fotoUrl, fotosEmpresas) &&
+              !fotosComErro[noticiaAberta.id] && (
               <div className="aspect-[16/9] w-full bg-slate-900 overflow-hidden">
                 <img
                   src={noticiaAberta.fotoUrl}

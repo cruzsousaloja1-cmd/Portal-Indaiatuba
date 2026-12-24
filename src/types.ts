@@ -477,6 +477,7 @@ export interface Publicacao {
   apoiar: number;
   visualizacoes: number;
   blocos100ViewsCreditados?: number;
+  destaqueAdm?: boolean;
   comentarios: Comentario[];
   criadoEm: string;
 }
@@ -771,6 +772,7 @@ export interface PortalData {
   servicos?: ServicoAutonomo[];
   noticiasReais?: NoticiasEstadoPublico;
   capaInicio?: CapaInicioConfig;
+  destaquesAdmIds?: string[];
 }
 
 export function calcularPontosPublicacao(visualizacoes: number): number {

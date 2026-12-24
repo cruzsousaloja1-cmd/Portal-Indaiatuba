@@ -3546,6 +3546,7 @@ const TIPOS_INTERNOS_PUBLICACOES = new Set([
   'noticia_real',
   'config_noticias',
   'config_capa',
+  'config_destaques_adm',
   'servico_autonomo',
 ]);
 
@@ -3559,6 +3560,7 @@ export interface ConfigNoticiasSupabase {
 
 const ID_CONFIG_NOTICIAS = 'cfg-noticias-controle';
 const ID_CONFIG_CAPA = 'cfg-capa-inicio';
+const ID_CONFIG_DESTAQUES_ADM = 'cfg-destaques-adm';
 
 function parseMetaNoticia(videoRoteiro: unknown): Partial<NoticiaRealItem> {
   if (!Array.isArray(videoRoteiro) || typeof videoRoteiro[0] !== 'string') return {};
@@ -3849,6 +3851,68 @@ export async function salvarCapaInicioSupabase(
     );
     if (error) {
       registrarAvisoSupabase('salvarCapaInicio', error.message);
+      return { ok: false, erro: traduzirErroSupabase(error.message) };
+    }
+    return { ok: true };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Erro desconhecido';
+    return { ok: false, erro: traduzirErroSupabase(msg) };
+  }
+}
+
+export async function carregarDestaquesAdmSupabase(): Promise<string[] | null> {
+  if (!supabaseAdmin) return null;
+  try {
+    const { data, error } = await supabaseAdmin
+      .from('publicacoes')
+      .select('id, texto')
+      .eq('id', ID_CONFIG_DESTAQUES_ADM)
+      .maybeSingle();
+    if (error || !data || typeof data.texto !== 'string') return [];
+    const parsed = JSON.parse(data.texto) as { ids?: unknown };
+    if (!Array.isArray(parsed.ids)) return [];
+    return parsed.ids
+      .filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+      .slice(0, 100);
+  } catch {
+    return null;
+  }
+}
+
+export async function salvarDestaquesAdmSupabase(
+  ids: string[]
+): Promise<{ ok: boolean; erro?: string }> {
+  if (!supabaseAdmin) return { ok: false, erro: 'Supabase não configurado.' };
+  try {
+    const limpos = Array.from(
+      new Set(ids.map((id) => String(id || '').trim()).filter(Boolean))
+    ).slice(0, 100);
+    const { error } = await supabaseAdmin.from('publicacoes').upsert(
+      {
+        id: ID_CONFIG_DESTAQUES_ADM,
+        usuario_id: null,
+        tipo: 'config_destaques_adm',
+        autor_nome: 'Destaques ADM',
+        categoria: 'Cidade',
+        titulo: 'Destaques do Carrossel',
+        texto: JSON.stringify({
+          ids: limpos,
+          atualizadoEm: new Date().toISOString(),
+        }),
+        midia_tipo: 'nenhum',
+        midia_url: null,
+        video_url: null,
+        curtidas: 0,
+        amei: 0,
+        apoiar: 0,
+        visualizacoes: 0,
+        comentarios: [],
+        criado_em: new Date().toISOString(),
+      },
+      { onConflict: 'id' }
+    );
+    if (error) {
+      registrarAvisoSupabase('salvarDestaquesAdm', error.message);
       return { ok: false, erro: traduzirErroSupabase(error.message) };
     }
     return { ok: true };

@@ -132,10 +132,12 @@ import {
   atualizarFixadaNoticiaSupabase,
   carregarCapaInicioSupabase,
   carregarConfigNoticiasSupabase,
+  carregarDestaquesAdmSupabase,
   excluirNoticiaRealSupabase,
   listarNoticiasReaisSupabase,
   salvarCapaInicioSupabase,
   salvarConfigNoticiasSupabase,
+  salvarDestaquesAdmSupabase,
   salvarNoticiasReaisSupabase,
   type ConfigNoticiasSupabase,
   carregarCacheVagasPublicasSupabase,
@@ -2377,7 +2379,8 @@ async function startServer() {
       if (
         rem.tipo === ('noticia_real' as string) ||
         rem.tipo === ('config_noticias' as string) ||
-        rem.tipo === ('config_capa' as string)
+        rem.tipo === ('config_capa' as string) ||
+        rem.tipo === ('config_destaques_adm' as string)
       ) {
         continue;
       }
@@ -3274,7 +3277,12 @@ async function startServer() {
       const vPortal = sanitizarVideoParaPortal(c.id, c.videoRubi);
       return { ...c, videoRubi: vPortal || null };
     });
-    const publicacoesPortal = publicacoesEnriquecidas.map(sanitizarPublicacaoParaPortal);
+    const destaquesAdmIds = await obterDestaquesAdmIdsAtual();
+    const destaquesSet = new Set(destaquesAdmIds);
+    const publicacoesPortal = publicacoesEnriquecidas.map((p) => {
+      const san = sanitizarPublicacaoParaPortal(p);
+      return destaquesSet.has(san.id) ? { ...san, destaqueAdm: true } : san;
+    });
 
     res.json({
       comercios: comerciosPortal,
@@ -3291,6 +3299,7 @@ async function startServer() {
       servicos: servicosPublicos,
       noticiasReais: await obterEstadoNoticiasRapido(),
       capaInicio: await obterCapaInicioAtual(),
+      destaquesAdmIds,
       supabaseStatus: obterStatusSupabase(),
     });
   });
@@ -12995,6 +13004,25 @@ Regras obrigatórias:
     return CAPA_INICIO_PADRAO;
   }
 
+  let cacheDestaquesAdmIds: string[] | null = null;
+  async function obterDestaquesAdmIdsAtual(): Promise<string[]> {
+    if (cacheDestaquesAdmIds !== null) return cacheDestaquesAdmIds;
+    const localExtra = dbCache as PortalData & { destaquesAdmIds?: string[] };
+    if (supabaseAtivo()) {
+      const remota = await carregarDestaquesAdmSupabase();
+      if (Array.isArray(remota)) {
+        cacheDestaquesAdmIds = remota;
+        localExtra.destaquesAdmIds = remota;
+        return remota;
+      }
+    }
+    const locais = Array.isArray(localExtra.destaquesAdmIds)
+      ? localExtra.destaquesAdmIds
+      : [];
+    cacheDestaquesAdmIds = locais;
+    return locais;
+  }
+
   const descreverCodigoClimaWmo = (code?: number): string => {
     if (typeof code !== 'number' || Number.isNaN(code)) return 'Tempo em Indaiatuba';
     if (code === 0) return 'Céu limpo';
@@ -13338,6 +13366,51 @@ Regras obrigatórias:
     (dbCache as PortalData & { capaInicio?: CapaInicioConfig }).capaInicio = padrao;
     saveDb(dbCache);
     return res.json({ ok: true, capa: padrao });
+  });
+
+  app.get('/api/adm/destaques', exigirAdmin, async (_req, res) => {
+    const ids = await obterDestaquesAdmIdsAtual();
+    const setIds = new Set(ids);
+    const publicacoes = (dbCache.publicacoes || [])
+      .filter((p) => p && !['noticia_real', 'config_noticias', 'config_capa', 'config_destaques_adm'].includes(String(p.tipo)))
+      .slice()
+      .sort((a, b) => (Date.parse(b.criadoEm || '') || 0) - (Date.parse(a.criadoEm || '') || 0))
+      .slice(0, 80)
+      .map((p) => ({
+        id: p.id,
+        tipo: p.tipo,
+        autorNome: p.autorNome,
+        titulo: p.titulo || '',
+        texto: p.texto || '',
+        midiaTipo: p.midiaTipo,
+        midiaUrl: p.midiaUrl,
+        videoUrl: p.videoUrl,
+        criadoEm: p.criadoEm,
+        destaqueAdm: setIds.has(p.id),
+      }));
+    return res.json({ ok: true, ids, publicacoes });
+  });
+
+  app.put('/api/adm/destaques/:id', exigirAdmin, async (req, res) => {
+    const pubId = String(req.params.id || '').trim();
+    if (!pubId) return res.status(400).json({ erro: 'ID da publicação inválido.' });
+    const destacar = Boolean(req.body?.destaqueAdm);
+    const atuais = await obterDestaquesAdmIdsAtual();
+    const prox = destacar
+      ? Array.from(new Set([pubId, ...atuais])).slice(0, 100)
+      : atuais.filter((x) => x !== pubId);
+    if (supabaseAtivo()) {
+      const saved = await salvarDestaquesAdmSupabase(prox);
+      if (!saved.ok) {
+        return res.status(502).json({
+          erro: saved.erro || 'Não foi possível salvar os destaques no Supabase.',
+        });
+      }
+    }
+    cacheDestaquesAdmIds = prox;
+    (dbCache as PortalData & { destaquesAdmIds?: string[] }).destaquesAdmIds = prox;
+    saveDb(dbCache);
+    return res.json({ ok: true, ids: prox, id: pubId, destaqueAdm: destacar });
   });
 
   app.get('/api/adm/dinho', exigirAdmin, (_req, res) => {

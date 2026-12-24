@@ -65,9 +65,9 @@ import {
   CarrosselComerciosHome,
   FaixaCategoriasHome,
   SecaoNoticiasHome,
-  SecaoVideosRubiFeedHome,
   type AcaoCategoriaHome,
 } from './components/SecoesHomeNova';
+import { CarrosselDestaquesHome } from './components/CarrosselDestaquesHome';
 import { SecaoAcontecendoAgora } from './components/TempoRealIA';
 import { ClimaIndaiatubaCompacto } from './components/ClimaIndaiatubaCompacto';
 import {
@@ -2642,13 +2642,15 @@ export default function App() {
 
         {secaoAtiva === 'inicio' && (
           <div className="w-full space-y-4">
-            {/* Feed de Vídeos do Plano Rubi (sem moldura, 9:16 vertical, grande, selo Rubi, botão som, nome da empresa) */}
-            <div className="w-full px-2 sm:px-4 pt-4">
-              <SecaoVideosRubiFeedHome
-                comercios={empresasDestaque}
-                onVerComercio={(comercio) => setComercioModal(comercio)}
-              />
-            </div>
+            {/* Carrossel horizontal de Destaques (Vídeos Rubi, banners/anúncios Ouro e Rubi e destaques do ADM) */}
+            <CarrosselDestaquesHome
+              comercios={empresasDestaque}
+              publicacoes={dados.publicacoes}
+              onVerComercio={(comercio) => setComercioModal(comercio)}
+              onAbrirPublicacao={() => {
+                feedPortalRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              }}
+            />
 
             {/* Capa de Indaiatuba trocável no ADM (foto ou vídeo) */}
             <CapaInicioHero
@@ -2806,6 +2808,7 @@ export default function App() {
               {/* Seção Notícias reais com botão "Ver todas" */}
               <SecaoNoticiasHome
                 estadoNoticias={noticiasReais}
+                comercios={dados.comercios}
                 atualizandoNoticias={atualizandoNoticias}
                 filtroTexto={buscaPortal}
                 filtroCategoria={filtroCategoriaNoticia}

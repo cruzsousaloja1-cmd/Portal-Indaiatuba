@@ -182,7 +182,10 @@ export const SecaoAcontecendoAgora: React.FC<SecaoAcontecendoAgoraProps> = ({
                 }`}
               >
                 <div className="relative aspect-[16/10] w-full bg-slate-100 overflow-hidden shrink-0">
-                  {item.fotoUrl ? (
+                  {item.fotoUrl &&
+                  /^https?:\/\//i.test(item.fotoUrl.trim()) &&
+                  !item.fotoUrl.toLowerCase().includes('/api/comercios/') &&
+                  !item.fotoUrl.toLowerCase().includes('/api/planos/') ? (
                     <img
                       src={item.fotoUrl}
                       alt={item.titulo}

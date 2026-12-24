@@ -57,6 +57,7 @@ import {
   AbaAdmTarefas,
 } from './SecaoAdmRendaExtra';
 import { SecaoAdmDinho } from './SecaoAdmDinho';
+import { SecaoAdmDestaques } from './SecaoAdmDestaques';
 import { IndaNewsLogo } from './IndaNewsLogo';
 import { SecaoAdmEmpregos } from './SecaoAdmEmpregos';
 import { SecaoAdmCapaInicio, SecaoAdmNoticias } from './SecaoAdmNoticias';
@@ -122,6 +123,7 @@ type AbaAdm =
   | 'visitas'
   | 'noticias'
   | 'capa_inicio'
+  | 'destaques'
   | 'aprovar'
   | 'servicos'
   | 'representantes'
@@ -1726,6 +1728,7 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
     { id: 'empregos', rotulo: 'Empregos' },
     { id: 'dinho', rotulo: 'Dinho' },
     { id: 'capa_inicio', rotulo: 'Capa do Início' },
+    { id: 'destaques', rotulo: 'Destaques' },
     { id: 'aprovar', rotulo: `Aprovar Cadastros${pendentesCount > 0 ? ` (${pendentesCount})` : ''}` },
     {
       id: 'servicos',
@@ -1932,7 +1935,9 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                     ? 'Erro ao carregar Notícias'
                     : abaAtiva === 'capa_inicio'
                       ? 'Erro ao carregar Capa do Início'
-                      : 'Erro ao carregar esta seção do ADM'
+                      : abaAtiva === 'destaques'
+                        ? 'Erro ao carregar Destaques'
+                        : 'Erro ao carregar esta seção do ADM'
             }
             onTentarDeNovo={() => void carregarResumo(tokenAdm)}
             onVoltar={() => setAbaAtiva('visitas')}
@@ -4242,6 +4247,13 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
 
             {abaAtiva === 'capa_inicio' && (
               <SecaoAdmCapaInicio
+                tokenAdm={tokenAdm}
+                onAtualizarPortal={onPortalAtualizado}
+              />
+            )}
+
+            {abaAtiva === 'destaques' && (
+              <SecaoAdmDestaques
                 tokenAdm={tokenAdm}
                 onAtualizarPortal={onPortalAtualizado}
               />
