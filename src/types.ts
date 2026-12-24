@@ -778,6 +778,14 @@ export function calcularPontosPublicacao(visualizacoes: number): number {
   return blocos * 20;
 }
 
+export function corrigirMarcaIndaiaNews(valor: string): string {
+  if (!valor) return valor;
+  return valor
+    .replace(/INDAIA\s+NEUWS/gi, 'INDAIA NEWS')
+    .replace(/INDA\s+NEUWS/gi, 'INDAIA NEWS')
+    .replace(/\bNEUWS\b/gi, 'NEWS');
+}
+
 export function formatarMoedaBRL(valor: number): string {
   return new Intl.NumberFormat('pt-BR', {
     style: 'currency',

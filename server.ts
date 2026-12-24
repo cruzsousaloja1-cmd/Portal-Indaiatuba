@@ -54,6 +54,7 @@ import {
   buscarPerfisAutoresSupabase,
   buscarPerfisPorNomeOuLoginSupabase,
   buscarPublicacaoPorIdSupabase,
+  corrigirMarcaIndaiaNeuwsSupabase,
   excluirPublicacaoSupabaseResultado,
   listarComentariosBloqueadosSupabase,
   listarPublicacoesPorUsuarioSupabase,
@@ -227,6 +228,7 @@ import {
   type CurriculoSalvo,
   type StatusCandidatura,
   type VagaEmpregoItem,
+  corrigirMarcaIndaiaNews,
   type VagasEstadoPublico,
 } from './src/types.ts';
 
@@ -4171,8 +4173,18 @@ async function startServer() {
     const extrasOrdenados = [...itensExtras].sort(
       (a, b) => new Date(b.criadoEm).getTime() - new Date(a.criadoEm).getTime()
     );
-    const enriquecidas = await enriquecerPublicacoesComAutorFoto(ordenadas);
-    return res.json({ publicacoes: enriquecidas, itensExtras: extrasOrdenados });
+    const enriquecidas = (await enriquecerPublicacoesComAutorFoto(ordenadas)).map((p) => ({
+      ...p,
+      autorNome: corrigirMarcaIndaiaNews(p.autorNome || ''),
+      titulo: p.titulo ? corrigirMarcaIndaiaNews(p.titulo) : p.titulo,
+      texto: corrigirMarcaIndaiaNews(p.texto || ''),
+    }));
+    const extrasSanitizados = extrasOrdenados.map((ex) => ({
+      ...ex,
+      titulo: corrigirMarcaIndaiaNews(ex.titulo || ''),
+      descricao: ex.descricao ? corrigirMarcaIndaiaNews(ex.descricao) : ex.descricao,
+    }));
+    return res.json({ publicacoes: enriquecidas, itensExtras: extrasSanitizados });
   });
 
   app.post('/api/cupom-do-dia/resgatar', async (req, res) => {
@@ -4668,8 +4680,10 @@ async function startServer() {
           : body.endereco
           ? String(body.endereco).trim().slice(0, 180)
           : undefined,
-      titulo: body.titulo ? String(body.titulo).trim().slice(0, 140) : undefined,
-      texto: String(body.texto).trim().slice(0, 1200),
+      titulo: body.titulo
+        ? corrigirMarcaIndaiaNews(String(body.titulo).trim()).slice(0, 140)
+        : undefined,
+      texto: corrigirMarcaIndaiaNews(String(body.texto).trim()).slice(0, 1200),
       precoPromocao:
         modoPublicacao === 'publicacao'
           ? undefined
@@ -4808,6 +4822,154 @@ async function startServer() {
     });
   });
 
+  app.put('/api/publicacoes/extra', async (req, res) => {
+    const sessao = extrairSessaoUsuario(req);
+    if (!sessao?.usuarioId) {
+      return res.status(401).json({ erro: 'Faça login para editar este item.' });
+    }
+    const { tipo, tituloAnterior, titulo, descricao, fotoUrl, videoUrl } = req.body ?? {};
+    const tituloLimpo = corrigirMarcaIndaiaNews(String(titulo || '').trim()).slice(0, 140);
+    const descLimpa = corrigirMarcaIndaiaNews(String(descricao || '').trim()).slice(0, 1200);
+    if (!tituloLimpo) {
+      return res.status(400).json({ erro: 'Informe o título.' });
+    }
+    const normalizarCmp = (v?: string) =>
+      String(v || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .trim();
+    const titAntNorm = normalizarCmp(tituloAnterior);
+
+    try {
+      const todosPedidos = await listarTodosPedidosPlanosSincronizados();
+      const pedidosUser = todosPedidos.filter(
+        (p) => p.usuarioId === sessao.usuarioId || p.comercioId === sessao.usuarioId
+      );
+      for (const ped of pedidosUser) {
+        if (tipo === 'video' && ped.videoGerado) {
+          const bate = !titAntNorm || normalizarCmp(ped.videoGerado.titulo) === titAntNorm;
+          if (bate) {
+            const videoAtualizado = {
+              ...ped.videoGerado,
+              titulo: tituloLimpo,
+              texto: descLimpa || ped.videoGerado.texto,
+              ...(fotoUrl ? { posterUrl: String(fotoUrl).trim(), logoFoto: String(fotoUrl).trim() } : {}),
+              ...(videoUrl ? { videoUrl: String(videoUrl).trim() } : {}),
+            };
+            await atualizarPedidoPlanoSupabase(ped.id, { video_gerado: videoAtualizado as unknown as Record<string, unknown> });
+          }
+        } else if (tipo === 'anuncio' && ped.anuncioGerado) {
+          const bate = !titAntNorm || normalizarCmp(ped.anuncioGerado.titulo) === titAntNorm;
+          if (bate) {
+            const anuncioAtualizado = {
+              ...ped.anuncioGerado,
+              titulo: tituloLimpo,
+              texto: descLimpa || ped.anuncioGerado.texto,
+              ...(fotoUrl ? { bannerEmpresas: String(fotoUrl).trim() } : {}),
+            };
+            await atualizarPedidoPlanoSupabase(ped.id, { anuncio_gerado: anuncioAtualizado as unknown as Record<string, unknown> });
+          }
+        }
+      }
+
+      dbCache.comercios = dbCache.comercios.map((c) => {
+        if (c.id !== sessao.usuarioId && !pedidosUser.some((p) => p.comercioId === c.id)) {
+          return c;
+        }
+        if (tipo === 'video' && c.videoRubi) {
+          return {
+            ...c,
+            videoRubi: {
+              ...c.videoRubi,
+              titulo: tituloLimpo,
+              texto: descLimpa || c.videoRubi.texto,
+              ...(fotoUrl ? { posterUrl: String(fotoUrl).trim(), logoFoto: String(fotoUrl).trim() } : {}),
+              ...(videoUrl ? { videoUrl: String(videoUrl).trim() } : {}),
+            },
+          };
+        }
+        if (tipo === 'anuncio') {
+          return {
+            ...c,
+            anuncioTitulo: tituloLimpo,
+            anuncioTexto: descLimpa || c.anuncioTexto,
+            ...(fotoUrl ? { foto: String(fotoUrl).trim() } : {}),
+          };
+        }
+        return c;
+      });
+      saveDb(dbCache);
+      return res.json({ ok: true, comercios: dbCache.comercios });
+    } catch (err) {
+      return res.status(500).json({
+        erro: err instanceof Error ? err.message : 'Erro ao atualizar item.',
+      });
+    }
+  });
+
+  app.delete('/api/publicacoes/extra', async (req, res) => {
+    const sessao = extrairSessaoUsuario(req);
+    if (!sessao?.usuarioId) {
+      return res.status(401).json({ erro: 'Faça login para excluir este item.' });
+    }
+    const { tipo, titulo, videoUrl } = req.body ?? {};
+    const normalizarCmp = (v?: string) =>
+      String(v || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .trim();
+    const titNorm = normalizarCmp(titulo);
+
+    try {
+      const todosPedidos = await listarTodosPedidosPlanosSincronizados();
+      const pedidosUser = todosPedidos.filter(
+        (p) => p.usuarioId === sessao.usuarioId || p.comercioId === sessao.usuarioId
+      );
+      const idsComercio = new Set<string>([sessao.usuarioId]);
+      for (const ped of pedidosUser) {
+        if (ped.comercioId) idsComercio.add(ped.comercioId);
+        if (tipo === 'video' && ped.videoGerado) {
+          const bate =
+            (videoUrl && ped.videoGerado.videoUrl === videoUrl) ||
+            (titNorm && normalizarCmp(ped.videoGerado.titulo) === titNorm) ||
+            !titNorm;
+          if (bate) {
+            await atualizarPedidoPlanoSupabase(ped.id, { video_gerado: null });
+          }
+        } else if (tipo === 'catalogo') {
+          await atualizarPedidoPlanoSupabase(ped.id, { catalogo: [] });
+        } else if (tipo === 'anuncio' && ped.anuncioGerado) {
+          const bate = !titNorm || normalizarCmp(ped.anuncioGerado.titulo) === titNorm;
+          if (bate) {
+            await atualizarPedidoPlanoSupabase(ped.id, { anuncio_gerado: null });
+          }
+        }
+      }
+
+      dbCache.comercios = dbCache.comercios.map((c) => {
+        if (!idsComercio.has(c.id)) return c;
+        if (tipo === 'video') {
+          return { ...c, videoRubi: null };
+        }
+        if (tipo === 'catalogo') {
+          return { ...c, catalogo: [] };
+        }
+        if (tipo === 'anuncio') {
+          return { ...c, anuncioTitulo: undefined, anuncioTexto: undefined };
+        }
+        return c;
+      });
+      saveDb(dbCache);
+      return res.json({ ok: true, comercios: dbCache.comercios });
+    } catch (err) {
+      return res.status(500).json({
+        erro: err instanceof Error ? err.message : 'Erro ao excluir item.',
+      });
+    }
+  });
+
   app.put('/api/publicacoes/:id', async (req, res) => {
     const sessao = extrairSessaoUsuario(req);
     if (!sessao?.usuarioId) {
@@ -4824,15 +4986,28 @@ async function startServer() {
     }
 
     const donoId = pub.usuarioId || pub.comercioId;
-    if (!donoId || donoId !== sessao.usuarioId) {
+    let autorizado = Boolean(donoId && donoId === sessao.usuarioId);
+    if (!autorizado && donoId && supabaseAtivo()) {
+      const todosPeds = await listarTodosPedidosPlanosSincronizados();
+      autorizado = todosPeds.some(
+        (p) =>
+          (p.usuarioId === sessao.usuarioId || p.comercioId === sessao.usuarioId) &&
+          (p.comercioId === donoId || p.usuarioId === donoId)
+      );
+    }
+    if (!autorizado) {
       return res.status(403).json({ erro: 'Você só pode editar suas próprias publicações.' });
     }
 
     const body = req.body ?? {};
     const tituloLimpo =
-      typeof body.titulo === 'string' ? body.titulo.trim().slice(0, 140) : pub.titulo || '';
+      typeof body.titulo === 'string'
+        ? corrigirMarcaIndaiaNews(body.titulo.trim()).slice(0, 140)
+        : corrigirMarcaIndaiaNews(pub.titulo || '');
     const textoLimpo =
-      typeof body.texto === 'string' ? body.texto.trim().slice(0, 1200) : '';
+      typeof body.texto === 'string'
+        ? corrigirMarcaIndaiaNews(body.texto.trim()).slice(0, 1200)
+        : '';
     const categoriaLimpa =
       typeof body.categoria === 'string' ? body.categoria.trim().slice(0, 60) : '';
 
@@ -4881,6 +5056,7 @@ async function startServer() {
     // Preserva integralmente usuarioId, curtidas, amei, apoiar, visualizacoes, blocos100ViewsCreditados e comentarios
     const atualizada: Publicacao = {
       ...pub,
+      autorNome: corrigirMarcaIndaiaNews(pub.autorNome || ''),
       titulo: tituloLimpo || undefined,
       texto: textoLimpo,
       categoria: categoriaLimpa || undefined,
@@ -4904,10 +5080,28 @@ async function startServer() {
     } else {
       dbCache.publicacoes = [atualizada, ...dbCache.publicacoes];
     }
+
+    // Sincroniza título/texto/vídeo com o cadastro da empresa (página principal e página da empresa)
+    dbCache.comercios = dbCache.comercios.map((c) => {
+      if (c.videoRubi && (c.videoRubi.publicacaoId === id || c.videoRubi.id === id)) {
+        return {
+          ...c,
+          anuncioTitulo: tituloLimpo || c.anuncioTitulo,
+          anuncioTexto: textoLimpo || c.anuncioTexto,
+          videoRubi: {
+            ...c.videoRubi,
+            titulo: tituloLimpo || c.videoRubi.titulo,
+            texto: textoLimpo || c.videoRubi.texto,
+            ...(videoUrlAtualizada ? { videoUrl: videoUrlAtualizada } : {}),
+          },
+        };
+      }
+      return c;
+    });
     saveDb(dbCache);
 
     const [resposta] = await enriquecerPublicacoesComAutorFoto([atualizada]);
-    return res.json({ publicacao: resposta || atualizada });
+    return res.json({ publicacao: resposta || atualizada, comercios: dbCache.comercios });
   });
 
   app.delete('/api/publicacoes/:id', async (req, res) => {
@@ -4926,7 +5120,19 @@ async function startServer() {
     }
 
     const donoId = pub.usuarioId || pub.comercioId;
-    if (!donoId || donoId !== sessao.usuarioId) {
+    let autorizado = Boolean(donoId && donoId === sessao.usuarioId);
+    let todosPeds: PedidoPlano[] = [];
+    if (supabaseAtivo()) {
+      todosPeds = await listarTodosPedidosPlanosSincronizados();
+      if (!autorizado && donoId) {
+        autorizado = todosPeds.some(
+          (p) =>
+            (p.usuarioId === sessao.usuarioId || p.comercioId === sessao.usuarioId) &&
+            (p.comercioId === donoId || p.usuarioId === donoId)
+        );
+      }
+    }
+    if (!autorizado) {
       return res.status(403).json({ erro: 'Você só pode excluir suas próprias publicações.' });
     }
 
@@ -4937,16 +5143,39 @@ async function startServer() {
           erro: resSupa.erro || 'Não foi possível excluir a publicação no Supabase.',
         });
       }
+      // Se essa publicação era um vídeo Rubi salvo no pedido do plano, limpa lá também
+      const videoUrlPub = pub.videoUrl || (pub.midiaTipo === 'video' ? pub.midiaUrl : '');
+      for (const ped of todosPeds) {
+        const vg = ped.videoGerado;
+        if (!vg) continue;
+        const bate =
+          vg.publicacaoId === id ||
+          vg.id === id ||
+          (Boolean(videoUrlPub) && vg.videoUrl === videoUrlPub);
+        if (bate) {
+          await atualizarPedidoPlanoSupabase(ped.id, { video_gerado: null });
+        }
+      }
     }
 
+    const videoUrlPub = pub.videoUrl || (pub.midiaTipo === 'video' ? pub.midiaUrl : '');
     dbCache.publicacoes = dbCache.publicacoes.filter((p) => p.id !== id);
+    dbCache.comercios = dbCache.comercios.map((c) => {
+      const vg = c.videoRubi;
+      if (!vg) return c;
+      const bate =
+        vg.publicacaoId === id ||
+        vg.id === id ||
+        (Boolean(videoUrlPub) && vg.videoUrl === videoUrlPub);
+      return bate ? { ...c, videoRubi: null } : c;
+    });
     const mapaVistos = obterMapaVisualizadoresPorPub();
     delete mapaVistos[id];
     const mapaAutoresVis = obterMapaAutoresVisitantesPorPub();
     delete mapaAutoresVis[id];
     saveDb(dbCache);
 
-    return res.json({ ok: true, id });
+    return res.json({ ok: true, id, comercios: dbCache.comercios });
   });
 
   app.post('/api/publicacoes/:id/reacao', async (req, res) => {
@@ -19020,6 +19249,13 @@ Regras obrigatórias:
         console.log('[storage] videos-rubi:', res.ok ? 'OK' : res.erro);
       });
       void garantirMigracaoRepresentantesSupabase(true).catch(() => {});
+      void corrigirMarcaIndaiaNeuwsSupabase()
+        .then((r) => {
+          if (r.publicacoesAtualizadas || r.pedidosAtualizados || r.usuariosAtualizados) {
+            console.log('[marca] INDAIA NEUWS -> INDAIA NEWS corrigido:', r);
+          }
+        })
+        .catch(() => {});
     }
   });
 }

@@ -1373,12 +1373,19 @@ export async function gerarVideoRubiNoServidor(
   const DURACAO_MS = DURACAO_S * 1000;
   const TOTAL_FRAMES = Math.round(DURACAO_S * FPS);
 
-  const comercioNome = String(params.comercioNome || '').trim() || 'INDAIA NEWS';
-  const texto =
+  const limparNeuws = (s: string) =>
+    s
+      .replace(/INDAIA\s+NEUWS/gi, 'INDAIA NEWS')
+      .replace(/INDA\s+NEUWS/gi, 'INDAIA NEWS')
+      .replace(/\bNEUWS\b/gi, 'NEWS');
+
+  const comercioNome = limparNeuws(String(params.comercioNome || '').trim()) || 'INDAIA NEWS';
+  const texto = limparNeuws(
     String(params.texto || '').trim() ||
-    String(params.titulo || '').trim() ||
-    `Aproveite hoje em ${comercioNome}!`;
-  const titulo = String(params.titulo || '').trim() || '';
+      String(params.titulo || '').trim() ||
+      `Aproveite hoje em ${comercioNome}!`
+  );
+  const titulo = limparNeuws(String(params.titulo || '').trim() || '');
   const preco = String(params.preco || '').trim() || '';
   const whatsapp = String(params.whatsapp || '').trim() || '';
   const exibirWhatsapp =

@@ -81,6 +81,7 @@ interface SecaoMonetizarProps {
   chavePublicacoes?: number;
   onEditarPublicacao?: (pub: Publicacao) => void;
   onExcluirPublicacao?: (id: string) => Promise<void>;
+  onPortalAtualizado?: () => void;
   meuPlano?: MeuPlanoStatus | null;
   onAbrirCatalogo?: (comercioIdOuNome: string, catalogo?: CatalogoItem[]) => void;
   onAbrirRubiAba?: (aba: 'video' | 'catalogo') => void;
@@ -157,6 +158,7 @@ export const SecaoMonetizar: React.FC<SecaoMonetizarProps> = ({
   chavePublicacoes,
   onEditarPublicacao,
   onExcluirPublicacao,
+  onPortalAtualizado,
   meuPlano,
   onAbrirCatalogo,
   onAbrirRubiAba,
@@ -1125,6 +1127,7 @@ export const SecaoMonetizar: React.FC<SecaoMonetizarProps> = ({
                 chaveAtualizacao={chavePublicacoes}
                 onEditar={onEditarPublicacao}
                 onExcluir={onExcluirPublicacao}
+                onPortalAtualizado={onPortalAtualizado}
                 onIrPostar={onIrPostar}
               />
             )}

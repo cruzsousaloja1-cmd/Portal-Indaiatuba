@@ -4148,5 +4148,130 @@ export async function salvarCandidaturaSupabase(
   }
 }
 
+function corrigirTextoNeuws(valor: string): string {
+  return valor
+    .replace(/INDAIA\s+NEUWS/gi, 'INDAIA NEWS')
+    .replace(/INDA\s+NEUWS/gi, 'INDAIA NEWS')
+    .replace(/\bNEUWS\b/gi, 'NEWS');
+}
 
+function corrigirJsonNeuws<T>(obj: T): { valor: T; alterou: boolean } {
+  if (obj === null || obj === undefined) return { valor: obj, alterou: false };
+  if (typeof obj === 'string') {
+    const novo = corrigirTextoNeuws(obj);
+    return { valor: novo as unknown as T, alterou: novo !== obj };
+  }
+  if (Array.isArray(obj)) {
+    let alterou = false;
+    const novo = obj.map((item) => {
+      const r = corrigirJsonNeuws(item);
+      if (r.alterou) alterou = true;
+      return r.valor;
+    });
+    return { valor: novo as unknown as T, alterou };
+  }
+  if (typeof obj === 'object') {
+    let alterou = false;
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(obj as Record<string, unknown>)) {
+      const r = corrigirJsonNeuws(v);
+      if (r.alterou) alterou = true;
+      out[k] = r.valor;
+    }
+    return { valor: out as T, alterou };
+  }
+  return { valor: obj, alterou: false };
+}
 
+export async function corrigirMarcaIndaiaNeuwsSupabase(): Promise<{
+  publicacoesAtualizadas: number;
+  pedidosAtualizados: number;
+  usuariosAtualizados: number;
+}> {
+  const resultado = {
+    publicacoesAtualizadas: 0,
+    pedidosAtualizados: 0,
+    usuariosAtualizados: 0,
+  };
+  if (!supabaseAdmin) return resultado;
+
+  try {
+    const { data: pubs } = await supabaseAdmin
+      .from('publicacoes')
+      .select('id, titulo, texto, autor_nome');
+    for (const row of pubs || []) {
+      const tituloOrig = String(row.titulo || '');
+      const textoOrig = String(row.texto || '');
+      const autorOrig = String(row.autor_nome || '');
+      const tituloNovo = corrigirTextoNeuws(tituloOrig);
+      const textoNovo = corrigirTextoNeuws(textoOrig);
+      const autorNovo = corrigirTextoNeuws(autorOrig);
+      if (tituloNovo !== tituloOrig || textoNovo !== textoOrig || autorNovo !== autorOrig) {
+        const { error } = await supabaseAdmin
+          .from('publicacoes')
+          .update({
+            titulo: tituloNovo || null,
+            texto: textoNovo,
+            autor_nome: autorNovo,
+          })
+          .eq('id', row.id);
+        if (!error) resultado.publicacoesAtualizadas++;
+      }
+    }
+  } catch (err) {
+    registrarAvisoSupabase('corrigirNeuwsPublicacoes', err instanceof Error ? err.message : '');
+  }
+
+  try {
+    const { data: peds } = await supabaseAdmin
+      .from('pedidos_planos')
+      .select('id, nome_comercio, anuncio_gerado, video_gerado, catalogo');
+    for (const row of peds || []) {
+      const nomeOrig = String(row.nome_comercio || '');
+      const nomeNovo = corrigirTextoNeuws(nomeOrig);
+      const anun = corrigirJsonNeuws(row.anuncio_gerado);
+      const vid = corrigirJsonNeuws(row.video_gerado);
+      const cat = corrigirJsonNeuws(row.catalogo);
+      if (nomeNovo !== nomeOrig || anun.alterou || vid.alterou || cat.alterou) {
+        const { error } = await supabaseAdmin
+          .from('pedidos_planos')
+          .update({
+            nome_comercio: nomeNovo,
+            anuncio_gerado: anun.valor,
+            video_gerado: vid.valor,
+            catalogo: cat.valor,
+          })
+          .eq('id', row.id);
+        if (!error) resultado.pedidosAtualizados++;
+      }
+    }
+  } catch (err) {
+    registrarAvisoSupabase('corrigirNeuwsPedidos', err instanceof Error ? err.message : '');
+  }
+
+  try {
+    const { data: usrs } = await supabaseAdmin
+      .from('usuarios')
+      .select('id, nome, descricao');
+    for (const row of usrs || []) {
+      const nomeOrig = String(row.nome || '');
+      const descOrig = String(row.descricao || '');
+      const nomeNovo = corrigirTextoNeuws(nomeOrig);
+      const descNovo = corrigirTextoNeuws(descOrig);
+      if (nomeNovo !== nomeOrig || descNovo !== descOrig) {
+        const { error } = await supabaseAdmin
+          .from('usuarios')
+          .update({
+            nome: nomeNovo,
+            descricao: descNovo || null,
+          })
+          .eq('id', row.id);
+        if (!error) resultado.usuariosAtualizados++;
+      }
+    }
+  } catch (err) {
+    registrarAvisoSupabase('corrigirNeuwsUsuarios', err instanceof Error ? err.message : '');
+  }
+
+  return resultado;
+}

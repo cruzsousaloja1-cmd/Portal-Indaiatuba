@@ -1395,6 +1395,7 @@ export default function App() {
       });
       const payload = (await resp.json().catch(() => ({}))) as {
         publicacao?: PortalData['publicacoes'][number];
+        comercios?: PortalData['comercios'];
         erro?: string;
       };
       if (!resp.ok || !payload.publicacao) {
@@ -1403,6 +1404,7 @@ export default function App() {
       persistirDadosLocal({
         ...dados,
         publicacoes: dados.publicacoes.map((p) => (p.id === id ? payload.publicacao! : p)),
+        ...(Array.isArray(payload.comercios) ? { comercios: payload.comercios } : {}),
       });
       setChavePublicacoes((n) => n + 1);
       setPublicacaoEditando(null);
@@ -1428,13 +1430,17 @@ export default function App() {
           'X-Requested-With': 'XMLHttpRequest',
         },
       });
-      const payload = (await resp.json().catch(() => ({}))) as { erro?: string };
+      const payload = (await resp.json().catch(() => ({}))) as {
+        comercios?: PortalData['comercios'];
+        erro?: string;
+      };
       if (!resp.ok) {
         throw new Error(payload.erro || 'Não foi possível excluir a publicação.');
       }
       persistirDadosLocal({
         ...dados,
         publicacoes: dados.publicacoes.filter((p) => p.id !== id),
+        ...(Array.isArray(payload.comercios) ? { comercios: payload.comercios } : {}),
       });
       setChavePublicacoes((n) => n + 1);
       setAvisoFeed('Publicação excluída com sucesso.');
@@ -3290,6 +3296,9 @@ export default function App() {
             chavePublicacoes={chavePublicacoes}
             onEditarPublicacao={iniciarEdicaoPublicacao}
             onExcluirPublicacao={excluirPublicacao}
+            onPortalAtualizado={() => {
+              void carregarDadosPortal();
+            }}
             meuPlano={meuPlano}
             onAbrirCatalogo={(idOuNome, itens) => {
               void abrirPaginaCatalogo(idOuNome, itens);
@@ -3525,6 +3534,9 @@ export default function App() {
             chavePublicacoes={chavePublicacoes}
             onEditarPublicacao={iniciarEdicaoPublicacao}
             onExcluirPublicacao={excluirPublicacao}
+            onPortalAtualizado={() => {
+              void carregarDadosPortal();
+            }}
             onIrPostar={() => abrirSecao('anuncio')}
             meuPlano={meuPlano}
             verificandoPlano={verificandoMeuPlano}

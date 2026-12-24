@@ -1110,6 +1110,7 @@ export const TelaCadastro: React.FC<{
   chavePublicacoes?: number;
   onEditarPublicacao?: (pub: Publicacao) => void;
   onExcluirPublicacao?: (id: string) => Promise<void>;
+  onPortalAtualizado?: () => void;
   onIrPostar?: () => void;
   meuPlano?: MeuPlanoStatus | null;
   verificandoPlano?: boolean;
@@ -1147,6 +1148,7 @@ export const TelaCadastro: React.FC<{
   chavePublicacoes,
   onEditarPublicacao,
   onExcluirPublicacao,
+  onPortalAtualizado,
   onIrPostar,
   meuPlano,
   verificandoPlano = false,
@@ -1629,6 +1631,7 @@ export const TelaCadastro: React.FC<{
             fotoFallback={comercioLogado.foto || ''}
             onEditar={onEditarPublicacao}
             onExcluir={onExcluirPublicacao}
+            onPortalAtualizado={onPortalAtualizado}
             onIrPostar={onIrPostar}
             onAbrirCatalogo={
               onAbrirCatalogo
