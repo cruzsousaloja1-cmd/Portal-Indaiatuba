@@ -577,15 +577,15 @@ export const RelogioClimaTopo: React.FC = () => {
           void atualizarPrevisao();
         }}
         aria-label={`Hora ${hora} e tempo ${tempExibida} em Indaiatuba. Toque para ver previsão.`}
-        className="inline-flex flex-col items-center justify-center px-2 sm:px-3 py-1 sm:py-1.5 rounded-xl bg-[#145C37] hover:bg-[#196E42] border border-white/80 shadow-sm text-white transition-colors cursor-pointer shrink-0 leading-none"
+        className="inline-flex flex-col items-center justify-center px-1.5 sm:px-3 py-1 sm:py-1.5 rounded-xl bg-[#145C37] hover:bg-[#196E42] border border-white/80 shadow-sm text-white transition-colors cursor-pointer shrink-0 leading-none"
       >
-        <div className="flex items-center gap-1 sm:gap-1.5 text-[13px] sm:text-base font-black text-white tabular-nums whitespace-nowrap">
+        <div className="flex items-center gap-1 sm:gap-1.5 text-[11.5px] sm:text-base font-black text-white tabular-nums whitespace-nowrap">
           <span>{hora}</span>
           <span className="w-px h-3 sm:h-3.5 bg-white/60" aria-hidden="true" />
-          <IconeTempo code={clima?.weatherCode} tema="escuro" className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+          <IconeTempo code={clima?.weatherCode} tema="escuro" className="w-3 h-3 sm:w-4 sm:h-4" />
           <span className="text-white font-black">{tempExibida}</span>
         </div>
-        <span className="text-[9.5px] sm:text-[11px] font-bold text-white tabular-nums whitespace-nowrap mt-0.5">
+        <span className="text-[8.5px] sm:text-[11px] font-bold text-white tabular-nums whitespace-nowrap mt-0.5">
           {temMinMax ? (
             <>
               {typeof clima?.minimaC === 'number' ? `mín ${clima.minimaC}°` : ''}

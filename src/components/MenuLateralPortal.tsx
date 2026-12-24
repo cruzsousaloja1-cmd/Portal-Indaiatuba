@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Briefcase,
   Building2,
@@ -473,7 +474,7 @@ export const MenuLateralPortal: React.FC<MenuLateralPortalProps> = ({
   const mensagemWhatsPortal =
     'Olá! Estou visitando o INDAIÁ NEWS — Portal de Indaiatuba e gostaria de falar com a equipe.';
 
-  return (
+  const drawer = (
     <div
       role="dialog"
       aria-modal="true"
@@ -907,4 +908,6 @@ export const MenuLateralPortal: React.FC<MenuLateralPortalProps> = ({
       </aside>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(drawer, document.body) : drawer;
 };

@@ -2451,19 +2451,18 @@ export default function App() {
   );
 
   return (
-    <div className="min-h-screen bg-slate-100 text-slate-900 flex flex-col">
-      {/* TOPO VERDE ESCURO: Logo à esquerda, Buscar no Portal, Clima/Hora, Conta e Menu 3 riscos à direita */}
-      <header className="sticky top-0 z-40 bg-[#0B3D24] border-b border-yellow-400/30 shadow-md">
-        <div className="max-w-6xl mx-auto px-2.5 sm:px-6 h-14 sm:h-[68px] flex items-center justify-between gap-2 sm:gap-3">
-          {/* Esquerda: Logo INDAIÁ NEWS */}
+    <div className="min-h-screen w-full overflow-x-hidden bg-slate-100 text-slate-900 flex flex-col">
+      {/* TOPO VERDE ESCURO: Logo única à esquerda, Buscar no Portal, Clima/Hora, Conta e Menu 3 riscos à direita */}
+      <header className="sticky top-0 z-40 w-full bg-[#0B3D24] border-b border-yellow-400/30 shadow-md">
+        <div className="w-full max-w-6xl mx-auto px-2 sm:px-6 h-14 sm:h-[68px] flex items-center justify-between gap-1 sm:gap-3">
+          {/* Esquerda: Logo única INDAIÁ NEWS */}
           <button
             type="button"
             onClick={() => aoSelecionarCategoriaHome('inicio')}
             aria-label="INDAIÁ NEWS — Portal de Indaiatuba - Início"
-            className="flex items-center shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15] rounded-xl py-0.5"
+            className="flex items-center min-w-0 shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15] rounded-xl py-0.5"
           >
-            <IndaNewsLogo tamanho="sm" comFundo={false} className="sm:hidden" />
-            <IndaNewsLogo tamanho="md" comFundo={false} className="hidden sm:inline-flex" />
+            <IndaNewsLogo tamanho="topo" comFundo={false} />
           </button>
 
           {/* Centro (desktop/tablet): Buscar no Portal */}
@@ -2492,8 +2491,8 @@ export default function App() {
             )}
           </form>
 
-          {/* Direita: Temperatura + Hora, Ícone Conta e Menu 3 riscos */}
-          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+          {/* Direita: Temperatura + Hora compactas, Ícone Conta e Menu 3 riscos visível */}
+          <div className="flex items-center gap-1 sm:gap-2.5 shrink-0">
             <RelogioClimaTopo />
 
             <button
@@ -2508,7 +2507,7 @@ export default function App() {
                 )
               }
               aria-label={usuarioLogado ? 'Minha conta' : 'Entrar ou cadastrar'}
-              className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white/15 hover:bg-white/25 border border-yellow-300/45 text-white flex items-center justify-center cursor-pointer overflow-hidden shrink-0 transition-colors"
+              className="w-8 h-8 sm:w-10 sm:h-10 rounded-full bg-white/15 hover:bg-white/25 border border-yellow-300/45 text-white flex items-center justify-center cursor-pointer overflow-hidden shrink-0 transition-colors"
             >
               {usuarioLogado && contaAtiva ? (
                 <AvatarUsuario
@@ -2534,11 +2533,11 @@ export default function App() {
                 }
                 setMenuTresPontosAberto((v) => !v);
               }}
-              className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+              className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[#145C37] hover:bg-[#196E42] border border-white/65 text-white flex items-center justify-center cursor-pointer shrink-0 shadow-xs transition-colors"
               aria-label="Abrir menu lateral"
               aria-expanded={menuTresPontosAberto}
             >
-              <Menu className="w-5 h-5 sm:w-6 sm:h-6 stroke-[2.2]" />
+              <Menu className="w-5 h-5 sm:w-6 sm:h-6 stroke-[2.4]" />
             </button>
           </div>
         </div>

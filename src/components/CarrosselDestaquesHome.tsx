@@ -25,6 +25,7 @@ export interface ItemDestaqueHome {
   titulo: string;
   texto?: string;
   videoUrl?: string;
+  duracaoSegundos?: number;
   posterUrl?: string;
   imagemUrl?: string;
   dataIso?: string;
@@ -80,49 +81,83 @@ function ehBannerTexto(pub: Publicacao): boolean {
 
 interface CardSlideDestaqueProps {
   item: ItemDestaqueHome;
+  ehSlideAtual: boolean;
   ativo: boolean;
   ehUnico: boolean;
   ehClone: boolean;
   prepararProximo: boolean;
   onAbrir: (item: ItemDestaqueHome) => void;
   onVideoTerminou: (chave: string) => void;
-  onVideoIndisponivel: (chave: string) => void;
 }
 
 const CardSlideDestaque: React.FC<CardSlideDestaqueProps> = ({
   item,
+  ehSlideAtual,
   ativo,
   ehUnico,
   ehClone,
   prepararProximo,
   onAbrir,
   onVideoTerminou,
-  onVideoIndisponivel,
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const estavaAtivoRef = useRef(false);
+  const estavaNoSlideRef = useRef(false);
+  const avancouEsteCicloRef = useRef(false);
+  const entrouEmMsRef = useRef<number>(Date.now());
+  const ultimoProgressoEmMsRef = useRef<number>(Date.now());
+  const ultimoTempoVideoRef = useRef<number>(0);
+
   const [mudo, setMudo] = useState(true);
   const [erroVideo, setErroVideo] = useState(false);
   const [erroImagem, setErroImagem] = useState(false);
 
-  const temVideo = item.tipo === 'Vídeo' && Boolean(item.videoUrl) && !erroVideo;
+  useEffect(() => {
+    setErroVideo(false);
+    setErroImagem(false);
+  }, [item.chave, item.videoUrl]);
+
+  const temVideoDeclarado = item.tipo === 'Vídeo' && Boolean(item.videoUrl);
+  const temVideo = temVideoDeclarado && !erroVideo;
   const imgExibir =
     (item.imagemUrl && !erroImagem ? item.imagemUrl : '') ||
     (item.posterUrl && !erroImagem ? item.posterUrl : '');
 
-  // Controla início/pausa do vídeo somente quando muda o estado ativo (não reinicia ao alternar Sem som)
+  const dispararFimVideo = useCallback(() => {
+    if (avancouEsteCicloRef.current || ehClone || ehUnico) return;
+    avancouEsteCicloRef.current = true;
+    onVideoTerminou(item.chave);
+  }, [ehClone, ehUnico, item.chave, onVideoTerminou]);
+
+  // Controla início/pausa/retomada do vídeo sem reiniciar quando o usuário alterna Som/Sem som
   useEffect(() => {
     const el = videoRef.current;
-    if (!el || !temVideo || ehClone) {
-      estavaAtivoRef.current = false;
+    if (!ehSlideAtual || ehClone) {
+      estavaNoSlideRef.current = false;
+      avancouEsteCicloRef.current = false;
+      if (el) {
+        el.pause();
+        try {
+          el.currentTime = 0;
+        } catch {
+          // ignora
+        }
+        if (!el.muted) {
+          el.muted = true;
+          el.defaultMuted = true;
+        }
+      }
+      setMudo(true);
       return;
     }
 
-    if (ativo) {
-      const acabouDeEntrar = !estavaAtivoRef.current;
-      estavaAtivoRef.current = true;
-
-      if (acabouDeEntrar) {
+    const acabouDeEntrar = !estavaNoSlideRef.current;
+    if (acabouDeEntrar) {
+      estavaNoSlideRef.current = true;
+      avancouEsteCicloRef.current = false;
+      entrouEmMsRef.current = Date.now();
+      ultimoProgressoEmMsRef.current = Date.now();
+      ultimoTempoVideoRef.current = 0;
+      if (el) {
         try {
           el.currentTime = 0;
         } catch {
@@ -130,34 +165,81 @@ const CardSlideDestaque: React.FC<CardSlideDestaqueProps> = ({
         }
         el.muted = true;
         el.defaultMuted = true;
+      }
+      setMudo(true);
+    }
+
+    if (!el || !temVideo) return;
+
+    if (!ativo) {
+      el.pause();
+      return;
+    }
+
+    const p = el.play();
+    if (p && typeof p.catch === 'function') {
+      p.catch(() => {
+        el.muted = true;
+        el.defaultMuted = true;
         setMudo(true);
+        el.play().catch(() => {
+          // Não marca erro nem troca em 6s; mantém watchdog de duração + 2s caso não carregue
+        });
+      });
+    }
+  }, [ehSlideAtual, ativo, temVideo, ehClone]);
+
+  // Segurança exclusivamente para vídeo travado ou que falhou ao carregar:
+  // enquanto o vídeo está reproduzindo normalmente, espera o evento real onEnded.
+  // Se travar ou não carregar, espera no máximo a duração dele + 2 segundos e avança.
+  useEffect(() => {
+    if (!ativo || ehClone || ehUnico || !temVideoDeclarado) return undefined;
+
+    const timerCheck = window.setInterval(() => {
+      if (avancouEsteCicloRef.current) return;
+      const el = videoRef.current;
+
+      if (el && el.ended) {
+        dispararFimVideo();
+        return;
       }
 
-      const p = el.play();
-      if (p && typeof p.catch === 'function') {
-        p.catch(() => {
-          el.muted = true;
-          setMudo(true);
-          el.play().catch(() => {
-            // Se o navegador bloqueou autoplay completamente mesmo mudo, evita travar infinito
-            onVideoIndisponivel(item.chave);
-          });
-        });
+      const durEl =
+        el && Number.isFinite(el.duration) && el.duration > 0 ? el.duration : 0;
+      const durItem =
+        typeof item.duracaoSegundos === 'number' && item.duracaoSegundos > 0
+          ? item.duracaoSegundos
+          : 0;
+      const duracaoMaxSeg = durEl || durItem || 15;
+      const limiteMaxMs = (duracaoMaxSeg + 2) * 1000;
+
+      const agora = Date.now();
+      const decorridoMs = agora - entrouEmMsRef.current;
+      const semProgressoHaMs = agora - ultimoProgressoEmMsRef.current;
+
+      const travadoOuNaoCarregou =
+        erroVideo ||
+        !el ||
+        el.error !== null ||
+        el.readyState < 2 ||
+        el.paused ||
+        semProgressoHaMs >= 2500;
+
+      if (travadoOuNaoCarregou && decorridoMs >= limiteMaxMs) {
+        dispararFimVideo();
       }
-    } else {
-      estavaAtivoRef.current = false;
-      el.pause();
-      try {
-        el.currentTime = 0;
-      } catch {
-        // ignora
-      }
-      if (!el.muted) {
-        el.muted = true;
-        setMudo(true);
-      }
-    }
-  }, [ativo, temVideo, ehClone, item.chave, onVideoIndisponivel]);
+    }, 500);
+
+    return () => window.clearInterval(timerCheck);
+  }, [
+    ativo,
+    ehClone,
+    ehUnico,
+    temVideoDeclarado,
+    erroVideo,
+    item.duracaoSegundos,
+    dispararFimVideo,
+  ]);
 
   const alternarSom = (e: React.MouseEvent | React.TouchEvent | React.PointerEvent) => {
     e.stopPropagation();
@@ -171,7 +253,7 @@ const CardSlideDestaque: React.FC<CardSlideDestaqueProps> = ({
       if (!proximo) {
         el.removeAttribute('muted');
         el.volume = 1;
-        if (el.paused) {
+        if (el.paused && ativo) {
           el.play().catch(() => {});
         }
       } else {
@@ -203,7 +285,7 @@ const CardSlideDestaque: React.FC<CardSlideDestaqueProps> = ({
     <article
       data-slide-destaque="true"
       onClick={() => onAbrir(item)}
-      className="relative w-full shrink-0 overflow-hidden bg-slate-950 cursor-pointer select-none h-[72svh] min-h-[420px] max-h-[620px] sm:h-[580px]"
+      className="relative w-full shrink-0 overflow-hidden bg-[#0B3D24] cursor-pointer select-none h-[76svh] min-h-[460px] max-h-[700px] sm:h-[580px]"
     >
       {temVideo ? (
         <video
@@ -215,14 +297,30 @@ const CardSlideDestaque: React.FC<CardSlideDestaqueProps> = ({
           playsInline
           preload={ativo || prepararProximo || ehClone ? 'auto' : 'metadata'}
           disablePictureInPicture
+          onCanPlay={() => {
+            const el = videoRef.current;
+            if (el && ativo && !ehClone && el.paused && !el.ended) {
+              el.play().catch(() => {});
+            }
+          }}
+          onPlaying={() => {
+            ultimoProgressoEmMsRef.current = Date.now();
+          }}
+          onTimeUpdate={() => {
+            const el = videoRef.current;
+            if (!el) return;
+            if (el.currentTime > ultimoTempoVideoRef.current + 0.05) {
+              ultimoTempoVideoRef.current = el.currentTime;
+              ultimoProgressoEmMsRef.current = Date.now();
+            }
+          }}
           onEnded={() => {
             if (ativo && !ehClone && !ehUnico) {
-              onVideoTerminou(item.chave);
+              dispararFimVideo();
             }
           }}
           onError={() => {
             setErroVideo(true);
-            onVideoIndisponivel(item.chave);
           }}
           className="absolute inset-0 w-full h-full object-cover pointer-events-none"
         />
@@ -236,7 +334,7 @@ const CardSlideDestaque: React.FC<CardSlideDestaqueProps> = ({
           className="absolute inset-0 w-full h-full object-cover pointer-events-none"
         />
       ) : (
-        <div className="absolute inset-0 w-full h-full bg-gradient-to-br from-[#0B3D24] via-slate-900 to-[#123366] flex flex-col items-center justify-center gap-3 px-6 text-center text-white">
+        <div className="absolute inset-0 w-full h-full bg-gradient-to-br from-[#0B3D24] via-emerald-900 to-[#123366] flex flex-col items-center justify-center gap-3 px-6 text-center text-white">
           <Store className="w-12 h-12 text-amber-300" />
           <p className="text-xl font-black leading-snug line-clamp-3">
             {corrigirMarcaIndaiaNews(item.titulo || item.nomeEmpresa)}
@@ -244,12 +342,8 @@ const CardSlideDestaque: React.FC<CardSlideDestaqueProps> = ({
         </div>
       )}
 
-      {/* Gradientes sutis nas bordas para leitura dos selos */}
-      <div className="absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-black/60 via-black/20 to-transparent z-10 pointer-events-none" />
-      <div className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/70 via-black/25 to-transparent z-10 pointer-events-none" />
-
-      {/* Topo esquerdo: selo do plano + tipo (Vídeo, Banner ou Anúncio) */}
-      <div className="absolute top-3.5 left-3.5 right-32 z-20 flex flex-wrap items-center gap-1.5 pointer-events-none">
+      {/* Canto superior esquerdo: selo do plano + tipo */}
+      <div className="absolute top-3 left-3 right-32 z-20 flex flex-wrap items-center gap-1.5 pointer-events-none">
         <span
           className={`px-2.5 py-1 rounded-xl text-[11px] font-black shadow-md backdrop-blur-md inline-flex items-center gap-1 ${seloPlano.classe}`}
         >
@@ -261,7 +355,7 @@ const CardSlideDestaque: React.FC<CardSlideDestaqueProps> = ({
         </span>
       </div>
 
-      {/* Topo direito: botão Sem som (somente este botão altera áudio sem sair da página) */}
+      {/* Canto superior direito: botão Sem som por cima do vídeo */}
       {temVideo && (
         <button
           type="button"
@@ -271,7 +365,7 @@ const CardSlideDestaque: React.FC<CardSlideDestaqueProps> = ({
           onPointerDown={(e) => e.stopPropagation()}
           onMouseDown={(e) => e.stopPropagation()}
           aria-label={mudo ? 'Ligar som do vídeo' : 'Silenciar vídeo'}
-          className="absolute top-3.5 right-3.5 z-30 px-3 py-1.5 rounded-xl bg-black/80 hover:bg-black/95 backdrop-blur-md text-white text-xs font-extrabold border border-white/25 shadow-md inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+          className="absolute top-3 right-3 z-30 px-3 py-1.5 rounded-xl bg-black/80 hover:bg-black/95 backdrop-blur-md text-white text-xs font-extrabold border border-white/25 shadow-md inline-flex items-center gap-1.5 cursor-pointer transition-colors"
         >
           {mudo ? (
             <>
@@ -287,9 +381,9 @@ const CardSlideDestaque: React.FC<CardSlideDestaqueProps> = ({
         </button>
       )}
 
-      {/* Rodapé: nome da empresa pequeno e chamada discreta */}
-      <div className="absolute bottom-3.5 left-3.5 right-3.5 z-20 flex items-center justify-between gap-2 pointer-events-none">
-        <span className="max-w-[75%] px-3 py-1.5 rounded-xl bg-black/75 backdrop-blur-md text-white text-xs font-black border border-white/20 shadow-md inline-flex items-center gap-1.5 truncate">
+      {/* Cantos inferiores: nome da empresa e chamada discretos sem faixa escura */}
+      <div className="absolute bottom-3 left-3 right-3 z-20 flex items-center justify-between gap-2 pointer-events-none">
+        <span className="max-w-[72%] px-3 py-1.5 rounded-xl bg-black/75 backdrop-blur-md text-white text-xs font-black border border-white/20 shadow-md inline-flex items-center gap-1.5 truncate">
           <Store className="w-3.5 h-3.5 text-amber-300 shrink-0" />
           <span className="truncate">{corrigirMarcaIndaiaNews(item.nomeEmpresa)}</span>
         </span>
@@ -314,7 +408,6 @@ export const CarrosselDestaquesHome: React.FC<CarrosselDestaquesHomeProps> = ({
   const deltaXRef = useRef(0);
   const [domIndex, setDomIndex] = useState(0);
   const [comTransicao, setComTransicao] = useState(true);
-  const [videosIndisponiveis, setVideosIndisponiveis] = useState<Record<string, boolean>>({});
 
   const itens = useMemo<ItemDestaqueHome[]>(() => {
     const comercioPorId = new Map<string, Comercio>();
@@ -383,6 +476,10 @@ export const CarrosselDestaquesHome: React.FC<CarrosselDestaquesHomeProps> = ({
         titulo: v.titulo || c.anuncioTitulo || c.nome,
         texto: v.texto || pubVinculada?.texto || c.anuncioTexto || c.descricao || '',
         videoUrl: srcVideo,
+        duracaoSegundos:
+          typeof v.duracaoSegundos === 'number' && v.duracaoSegundos > 0
+            ? v.duracaoSegundos
+            : undefined,
         posterUrl: poster,
         imagemUrl: poster,
         dataIso,
@@ -444,6 +541,12 @@ export const CarrosselDestaquesHome: React.FC<CarrosselDestaquesHomeProps> = ({
         titulo: pub.titulo || pub.texto?.slice(0, 80) || pub.autorNome,
         texto: pub.texto || '',
         videoUrl: temVideoPub ? urlVid : undefined,
+        duracaoSegundos:
+          temVideoPub &&
+          typeof comercio?.videoRubi?.duracaoSegundos === 'number' &&
+          comercio.videoRubi.duracaoSegundos > 0
+            ? comercio.videoRubi.duracaoSegundos
+            : undefined,
         posterUrl: ehUrlImagemValida(pub.autorFoto) ? pub.autorFoto : comercio?.foto,
         imagemUrl: urlFoto || (ehUrlImagemValida(comercio?.foto) ? comercio?.foto : undefined),
         dataIso: pub.criadoEm || '',
@@ -562,24 +665,21 @@ export const CarrosselDestaquesHome: React.FC<CarrosselDestaquesHomeProps> = ({
     return () => window.clearTimeout(timerReset);
   }, [total, domIndex]);
 
-  // Para destaque só com imagem ou anúncio (sem vídeo reproduzindo), troca após 6 segundos.
-  // Para destaque com vídeo ativo, NÃO usa timer fixo — espera o evento onEnded real do vídeo.
-  const ehVideoAtivoReproduzindo = Boolean(
-    itemAtivo &&
-      itemAtivo.tipo === 'Vídeo' &&
-      itemAtivo.videoUrl &&
-      !videosIndisponiveis[itemAtivo.chave]
+  // Para destaque só com imagem ou anúncio (sem vídeo), troca após 6 segundos.
+  // Para destaque com vídeo, NÃO usa timer fixo — espera o evento onEnded real do vídeo (ou duração + 2s se travar/falhar).
+  const ehSlideComVideo = Boolean(
+    itemAtivo && itemAtivo.tipo === 'Vídeo' && itemAtivo.videoUrl
   );
 
   useEffect(() => {
     if (pausado || total <= 1 || domIndex >= total) return undefined;
-    if (ehVideoAtivoReproduzindo) return undefined;
+    if (ehSlideComVideo) return undefined;
 
     const timer = window.setTimeout(() => {
       avancarProximo();
     }, 6000);
     return () => window.clearTimeout(timer);
-  }, [pausado, total, domIndex, ehVideoAtivoReproduzindo, avancarProximo]);
+  }, [pausado, total, domIndex, ehSlideComVideo, avancarProximo]);
 
   const aoFinalizarTransicao = () => {
     if (total > 1 && domIndex >= total) {
@@ -597,10 +697,6 @@ export const CarrosselDestaquesHome: React.FC<CarrosselDestaquesHomeProps> = ({
     },
     [pausado, total, itemAtivo, avancarProximo]
   );
-
-  const aoVideoIndisponivel = useCallback((chave: string) => {
-    setVideosIndisponiveis((prev) => (prev[chave] ? prev : { ...prev, [chave]: true }));
-  }, []);
 
   const iniciarArrasto = (clientX: number) => {
     inicioXRef.current = clientX;
@@ -710,20 +806,21 @@ export const CarrosselDestaquesHome: React.FC<CarrosselDestaquesHomeProps> = ({
         >
           {slidesRender.map((item, idx) => {
             const ehClone = total > 1 && idx >= total;
-            const ativo = !pausado && !ehClone && idx === domIndex;
+            const ehSlideAtual = !ehClone && idx === domIndex;
+            const ativo = !pausado && ehSlideAtual;
             const prepararProximo =
               total > 1 && !ehClone && idx === (domIndex + 1) % total;
             return (
               <CardSlideDestaque
                 key={`${item.chave}-${ehClone ? 'clone' : 'orig'}`}
                 item={item}
+                ehSlideAtual={ehSlideAtual}
                 ativo={ativo}
                 ehUnico={total === 1}
                 ehClone={ehClone}
                 prepararProximo={prepararProximo}
                 onAbrir={abrirItem}
                 onVideoTerminou={aoVideoTerminou}
-                onVideoIndisponivel={aoVideoIndisponivel}
               />
             );
           })}

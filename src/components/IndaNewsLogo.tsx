@@ -5,13 +5,13 @@ export const MARCA_SUBTITULO = 'Portal de Indaiatuba';
 export const MARCA_SLOGAN = 'Notícias, comércio, serviços e empregos da nossa cidade.';
 
 interface IndaNewsLogoProps {
-  /** sm: topo compacto (celular/desktop); md: menus e cards de login; lg: destaques; hero: capa principal */
-  tamanho?: 'xs' | 'sm' | 'md' | 'lg' | 'hero';
+  /** topo: barra superior responsiva única; xs/sm/md/lg/hero: demais contextos */
+  tamanho?: 'topo' | 'xs' | 'sm' | 'md' | 'lg' | 'hero';
   /** Se true, envolve a logo em bloco verde escuro (#0B3D24) com borda discreta */
   comFundo?: boolean;
   /** Mostra "Portal de Indaiatuba" abaixo da logo */
   mostrarSubtitulo?: boolean;
-  /** Esconde o texto em telas muito estreitas (mantém pin + INDAIÁ NEWS compacto) */
+  /** Classes adicionais */
   className?: string;
 }
 
@@ -39,6 +39,14 @@ export const IndaNewsPinIcon: React.FC<{ className?: string }> = ({ className = 
 );
 
 const ESCALAS = {
+  topo: {
+    wrap: 'px-2 sm:px-3 py-1 sm:py-1.5 rounded-xl gap-1 sm:gap-2',
+    pin: 'w-[15px] h-[19px] sm:w-6 sm:h-7',
+    inda: 'text-[13px] sm:text-xl tracking-tight',
+    newsBox: 'px-1.5 py-0.5 sm:px-2 sm:py-0.5 rounded-[5px] sm:rounded-lg',
+    news: 'text-[9.5px] sm:text-sm tracking-tight',
+    sub: 'text-[9px] sm:text-[11px] tracking-wide',
+  },
   xs: {
     wrap: 'px-2 py-1 rounded-lg gap-1',
     pin: 'w-4 h-5',
@@ -88,9 +96,10 @@ export const IndaNewsLogo: React.FC<IndaNewsLogoProps> = ({
   className = '',
 }) => {
   const s = ESCALAS[tamanho];
+  const temDisplayCustom = /\b(hidden|flex|inline-flex|block|inline-block)\b/.test(className);
   return (
     <span
-      className={`inline-flex flex-col items-start leading-tight select-none shrink-0 ${
+      className={`${temDisplayCustom ? '' : 'inline-flex '}flex-col items-start leading-tight select-none shrink-0 ${
         comFundo
           ? `bg-[#0B3D24] border border-yellow-400/30 shadow-sm ${s.wrap}`
           : 'gap-1'
