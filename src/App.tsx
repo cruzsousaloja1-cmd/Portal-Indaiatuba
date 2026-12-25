@@ -118,6 +118,7 @@ import {
   type MeuPlanoStatus,
   type MonetizadorPerfil,
   type NoticiasEstadoPublico,
+  type PedidoPlano,
   type PortalData,
   type SecaoAtiva,
   type VagasEstadoPublico,
@@ -1217,6 +1218,7 @@ export default function App() {
       descricao: string;
       foto: string;
       representanteCodigo?: string;
+      planoEscolhido?: 'ouro' | 'rubi';
     }) => {
       const codigoRepEnvio = (novo.representanteCodigo || codigoRepUrl || '').trim().toUpperCase();
       const resp = await fetch('/api/comercios', {
@@ -1229,6 +1231,7 @@ export default function App() {
         body: JSON.stringify({
           ...novo,
           representanteCodigo: codigoRepEnvio || undefined,
+          planoEscolhido: novo.planoEscolhido || undefined,
         }),
       });
       if (!resp.ok) {
@@ -1243,11 +1246,19 @@ export default function App() {
         tokenUsuario?: string;
         usuario?: ContaUsuarioSaldo;
         topGanhadores?: TopGanhadorItem[];
+        pedidoPlano?: PedidoPlano | null;
       };
       if (payload.tokenUsuario && payload.usuario) {
         setTokenUsuario(payload.tokenUsuario);
         setComercioLogado(payload.usuario);
         setMonetizador(null);
+      }
+      if (payload.pedidoPlano) {
+        setMeuPlano({
+          pedidoAtual: payload.pedidoPlano,
+          planoAtivo: null,
+          catalogo: [],
+        });
       }
       if (Array.isArray(payload.topGanhadores)) {
         setTopGanhadores(payload.topGanhadores);
@@ -1267,8 +1278,13 @@ export default function App() {
         ],
         tempoRealIA: payload.tempoRealIA || dados.tempoRealIA,
       });
+      if (payload.tokenUsuario) {
+        window.setTimeout(() => {
+          void carregarMeuPlano();
+        }, 120);
+      }
     },
-    [codigoRepUrl, dados, persistirDadosLocal]
+    [carregarMeuPlano, codigoRepUrl, dados, persistirDadosLocal]
   );
 
   const publicarAnuncio = useCallback(
@@ -3604,6 +3620,7 @@ export default function App() {
             ehComercioLogado={Boolean(tokenUsuario && comercioLogado)}
             meuPlano={meuPlano}
             representanteCodigo={codigoRepUrl}
+            codigoIndicadorInicial={codigoRefUrl}
             abaInicialRubi={abaInicialRubiModal}
             abrirCadastroInicial={abrirCadastroPlanoModal}
             onCadastroInicialConsumido={() => setAbrirCadastroPlanoModal(null)}
@@ -3611,6 +3628,7 @@ export default function App() {
             onIrEntrar={() => abrirSecao('cadastro_escolha')}
             onMeuPlanoAtualizado={(status) => setMeuPlano(status)}
             onLogin={entrarUsuario}
+            onSalvarComercio={salvarComercio}
             onPedidoCriado={() => {
               void carregarMeuPlano();
             }}
@@ -3853,6 +3871,9 @@ export default function App() {
             meuPlano={meuPlano}
             verificandoPlano={verificandoMeuPlano}
             onIrCriarAnuncio={() => abrirSecao('anuncio')}
+            onPedidoCriado={() => {
+              void carregarMeuPlano();
+            }}
             onAbrirPlanos={(planoEscolhido) => {
               if (planoEscolhido === 'ouro' || planoEscolhido === 'rubi') {
                 setAbrirCadastroPlanoModal({

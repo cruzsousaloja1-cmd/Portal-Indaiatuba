@@ -4604,6 +4604,8 @@ async function startServer() {
       descricao,
       foto,
       representanteCodigo,
+      planoEscolhido,
+      formaPagamento,
     } = req.body ?? {};
     if (!nome || !whatsapp || !categoria || !endereco || !descricao) {
       return res.status(400).json({ erro: 'Preencha todos os campos obrigatórios do cadastro.' });
@@ -4789,6 +4791,78 @@ async function startServer() {
       extrato: [],
     });
 
+    let pedidoPlanoCriado: PedidoPlano | null = null;
+    const planoEscolhaNorm =
+      planoEscolhido === 'rubi' || planoEscolhido === 'ouro' ? planoEscolhido : null;
+    if (planoEscolhaNorm) {
+      const formaEscolha: 'pix' | 'cartao' = formaPagamento === 'cartao' ? 'cartao' : 'pix';
+      const listaConfigs = Array.isArray(dbCache.planosConfig) && dbCache.planosConfig.length > 0
+        ? dbCache.planosConfig
+        : PLANOS_CONFIG_PADRAO;
+      const cfgPlano = listaConfigs.find((c) => c.id === planoEscolhaNorm);
+      const valorEscolhido =
+        formaEscolha === 'cartao'
+          ? cfgPlano?.parcelado || (planoEscolhaNorm === 'rubi' ? '12x de R$ 49,90' : '6x de R$ 49,90')
+          : cfgPlano?.valorPix || (planoEscolhaNorm === 'rubi' ? 'R$ 598,80' : 'R$ 299,40');
+      const dtVencBase = new Date(criadoEm);
+      const dtVenc = Number.isNaN(dtVencBase.getTime()) ? new Date() : dtVencBase;
+      dtVenc.setMonth(dtVenc.getMonth() + (planoEscolhaNorm === 'rubi' ? 12 : 6));
+      const vencimentoIso = dtVenc.toISOString();
+
+      pedidoPlanoCriado = {
+        id: `ped-${Date.now()}`,
+        plano: planoEscolhaNorm === 'rubi' ? 'PLANO RUBI' : 'PLANO OURO',
+        planoTipo: planoEscolhaNorm,
+        formaPagamento: formaEscolha,
+        valor: valorEscolhido,
+        nomeComercio: novoComercio.nome,
+        whatsapp: novoComercio.whatsapp,
+        comercioId: novoComercio.id,
+        usuarioId: novoComercio.id,
+        representanteCodigo: repCodigoConfirmado,
+        status: 'aguardando_pagamento',
+        pago: false,
+        catalogo: [],
+        criadoEm,
+        vencimentoEm: vencimentoIso,
+        atualizadoEm: criadoEm,
+      };
+
+      if (supabaseAtivo()) {
+        const linhaPedido: PedidoPlanoSupabaseRow = {
+          id: pedidoPlanoCriado.id,
+          comercio_id: pedidoPlanoCriado.comercioId || null,
+          usuario_id: pedidoPlanoCriado.usuarioId || null,
+          nome_comercio: pedidoPlanoCriado.nomeComercio,
+          whatsapp: pedidoPlanoCriado.whatsapp,
+          plano: pedidoPlanoCriado.plano,
+          plano_tipo: planoEscolhaNorm,
+          valor: pedidoPlanoCriado.valor,
+          forma_pagamento: pedidoPlanoCriado.formaPagamento,
+          representante_codigo: pedidoPlanoCriado.representanteCodigo || null,
+          status: 'aguardando_pagamento',
+          pago: false,
+          catalogo: [],
+          criado_em: pedidoPlanoCriado.criadoEm,
+          ativado_em: null,
+          atualizado_em: criadoEm,
+        };
+        let resPed = await salvarPedidoPlanoSupabase(linhaPedido);
+        if (!resPed.ok && resPed.erro?.toLowerCase().includes('pago')) {
+          const { pago: _omit, ...semPago } = linhaPedido;
+          await salvarPedidoPlanoSupabase(semPago);
+        }
+      }
+
+      const listaPedidos = Array.isArray((dbCache as unknown as Record<string, unknown>).pedidosPlanos)
+        ? ((dbCache as unknown as Record<string, unknown>).pedidosPlanos as PedidoPlano[])
+        : [];
+      (dbCache as unknown as Record<string, unknown>).pedidosPlanos = [
+        pedidoPlanoCriado,
+        ...listaPedidos,
+      ].slice(0, 200);
+    }
+
     dbCache.comercios = [novoComercio, ...dbCache.comercios];
     dbCache.publicacoes = [novaPublicacao, ...dbCache.publicacoes];
     addTempoReal(`${novoComercio.nome} acabou de se cadastrar em ${novoComercio.categoria}`);
@@ -4807,6 +4881,7 @@ async function startServer() {
     return res.status(201).json({
       comercio: novoComercio,
       publicacao: novaPublicacao,
+      pedidoPlano: pedidoPlanoCriado,
       tempoRealIA: dbCache.tempoRealIA,
       tokenUsuario,
       topGanhadores: await obterTopGanhadoresComSupabase(),
@@ -7067,9 +7142,7 @@ Regras obrigatórias:
       (statusNorm === 'ativo' ? row.atualizado_em || row.criado_em : undefined);
     const vencimentoEmFinal =
       row.vencimento_em ||
-      (statusNorm === 'ativo'
-        ? calcularVencimentoPlanoIso(ativadoEmFinal || row.criado_em, planoTipo)
-        : undefined);
+      calcularVencimentoPlanoIso(ativadoEmFinal || row.criado_em, planoTipo);
     return {
       id: row.id,
       plano: row.plano,
@@ -11502,9 +11575,20 @@ Regras obrigatórias:
       }
 
       const agoraIso = new Date().toISOString();
+      const vencimentoIso = calcularVencimentoPlanoIso(agoraIso, planoTipo);
+      const listaAtual = Array.isArray((dbCache as unknown as Record<string, unknown>).pedidosPlanos)
+        ? ((dbCache as unknown as Record<string, unknown>).pedidosPlanos as PedidoPlano[])
+        : [];
+      const pedidoPendenteExistente = sessao?.usuarioId
+        ? listaAtual.find(
+            (p) =>
+              (p.comercioId === sessao.usuarioId || p.usuarioId === sessao.usuarioId) &&
+              (p.status === 'aguardando_pagamento' || p.status === 'pendente')
+          )
+        : undefined;
 
       const pedido: PedidoPlano = {
-        id: `ped-${Date.now()}`,
+        id: pedidoPendenteExistente?.id || `ped-${Date.now()}`,
         plano: planoNome,
         planoTipo,
         formaPagamento: formaPagamento === 'cartao' ? 'cartao' : 'pix',
@@ -11513,10 +11597,13 @@ Regras obrigatórias:
         whatsapp: String(whatsapp).trim().slice(0, 30),
         comercioId: comercioIdPedido,
         usuarioId: usuarioIdPedido,
-        representanteCodigo: repCodPedido,
+        representanteCodigo: repCodPedido || pedidoPendenteExistente?.representanteCodigo,
         status: 'aguardando_pagamento',
-        catalogo: [],
-        criadoEm: agoraIso,
+        pago: false,
+        catalogo: pedidoPendenteExistente?.catalogo || [],
+        criadoEm: pedidoPendenteExistente?.criadoEm || agoraIso,
+        vencimentoEm: vencimentoIso,
+        atualizadoEm: agoraIso,
       };
 
       if (supabaseAtivo()) {
@@ -11533,7 +11620,7 @@ Regras obrigatórias:
           representante_codigo: pedido.representanteCodigo || null,
           status: 'aguardando_pagamento',
           pago: false,
-          catalogo: [],
+          catalogo: pedido.catalogo || [],
           criado_em: pedido.criadoEm,
           ativado_em: null,
           atualizado_em: agoraIso,
@@ -11552,10 +11639,10 @@ Regras obrigatórias:
         }
       }
 
-      const lista = Array.isArray((dbCache as unknown as Record<string, unknown>).pedidosPlanos)
-        ? ((dbCache as unknown as Record<string, unknown>).pedidosPlanos as PedidoPlano[])
-        : [];
-      (dbCache as unknown as Record<string, unknown>).pedidosPlanos = [pedido, ...lista].slice(0, 200);
+      (dbCache as unknown as Record<string, unknown>).pedidosPlanos = [
+        pedido,
+        ...listaAtual.filter((p) => p.id !== pedido.id),
+      ].slice(0, 200);
       saveDb(dbCache);
       return res.status(201).json({ pedido });
     } catch (err) {
@@ -12686,9 +12773,7 @@ Regras obrigatórias:
         p.ativadoEm || (statusNorm === 'ativo' ? p.atualizadoEm || p.criadoEm : undefined);
       const vencimentoEmFinal =
         p.vencimentoEm ||
-        (statusNorm === 'ativo'
-          ? calcularVencimentoPlanoIso(ativadoEmFinal || p.criadoEm, planoTipo)
-          : undefined);
+        calcularVencimentoPlanoIso(ativadoEmFinal || p.criadoEm, planoTipo);
       return {
         ...p,
         planoTipo,

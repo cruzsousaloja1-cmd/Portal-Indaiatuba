@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
+  ArrowLeft,
   BookOpen,
   Briefcase,
   Camera,
@@ -38,6 +39,7 @@ import {
   type AnuncioPlanoGerado,
   type AtualizacaoTempoRealIA,
   type CatalogoItem,
+  type CategoriaComercio,
   type Comercio,
   type ContaUsuarioSaldo,
   type EventoTempoReal,
@@ -57,6 +59,7 @@ import {
   formatarWhatsappExibicao,
   gerarBannersAnuncioPortal,
 } from '../utils/bannerAnuncioHelper';
+import { lerImagemComprimida } from '../utils/midiaHelper';
 import {
   baixarVideoRubi,
   compartilharArquivoVideoRubi,
@@ -73,6 +76,7 @@ import {
   removerRascunhoVideoPorIdentificadores,
   salvarRascunhoVideoEmIdentificadores,
 } from '../utils/videoRascunhos';
+import { AvatarUsuario } from './AvatarUsuario';
 import { IndaNewsLogo } from './IndaNewsLogo';
 import { PainelArquivosRubi } from './PainelArquivosRubi';
 import { BarraVoltar } from './SecoesInternas';
@@ -100,7 +104,7 @@ const PLANOS: PlanoInfo[] = [
       'Cadastro completo na vitrine oficial do INDAIÁ NEWS — Portal de Indaiatuba',
       'Criação de banner e imagem com IA para seus anúncios',
       'Destaque no carrossel de Histórias e nos Achados de Indaiatuba',
-      'Participação no Cupom do Dia e visibilidade nas buscas do Dinho',
+      'Participação no Cupom do Dia e visibilidade nas buscas do INDAIÁ NEWS',
       'Botão direto para o seu WhatsApp em todos os anúncios e publicações',
       'Monetização por alcance: acumule 20 pontos a cada 100 visualizações válidas no fechamento do mês',
     ],
@@ -114,7 +118,7 @@ const PLANOS: PlanoInfo[] = [
     beneficios: [
       'Todos os benefícios do Plano Ouro garantidos durante 1 ano inteiro',
       'Banner e imagem com IA, vídeos com IA e catálogo completo',
-      'Prioridade máxima no Cupom do Dia, Sorteio Relâmpago e recomendações do Dinho',
+      'Prioridade máxima no Cupom do Dia, Sorteio Relâmpago e recomendações do INDAIÁ NEWS',
       'Publicações de anúncios, promoções e até 30 vídeos curtos por mês em tela cheia',
       'Selo de Comércio Verificado em Indaiatuba para atrair mais clientes',
       'Monetização acelerada por visualizações e suporte prioritário no Portal',
@@ -129,8 +133,23 @@ interface SecaoPlanosProps {
   contaAtiva?: ContaUsuarioSaldo | null;
   meuPlano?: MeuPlanoStatus | null;
   representanteCodigo?: string;
+  codigoIndicadorInicial?: string;
   onVoltar: () => void;
   onPedidoCriado?: () => void;
+  onSalvarComercio?: (dados: {
+    nome: string;
+    login: string;
+    whatsapp: string;
+    email: string;
+    senha: string;
+    categoria: CategoriaComercio;
+    endereco: string;
+    bairro: string;
+    descricao: string;
+    foto: string;
+    representanteCodigo?: string;
+    planoEscolhido?: 'ouro' | 'rubi';
+  }) => Promise<void>;
   onAnuncioPublicado?: (payload: {
     publicacao: Publicacao;
     comercios?: Comercio[];
@@ -191,8 +210,10 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
   contaAtiva,
   meuPlano,
   representanteCodigo,
+  codigoIndicadorInicial = '',
   onVoltar,
   onPedidoCriado,
+  onSalvarComercio,
   onAnuncioPublicado,
   onVideoRubiSalvo,
   onVideoRubiPublicado,
@@ -698,6 +719,26 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
     setPlanoVerificadoSessao(ehComercioSessao ? meuPlano?.planoAtivo || null : null);
   }, [ehComercioSessao, meuPlano?.planoAtivo, contaAtiva?.id, tokenUsuario]);
 
+  const [planoSelecionadoCadastro, setPlanoSelecionadoCadastro] = useState<'ouro' | 'rubi' | null>(null);
+  const [cadNome, setCadNome] = useState('');
+  const [cadLogin, setCadLogin] = useState('');
+  const [cadWhatsapp, setCadWhatsapp] = useState('');
+  const [cadEmail, setCadEmail] = useState('');
+  const [cadSenha, setCadSenha] = useState('');
+  const [cadCategoria, setCadCategoria] = useState<CategoriaComercio>('Restaurantes');
+  const [cadEndereco, setCadEndereco] = useState('');
+  const [cadBairro, setCadBairro] = useState('');
+  const [cadDescricao, setCadDescricao] = useState('');
+  const [cadFoto, setCadFoto] = useState('');
+  const [cadErro, setCadErro] = useState('');
+  const [cadSalvando, setCadSalvando] = useState(false);
+  const [pagInlineForma, setPagInlineForma] = useState<FormaPagamento>('pix');
+  const [pagInlineEnviando, setPagInlineEnviando] = useState(false);
+  const [pagInlineConfirmado, setPagInlineConfirmado] = useState(false);
+  const [pagInlineErro, setPagInlineErro] = useState('');
+  const [pagInlinePixCopiado, setPagInlinePixCopiado] = useState(false);
+  const codigoIndicacaoTravado = (codigoIndicadorInicial || '').trim().toUpperCase();
+
   const abrirWizardCadastroPlano = (
     planoId?: 'ouro' | 'rubi',
     forma?: FormaPagamento
@@ -708,18 +749,12 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
     setModalBloqueioPlano(null);
     setModalLoginComercioAberto(false);
     setWizErro('');
-    setWizPixCopiado(false);
-    setWizLoginCopiado(false);
-    setWizLoginCriado('');
-    setWizPedidoInfo(null);
-    setWizardEtapa('cadastro');
-    if (planoId === 'ouro' || planoId === 'rubi') {
-      setWizPlanoId(planoId);
-    }
+    setCadErro('');
     if (forma === 'pix' || forma === 'cartao') {
-      setWizFormaPagamento(forma);
+      setPagInlineForma(forma);
     }
-    setWizardAberto(true);
+    setPlanoSelecionadoCadastro(planoId === 'rubi' ? 'rubi' : 'ouro');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   useEffect(() => {
@@ -740,6 +775,128 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
     abrirWizardCadastroPlano(planoIdAlvo, formaAlvo);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [abrirCadastroInicial?.nonce]);
+
+  const aoSelecionarFotoCadastro = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const arq = e.target.files?.[0];
+    e.target.value = '';
+    if (!arq) return;
+    try {
+      const url = await lerImagemComprimida(arq);
+      setCadFoto(url);
+      setCadErro('');
+    } catch (err) {
+      setCadErro(err instanceof Error ? err.message : 'Não foi possível ler a imagem.');
+    }
+  };
+
+  const salvarCadastroComercioInline = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!planoSelecionadoCadastro) return;
+    const loginLimpo = cadLogin.trim().toLowerCase().replace(/\s+/g, '');
+    if (
+      !cadNome.trim() ||
+      loginLimpo.length < 3 ||
+      !cadWhatsapp.trim() ||
+      !cadEmail.trim() ||
+      cadSenha.length < 4 ||
+      !cadEndereco.trim() ||
+      !cadDescricao.trim()
+    ) {
+      setCadErro(
+        'Preencha nome do comércio, login (mínimo 3 caracteres), WhatsApp, e-mail, senha (mínimo 4 caracteres), endereço e descrição.'
+      );
+      return;
+    }
+    if (!onSalvarComercio) {
+      setCadErro('Função de cadastro indisponível no momento.');
+      return;
+    }
+    setCadSalvando(true);
+    setCadErro('');
+    try {
+      const planoIdSalvo = planoSelecionadoCadastro;
+      await onSalvarComercio({
+        nome: cadNome.trim(),
+        login: loginLimpo,
+        whatsapp: cadWhatsapp.trim(),
+        email: cadEmail.trim(),
+        senha: cadSenha,
+        categoria: cadCategoria,
+        endereco: cadEndereco.trim(),
+        bairro: cadBairro.trim() || 'Centro',
+        descricao: cadDescricao.trim(),
+        foto: cadFoto,
+        representanteCodigo: wizRepCodigo.trim() || representanteCodigo || undefined,
+        planoEscolhido: planoIdSalvo,
+      });
+      setPlanoSelecionadoCadastro(null);
+      setCadNome('');
+      setCadLogin('');
+      setCadWhatsapp('');
+      setCadEmail('');
+      setCadSenha('');
+      setCadEndereco('');
+      setCadBairro('');
+      setCadDescricao('');
+      setCadFoto('');
+      setPagInlineForma('pix');
+      setPagInlineConfirmado(false);
+      setPagInlineErro('');
+      setPagInlinePixCopiado(false);
+      onPedidoCriado?.();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } catch (err) {
+      setCadErro(err instanceof Error ? err.message : 'Erro ao salvar cadastro.');
+    } finally {
+      setCadSalvando(false);
+    }
+  };
+
+  const confirmarPagamentoInline = async (
+    plano: PlanoInfo,
+    forma: FormaPagamento
+  ) => {
+    const nomeCom = (contaAtiva?.nome || meuPlano?.pedidoAtual?.nomeComercio || '').trim();
+    const whatsCom = (contaAtiva?.whatsapp || meuPlano?.pedidoAtual?.whatsapp || '').trim();
+    if (!nomeCom || !whatsCom) {
+      setPagInlineErro('Informe nome do comércio e WhatsApp na sua conta antes de pagar.');
+      return;
+    }
+    setPagInlineEnviando(true);
+    setPagInlineErro('');
+    try {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+      };
+      if (tokenUsuario) {
+        headers.Authorization = `Bearer ${tokenUsuario}`;
+      }
+      const resp = await fetch('/api/planos/pedido', {
+        method: 'POST',
+        credentials: 'include',
+        headers,
+        body: JSON.stringify({
+          plano: plano.nome,
+          formaPagamento: forma,
+          valor: forma === 'pix' ? plano.valorPix : plano.parcelado,
+          nomeComercio: nomeCom,
+          whatsapp: whatsCom,
+          representanteCodigo: wizRepCodigo.trim() || representanteCodigo || undefined,
+        }),
+      });
+      const payload = (await resp.json().catch(() => ({}))) as { erro?: string };
+      if (!resp.ok) {
+        throw new Error(payload.erro || 'Não foi possível registrar a forma de pagamento.');
+      }
+      setPagInlineConfirmado(true);
+      onPedidoCriado?.();
+    } catch (err) {
+      setPagInlineErro(err instanceof Error ? err.message : 'Erro ao registrar pagamento.');
+    } finally {
+      setPagInlineEnviando(false);
+    }
+  };
 
   const avancarParaPlano = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -2005,33 +2162,6 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
       />
 
       <div className="max-w-5xl mx-auto px-3 sm:px-6 space-y-6">
-        {!ehComercioSessao && (
-          <div className="grid grid-cols-2 gap-2.5 rounded-2xl bg-white border border-slate-200 p-3 shadow-sm">
-            <button
-              type="button"
-              onClick={() => {
-                setLoginComercioErro('');
-                setModalLoginComercioAberto(true);
-              }}
-              className="min-h-[54px] px-3 py-2.5 rounded-xl bg-[#123366] hover:bg-[#0F2D5C] text-white border-2 border-[#123366] shadow-sm cursor-pointer transition-colors flex flex-col items-center justify-center leading-tight"
-            >
-              <span className="text-sm sm:text-base font-black">Entrar</span>
-              <span className="text-[11px] font-semibold opacity-90">Já sou Comércio</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                const primeiroPlano = (planosExibidos.length > 0 ? planosExibidos : PLANOS)[0];
-                abrirWizardCadastroPlano(primeiroPlano.id, 'pix');
-              }}
-              className="min-h-[54px] px-3 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white border-2 border-emerald-700 shadow-sm cursor-pointer transition-colors flex flex-col items-center justify-center leading-tight"
-            >
-              <span className="text-sm sm:text-base font-black">Cadastrar</span>
-              <span className="text-[11px] font-semibold opacity-95">Cadastrar meu comércio</span>
-            </button>
-          </div>
-        )}
-
         {ehComercioSessao && contaAtiva && (
           <div className="rounded-2xl bg-emerald-50 border-2 border-emerald-600 px-4 py-3 flex flex-wrap items-center justify-between gap-2 shadow-xs">
             <div className="flex items-center gap-2 min-w-0">
@@ -2235,80 +2365,447 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
               </div>
             </div>
           )
-        ) : meuPlano?.pedidoAtual &&
+        ) : ehComercioSessao && meuPlano?.pedidoAtual &&
           (meuPlano.pedidoAtual.status === 'aguardando_pagamento' ||
-            meuPlano.pedidoAtual.status === 'pendente') ? (
-          <div className="rounded-2xl bg-amber-50 border-2 border-amber-400 p-4 sm:p-5 flex items-start gap-3 shadow-xs">
-            <Clock className="w-6 h-6 text-amber-700 shrink-0 mt-0.5" />
-            <div>
-              <p className="text-base sm:text-lg font-black text-slate-950">
-                {meuPlano.pedidoAtual.planoTipo === 'rubi' ||
-                meuPlano.pedidoAtual.plano.toLowerCase().includes('rubi')
-                  ? 'Plano Rubi aguardando confirmação do ADM'
-                  : 'Plano Ouro aguardando confirmação do ADM'}
-              </p>
-              <p className="text-sm text-slate-700 font-medium">
-                Seu pedido já foi salvo no Portal. Não precisa pedir novamente — assim que o ADM confirmar o pagamento, seus recursos serão liberados automaticamente.
-              </p>
+            meuPlano.pedidoAtual.status === 'pendente') ? (() => {
+          const ehRubiPendente =
+            meuPlano.pedidoAtual.planoTipo === 'rubi' ||
+            (meuPlano.pedidoAtual.plano || '').toLowerCase().includes('rubi');
+          const planoPendenteObj =
+            (planosExibidos.length > 0 ? planosExibidos : PLANOS).find(
+              (p) => p.id === (ehRubiPendente ? 'rubi' : 'ouro')
+            ) || (ehRubiPendente ? PLANOS[1] : PLANOS[0]);
+          const vencPrevistoTexto = meuPlano.pedidoAtual.vencimentoEm
+            ? new Date(meuPlano.pedidoAtual.vencimentoEm).toLocaleDateString('pt-BR')
+            : '';
+          const codigoPixInline = gerarCodigoPixPorPlano(planoPendenteObj.id);
+          return (
+            <div className="rounded-3xl bg-white border-2 border-amber-500 p-5 sm:p-6 shadow-md space-y-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="flex items-start gap-3">
+                  <div className="w-11 h-11 rounded-2xl bg-amber-100 text-amber-800 flex items-center justify-center shrink-0">
+                    <Clock className="w-6 h-6" />
+                  </div>
+                  <div className="space-y-1">
+                    <p className="text-base sm:text-lg font-black text-slate-950">
+                      Cadastro salvo! Conclua o pagamento do {planoPendenteObj.nome}
+                    </p>
+                    <p className="text-xs sm:text-sm font-bold text-slate-800">
+                      {ehRubiPendente
+                        ? 'Plano Rubi · 12 meses · 12x de R$ 49,90 no cartão ou R$ 598,80 no Pix'
+                        : 'Plano Ouro · 6 meses · 6x de R$ 49,90 no cartão ou R$ 299,40 no Pix'}
+                    </p>
+                    <p className="text-xs font-bold text-amber-900">
+                      Status: Aguardando pagamento / confirmação do ADM
+                      {vencPrevistoTexto ? ` · Vencimento previsto: ${vencPrevistoTexto}` : ''}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPagInlineForma('pix');
+                    setPagInlineErro('');
+                  }}
+                  className={`min-h-[54px] px-4 py-2.5 rounded-2xl text-sm sm:text-base font-black inline-flex items-center justify-center gap-2 cursor-pointer transition-colors ${
+                    pagInlineForma === 'pix'
+                      ? 'bg-emerald-700 text-white shadow-md'
+                      : 'bg-emerald-50 border-2 border-emerald-600 text-emerald-950 hover:bg-emerald-100'
+                  }`}
+                >
+                  <QrCode className="w-5 h-5 shrink-0" />
+                  <span>Pagar com Pix ({planoPendenteObj.valorPix})</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPagInlineForma('cartao');
+                    setPagInlineErro('');
+                  }}
+                  className={`min-h-[54px] px-4 py-2.5 rounded-2xl text-sm sm:text-base font-black inline-flex items-center justify-center gap-2 cursor-pointer transition-colors ${
+                    pagInlineForma === 'cartao'
+                      ? 'bg-slate-900 text-amber-300 shadow-md'
+                      : 'bg-slate-100 border-2 border-slate-400 text-slate-950 hover:bg-slate-200'
+                  }`}
+                >
+                  <CreditCard className="w-5 h-5 shrink-0" />
+                  <span>Pagar com Cartão ({planoPendenteObj.parcelado})</span>
+                </button>
+              </div>
+
+              {pagInlineForma === 'pix' ? (
+                <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-4 space-y-2.5">
+                  <p className="text-sm font-black text-emerald-950">
+                    Código Pix Copia e Cola ({planoPendenteObj.valorPix}):
+                  </p>
+                  <p className="text-xs font-mono bg-white p-2.5 rounded-xl border border-emerald-200 break-all text-slate-800">
+                    {codigoPixInline}
+                  </p>
+                  <div className="flex flex-col sm:flex-row gap-2.5">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          await navigator.clipboard.writeText(codigoPixInline);
+                          setPagInlinePixCopiado(true);
+                          window.setTimeout(() => setPagInlinePixCopiado(false), 2500);
+                        } catch {
+                          // ignora
+                        }
+                      }}
+                      className="flex-1 min-h-[46px] px-4 rounded-xl bg-white hover:bg-emerald-100 border-2 border-emerald-600 text-emerald-950 text-sm font-black inline-flex items-center justify-center gap-2 cursor-pointer"
+                    >
+                      {pagInlinePixCopiado ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                      <span>{pagInlinePixCopiado ? 'Código Pix Copiado!' : 'Copiar Código Pix'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={pagInlineEnviando}
+                      onClick={() => void confirmarPagamentoInline(planoPendenteObj, 'pix')}
+                      className="flex-1 min-h-[46px] px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-black cursor-pointer disabled:opacity-60"
+                    >
+                      {pagInlineEnviando ? 'Registrando...' : `Confirmar Pix (${planoPendenteObj.valorPix})`}
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="rounded-2xl bg-slate-50 border border-slate-200 p-4 space-y-3">
+                  <p className="text-sm font-black text-slate-950">
+                    Parcelamento no Cartão: {planoPendenteObj.parcelado}
+                  </p>
+                  <p className="text-xs sm:text-sm text-slate-700 font-medium">
+                    Ao confirmar abaixo, sua opção por Cartão ({planoPendenteObj.parcelado}) fica registrada no pedido para o ADM enviar o link e liberar seus recursos após a confirmação do pagamento.
+                  </p>
+                  <button
+                    type="button"
+                    disabled={pagInlineEnviando}
+                    onClick={() => void confirmarPagamentoInline(planoPendenteObj, 'cartao')}
+                    className="w-full min-h-[48px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm sm:text-base font-black cursor-pointer disabled:opacity-60"
+                  >
+                    {pagInlineEnviando ? 'Registrando...' : `Confirmar Cartão (${planoPendenteObj.parcelado})`}
+                  </button>
+                </div>
+              )}
+
+              {pagInlineConfirmado && (
+                <div className="rounded-xl bg-amber-50 border border-amber-400 p-3 text-xs sm:text-sm font-bold text-slate-950">
+                  Forma de pagamento registrada! Assim que o ADM confirmar o pagamento, Criar Anúncio, Vídeo e Catálogo serão liberados automaticamente.
+                </div>
+              )}
+              {pagInlineErro && (
+                <p className="text-sm font-bold text-red-700">{pagInlineErro}</p>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
+                {['Criar Anúncio', 'Criar Vídeo', 'Criar Catálogo'].map((rotulo) => (
+                  <div
+                    key={rotulo}
+                    className="min-h-[42px] px-3 py-2 rounded-xl bg-slate-100 border border-slate-300 text-slate-600 text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-1.5"
+                  >
+                    <Lock className="w-3.5 h-3.5 shrink-0 text-amber-700" />
+                    <span>{rotulo} · Bloqueado</span>
+                  </div>
+                ))}
+              </div>
             </div>
-          </div>
-        ) : null}
+          );
+        })() : null}
 
-        <PainelArquivosRubi
-          comercioNome={
-            catComercio ||
-            vidComercio ||
-            meuPlano?.pedidoAtual?.nomeComercio ||
-            contaAtiva?.nome ||
-            'Seu Comércio'
-          }
-          comercioId={
-            catComercioIdSalvo ||
-            meuPlano?.pedidoAtual?.comercioId ||
-            meuPlano?.pedidoAtual?.id ||
-            contaAtiva?.id
-          }
-          whatsapp={
-            catWhatsapp ||
-            vidWhatsapp ||
-            meuPlano?.pedidoAtual?.whatsapp ||
-            contaAtiva?.whatsapp
-          }
-          tokenUsuario={tokenUsuario}
-          videoGerado={vidResultado}
-          rascunhosServidor={meuPlano?.rascunhosVideos || []}
-          catalogo={catItens}
-          onAbrirCatalogo={
-            onAbrirCatalogo
-              ? () =>
-                  onAbrirCatalogo(
-                    catComercioIdSalvo ||
-                      meuPlano?.pedidoAtual?.comercioId ||
-                      meuPlano?.pedidoAtual?.id ||
-                      catComercio ||
-                      contaAtiva?.nome ||
-                      '',
-                    catItens
-                  )
-              : undefined
-          }
-          onIrCriarRubi={(aba) => abrirModalIAComPlano(PLANOS[1], aba)}
-          onVideoRubiPublicado={(payload) => {
-            setVidResultado(payload.videoGerado);
-            onVideoRubiPublicado?.(payload);
-            onPedidoCriado?.();
-          }}
-          onVideoRubiExcluido={(payload) => {
-            if (!payload.videoId || vidResultado?.id === payload.videoId) {
-              setVidResultado(null);
-              setVidLinksHttp(null);
-              setVidSalvoMsg('');
+        {ehComercioSessao && planoAtivoEfetivo === 'rubi' && (
+          <PainelArquivosRubi
+            comercioNome={
+              catComercio ||
+              vidComercio ||
+              meuPlano?.pedidoAtual?.nomeComercio ||
+              contaAtiva?.nome ||
+              'Seu Comércio'
             }
-            onVideoRubiExcluido?.(payload);
-            onPedidoCriado?.();
-          }}
-        />
+            comercioId={
+              catComercioIdSalvo ||
+              meuPlano?.pedidoAtual?.comercioId ||
+              meuPlano?.pedidoAtual?.id ||
+              contaAtiva?.id
+            }
+            whatsapp={
+              catWhatsapp ||
+              vidWhatsapp ||
+              meuPlano?.pedidoAtual?.whatsapp ||
+              contaAtiva?.whatsapp
+            }
+            tokenUsuario={tokenUsuario}
+            videoGerado={vidResultado}
+            rascunhosServidor={meuPlano?.rascunhosVideos || []}
+            catalogo={catItens}
+            onAbrirCatalogo={
+              onAbrirCatalogo
+                ? () =>
+                    onAbrirCatalogo(
+                      catComercioIdSalvo ||
+                        meuPlano?.pedidoAtual?.comercioId ||
+                        meuPlano?.pedidoAtual?.id ||
+                        catComercio ||
+                        contaAtiva?.nome ||
+                        '',
+                      catItens
+                    )
+                : undefined
+            }
+            onIrCriarRubi={(aba) => abrirModalIAComPlano(PLANOS[1], aba)}
+            onVideoRubiPublicado={(payload) => {
+              setVidResultado(payload.videoGerado);
+              onVideoRubiPublicado?.(payload);
+              onPedidoCriado?.();
+            }}
+            onVideoRubiExcluido={(payload) => {
+              if (!payload.videoId || vidResultado?.id === payload.videoId) {
+                setVidResultado(null);
+                setVidLinksHttp(null);
+                setVidSalvoMsg('');
+              }
+              onVideoRubiExcluido?.(payload);
+              onPedidoCriado?.();
+            }}
+          />
+        )}
 
+        {!ehComercioSessao && planoSelecionadoCadastro ? (
+          <form
+            onSubmit={salvarCadastroComercioInline}
+            className="bg-white border-2 border-slate-200 rounded-3xl p-5 sm:p-6 space-y-4 shadow-lg"
+          >
+            <div
+              className={`rounded-2xl p-4 border-2 flex flex-wrap items-center justify-between gap-3 ${
+                planoSelecionadoCadastro === 'rubi'
+                  ? 'bg-rose-50 border-rose-500'
+                  : 'bg-amber-50 border-amber-500'
+              }`}
+            >
+              <div className="space-y-0.5 min-w-0">
+                <div className="flex items-center gap-1.5 text-xs font-black uppercase tracking-wide text-slate-700">
+                  <Lock className="w-3.5 h-3.5 shrink-0" />
+                  <span>Plano travado para este cadastro</span>
+                </div>
+                <p className="text-sm sm:text-base font-black text-slate-950">
+                  {planoSelecionadoCadastro === 'rubi'
+                    ? 'Plano escolhido: Rubi, 12 meses, 12x de R$ 49,90 ou R$ 598,80 no Pix'
+                    : 'Plano escolhido: Ouro, 6 meses, 6x de R$ 49,90 ou R$ 299,40 no Pix'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setPlanoSelecionadoCadastro(null);
+                  setCadErro('');
+                }}
+                className="min-h-[40px] px-3.5 rounded-xl bg-white hover:bg-slate-100 border-2 border-slate-400 text-slate-950 text-xs sm:text-sm font-black inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+              >
+                <ArrowLeft className="w-4 h-4" />
+                <span>Trocar plano</span>
+              </button>
+            </div>
+
+            <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row items-center gap-3.5">
+              <AvatarUsuario nome={cadNome || 'C'} foto={cadFoto} tamanho="xl" />
+              <div className="space-y-2 text-center sm:text-left">
+                <p className="text-sm font-bold text-slate-800">Foto ou logo do comércio (opcional)</p>
+                <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
+                  <label className="min-h-[44px] px-4 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-400 text-emerald-950 text-sm font-bold inline-flex items-center gap-2 cursor-pointer">
+                    <Camera className="w-4 h-4 text-emerald-700" />
+                    <span>{cadFoto ? 'Trocar foto da galeria' : 'Escolher foto da galeria'}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={aoSelecionarFotoCadastro}
+                      className="hidden"
+                    />
+                  </label>
+                  {cadFoto && (
+                    <button
+                      type="button"
+                      onClick={() => setCadFoto('')}
+                      className="min-h-[44px] px-3 py-2 rounded-xl bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                      <span>Remover</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-sm font-bold text-slate-800 mb-1.5">
+                  Nome do comércio ou profissional *
+                </label>
+                <input
+                  type="text"
+                  value={cadNome}
+                  onChange={(e) => setCadNome(e.target.value)}
+                  placeholder="Ex: Padaria Tradição de Indaiatuba"
+                  className="w-full min-h-[48px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-bold text-slate-800 mb-1.5">Login *</label>
+                <input
+                  type="text"
+                  value={cadLogin}
+                  onChange={(e) =>
+                    setCadLogin(e.target.value.replace(/\s+/g, '').toLowerCase())
+                  }
+                  placeholder="Ex: padaria.tradicao"
+                  className="w-full min-h-[48px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-sm font-bold text-slate-800 mb-1.5">WhatsApp *</label>
+                <input
+                  type="tel"
+                  value={cadWhatsapp}
+                  onChange={(e) => setCadWhatsapp(e.target.value)}
+                  placeholder="Ex: 19991234567"
+                  className="w-full min-h-[48px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-bold text-slate-800 mb-1.5">Categoria *</label>
+                <select
+                  value={cadCategoria}
+                  onChange={(e) => setCadCategoria(e.target.value as CategoriaComercio)}
+                  className="w-full min-h-[48px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950 bg-white"
+                >
+                  {CATEGORIAS_COMERCIO.map((cat) => (
+                    <option key={cat} value={cat}>
+                      {cat}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-sm font-bold text-slate-800 mb-1.5">E-mail *</label>
+                <input
+                  type="email"
+                  value={cadEmail}
+                  onChange={(e) => setCadEmail(e.target.value)}
+                  placeholder="comercio@exemplo.com"
+                  className="w-full min-h-[48px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-bold text-slate-800 mb-1.5">Senha *</label>
+                <input
+                  type="password"
+                  value={cadSenha}
+                  onChange={(e) => setCadSenha(e.target.value)}
+                  placeholder="Mínimo 4 caracteres"
+                  className="w-full min-h-[48px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="sm:col-span-2">
+                <label className="block text-sm font-bold text-slate-800 mb-1.5">Endereço *</label>
+                <input
+                  type="text"
+                  value={cadEndereco}
+                  onChange={(e) => setCadEndereco(e.target.value)}
+                  placeholder="Rua, número - Indaiatuba"
+                  className="w-full min-h-[48px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-bold text-slate-800 mb-1.5">Bairro</label>
+                <input
+                  type="text"
+                  value={cadBairro}
+                  onChange={(e) => setCadBairro(e.target.value)}
+                  placeholder="Ex: Cidade Nova"
+                  className="w-full min-h-[48px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-sm font-bold text-slate-800 mb-1.5">Descrição *</label>
+              <textarea
+                rows={3}
+                value={cadDescricao}
+                onChange={(e) => setCadDescricao(e.target.value)}
+                placeholder="Conte o que seu comércio oferece, horários de atendimento e diferenciais..."
+                className="w-full p-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
+              />
+            </div>
+
+            {codigoIndicacaoTravado && (
+              <div className="p-3.5 rounded-xl bg-amber-50 border-2 border-amber-400 space-y-1.5">
+                <label className="flex items-center gap-1.5 text-xs font-black text-amber-950 uppercase tracking-wide">
+                  <Lock className="w-3.5 h-3.5 shrink-0" />
+                  <span>Código de indicação (travado)</span>
+                </label>
+                <input
+                  type="text"
+                  value={codigoIndicacaoTravado}
+                  readOnly
+                  tabIndex={-1}
+                  className="w-full min-h-[44px] px-3.5 rounded-xl bg-white border border-amber-300 text-base font-black text-slate-950 tracking-wider select-none"
+                />
+              </div>
+            )}
+
+            {wizRepCodigo && (
+              <div className="p-3.5 rounded-xl bg-amber-50 border-2 border-amber-400 space-y-1.5">
+                <label className="flex items-center gap-1.5 text-xs font-black text-amber-950 uppercase tracking-wide">
+                  <Lock className="w-3.5 h-3.5 shrink-0" />
+                  <span>Código do representante (travado)</span>
+                </label>
+                <input
+                  type="text"
+                  value={wizRepCodigo}
+                  readOnly
+                  tabIndex={-1}
+                  className="w-full min-h-[44px] px-3.5 rounded-xl bg-white border border-amber-300 text-base font-black text-slate-950 tracking-wider select-none"
+                />
+              </div>
+            )}
+
+            {cadErro && <p className="text-sm font-bold text-red-700">{cadErro}</p>}
+
+            <button
+              type="submit"
+              disabled={cadSalvando}
+              className="w-full min-h-[52px] rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-base font-black cursor-pointer disabled:opacity-60"
+            >
+              {cadSalvando ? 'Salvando cadastro...' : 'Salvar Cadastro'}
+            </button>
+
+            <div className="pt-1 text-center">
+              <button
+                type="button"
+                onClick={() => {
+                  setLoginComercioInput('');
+                  setSenhaComercioInput('');
+                  setLoginComercioErro('');
+                  setModalLoginComercioAberto(true);
+                }}
+                className="text-xs sm:text-sm font-bold text-slate-600 hover:text-slate-950 underline underline-offset-4 cursor-pointer"
+              >
+                Já tenho conta · Entrar com login e senha
+              </button>
+            </div>
+          </form>
+        ) : (
+        <>
         <div
           id="planos-assinatura-lista"
           className="grid grid-cols-1 md:grid-cols-2 gap-5 items-stretch"
@@ -2443,7 +2940,7 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                     <div className="rounded-xl bg-amber-50 border-2 border-amber-500 px-3.5 py-2.5 flex items-start gap-2">
                       <Clock className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
                       <span className="text-xs sm:text-sm font-black text-slate-950">
-                        Seu plano Rubi Pendente, aguardando confirmação do ADM
+                        Plano Rubi escolhido · aguardando pagamento / confirmação do ADM
                       </span>
                     </div>
                   )}
@@ -2451,151 +2948,84 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                     <div className="rounded-xl bg-amber-50 border-2 border-amber-500 px-3.5 py-2.5 flex items-start gap-2">
                       <Clock className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
                       <span className="text-xs sm:text-sm font-black text-slate-950">
-                        Seu plano Ouro Pendente, aguardando confirmação do ADM
+                        Plano Ouro escolhido · aguardando pagamento / confirmação do ADM
                       </span>
                     </div>
                   )}
 
-                  {ehRubi ? (
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                      <button
-                        type="button"
-                        onClick={() => abrirModalIAComPlano(plano, 'anuncio')}
-                        className={`min-h-[48px] px-3 py-2 rounded-xl text-sm font-black inline-flex items-center justify-center gap-1.5 shadow-sm cursor-pointer transition-colors ${
-                          botoesCriacaoBloqueadosComercio
-                            ? 'bg-slate-200 hover:bg-slate-300 text-slate-700 border border-slate-300'
-                            : 'bg-amber-400 hover:bg-amber-500 text-slate-950'
-                        }`}
-                      >
-                        {botoesCriacaoBloqueadosComercio ? (
-                          <Lock className="w-4 h-4 shrink-0 text-amber-700" />
-                        ) : (
-                          <Sparkles className="w-4 h-4 shrink-0" />
-                        )}
-                        <span>Criar Anúncio</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => abrirModalIAComPlano(plano, 'video')}
-                        className={`min-h-[48px] px-3 py-2 rounded-xl text-sm font-black inline-flex items-center justify-center gap-1.5 shadow-sm cursor-pointer transition-colors ${
-                          botoesCriacaoBloqueadosComercio || (ehComercioSessao && planoAtivoEfetivo === 'ouro')
-                            ? 'bg-slate-200 hover:bg-slate-300 text-slate-700 border border-slate-300'
-                            : 'bg-rose-700 hover:bg-rose-800 text-white'
-                        }`}
-                      >
-                        {botoesCriacaoBloqueadosComercio ? (
-                          <Lock className="w-4 h-4 shrink-0 text-amber-700" />
-                        ) : ehComercioSessao && planoAtivoEfetivo === 'ouro' ? (
-                          <Lock className="w-4 h-4 shrink-0 text-rose-700" />
-                        ) : (
-                          <Film className="w-4 h-4 shrink-0" />
-                        )}
-                        <span>
-                          {ehComercioSessao && planoAtivoEfetivo === 'ouro'
-                            ? 'Vídeo · Exclusivo Rubi'
-                            : 'Criar Vídeo'}
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => abrirModalIAComPlano(plano, 'catalogo')}
-                        className={`min-h-[48px] px-3 py-2 rounded-xl text-sm font-black inline-flex items-center justify-center gap-1.5 shadow-sm cursor-pointer transition-colors ${
-                          botoesCriacaoBloqueadosComercio || (ehComercioSessao && planoAtivoEfetivo === 'ouro')
-                            ? 'bg-slate-200 hover:bg-slate-300 text-slate-700 border border-slate-300'
-                            : 'bg-slate-900 hover:bg-slate-800 text-white'
-                        }`}
-                      >
-                        {botoesCriacaoBloqueadosComercio ? (
-                          <Lock className="w-4 h-4 shrink-0 text-amber-700" />
-                        ) : ehComercioSessao && planoAtivoEfetivo === 'ouro' ? (
-                          <Lock className="w-4 h-4 shrink-0 text-rose-700" />
-                        ) : (
-                          <BookOpen className="w-4 h-4 shrink-0" />
-                        )}
-                        <span>
-                          {ehComercioSessao && planoAtivoEfetivo === 'ouro'
-                            ? 'Catálogo · Exclusivo Rubi'
-                            : ehComercioSessao && planoAtivoEfetivo === 'rubi'
-                            ? `Criar Catálogo (${totalCatalogo})`
-                            : 'Criar Catálogo'}
-                        </span>
-                      </button>
-                    </div>
-                  ) : (
+                  {!ehComercioSessao ? (
                     <button
                       type="button"
-                      onClick={() => abrirModalIAComPlano(plano, 'anuncio')}
-                      className={`w-full min-h-[50px] px-4 py-2.5 rounded-xl text-base sm:text-lg font-black inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer transition-colors ${
-                        botoesCriacaoBloqueadosComercio
-                          ? 'bg-slate-200 hover:bg-slate-300 text-slate-700 border border-slate-300'
+                      onClick={() => {
+                        setCadErro('');
+                        setPlanoSelecionadoCadastro(plano.id);
+                        window.scrollTo({ top: 0, behavior: 'smooth' });
+                      }}
+                      className={`w-full min-h-[54px] px-4 py-3 rounded-2xl text-base sm:text-lg font-black inline-flex items-center justify-center gap-2 shadow-md cursor-pointer transition-colors ${
+                        ehRubi
+                          ? 'bg-rose-700 hover:bg-rose-800 text-white'
                           : 'bg-amber-400 hover:bg-amber-500 text-slate-950'
                       }`}
                     >
-                      {botoesCriacaoBloqueadosComercio ? (
-                        <Lock className="w-5 h-5 shrink-0 text-amber-700" />
+                      {ehRubi ? (
+                        <Gem className="w-5 h-5 shrink-0" />
                       ) : (
-                        <Sparkles className="w-5 h-5 shrink-0" />
+                        <Crown className="w-5 h-5 shrink-0" />
                       )}
-                      <span>Criar Anúncio</span>
+                      <span>
+                        {ehRubi ? 'Cadastrar no Plano Rubi' : 'Cadastrar no Plano Ouro'}
+                      </span>
                     </button>
-                  )}
-
-                  {!ehComercioSessao && (
-                    <div className="pt-2 border-t border-slate-100">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setLoginComercioInput('');
-                          setSenhaComercioInput('');
-                          setLoginComercioErro('');
-                          setModalLoginComercioAberto(true);
-                        }}
-                        className="w-full min-h-[46px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm sm:text-base font-black inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer transition-colors"
-                      >
-                        <Store className="w-4 h-4 shrink-0 text-amber-300" />
-                        <span>Já sou Comércio, Entrar</span>
-                      </button>
-                    </div>
-                  )}
-
-                  {!(
-                    ehComercioSessao &&
-                    (planoAtivoEfetivo === 'rubi' ||
-                      (planoAtivoEfetivo === 'ouro' && !ehRubi))
-                  ) && (
-                    <div className="grid grid-cols-2 gap-2.5">
-                      <button
-                        type="button"
-                        onClick={() => abrirPagamento(plano, 'pix')}
-                        className="min-h-[50px] px-3 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm sm:text-base font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-                      >
-                        <QrCode className="w-5 h-5 shrink-0" />
-                        <span>
-                          {ehComercioSessao && planoAtivoEfetivo === 'ouro' && ehRubi
-                            ? 'Upgrade no Pix'
-                            : 'Pagar com Pix'}
-                        </span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => abrirPagamento(plano, 'cartao')}
-                        className="min-h-[50px] px-3 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm sm:text-base font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-                      >
-                        <CreditCard className="w-5 h-5 shrink-0" />
-                        <span>
-                          {ehComercioSessao && planoAtivoEfetivo === 'ouro' && ehRubi
-                            ? 'Upgrade Cartão'
-                            : 'Pagar com Cartão'}
-                        </span>
-                      </button>
-                    </div>
-                  )}
+                  ) : !(
+                      planoAtivoEfetivo === 'rubi' ||
+                      (planoAtivoEfetivo === 'ouro' && !ehRubi)
+                    ) && planoPendenteTipo !== plano.id ? (
+                    <button
+                      type="button"
+                      onClick={() => abrirPagamento(plano, 'pix')}
+                      className={`w-full min-h-[52px] px-4 py-3 rounded-2xl text-base font-black inline-flex items-center justify-center gap-2 shadow-md cursor-pointer transition-colors ${
+                        ehRubi
+                          ? 'bg-rose-700 hover:bg-rose-800 text-white'
+                          : 'bg-amber-400 hover:bg-amber-500 text-slate-950'
+                      }`}
+                    >
+                      {ehRubi ? (
+                        <Gem className="w-5 h-5 shrink-0" />
+                      ) : (
+                        <Crown className="w-5 h-5 shrink-0" />
+                      )}
+                      <span>
+                        {planoAtivoEfetivo === 'ouro' && ehRubi
+                          ? 'Fazer upgrade para Plano Rubi'
+                          : ehRubi
+                            ? 'Escolher Plano Rubi'
+                            : 'Escolher Plano Ouro'}
+                      </span>
+                    </button>
+                  ) : null}
                 </div>
               </div>
             );
           })}
         </div>
+        {!ehComercioSessao && (
+          <div className="text-center pt-1">
+            <button
+              type="button"
+              onClick={() => {
+                setLoginComercioInput('');
+                setSenhaComercioInput('');
+                setLoginComercioErro('');
+                setModalLoginComercioAberto(true);
+              }}
+              className="text-xs sm:text-sm font-bold text-slate-600 hover:text-slate-950 underline underline-offset-4 cursor-pointer"
+            >
+              Já tenho conta · Entrar com login e senha
+            </button>
+          </div>
+        )}
+        </>
+        )}
       </div>
 
       {/* Modal Criar Anúncio / Vídeo Rubi / Catálogo Rubi */}
@@ -5050,7 +5480,9 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      alert('Para recuperar sua senha, entre em contato com o suporte do ADM do Portal.');
+                      setLoginComercioErro(
+                        'Para recuperar sua senha, entre em contato com o suporte do ADM do Portal.'
+                      );
                     }}
                     className="text-xs font-bold text-rose-700 hover:underline cursor-pointer"
                   >

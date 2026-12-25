@@ -2903,18 +2903,26 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                                 {item.origem === 'pedido' ? 'Data do pedido:' : 'Cadastro/ativação:'}{' '}
                                 {dataFormatada}
                               </p>
-                              {ehAtivo && (
-                                <p className="text-xs text-emerald-800 font-bold">
-                                  Início:{' '}
-                                  {formatarDataStatusAdm(item.ativadoEm || item.criadoEm) || dataFormatada}
-                                  {' · '}
-                                  Vencimento:{' '}
-                                  {formatarDataStatusAdm(item.vencimentoEm) ||
-                                    (item.planoTipo === 'rubi' ? '12 meses' : '6 meses')}
-                                </p>
-                              )}
+                              <p className="text-xs font-bold text-slate-700">
+                                {ehAtivo ? (
+                                  <span className="text-emerald-800">
+                                    Início:{' '}
+                                    {formatarDataStatusAdm(item.ativadoEm || item.criadoEm) || dataFormatada}
+                                    {' · '}
+                                    Vencimento:{' '}
+                                    {formatarDataStatusAdm(item.vencimentoEm) ||
+                                      (item.planoTipo === 'rubi' ? '12 meses' : '6 meses')}
+                                  </span>
+                                ) : (
+                                  <span>
+                                    Vencimento previsto:{' '}
+                                    {formatarDataStatusAdm(item.vencimentoEm) ||
+                                      (item.planoTipo === 'rubi' ? '12 meses após ativação' : '6 meses após ativação')}
+                                  </span>
+                                )}
+                              </p>
                               <p className="font-bold text-slate-800">
-                                Status:{' '}
+                                Status do pagamento:{' '}
                                 <span
                                   className={
                                     ehAtivo
@@ -2925,10 +2933,10 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                                   }
                                 >
                                   {ehAtivo
-                                    ? 'Ativo'
+                                    ? 'Pago · Ativo'
                                     : ehCancelado
                                       ? 'Cancelado'
-                                      : 'Pendente'}
+                                      : 'Pendente (aguardando pagamento / confirmação)'}
                                 </span>
                               </p>
 

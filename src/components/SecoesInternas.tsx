@@ -8,6 +8,8 @@ import {
   CheckCircle2,
   Clock,
   Coins,
+  Copy,
+  CreditCard,
   Crown,
   Gem,
   Lock,
@@ -18,6 +20,7 @@ import {
   Pencil,
   Phone,
   Plus,
+  QrCode,
   RefreshCw,
   Search,
   Sparkles,
@@ -1126,6 +1129,7 @@ export const TelaCadastro: React.FC<{
     descricao: string;
     foto: string;
     representanteCodigo?: string;
+    planoEscolhido?: 'ouro' | 'rubi';
   }) => Promise<void>;
   onCadastrarMonetizador?: (dados: {
     nome: string;
@@ -1159,6 +1163,7 @@ export const TelaCadastro: React.FC<{
   meuPlano?: MeuPlanoStatus | null;
   verificandoPlano?: boolean;
   onIrCriarAnuncio?: () => void;
+  onPedidoCriado?: () => void;
   onAbrirPlanos?: (planoId?: 'ouro' | 'rubi') => void;
   onAbrirCatalogo?: (comercioIdOuNome: string, catalogo?: CatalogoItem[]) => void;
   onAbrirRubiAba?: (aba: 'video' | 'catalogo' | 'anuncio' | 'meus_videos') => void;
@@ -1200,6 +1205,7 @@ export const TelaCadastro: React.FC<{
   meuPlano,
   verificandoPlano = false,
   onIrCriarAnuncio,
+  onPedidoCriado,
   onAbrirPlanos,
   onAbrirCatalogo,
   onAbrirRubiAba,
@@ -1209,6 +1215,11 @@ export const TelaCadastro: React.FC<{
   const [tipoContaAba, setTipoContaAba] = useState<'monetizador' | 'comercio'>('comercio');
   const [modo, setModo] = useState<'cadastro' | 'login'>('cadastro');
   const [planoSelecionado, setPlanoSelecionado] = useState<'ouro' | 'rubi' | null>(null);
+  const [formaPagamentoPendente, setFormaPagamentoPendente] = useState<'pix' | 'cartao'>('pix');
+  const [pagPendenteEnviando, setPagPendenteEnviando] = useState(false);
+  const [pagPendenteConfirmado, setPagPendenteConfirmado] = useState(false);
+  const [pagPendenteErro, setPagPendenteErro] = useState('');
+  const [pixPendenteCopiado, setPixPendenteCopiado] = useState(false);
   const [nome, setNome] = useState('');
   const [login, setLogin] = useState('');
   const [loginOuEmail, setLoginOuEmail] = useState('');
@@ -1235,6 +1246,54 @@ export const TelaCadastro: React.FC<{
       setCodigoIndicacao(codigoIndicacaoTravado);
     }
   }, [codigoIndicacaoTravado]);
+
+  const confirmarPagamentoPendente = async (
+    planoId: 'ouro' | 'rubi',
+    forma: 'pix' | 'cartao'
+  ) => {
+    if (!comercioLogado) return;
+    setPagPendenteEnviando(true);
+    setPagPendenteErro('');
+    try {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+      };
+      if (tokenUsuario) {
+        headers.Authorization = `Bearer ${tokenUsuario}`;
+      }
+      const resp = await fetch('/api/planos/pedido', {
+        method: 'POST',
+        credentials: 'include',
+        headers,
+        body: JSON.stringify({
+          plano: planoId === 'rubi' ? 'PLANO RUBI' : 'PLANO OURO',
+          formaPagamento: forma,
+          valor:
+            forma === 'pix'
+              ? planoId === 'rubi'
+                ? 'R$598,80'
+                : 'R$299,40'
+              : planoId === 'rubi'
+              ? '12x R$49,90'
+              : '6x R$49,90',
+          nomeComercio: meuPlano?.pedidoAtual?.nomeComercio || comercioLogado.nome,
+          whatsapp: meuPlano?.pedidoAtual?.whatsapp || comercioLogado.whatsapp || '',
+          representanteCodigo: representanteTravado || undefined,
+        }),
+      });
+      const payload = (await resp.json().catch(() => ({}))) as { erro?: string };
+      if (!resp.ok) {
+        throw new Error(payload.erro || 'Não foi possível registrar a forma de pagamento.');
+      }
+      setPagPendenteConfirmado(true);
+      onPedidoCriado?.();
+    } catch (err) {
+      setPagPendenteErro(err instanceof Error ? err.message : 'Erro ao confirmar pagamento.');
+    } finally {
+      setPagPendenteEnviando(false);
+    }
+  };
 
   const aoSelecionarFoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const arq = e.target.files?.[0];
@@ -1347,9 +1406,14 @@ export const TelaCadastro: React.FC<{
         descricao: descricao.trim(),
         foto,
         representanteCodigo: representanteTravado || undefined,
+        planoEscolhido: planoSelecionado,
       });
-      const planoParaPagar = planoSelecionado;
       setSucesso(true);
+      setFormaPagamentoPendente('pix');
+      setPagPendenteConfirmado(false);
+      setPagPendenteErro('');
+      setPixPendenteCopiado(false);
+      setPlanoSelecionado(null);
       setNome('');
       setLogin('');
       setWhatsapp('');
@@ -1359,7 +1423,7 @@ export const TelaCadastro: React.FC<{
       setBairro('');
       setDescricao('');
       setFoto('');
-      onAbrirPlanos?.(planoParaPagar);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err) {
       setErro(err instanceof Error ? err.message : 'Erro ao salvar cadastro.');
     } finally {
@@ -1636,35 +1700,149 @@ export const TelaCadastro: React.FC<{
               </div>
             ) : meuPlano?.pedidoAtual &&
               (meuPlano.pedidoAtual.status === 'aguardando_pagamento' ||
-                meuPlano.pedidoAtual.status === 'pendente') ? (
-              <div className="p-4 rounded-xl bg-amber-50 border-2 border-amber-400 space-y-3">
-                <div className="flex items-start gap-2.5">
-                  <Clock className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
-                  <div>
-                    <p className="text-sm sm:text-base font-black text-slate-950">
-                      {meuPlano.pedidoAtual.planoTipo === 'rubi' ||
-                      meuPlano.pedidoAtual.plano.toLowerCase().includes('rubi')
-                        ? 'Seu plano Rubi Pendente, aguardando confirmação do ADM'
-                        : 'Seu plano Ouro Pendente, aguardando confirmação do ADM'}
-                    </p>
-                    <p className="text-xs sm:text-sm text-slate-700 font-medium">
-                      Pedido registrado, pague e aguarde confirmação do ADM para liberar a criação.
-                    </p>
+                meuPlano.pedidoAtual.status === 'pendente') ? (() => {
+              const ehRubiPedido =
+                meuPlano.pedidoAtual.planoTipo === 'rubi' ||
+                meuPlano.pedidoAtual.plano.toLowerCase().includes('rubi');
+              const planoIdPedido: 'ouro' | 'rubi' = ehRubiPedido ? 'rubi' : 'ouro';
+              const valorPixPedido = ehRubiPedido ? 'R$ 598,80' : 'R$ 299,40';
+              const valorCartaoPedido = ehRubiPedido ? '12x de R$ 49,90' : '6x de R$ 49,90';
+              const vencPrevistoTexto = meuPlano.pedidoAtual.vencimentoEm
+                ? new Date(meuPlano.pedidoAtual.vencimentoEm).toLocaleDateString('pt-BR')
+                : '';
+              const codigoPixConta = ehRubiPedido
+                ? '00020126580014BR.GOV.BCB.PIX0136portalindaiatuba-rubi5204000053039865406598.805802BR5925PORTAL COMERCIAL INDAIATUBA6304RUBI'
+                : '00020126580014BR.GOV.BCB.PIX0136portalindaiatuba-ouro5204000053039865406299.405802BR5925PORTAL COMERCIAL INDAIATUBA6304OURO';
+              return (
+                <div className="p-4 sm:p-5 rounded-2xl bg-white border-2 border-amber-400 space-y-4 shadow-xs">
+                  <div className="flex items-start gap-2.5">
+                    <Clock className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+                    <div className="space-y-1">
+                      <p className="text-sm sm:text-base font-black text-slate-950">
+                        {ehRubiPedido
+                          ? 'Plano Rubi escolhido · 12 meses'
+                          : 'Plano Ouro escolhido · 6 meses'}
+                      </p>
+                      <p className="text-xs sm:text-sm font-bold text-slate-800">
+                        Valor: {valorCartaoPedido} no cartão ou {valorPixPedido} no Pix
+                      </p>
+                      <p className="text-xs font-bold text-amber-900">
+                        Status do pagamento: Pendente (aguardando pagamento / confirmação do ADM)
+                        {vencPrevistoTexto ? ` · Vencimento previsto: ${vencPrevistoTexto}` : ''}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFormaPagamentoPendente('pix');
+                        setPagPendenteErro('');
+                      }}
+                      className={`min-h-[50px] px-4 py-2.5 rounded-xl text-sm font-black inline-flex items-center justify-center gap-2 cursor-pointer transition-colors ${
+                        formaPagamentoPendente === 'pix'
+                          ? 'bg-emerald-700 text-white shadow-sm'
+                          : 'bg-emerald-50 border-2 border-emerald-600 text-emerald-950 hover:bg-emerald-100'
+                      }`}
+                    >
+                      <QrCode className="w-4 h-4 shrink-0" />
+                      <span>Pagar com Pix ({valorPixPedido})</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFormaPagamentoPendente('cartao');
+                        setPagPendenteErro('');
+                      }}
+                      className={`min-h-[50px] px-4 py-2.5 rounded-xl text-sm font-black inline-flex items-center justify-center gap-2 cursor-pointer transition-colors ${
+                        formaPagamentoPendente === 'cartao'
+                          ? 'bg-slate-900 text-amber-300 shadow-sm'
+                          : 'bg-slate-100 border-2 border-slate-400 text-slate-950 hover:bg-slate-200'
+                      }`}
+                    >
+                      <CreditCard className="w-4 h-4 shrink-0" />
+                      <span>Pagar com Cartão ({valorCartaoPedido})</span>
+                    </button>
+                  </div>
+
+                  {formaPagamentoPendente === 'pix' ? (
+                    <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3.5 space-y-2.5">
+                      <p className="text-xs sm:text-sm font-black text-emerald-950">
+                        Código Pix Copia e Cola ({valorPixPedido}):
+                      </p>
+                      <p className="text-xs font-mono bg-white p-2.5 rounded-xl border border-emerald-200 break-all text-slate-800">
+                        {codigoPixConta}
+                      </p>
+                      <div className="flex flex-col sm:flex-row gap-2">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              await navigator.clipboard.writeText(codigoPixConta);
+                              setPixPendenteCopiado(true);
+                              window.setTimeout(() => setPixPendenteCopiado(false), 2500);
+                            } catch {
+                              // ignora
+                            }
+                          }}
+                          className="flex-1 min-h-[44px] px-3.5 rounded-xl bg-white hover:bg-emerald-100 border-2 border-emerald-600 text-emerald-950 text-xs sm:text-sm font-black inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          {pixPendenteCopiado ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                          <span>{pixPendenteCopiado ? 'Código Pix Copiado!' : 'Copiar Código Pix'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={pagPendenteEnviando}
+                          onClick={() => void confirmarPagamentoPendente(planoIdPedido, 'pix')}
+                          className="flex-1 min-h-[44px] px-3.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-black cursor-pointer disabled:opacity-60"
+                        >
+                          {pagPendenteEnviando ? 'Registrando...' : `Confirmar Pix (${valorPixPedido})`}
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-2.5">
+                      <p className="text-xs sm:text-sm font-black text-slate-950">
+                        Cartão: {valorCartaoPedido}
+                      </p>
+                      <p className="text-xs text-slate-700 font-medium">
+                        Confirme abaixo sua escolha por Cartão para o ADM enviar o link e liberar seus recursos após a confirmação.
+                      </p>
+                      <button
+                        type="button"
+                        disabled={pagPendenteEnviando}
+                        onClick={() => void confirmarPagamentoPendente(planoIdPedido, 'cartao')}
+                        className="w-full min-h-[44px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-black cursor-pointer disabled:opacity-60"
+                      >
+                        {pagPendenteEnviando ? 'Registrando...' : `Confirmar Cartão (${valorCartaoPedido})`}
+                      </button>
+                    </div>
+                  )}
+
+                  {pagPendenteConfirmado && (
+                    <div className="rounded-xl bg-amber-50 border border-amber-400 p-3 text-xs sm:text-sm font-bold text-slate-950">
+                      Pagamento registrado! Assim que o ADM confirmar, Criar Anúncio, Vídeo e Catálogo serão liberados automaticamente.
+                    </div>
+                  )}
+                  {pagPendenteErro && (
+                    <p className="text-xs sm:text-sm font-bold text-red-700">{pagPendenteErro}</p>
+                  )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    {['Criar Anúncio', 'Criar Vídeo', 'Criar Catálogo'].map((rotulo) => (
+                      <div
+                        key={rotulo}
+                        className="min-h-[42px] px-3 py-2 rounded-xl bg-slate-100 border border-slate-300 text-slate-600 text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-1.5"
+                      >
+                        <Lock className="w-3.5 h-3.5 shrink-0 text-amber-700" />
+                        <span>{rotulo} · Bloqueado</span>
+                      </div>
+                    ))}
                   </div>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  {['Criar Anúncio', 'Criar Vídeo', 'Criar Catálogo'].map((rotulo) => (
-                    <div
-                      key={rotulo}
-                      className="min-h-[42px] px-3 py-2 rounded-xl bg-slate-200/80 border border-slate-300 text-slate-600 text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-1.5"
-                    >
-                      <Lock className="w-3.5 h-3.5 shrink-0 text-amber-700" />
-                      <span>{rotulo}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ) : meuPlano?.pedidoAtual &&
+              );
+            })() : meuPlano?.pedidoAtual &&
               (meuPlano.pedidoAtual.status === 'recusado' ||
                 meuPlano.pedidoAtual.status === 'cancelado') ? (
               <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 flex flex-wrap items-center justify-between gap-2">
@@ -1718,7 +1896,7 @@ export const TelaCadastro: React.FC<{
           </div>
         )}
 
-        {comercioLogado && (
+        {comercioLogado && meuPlano?.planoAtivo === 'rubi' && (
           <PainelArquivosRubi
             comercioNome={
               meuPlano?.pedidoAtual?.nomeComercio || comercioLogado.nome
@@ -1736,7 +1914,7 @@ export const TelaCadastro: React.FC<{
             rascunhosServidor={meuPlano?.rascunhosVideos || []}
             catalogo={meuPlano?.catalogo || []}
             onAbrirCatalogo={
-              onAbrirCatalogo && meuPlano?.planoAtivo === 'rubi'
+              onAbrirCatalogo
                 ? () =>
                     onAbrirCatalogo(
                       meuPlano?.pedidoAtual?.comercioId ||
@@ -1746,9 +1924,7 @@ export const TelaCadastro: React.FC<{
                     )
                 : undefined
             }
-            onIrCriarRubi={
-              meuPlano?.planoAtivo === 'rubi' ? onAbrirRubiAba : undefined
-            }
+            onIrCriarRubi={onAbrirRubiAba}
             onVideoRubiPublicado={onVideoRubiPublicado}
             onVideoRubiExcluido={onVideoRubiExcluido}
           />
@@ -2032,78 +2208,141 @@ export const TelaCadastro: React.FC<{
                 </div>
               )}
             </>
+          ) : !planoSelecionado ? (
+            <div className="space-y-4">
+              <p className="text-xs sm:text-sm font-bold text-slate-800 leading-relaxed bg-slate-50 border border-slate-200 rounded-xl p-3">
+                Escolha seu plano para anunciar no INDAIÁ NEWS. O acesso às ferramentas é liberado após o pagamento confirmado pelo ADM.
+              </p>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-stretch">
+                {/* Card Plano Ouro */}
+                <div className="rounded-2xl border-2 border-amber-500 bg-white shadow-md flex flex-col justify-between overflow-hidden">
+                  <div>
+                    <div className="p-4 bg-gradient-to-r from-amber-500 via-yellow-500 to-amber-600 text-slate-950 flex items-center gap-2.5">
+                      <Crown className="w-6 h-6 shrink-0" />
+                      <div>
+                        <h3 className="text-lg font-black leading-none">PLANO OURO</h3>
+                        <p className="text-xs font-bold mt-1">6 meses de divulgação</p>
+                      </div>
+                    </div>
+                    <div className="p-4 space-y-3">
+                      <div className="rounded-xl bg-slate-50 border border-slate-200 p-3">
+                        <p className="text-2xl font-black text-slate-950 tabular-nums">6x R$49,90</p>
+                        <p className="text-sm font-extrabold text-emerald-700 tabular-nums">
+                          ou R$ 299,40 no Pix
+                        </p>
+                      </div>
+                      <ul className="space-y-1.5 text-xs sm:text-sm text-slate-800 font-medium">
+                        <li className="flex items-start gap-2">
+                          <CheckCircle2 className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                          <span>Anúncio em destaque, banner e imagens criados por IA</span>
+                        </li>
+                        <li className="flex items-start gap-2">
+                          <CheckCircle2 className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                          <span>Visibilidade nas buscas do INDAIÁ NEWS e página da empresa</span>
+                        </li>
+                        <li className="flex items-start gap-2">
+                          <CheckCircle2 className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                          <span>Botão direto para o seu WhatsApp em todos os anúncios</span>
+                        </li>
+                      </ul>
+                    </div>
+                  </div>
+                  <div className="p-4 pt-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPlanoSelecionado('ouro');
+                        setErro('');
+                      }}
+                      className="w-full min-h-[50px] px-4 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 text-sm sm:text-base font-black inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer transition-colors"
+                    >
+                      <Crown className="w-5 h-5 shrink-0" />
+                      <span>Cadastrar no Plano Ouro</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Card Plano Rubi */}
+                <div className="rounded-2xl border-2 border-rose-600 bg-white shadow-md flex flex-col justify-between overflow-hidden">
+                  <div>
+                    <div className="p-4 bg-gradient-to-r from-rose-700 via-rose-600 to-amber-600 text-white flex items-center gap-2.5">
+                      <Gem className="w-6 h-6 shrink-0" />
+                      <div>
+                        <h3 className="text-lg font-black leading-none">PLANO RUBI</h3>
+                        <p className="text-xs font-bold text-amber-100 mt-1">12 meses · Maior destaque</p>
+                      </div>
+                    </div>
+                    <div className="p-4 space-y-3">
+                      <div className="rounded-xl bg-slate-50 border border-slate-200 p-3">
+                        <p className="text-2xl font-black text-slate-950 tabular-nums">12x R$49,90</p>
+                        <p className="text-sm font-extrabold text-emerald-700 tabular-nums">
+                          ou R$ 598,80 no Pix
+                        </p>
+                      </div>
+                      <ul className="space-y-1.5 text-xs sm:text-sm text-slate-800 font-medium">
+                        <li className="flex items-start gap-2">
+                          <CheckCircle2 className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                          <span>Tudo do Ouro durante 1 ano inteiro, mais vídeo e catálogo</span>
+                        </li>
+                        <li className="flex items-start gap-2">
+                          <CheckCircle2 className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                          <span>Prioridade máxima nos Destaques e recomendações do INDAIÁ NEWS</span>
+                        </li>
+                        <li className="flex items-start gap-2">
+                          <CheckCircle2 className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                          <span>Selo de Comércio Verificado e até 30 vídeos curtos por mês</span>
+                        </li>
+                      </ul>
+                    </div>
+                  </div>
+                  <div className="p-4 pt-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPlanoSelecionado('rubi');
+                        setErro('');
+                      }}
+                      className="w-full min-h-[50px] px-4 rounded-xl bg-rose-700 hover:bg-rose-800 text-white text-sm sm:text-base font-black inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer transition-colors"
+                    >
+                      <Gem className="w-5 h-5 shrink-0" />
+                      <span>Cadastrar no Plano Rubi</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
           ) : (
             <>
-              <div className="space-y-3">
-                <p className="text-xs sm:text-sm font-bold text-slate-800 leading-relaxed bg-slate-50 border border-slate-200 rounded-xl p-3">
-                  Escolha seu plano para anunciar no INDAIÁ NEWS. Preencha o cadastro e pague no Pix ou cartão. O acesso libera depois da confirmação do pagamento.
-                </p>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPlanoSelecionado('ouro');
-                      setErro('');
-                    }}
-                    aria-pressed={planoSelecionado === 'ouro'}
-                    className={`text-left rounded-2xl p-4 border-2 transition-all cursor-pointer space-y-2 ${
-                      planoSelecionado === 'ouro'
-                        ? 'bg-amber-50 border-amber-500 ring-2 ring-amber-400 shadow-md'
-                        : 'bg-white border-amber-300 hover:border-amber-500'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-base font-black text-slate-950">Plano Ouro</span>
-                      <span className="text-xs font-extrabold text-amber-800">6 meses</span>
-                    </div>
-                    <p className="text-sm font-black text-slate-900 tabular-nums">
-                      6x de R$ 49,90 no cartão ou R$ 299,40 no Pix
-                    </p>
-                    <p className="text-xs text-slate-700 font-medium leading-relaxed">
-                      Anúncio em destaque, banner e imagens criados por IA, página da empresa e botão WhatsApp.
-                    </p>
-                    <p
-                      className={`text-xs font-black pt-1 ${
-                        planoSelecionado === 'ouro' ? 'text-amber-800' : 'text-slate-500'
-                      }`}
-                    >
-                      {planoSelecionado === 'ouro' ? 'Plano Ouro selecionado ✓' : 'Tocar para escolher Plano Ouro'}
-                    </p>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPlanoSelecionado('rubi');
-                      setErro('');
-                    }}
-                    aria-pressed={planoSelecionado === 'rubi'}
-                    className={`text-left rounded-2xl p-4 border-2 transition-all cursor-pointer space-y-2 relative ${
-                      planoSelecionado === 'rubi'
-                        ? 'bg-rose-50 border-rose-600 ring-2 ring-amber-400 shadow-lg'
-                        : 'bg-gradient-to-br from-rose-50 to-amber-50 border-rose-400 hover:border-rose-600 shadow-sm'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-base font-black text-rose-900">Plano Rubi</span>
-                      <span className="text-xs font-black text-rose-700">12 meses · Maior destaque</span>
-                    </div>
-                    <p className="text-sm font-black text-slate-950 tabular-nums">
-                      12x de R$ 49,90 no cartão ou R$ 598,80 no Pix
-                    </p>
-                    <p className="text-xs text-slate-800 font-semibold leading-relaxed">
-                      Tudo do Ouro, mais vídeo, catálogo e maior destaque nos Destaques.
-                    </p>
-                    <p
-                      className={`text-xs font-black pt-1 ${
-                        planoSelecionado === 'rubi' ? 'text-rose-800' : 'text-rose-700'
-                      }`}
-                    >
-                      {planoSelecionado === 'rubi' ? 'Plano Rubi selecionado ✓' : 'Tocar para escolher Plano Rubi'}
-                    </p>
-                  </button>
+              <div
+                className={`rounded-2xl p-4 border-2 flex flex-wrap items-center justify-between gap-3 ${
+                  planoSelecionado === 'rubi'
+                    ? 'bg-rose-50 border-rose-500'
+                    : 'bg-amber-50 border-amber-500'
+                }`}
+              >
+                <div className="space-y-0.5 min-w-0">
+                  <div className="flex items-center gap-1.5 text-xs font-black uppercase tracking-wide text-slate-700">
+                    <Lock className="w-3.5 h-3.5 shrink-0" />
+                    <span>Plano travado para este cadastro</span>
+                  </div>
+                  <p className="text-sm sm:text-base font-black text-slate-950">
+                    {planoSelecionado === 'rubi'
+                      ? 'Plano escolhido: Rubi, 12 meses, 12x de R$ 49,90 ou R$ 598,80 no Pix'
+                      : 'Plano escolhido: Ouro, 6 meses, 6x de R$ 49,90 ou R$ 299,40 no Pix'}
+                  </p>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPlanoSelecionado(null);
+                    setErro('');
+                  }}
+                  className="min-h-[40px] px-3.5 rounded-xl bg-white hover:bg-slate-100 border-2 border-slate-400 text-slate-950 text-xs sm:text-sm font-black inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                >
+                  <ArrowLeft className="w-4 h-4" />
+                  <span>Trocar plano</span>
+                </button>
               </div>
 
               <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row items-center gap-3.5">
@@ -2283,31 +2522,26 @@ export const TelaCadastro: React.FC<{
                   </p>
                 </div>
               )}
-
             </>
           )}
 
           {erro && <p className="text-sm font-bold text-red-700">{erro}</p>}
 
-          <button
-            type="submit"
-            disabled={salvando}
-            className="w-full min-h-[50px] rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-base font-bold cursor-pointer disabled:opacity-60"
-          >
-            {salvando
-              ? modo === 'login'
-                ? 'Entrando...'
-                : 'Salvando cadastro...'
-              : modo === 'login'
-              ? 'Entrar'
-              : tipoContaAba === 'comercio'
-                ? planoSelecionado === 'rubi'
-                  ? 'Salvar Cadastro e Pagar Plano Rubi'
-                  : planoSelecionado === 'ouro'
-                    ? 'Salvar Cadastro e Pagar Plano Ouro'
-                    : 'Salvar Cadastro'
+          {(modo === 'login' || tipoContaAba === 'monetizador' || planoSelecionado) && (
+            <button
+              type="submit"
+              disabled={salvando}
+              className="w-full min-h-[50px] rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-base font-bold cursor-pointer disabled:opacity-60"
+            >
+              {salvando
+                ? modo === 'login'
+                  ? 'Entrando...'
+                  : 'Salvando cadastro...'
+                : modo === 'login'
+                ? 'Entrar'
                 : 'Salvar Cadastro'}
-          </button>
+            </button>
+          )}
 
           {onLogin && (
             <div className="pt-1 text-center">
