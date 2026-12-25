@@ -725,11 +725,19 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
   useEffect(() => {
     if (!abrirCadastroInicial) return;
     onCadastroInicialConsumido?.();
-    if (ehComercioSessao) return;
-    abrirWizardCadastroPlano(
-      abrirCadastroInicial.planoId || 'ouro',
-      abrirCadastroInicial.forma || 'pix'
-    );
+    const planoIdAlvo: PlanoId = abrirCadastroInicial.planoId || 'ouro';
+    const formaAlvo: FormaPagamento = abrirCadastroInicial.forma || 'pix';
+    if (ehComercioSessao) {
+      const planoAlvo = PLANOS.find((p) => p.id === planoIdAlvo) || PLANOS[0];
+      setPagamentoAberto({ plano: planoAlvo, forma: formaAlvo });
+      setPagNomeComercio((atual) => atual || contaAtiva?.nome || '');
+      setPagWhatsapp((atual) => atual || contaAtiva?.whatsapp || '');
+      setPagConfirmado(false);
+      setPagErro('');
+      setPixCopiado(false);
+      return;
+    }
+    abrirWizardCadastroPlano(planoIdAlvo, formaAlvo);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [abrirCadastroInicial?.nonce]);
 
@@ -3932,6 +3940,40 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                     <Lock className="w-3 h-3" />
                     Travado
                   </span>
+                </div>
+              )}
+
+              {!pagConfirmado && (
+                <div className="grid grid-cols-2 gap-2 p-1 rounded-2xl bg-slate-100 border border-slate-200">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPagamentoAberto({ ...pagamentoAberto, forma: 'pix' });
+                      setPixCopiado(false);
+                    }}
+                    className={`min-h-[42px] px-3 rounded-xl text-xs sm:text-sm font-black inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                      pagamentoAberto.forma === 'pix'
+                        ? 'bg-emerald-700 text-white shadow-xs'
+                        : 'text-slate-700 hover:text-slate-950'
+                    }`}
+                  >
+                    <QrCode className="w-4 h-4 shrink-0" />
+                    <span>Pagar no Pix</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPagamentoAberto({ ...pagamentoAberto, forma: 'cartao' });
+                    }}
+                    className={`min-h-[42px] px-3 rounded-xl text-xs sm:text-sm font-black inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                      pagamentoAberto.forma === 'cartao'
+                        ? 'bg-slate-900 text-amber-300 shadow-xs'
+                        : 'text-slate-700 hover:text-slate-950'
+                    }`}
+                  >
+                    <CreditCard className="w-4 h-4 shrink-0" />
+                    <span>Pagar no Cartão</span>
+                  </button>
                 </div>
               )}
 

@@ -1159,7 +1159,7 @@ export const TelaCadastro: React.FC<{
   meuPlano?: MeuPlanoStatus | null;
   verificandoPlano?: boolean;
   onIrCriarAnuncio?: () => void;
-  onAbrirPlanos?: () => void;
+  onAbrirPlanos?: (planoId?: 'ouro' | 'rubi') => void;
   onAbrirCatalogo?: (comercioIdOuNome: string, catalogo?: CatalogoItem[]) => void;
   onAbrirRubiAba?: (aba: 'video' | 'catalogo' | 'anuncio' | 'meus_videos') => void;
   onVideoRubiPublicado?: (payload: {
@@ -1208,6 +1208,7 @@ export const TelaCadastro: React.FC<{
 }) => {
   const [tipoContaAba, setTipoContaAba] = useState<'monetizador' | 'comercio'>('comercio');
   const [modo, setModo] = useState<'cadastro' | 'login'>('cadastro');
+  const [planoSelecionado, setPlanoSelecionado] = useState<'ouro' | 'rubi' | null>(null);
   const [nome, setNome] = useState('');
   const [login, setLogin] = useState('');
   const [loginOuEmail, setLoginOuEmail] = useState('');
@@ -1312,6 +1313,11 @@ export const TelaCadastro: React.FC<{
       return;
     }
 
+    if (!planoSelecionado) {
+      setErro('Escolha o Plano Ouro ou o Plano Rubi acima antes de salvar o cadastro.');
+      return;
+    }
+
     if (
       !nome.trim() ||
       loginLimpo.length < 3 ||
@@ -1342,6 +1348,7 @@ export const TelaCadastro: React.FC<{
         foto,
         representanteCodigo: representanteTravado || undefined,
       });
+      const planoParaPagar = planoSelecionado;
       setSucesso(true);
       setNome('');
       setLogin('');
@@ -1352,7 +1359,7 @@ export const TelaCadastro: React.FC<{
       setBairro('');
       setDescricao('');
       setFoto('');
-      onAbrirPlanos?.();
+      onAbrirPlanos?.(planoParaPagar);
     } catch (err) {
       setErro(err instanceof Error ? err.message : 'Erro ao salvar cadastro.');
     } finally {
@@ -1366,11 +1373,19 @@ export const TelaCadastro: React.FC<{
   return (
     <div className="space-y-4 pb-24">
       <BarraVoltar
-        titulo={comercioLogado ? `Minha Conta · ${rotuloTipoConta}` : 'Cadastro de Comércio'}
+        titulo={
+          comercioLogado
+            ? `Minha Conta · ${rotuloTipoConta}`
+            : tipoContaAba === 'monetizador'
+              ? 'Cadastro de Monetizador'
+              : 'Cadastro de Comércio'
+        }
         subtitulo={
           comercioLogado
             ? 'Gerencie seus dados, seu saldo e suas publicações no Portal'
-            : 'Cadastre seu comércio ou serviço no INDAIÁ NEWS — Portal de Indaiatuba'
+            : tipoContaAba === 'monetizador'
+              ? 'Cadastro gratuito no INDAIÁ NEWS — Portal de Indaiatuba'
+              : 'Escolha seu plano para anunciar no INDAIÁ NEWS — Portal de Indaiatuba'
         }
         onVoltar={onVoltar}
       />
@@ -1659,7 +1674,7 @@ export const TelaCadastro: React.FC<{
                 {onAbrirPlanos && (
                   <button
                     type="button"
-                    onClick={onAbrirPlanos}
+                    onClick={() => onAbrirPlanos()}
                     className="min-h-[38px] px-3.5 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 text-xs sm:text-sm font-black cursor-pointer"
                   >
                     Ver Planos Ouro e Rubi
@@ -1667,20 +1682,38 @@ export const TelaCadastro: React.FC<{
                 )}
               </div>
             ) : (
-              onAbrirPlanos && (
-                <div className="p-3 rounded-xl bg-white/80 border border-emerald-200 flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-xs sm:text-sm font-bold text-slate-800">
-                    Quer destacar seu comércio com Banner e Imagem com IA?
-                  </p>
-                  <button
-                    type="button"
-                    onClick={onAbrirPlanos}
-                    className="min-h-[38px] px-3.5 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 text-xs sm:text-sm font-black cursor-pointer"
-                  >
-                    Planos Ouro e Rubi
-                  </button>
+              <div className="p-4 rounded-xl bg-amber-50 border-2 border-amber-300 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-sm font-black text-slate-950">
+                      Plano ainda não confirmado pelo ADM
+                    </p>
+                    <p className="text-xs sm:text-sm font-medium text-slate-700">
+                      Escolha e pague o Plano Ouro ou Plano Rubi. O acesso libera após a confirmação do pagamento pelo ADM.
+                    </p>
+                  </div>
+                  {onAbrirPlanos && (
+                    <button
+                      type="button"
+                      onClick={() => onAbrirPlanos()}
+                      className="min-h-[40px] px-4 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 text-xs sm:text-sm font-black cursor-pointer"
+                    >
+                      Pagar Plano Ouro ou Rubi
+                    </button>
+                  )}
                 </div>
-              )
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  {['Criar Anúncio', 'Criar Vídeo', 'Criar Catálogo'].map((rotulo) => (
+                    <div
+                      key={rotulo}
+                      className="min-h-[42px] px-3 py-2 rounded-xl bg-slate-200/80 border border-slate-300 text-slate-600 text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-1.5"
+                    >
+                      <Lock className="w-3.5 h-3.5 shrink-0 text-amber-700" />
+                      <span>{rotulo}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
             )}
           </div>
         )}
@@ -1736,6 +1769,8 @@ export const TelaCadastro: React.FC<{
               meuPlano?.planoAtivo === 'ouro' || meuPlano?.planoAtivo === 'rubi'
                 ? onIrPostar
                 : onAbrirPlanos
+                  ? () => onAbrirPlanos()
+                  : undefined
             }
             onAbrirCatalogo={
               onAbrirCatalogo && meuPlano?.planoAtivo === 'rubi'
@@ -1778,7 +1813,9 @@ export const TelaCadastro: React.FC<{
                   type="button"
                   onClick={() => {
                     setTipoContaAba('comercio');
+                    setModo('cadastro');
                     setErro('');
+                    setLoginSucessoNome('');
                   }}
                   className={`min-h-[44px] px-3 rounded-xl text-xs sm:text-sm font-black inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
                     tipoContaAba === 'comercio'
@@ -1793,7 +1830,9 @@ export const TelaCadastro: React.FC<{
                   type="button"
                   onClick={() => {
                     setTipoContaAba('monetizador');
+                    setModo('cadastro');
                     setErro('');
+                    setLoginSucessoNome('');
                   }}
                   className={`min-h-[44px] px-3 rounded-xl text-xs sm:text-sm font-black inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
                     tipoContaAba === 'monetizador'
@@ -1805,41 +1844,6 @@ export const TelaCadastro: React.FC<{
                   <span>Monetizador</span>
                 </button>
               </div>
-
-              {onLogin && (
-                <div className="inline-flex rounded-xl bg-slate-100 p-1 gap-1 w-full">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setModo('login');
-                      setErro('');
-                      setSucesso(false);
-                    }}
-                    className={`flex-1 min-h-[40px] px-3 py-1.5 rounded-lg text-xs sm:text-sm font-extrabold cursor-pointer transition-colors ${
-                      modo === 'login'
-                        ? 'bg-slate-900 text-white'
-                        : 'text-slate-700 hover:text-slate-950'
-                    }`}
-                  >
-                    Já tenho conta
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setModo('cadastro');
-                      setErro('');
-                      setLoginSucessoNome('');
-                    }}
-                    className={`flex-1 min-h-[40px] px-3 py-1.5 rounded-lg text-xs sm:text-sm font-extrabold cursor-pointer transition-colors ${
-                      modo === 'cadastro'
-                        ? 'bg-slate-900 text-white'
-                        : 'text-slate-700 hover:text-slate-950'
-                    }`}
-                  >
-                    Novo Cadastro
-                  </button>
-                </div>
-              )}
             </div>
 
           {sucesso && (
@@ -1883,6 +1887,15 @@ export const TelaCadastro: React.FC<{
             </div>
           ) : tipoContaAba === 'monetizador' ? (
             <>
+              <div className="p-4 rounded-2xl bg-emerald-50 border-2 border-emerald-500 space-y-1">
+                <p className="text-base sm:text-lg font-black text-emerald-950">
+                  Cadastro gratuito
+                </p>
+                <p className="text-xs sm:text-sm font-semibold text-emerald-900 leading-relaxed">
+                  Crie sua conta sem pagar nada para publicar, juntar pontos, participar dos sorteios e indicar amigos para ganhar.
+                </p>
+              </div>
+
               <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row items-center gap-3.5">
                 <AvatarUsuario nome={nome || 'M'} foto={foto} tamanho="xl" />
                 <div className="space-y-2 text-center sm:text-left">
@@ -2001,9 +2014,98 @@ export const TelaCadastro: React.FC<{
                   />
                 </div>
               </div>
+
+              {representanteTravado && (
+                <div className="p-3.5 rounded-xl bg-amber-50 border-2 border-amber-400 space-y-1.5">
+                  <label className="flex items-center gap-1.5 text-xs font-black text-amber-950 uppercase tracking-wide">
+                    <Lock className="w-3.5 h-3.5 shrink-0" />
+                    <span>Código do representante (travado)</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={representanteTravado}
+                    readOnly
+                    tabIndex={-1}
+                    aria-label="Código do representante travado"
+                    className="w-full min-h-[44px] px-3.5 rounded-xl bg-white border border-amber-300 text-base font-black text-slate-950 tracking-wider select-none"
+                  />
+                </div>
+              )}
             </>
           ) : (
             <>
+              <div className="space-y-3">
+                <p className="text-xs sm:text-sm font-bold text-slate-800 leading-relaxed bg-slate-50 border border-slate-200 rounded-xl p-3">
+                  Escolha seu plano para anunciar no INDAIÁ NEWS. Preencha o cadastro e pague no Pix ou cartão. O acesso libera depois da confirmação do pagamento.
+                </p>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPlanoSelecionado('ouro');
+                      setErro('');
+                    }}
+                    aria-pressed={planoSelecionado === 'ouro'}
+                    className={`text-left rounded-2xl p-4 border-2 transition-all cursor-pointer space-y-2 ${
+                      planoSelecionado === 'ouro'
+                        ? 'bg-amber-50 border-amber-500 ring-2 ring-amber-400 shadow-md'
+                        : 'bg-white border-amber-300 hover:border-amber-500'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-base font-black text-slate-950">Plano Ouro</span>
+                      <span className="text-xs font-extrabold text-amber-800">6 meses</span>
+                    </div>
+                    <p className="text-sm font-black text-slate-900 tabular-nums">
+                      6x de R$ 49,90 no cartão ou R$ 299,40 no Pix
+                    </p>
+                    <p className="text-xs text-slate-700 font-medium leading-relaxed">
+                      Anúncio em destaque, banner e imagens criados por IA, página da empresa e botão WhatsApp.
+                    </p>
+                    <p
+                      className={`text-xs font-black pt-1 ${
+                        planoSelecionado === 'ouro' ? 'text-amber-800' : 'text-slate-500'
+                      }`}
+                    >
+                      {planoSelecionado === 'ouro' ? 'Plano Ouro selecionado ✓' : 'Tocar para escolher Plano Ouro'}
+                    </p>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPlanoSelecionado('rubi');
+                      setErro('');
+                    }}
+                    aria-pressed={planoSelecionado === 'rubi'}
+                    className={`text-left rounded-2xl p-4 border-2 transition-all cursor-pointer space-y-2 relative ${
+                      planoSelecionado === 'rubi'
+                        ? 'bg-rose-50 border-rose-600 ring-2 ring-amber-400 shadow-lg'
+                        : 'bg-gradient-to-br from-rose-50 to-amber-50 border-rose-400 hover:border-rose-600 shadow-sm'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-base font-black text-rose-900">Plano Rubi</span>
+                      <span className="text-xs font-black text-rose-700">12 meses · Maior destaque</span>
+                    </div>
+                    <p className="text-sm font-black text-slate-950 tabular-nums">
+                      12x de R$ 49,90 no cartão ou R$ 598,80 no Pix
+                    </p>
+                    <p className="text-xs text-slate-800 font-semibold leading-relaxed">
+                      Tudo do Ouro, mais vídeo, catálogo e maior destaque nos Destaques.
+                    </p>
+                    <p
+                      className={`text-xs font-black pt-1 ${
+                        planoSelecionado === 'rubi' ? 'text-rose-800' : 'text-rose-700'
+                      }`}
+                    >
+                      {planoSelecionado === 'rubi' ? 'Plano Rubi selecionado ✓' : 'Tocar para escolher Plano Rubi'}
+                    </p>
+                  </button>
+                </div>
+              </div>
+
               <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row items-center gap-3.5">
                 <AvatarUsuario nome={nome || 'C'} foto={foto} tamanho="xl" />
                 <div className="space-y-2 text-center sm:text-left">
@@ -2145,6 +2247,23 @@ export const TelaCadastro: React.FC<{
                 />
               </div>
 
+              {codigoIndicacaoTravado && (
+                <div className="p-3.5 rounded-xl bg-amber-50 border-2 border-amber-400 space-y-1.5">
+                  <label className="flex items-center gap-1.5 text-xs font-black text-amber-950 uppercase tracking-wide">
+                    <Lock className="w-3.5 h-3.5 shrink-0" />
+                    <span>Código de indicação (travado)</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={codigoIndicacaoTravado}
+                    readOnly
+                    tabIndex={-1}
+                    aria-label="Código de indicação travado"
+                    className="w-full min-h-[44px] px-3.5 rounded-xl bg-white border border-amber-300 text-base font-black text-slate-950 tracking-wider select-none"
+                  />
+                </div>
+              )}
+
               {representanteTravado && (
                 <div className="p-3.5 rounded-xl bg-amber-50 border-2 border-amber-400 space-y-1.5">
                   <label className="flex items-center gap-1.5 text-xs font-black text-amber-950 uppercase tracking-wide">
@@ -2181,8 +2300,44 @@ export const TelaCadastro: React.FC<{
                 : 'Salvando cadastro...'
               : modo === 'login'
               ? 'Entrar'
-              : 'Salvar Cadastro'}
+              : tipoContaAba === 'comercio'
+                ? planoSelecionado === 'rubi'
+                  ? 'Salvar Cadastro e Pagar Plano Rubi'
+                  : planoSelecionado === 'ouro'
+                    ? 'Salvar Cadastro e Pagar Plano Ouro'
+                    : 'Salvar Cadastro'
+                : 'Salvar Cadastro'}
           </button>
+
+          {onLogin && (
+            <div className="pt-1 text-center">
+              {modo === 'cadastro' ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setModo('login');
+                    setErro('');
+                    setSucesso(false);
+                  }}
+                  className="text-xs sm:text-sm font-bold text-slate-600 hover:text-slate-950 underline underline-offset-4 cursor-pointer"
+                >
+                  Já tenho conta · Entrar com login e senha
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setModo('cadastro');
+                    setErro('');
+                    setLoginSucessoNome('');
+                  }}
+                  className="text-xs sm:text-sm font-bold text-slate-600 hover:text-slate-950 underline underline-offset-4 cursor-pointer"
+                >
+                  Voltar para o cadastro
+                </button>
+              )}
+            </div>
+          )}
         </form>
         )}
       </div>

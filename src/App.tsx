@@ -3853,7 +3853,16 @@ export default function App() {
             meuPlano={meuPlano}
             verificandoPlano={verificandoMeuPlano}
             onIrCriarAnuncio={() => abrirSecao('anuncio')}
-            onAbrirPlanos={() => abrirSecao('planos')}
+            onAbrirPlanos={(planoEscolhido) => {
+              if (planoEscolhido === 'ouro' || planoEscolhido === 'rubi') {
+                setAbrirCadastroPlanoModal({
+                  nonce: Date.now(),
+                  planoId: planoEscolhido,
+                  forma: 'pix',
+                });
+              }
+              abrirSecao('planos');
+            }}
             onAbrirCatalogo={(idOuNome, itens) => {
               void abrirPaginaCatalogo(idOuNome, itens);
             }}
