@@ -192,6 +192,7 @@ import {
   montarLinkRepresentantePublico,
   type AnuncioPlanoGerado,
   type AtualizacaoTempoRealIA,
+  type AchadoIndaiatuba,
   type BonusComercioRegistro,
   type CatalogoItem,
   type CategoriaComercio,
@@ -202,8 +203,10 @@ import {
   type ContaUsuarioSaldo,
   type CriadorLocalPerfil,
   type CupomDoDiaConfig,
+  type CupomDoDiaDestaque,
   type CupomEmpresa,
   type CupomResgate,
+  type TopEmpresaSemanaItem,
   type EnvioTarefaUsuario,
   type EstatisticasVisitas,
   type EventoPortal,
@@ -261,6 +264,37 @@ function dataHojeIndaiatuba(): string {
 
 function mesAtualIndaiatuba(): string {
   return dataHojeIndaiatuba().slice(0, 7);
+}
+
+function diaEpochIndaiatuba(): number {
+  const [ano, mes, dia] = dataHojeIndaiatuba().split('-').map(Number);
+  return Math.floor(Date.UTC(ano || 2026, (mes || 1) - 1, dia || 1) / 86_400_000);
+}
+
+function obterSemanaAtualIndaiatuba(): string {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/Sao_Paulo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    weekday: 'short',
+  }).formatToParts(new Date());
+  const ano = Number(parts.find((p) => p.type === 'year')?.value || '2026');
+  const mes = Number(parts.find((p) => p.type === 'month')?.value || '1');
+  const dia = Number(parts.find((p) => p.type === 'day')?.value || '1');
+  const wd = (parts.find((p) => p.type === 'weekday')?.value || 'Mon').slice(0, 3);
+  const mapaOffset: Record<string, number> = {
+    Mon: 0,
+    Tue: 1,
+    Wed: 2,
+    Thu: 3,
+    Fri: 4,
+    Sat: 5,
+    Sun: 6,
+  };
+  const offset = mapaOffset[wd] ?? 0;
+  const segundaUtc = new Date(Date.UTC(ano, mes - 1, dia - offset));
+  return segundaUtc.toISOString().slice(0, 10);
 }
 
 function ensureDb(): PortalData {
@@ -3252,7 +3286,133 @@ async function startServer() {
     ).map(sanitizarServicoPublico);
   };
 
-  const obterCuponsAtivosPublico = (comerciosAprovados: Comercio[]): CupomEmpresa[] => {
+  interface VisualizacaoComercioSemanaEntry {
+    pagina: number;
+    anuncios: number;
+    viewersPagina: string[];
+  }
+
+  interface EstadoVisualizacoesSemanaisComercios {
+    semanaInicio: string;
+    porComercio: Record<string, VisualizacaoComercioSemanaEntry>;
+  }
+
+  const garantirSemanaAtualComercios = (): {
+    estado: EstadoVisualizacoesSemanaisComercios;
+    alterou: boolean;
+  } => {
+    const semanaAtual = obterSemanaAtualIndaiatuba();
+    const reg = dbCache as PortalData & {
+      visualizacoesSemanaisComercios?: EstadoVisualizacoesSemanaisComercios;
+    };
+    if (
+      !reg.visualizacoesSemanaisComercios ||
+      typeof reg.visualizacoesSemanaisComercios !== 'object' ||
+      reg.visualizacoesSemanaisComercios.semanaInicio !== semanaAtual ||
+      !reg.visualizacoesSemanaisComercios.porComercio
+    ) {
+      reg.visualizacoesSemanaisComercios = {
+        semanaInicio: semanaAtual,
+        porComercio: {},
+      };
+      return { estado: reg.visualizacoesSemanaisComercios, alterou: true };
+    }
+    return { estado: reg.visualizacoesSemanaisComercios, alterou: false };
+  };
+
+  const registrarVisualizacaoAnuncioComercioSemana = (comercioId: string): boolean => {
+    const cid = String(comercioId || '').trim();
+    if (!cid) return false;
+    const { estado } = garantirSemanaAtualComercios();
+    const atual = estado.porComercio[cid] || { pagina: 0, anuncios: 0, viewersPagina: [] };
+    atual.anuncios = Number(atual.anuncios || 0) + 1;
+    estado.porComercio[cid] = atual;
+    return true;
+  };
+
+  const obterMapaPlanosConfirmadosComercios = (
+    comerciosAprovados: Comercio[],
+    pedidosTodos: PedidoPlano[]
+  ): Map<string, 'ouro' | 'rubi'> => {
+    const mapa = new Map<string, 'ouro' | 'rubi'>();
+    const agoraMs = Date.now();
+    for (const c of comerciosAprovados) {
+      if (c.statusAprovacao !== 'aprovado') continue;
+      if (ehNomeIndaNews(c.nome)) {
+        mapa.set(c.id, 'rubi');
+        continue;
+      }
+      const pedidosDaEmpresa = pedidosTodos.filter(
+        (p) => p.comercioId === c.id || p.usuarioId === c.id
+      );
+      const ativos = pedidosDaEmpresa.filter((p) => {
+        if (normalizarStatusPedidoPlano(p.status) !== 'ativo') return false;
+        if (p.vencimentoEm) {
+          const vencMs = Date.parse(p.vencimentoEm);
+          if (Number.isFinite(vencMs) && vencMs <= agoraMs) return false;
+        }
+        return true;
+      });
+      if (ativos.length > 0) {
+        const temRubi = ativos.some(
+          (p) => ehTextoPlanoRubi(p.planoTipo) || ehTextoPlanoRubi(p.plano)
+        );
+        mapa.set(c.id, temRubi ? 'rubi' : 'ouro');
+        continue;
+      }
+      const temPedidoPendenteOuRecusado = pedidosDaEmpresa.length > 0;
+      if (
+        !temPedidoPendenteOuRecusado &&
+        (c.planoDestaque === 'rubi' || c.planoDestaque === 'ouro')
+      ) {
+        mapa.set(c.id, c.planoDestaque);
+      }
+    }
+    return mapa;
+  };
+
+  const obterTopEmpresasSemana = (
+    comerciosPortal: Comercio[],
+    planosConfirmados: Map<string, 'ouro' | 'rubi'>
+  ): TopEmpresaSemanaItem[] => {
+    const { estado, alterou } = garantirSemanaAtualComercios();
+    if (alterou) {
+      saveDb(dbCache);
+    }
+    const lista: TopEmpresaSemanaItem[] = [];
+    for (const c of comerciosPortal) {
+      const plano = planosConfirmados.get(c.id);
+      if (!plano) continue;
+      const entry = estado.porComercio[c.id];
+      const viewsPagina = Math.max(0, Number(entry?.pagina || 0));
+      const viewsAnuncios = Math.max(0, Number(entry?.anuncios || 0));
+      const totalViews = viewsPagina + viewsAnuncios;
+      if (totalViews <= 0) continue;
+      lista.push({
+        posicao: 0,
+        comercioId: c.id,
+        nome: c.nome,
+        categoria: c.categoria,
+        bairro: c.bairro,
+        foto: c.foto || '',
+        plano,
+        viewsPagina,
+        viewsAnuncios,
+        totalViews,
+      });
+    }
+    lista.sort((a, b) => {
+      if (b.totalViews !== a.totalViews) return b.totalViews - a.totalViews;
+      if (a.plano !== b.plano) return a.plano === 'rubi' ? -1 : 1;
+      return a.nome.localeCompare(b.nome, 'pt-BR');
+    });
+    return lista.slice(0, 5).map((item, idx) => ({ ...item, posicao: idx + 1 }));
+  };
+
+  const obterCuponsAtivosPublico = (
+    comerciosAprovados: Comercio[],
+    planosConfirmados?: Map<string, 'ouro' | 'rubi'>
+  ): CupomEmpresa[] => {
     const hoje = dataHojeIndaiatuba();
     const mapaComercios = new Map(comerciosAprovados.map((c) => [c.id, c]));
     const lista = Array.isArray(dbCache.cupons) ? dbCache.cupons : [];
@@ -3263,12 +3423,20 @@ async function startServer() {
           return false;
         }
         if (cupom.validade < hoje) return false;
-        return mapaComercios.has(cupom.comercioId);
+        if (cupom.pausado || cupom.statusAprovacao === 'pausado' || cupom.statusAprovacao === 'pendente') {
+          return false;
+        }
+        if (!mapaComercios.has(cupom.comercioId)) return false;
+        if (planosConfirmados && !planosConfirmados.has(cupom.comercioId)) return false;
+        return true;
       })
       .map((cupom) => {
         const com = mapaComercios.get(cupom.comercioId)!;
+        const plano = planosConfirmados?.get(cupom.comercioId) || cupom.planoComercio;
         return {
           ...cupom,
+          planoComercio: plano,
+          statusAprovacao: 'aprovado' as const,
           comercioNome: com.nome || cupom.comercioNome,
           comercioFoto: com.foto || cupom.comercioFoto,
           comercioCategoria: com.categoria || cupom.comercioCategoria,
@@ -3277,6 +3445,67 @@ async function startServer() {
         };
       })
       .sort((a, b) => (Date.parse(b.criadoEm) || 0) - (Date.parse(a.criadoEm) || 0));
+  };
+
+  const obterCupomDoDiaDestaque = (
+    cuponsAtivos: CupomEmpresa[]
+  ): CupomDoDiaDestaque | null => {
+    if (cuponsAtivos.length === 0) return null;
+    const rubiPool = cuponsAtivos.filter((c) => c.planoComercio === 'rubi');
+    const poolBase = rubiPool.length > 0 ? rubiPool : cuponsAtivos;
+    const poolOrdenado = [...poolBase].sort(
+      (a, b) =>
+        (Date.parse(a.criadoEm || '') || 0) - (Date.parse(b.criadoEm || '') || 0) ||
+        a.id.localeCompare(b.id)
+    );
+    const indice = diaEpochIndaiatuba() % poolOrdenado.length;
+    const escolhido = poolOrdenado[indice];
+    if (!escolhido) return null;
+    return {
+      ...escolhido,
+      planoComercio: escolhido.planoComercio === 'rubi' ? 'rubi' : 'ouro',
+      dataReferencia: dataHojeIndaiatuba(),
+    };
+  };
+
+  const obterAchadosAtivosPublico = (
+    comerciosAprovados: Comercio[],
+    planosConfirmados: Map<string, 'ouro' | 'rubi'>
+  ): AchadoIndaiatuba[] => {
+    const hoje = dataHojeIndaiatuba();
+    const mapaComercios = new Map(comerciosAprovados.map((c) => [c.id, c]));
+    const reg = dbCache as PortalData & { achados?: AchadoIndaiatuba[] };
+    const lista = Array.isArray(reg.achados) ? reg.achados : [];
+    return lista
+      .filter((ach) => {
+        if (!ach?.id || !ach.comercioId || !ach.titulo?.trim() || !ach.foto?.trim()) return false;
+        if (!Number.isFinite(ach.precoAntigo) || !Number.isFinite(ach.precoNovo)) return false;
+        if (ach.precoNovo <= 0 || ach.precoAntigo <= ach.precoNovo) return false;
+        if (!ach.validade || ach.validade < hoje) return false;
+        if (ach.statusAprovacao !== 'aprovado') return false;
+        if (!mapaComercios.has(ach.comercioId)) return false;
+        if (!planosConfirmados.has(ach.comercioId)) return false;
+        return true;
+      })
+      .map((ach) => {
+        const com = mapaComercios.get(ach.comercioId)!;
+        const plano = planosConfirmados.get(ach.comercioId) || ach.planoComercio || 'ouro';
+        return {
+          ...ach,
+          planoComercio: plano,
+          comercioNome: com.nome || ach.comercioNome,
+          comercioFoto: com.foto || ach.comercioFoto,
+          comercioBairro: com.bairro || ach.comercioBairro,
+          comercioCategoria: com.categoria || ach.comercioCategoria,
+          comercioWhatsapp: com.whatsapp || ach.comercioWhatsapp,
+        };
+      })
+      .sort((a, b) => {
+        if (a.planoComercio !== b.planoComercio) {
+          return a.planoComercio === 'rubi' ? -1 : 1;
+        }
+        return (Date.parse(b.criadoEm) || 0) - (Date.parse(a.criadoEm) || 0);
+      });
   };
 
   const REGEX_EVENTO_ACIDENTE_CRIME =
@@ -3312,12 +3541,14 @@ async function startServer() {
       servicosPublicos,
       cupomConfigSupa,
       sorteioConfigSupa,
+      pedidosTodosPlanos,
     ] = await Promise.all([
       listarComerciosAprovadosSupabase(),
       sincronizarPublicacoesComSupabase(),
       listarServicosAprovadosPublico(),
       supabaseAtivo() ? buscarCupomConfigAtualSupabase() : Promise.resolve(null),
       supabaseAtivo() ? buscarSorteioConfigHojeSupabase(hoje) : Promise.resolve(null),
+      listarTodosPedidosPlanosSincronizados(),
     ]);
     const publicacoesEnriquecidas = await enriquecerPublicacoesComAutorFoto(
       publicacoesSincronizadas
@@ -3337,6 +3568,15 @@ async function startServer() {
       const vPortal = sanitizarVideoParaPortal(c.id, c.videoRubi);
       return { ...c, videoRubi: vPortal || null };
     });
+    const planosConfirmados = obterMapaPlanosConfirmadosComercios(
+      comerciosAprovados,
+      pedidosTodosPlanos
+    );
+    const cuponsAtivos = obterCuponsAtivosPublico(comerciosAprovados, planosConfirmados);
+    const cupomDoDia = obterCupomDoDiaDestaque(cuponsAtivos);
+    const achadosAtivos = obterAchadosAtivosPublico(comerciosAprovados, planosConfirmados);
+    const topEmpresasSemana = obterTopEmpresasSemana(comerciosPortal, planosConfirmados);
+
     const destaquesAdmIds = await obterDestaquesAdmIdsAtual();
     const destaquesSet = new Set(destaquesAdmIds);
     const publicacoesPortal = publicacoesEnriquecidas.map((p) => {
@@ -3353,7 +3593,10 @@ async function startServer() {
       cupomResgates: dbCache.cupomResgates || [],
       sorteioRelampago: sorteioReal,
       cupomConfig: cupomConfigReal,
-      cupons: obterCuponsAtivosPublico(comerciosAprovados),
+      cupomDoDia,
+      cupons: cuponsAtivos,
+      achados: achadosAtivos,
+      topEmpresasSemana,
       eventos: obterEventosFuturosPublico(),
       planosConfig: dbCache.planosConfig || PLANOS_CONFIG_PADRAO,
       fundoMonetizacao: obterFundoMonetizacao(),
@@ -3364,6 +3607,18 @@ async function startServer() {
       destaquesAdmIds,
       supabaseStatus: obterStatusSupabase(),
     });
+  });
+
+  app.get('/api/cupons/meus', async (req, res) => {
+    const sessao = extrairSessaoUsuario(req);
+    if (!sessao?.usuarioId) {
+      return res.status(401).json({ erro: 'Faça login para ver seus cupons.' });
+    }
+    const lista = Array.isArray(dbCache.cupons) ? dbCache.cupons : [];
+    const meus = lista
+      .filter((c) => c.comercioId === sessao.usuarioId)
+      .sort((a, b) => (Date.parse(b.criadoEm) || 0) - (Date.parse(a.criadoEm) || 0));
+    return res.json({ cupons: meus });
   });
 
   app.post('/api/cupons', async (req, res) => {
@@ -3405,7 +3660,14 @@ async function startServer() {
       return res.status(400).json({ erro: mod.motivo || 'Texto do cupom não permitido.' });
     }
 
-    const comerciosAprovados = await listarComerciosAprovadosSupabase();
+    const [comerciosAprovados, pedidosTodosPlanos] = await Promise.all([
+      listarComerciosAprovadosSupabase(),
+      listarTodosPedidosPlanosSincronizados(),
+    ]);
+    const planosConfirmados = obterMapaPlanosConfirmadosComercios(
+      comerciosAprovados,
+      pedidosTodosPlanos
+    );
     const comercioIdPedido =
       typeof body.comercioId === 'string' && body.comercioId.trim() ? body.comercioId.trim() : '';
     let comercioAlvo = ehAdm && comercioIdPedido
@@ -3420,7 +3682,14 @@ async function startServer() {
 
     if (!comercioAlvo) {
       return res.status(403).json({
-        erro: 'Somente empresas cadastradas e aprovadas no Portal podem criar cupons.',
+        erro: 'Somente empresas com pagamento confirmado pelo ADM (Plano Ouro ou Rubi) podem criar cupons.',
+      });
+    }
+
+    const planoComercio = planosConfirmados.get(comercioAlvo.id);
+    if (!planoComercio && !ehAdm) {
+      return res.status(403).json({
+        erro: 'Somente empresas com pagamento confirmado pelo ADM (Plano Ouro ou Rubi) podem criar cupons.',
       });
     }
 
@@ -3432,11 +3701,14 @@ async function startServer() {
       comercioCategoria: comercioAlvo.categoria,
       comercioWhatsapp: comercioAlvo.whatsapp,
       comercioBairro: comercioAlvo.bairro,
+      planoComercio: planoComercio || comercioAlvo.planoDestaque || 'ouro',
       titulo: corrigirMarcaIndaiaNews(titulo),
       desconto: corrigirMarcaIndaiaNews(desconto),
       codigo,
       validade,
       ...(regras ? { regras: corrigirMarcaIndaiaNews(regras) } : {}),
+      statusAprovacao: ehAdm ? 'aprovado' : 'pendente',
+      pausado: false,
       criadoEm: new Date().toISOString(),
     };
 
@@ -3444,9 +3716,11 @@ async function startServer() {
     dbCache.cupons = [novoCupom, ...dbCache.cupons].slice(0, 120);
     saveDb(dbCache);
 
+    const cuponsAtivos = obterCuponsAtivosPublico(comerciosAprovados, planosConfirmados);
     return res.status(201).json({
       cupom: novoCupom,
-      cupons: obterCuponsAtivosPublico(comerciosAprovados),
+      cupons: cuponsAtivos,
+      cupomDoDia: obterCupomDoDiaDestaque(cuponsAtivos),
     });
   });
 
@@ -3467,8 +3741,247 @@ async function startServer() {
     }
     dbCache.cupons = lista.filter((c) => c.id !== id);
     saveDb(dbCache);
-    const comerciosAprovados = await listarComerciosAprovadosSupabase();
-    return res.json({ ok: true, cupons: obterCuponsAtivosPublico(comerciosAprovados) });
+    const [comerciosAprovados, pedidosTodosPlanos] = await Promise.all([
+      listarComerciosAprovadosSupabase(),
+      listarTodosPedidosPlanosSincronizados(),
+    ]);
+    const planosConfirmados = obterMapaPlanosConfirmadosComercios(
+      comerciosAprovados,
+      pedidosTodosPlanos
+    );
+    const cuponsAtivos = obterCuponsAtivosPublico(comerciosAprovados, planosConfirmados);
+    return res.json({
+      ok: true,
+      cupons: cuponsAtivos,
+      cupomDoDia: obterCupomDoDiaDestaque(cuponsAtivos),
+    });
+  });
+
+  app.get('/api/achados/meus', async (req, res) => {
+    const sessao = extrairSessaoUsuario(req);
+    if (!sessao?.usuarioId) {
+      return res.status(401).json({ erro: 'Faça login para ver seus achados.' });
+    }
+    const reg = dbCache as PortalData & { achados?: AchadoIndaiatuba[] };
+    const lista = Array.isArray(reg.achados) ? reg.achados : [];
+    const meus = lista
+      .filter((a) => a.comercioId === sessao.usuarioId)
+      .sort((a, b) => (Date.parse(b.criadoEm) || 0) - (Date.parse(a.criadoEm) || 0));
+    return res.json({ achados: meus });
+  });
+
+  app.post('/api/achados', async (req, res) => {
+    const sessao = extrairSessaoUsuario(req);
+    const ehAdm = ehRequisicaoAdm(req);
+    if (!sessao?.usuarioId && !ehAdm) {
+      return res.status(401).json({
+        erro: 'Entre com sua conta de Comércio cadastrada para criar um achado.',
+      });
+    }
+
+    const body = req.body ?? {};
+    const titulo = typeof body.titulo === 'string' ? body.titulo.trim().slice(0, 120) : '';
+    const foto = typeof body.foto === 'string' ? body.foto.trim() : '';
+    const precoAntigoNum = Number(
+      String(body.precoAntigo ?? '')
+        .replace(/[^\d.,]/g, '')
+        .replace(',', '.')
+    );
+    const precoNovoNum = Number(
+      String(body.precoNovo ?? '')
+        .replace(/[^\d.,]/g, '')
+        .replace(',', '.')
+    );
+    const validade = typeof body.validade === 'string' ? body.validade.trim().slice(0, 10) : '';
+    const hoje = dataHojeIndaiatuba();
+
+    if (titulo.length < 3) {
+      return res.status(400).json({ erro: 'Informe o título da promoção (mín. 3 caracteres).' });
+    }
+    if (
+      !foto ||
+      (!foto.startsWith('data:image/') && !foto.startsWith('http://') && !foto.startsWith('https://') && !foto.startsWith('/'))
+    ) {
+      return res.status(400).json({ erro: 'Envie uma foto válida do produto.' });
+    }
+    if (!Number.isFinite(precoAntigoNum) || precoAntigoNum <= 0) {
+      return res.status(400).json({ erro: 'Informe um preço antigo válido maior que zero.' });
+    }
+    if (!Number.isFinite(precoNovoNum) || precoNovoNum <= 0 || precoNovoNum >= precoAntigoNum) {
+      return res.status(400).json({
+        erro: 'O preço novo deve ser maior que zero e menor que o preço antigo.',
+      });
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(validade) || validade < hoje) {
+      return res.status(400).json({ erro: 'Informe uma validade igual ou posterior à data de hoje.' });
+    }
+
+    const mod = verificarXingamentoOuOfensaTexto(titulo);
+    if (!mod.permitido) {
+      return res.status(400).json({ erro: mod.motivo || 'Título do achado não permitido.' });
+    }
+
+    const [comerciosAprovados, pedidosTodosPlanos] = await Promise.all([
+      listarComerciosAprovadosSupabase(),
+      listarTodosPedidosPlanosSincronizados(),
+    ]);
+    const planosConfirmados = obterMapaPlanosConfirmadosComercios(
+      comerciosAprovados,
+      pedidosTodosPlanos
+    );
+    const comercioIdPedido =
+      typeof body.comercioId === 'string' && body.comercioId.trim() ? body.comercioId.trim() : '';
+    let comercioAlvo =
+      ehAdm && comercioIdPedido
+        ? comerciosAprovados.find((c) => c.id === comercioIdPedido)
+        : undefined;
+    if (!comercioAlvo && sessao?.usuarioId) {
+      comercioAlvo = comerciosAprovados.find(
+        (c) => c.id === sessao.usuarioId || (comercioIdPedido && c.id === comercioIdPedido)
+      );
+    }
+
+    if (!comercioAlvo) {
+      return res.status(403).json({
+        erro: 'Somente empresas com pagamento confirmado pelo ADM (Plano Ouro ou Rubi) podem publicar achados.',
+      });
+    }
+
+    const planoComercio = planosConfirmados.get(comercioAlvo.id);
+    if (!planoComercio && !ehAdm) {
+      return res.status(403).json({
+        erro: 'Somente empresas com pagamento confirmado pelo ADM (Plano Ouro ou Rubi) podem publicar achados.',
+      });
+    }
+
+    const descontoPercentual = Math.max(
+      1,
+      Math.min(99, Math.round(((precoAntigoNum - precoNovoNum) / precoAntigoNum) * 100))
+    );
+
+    const novoAchado: AchadoIndaiatuba = {
+      id: `ach-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      comercioId: comercioAlvo.id,
+      comercioNome: comercioAlvo.nome,
+      comercioFoto: comercioAlvo.foto || undefined,
+      comercioBairro: comercioAlvo.bairro,
+      comercioCategoria: comercioAlvo.categoria,
+      comercioWhatsapp: comercioAlvo.whatsapp,
+      planoComercio: planoComercio || comercioAlvo.planoDestaque || 'ouro',
+      titulo: corrigirMarcaIndaiaNews(titulo),
+      foto,
+      precoAntigo: Number(precoAntigoNum.toFixed(2)),
+      precoNovo: Number(precoNovoNum.toFixed(2)),
+      descontoPercentual,
+      validade,
+      statusAprovacao: ehAdm ? 'aprovado' : 'pendente',
+      criadoEm: new Date().toISOString(),
+    };
+
+    const reg = dbCache as PortalData & { achados?: AchadoIndaiatuba[] };
+    if (!Array.isArray(reg.achados)) reg.achados = [];
+    reg.achados = [novoAchado, ...reg.achados].slice(0, 150);
+    saveDb(dbCache);
+
+    return res.status(201).json({
+      achado: novoAchado,
+      achados: obterAchadosAtivosPublico(comerciosAprovados, planosConfirmados),
+    });
+  });
+
+  app.delete('/api/achados/:id', async (req, res) => {
+    const sessao = extrairSessaoUsuario(req);
+    const ehAdm = ehRequisicaoAdm(req);
+    if (!sessao?.usuarioId && !ehAdm) {
+      return res.status(401).json({ erro: 'Faça login para excluir o achado.' });
+    }
+    const { id } = req.params;
+    const reg = dbCache as PortalData & { achados?: AchadoIndaiatuba[] };
+    const lista = Array.isArray(reg.achados) ? reg.achados : [];
+    const alvo = lista.find((a) => a.id === id);
+    if (!alvo) {
+      return res.status(404).json({ erro: 'Achado não encontrado.' });
+    }
+    if (!ehAdm && alvo.comercioId !== sessao?.usuarioId) {
+      return res.status(403).json({ erro: 'Você só pode excluir achados da sua empresa.' });
+    }
+    reg.achados = lista.filter((a) => a.id !== id);
+    saveDb(dbCache);
+    const [comerciosAprovados, pedidosTodosPlanos] = await Promise.all([
+      listarComerciosAprovadosSupabase(),
+      listarTodosPedidosPlanosSincronizados(),
+    ]);
+    const planosConfirmados = obterMapaPlanosConfirmadosComercios(
+      comerciosAprovados,
+      pedidosTodosPlanos
+    );
+    return res.json({
+      ok: true,
+      achados: obterAchadosAtivosPublico(comerciosAprovados, planosConfirmados),
+    });
+  });
+
+  app.post('/api/comercios/:id/visualizacao', async (req, res) => {
+    const comercioId = String(req.params.id || '').trim();
+    if (!comercioId) {
+      return res.status(400).json({ erro: 'Empresa inválida.' });
+    }
+    const sessaoViewer = extrairSessaoUsuario(req);
+    if (sessaoViewer?.usuarioId && sessaoViewer.usuarioId === comercioId) {
+      return res.json({ ok: true, ignorado: true });
+    }
+
+    const visitanteLimpo =
+      typeof req.body?.visitanteId === 'string' && req.body.visitanteId.trim().length >= 4
+        ? req.body.visitanteId.trim().slice(0, 80)
+        : '';
+
+    const chavesViewer: string[] = [];
+    if (sessaoViewer?.usuarioId) {
+      chavesViewer.push(hashIdentidadeVisualizador(`u:${sessaoViewer.usuarioId}`));
+    }
+    if (visitanteLimpo) {
+      chavesViewer.push(hashIdentidadeVisualizador(`v:${visitanteLimpo}`));
+    }
+    if (chavesViewer.length === 0) {
+      const ipBruto = String(req.ip || req.headers['x-forwarded-for'] || 'anon').slice(0, 80);
+      const uaBruto = String(req.headers['user-agent'] || '').slice(0, 120);
+      chavesViewer.push(hashIdentidadeVisualizador(`ip:${ipBruto}|${uaBruto}`));
+    }
+
+    const { estado, alterou } = garantirSemanaAtualComercios();
+    const atual = estado.porComercio[comercioId] || {
+      pagina: 0,
+      anuncios: 0,
+      viewersPagina: [],
+    };
+    const viewers = Array.isArray(atual.viewersPagina) ? atual.viewersPagina : [];
+    const jaViuSemana = chavesViewer.some((c) => viewers.includes(c));
+    if (!jaViuSemana) {
+      atual.pagina = Number(atual.pagina || 0) + 1;
+      for (const c of chavesViewer) {
+        if (!viewers.includes(c)) viewers.push(c);
+      }
+      atual.viewersPagina = viewers.slice(-10000);
+      estado.porComercio[comercioId] = atual;
+      saveDb(dbCache);
+    } else if (alterou) {
+      saveDb(dbCache);
+    }
+
+    const [comerciosAprovados, pedidosTodosPlanos] = await Promise.all([
+      listarComerciosAprovadosSupabase(),
+      listarTodosPedidosPlanosSincronizados(),
+    ]);
+    const planosConfirmados = obterMapaPlanosConfirmadosComercios(
+      comerciosAprovados,
+      pedidosTodosPlanos
+    );
+    return res.json({
+      ok: true,
+      viewsSemana: (atual.pagina || 0) + (atual.anuncios || 0),
+      topEmpresasSemana: obterTopEmpresasSemana(comerciosAprovados, planosConfirmados),
+    });
   });
 
   app.post('/api/eventos', async (req, res) => {
@@ -5905,6 +6418,15 @@ async function startServer() {
       atualizadas[pub.id] = pub.visualizacoes;
       pubsAlteradas.push(pub);
       alterouBanco = true;
+
+      const comercioIdAnuncio =
+        pub.comercioId ||
+        (pub.usuarioId && dbCache.comercios.some((c) => c.id === pub.usuarioId)
+          ? pub.usuarioId
+          : '');
+      if (comercioIdAnuncio) {
+        registrarVisualizacaoAnuncioComercioSemana(comercioIdAnuncio);
+      }
 
       // Somente publicações vinculadas a um usuário cadastrado real pontuam (20 pts a cada 100 views válidas)
       if (!donoId) continue;
@@ -13079,6 +13601,40 @@ Regras obrigatórias:
       return (Date.parse(b.criadoEm) || 0) - (Date.parse(a.criadoEm) || 0);
     });
 
+    const planosConfirmadosAdm = obterMapaPlanosConfirmadosComercios(
+      comerciosAdm,
+      pedidosPlanosAdm
+    );
+    const cuponsAtivosAdm = obterCuponsAtivosPublico(comerciosAdm, planosConfirmadosAdm);
+    const cupomDoDiaAtualAdm = obterCupomDoDiaDestaque(cuponsAtivosAdm);
+    const cuponsTodosAdm = (Array.isArray(dbCache.cupons) ? dbCache.cupons : [])
+      .map((cp) => ({
+        ...cp,
+        planoComercio: planosConfirmadosAdm.get(cp.comercioId) || cp.planoComercio,
+        statusAprovacao: cp.pausado
+          ? ('pausado' as const)
+          : cp.statusAprovacao || ('aprovado' as const),
+      }))
+      .sort((a, b) => {
+        const pa = a.statusAprovacao === 'pendente' ? 0 : 1;
+        const pb = b.statusAprovacao === 'pendente' ? 0 : 1;
+        if (pa !== pb) return pa - pb;
+        return (Date.parse(b.criadoEm) || 0) - (Date.parse(a.criadoEm) || 0);
+      });
+    const regAchados = dbCache as PortalData & { achados?: AchadoIndaiatuba[] };
+    const achadosTodosAdm = (Array.isArray(regAchados.achados) ? regAchados.achados : [])
+      .map((ach) => ({
+        ...ach,
+        planoComercio: planosConfirmadosAdm.get(ach.comercioId) || ach.planoComercio,
+      }))
+      .sort((a, b) => {
+        const pa = a.statusAprovacao === 'pendente' ? 0 : 1;
+        const pb = b.statusAprovacao === 'pendente' ? 0 : 1;
+        if (pa !== pb) return pa - pb;
+        return (Date.parse(b.criadoEm) || 0) - (Date.parse(a.criadoEm) || 0);
+      });
+    const topEmpresasSemanaAdm = obterTopEmpresasSemana(comerciosAdm, planosConfirmadosAdm);
+
     return {
       visitas: obterResumoVisitas(0),
       comercios: comerciosAdm,
@@ -13091,6 +13647,11 @@ Regras obrigatórias:
         (supabaseAtivo() ? await buscarCupomConfigAtualSupabase() : null) ||
         dbCache.cupomConfig ||
         null,
+      cupomDoDia: cupomDoDiaAtualAdm,
+      cupons: cuponsTodosAdm,
+      achados: achadosTodosAdm,
+      topEmpresasSemana: topEmpresasSemanaAdm,
+      semanaAtualInicio: obterSemanaAtualIndaiatuba(),
       cupomResgates: dbCache.cupomResgates || [],
       sorteioRelampago:
         (supabaseAtivo() ? await buscarSorteioConfigHojeSupabase(dataHojeIndaiatuba()) : null) ||
@@ -16995,6 +17556,69 @@ Regras obrigatórias:
         erro: err instanceof Error ? err.message : 'Erro ao limpar vídeos em lote.',
       });
     }
+  });
+
+  app.post('/api/adm/cupons/:id/status', exigirAdmin, async (req, res) => {
+    const id = String(req.params.id || '').trim();
+    const { statusAprovacao } = req.body ?? {};
+    const statusValido: 'aprovado' | 'pausado' | 'pendente' =
+      statusAprovacao === 'pausado'
+        ? 'pausado'
+        : statusAprovacao === 'pendente'
+          ? 'pendente'
+          : 'aprovado';
+    const lista = Array.isArray(dbCache.cupons) ? dbCache.cupons : [];
+    const alvo = lista.find((c) => c.id === id);
+    if (!alvo) {
+      return res.status(404).json({ erro: 'Cupom não encontrado.' });
+    }
+    alvo.statusAprovacao = statusValido;
+    alvo.pausado = statusValido === 'pausado';
+    saveDb(dbCache);
+    return res.json(await montarResumoAdm());
+  });
+
+  app.delete('/api/adm/cupons/:id', exigirAdmin, async (req, res) => {
+    const id = String(req.params.id || '').trim();
+    const lista = Array.isArray(dbCache.cupons) ? dbCache.cupons : [];
+    if (!lista.some((c) => c.id === id)) {
+      return res.status(404).json({ erro: 'Cupom não encontrado.' });
+    }
+    dbCache.cupons = lista.filter((c) => c.id !== id);
+    saveDb(dbCache);
+    return res.json(await montarResumoAdm());
+  });
+
+  app.post('/api/adm/achados/:id/status', exigirAdmin, async (req, res) => {
+    const id = String(req.params.id || '').trim();
+    const { statusAprovacao } = req.body ?? {};
+    const statusValido: 'aprovado' | 'pausado' | 'pendente' =
+      statusAprovacao === 'pausado'
+        ? 'pausado'
+        : statusAprovacao === 'pendente'
+          ? 'pendente'
+          : 'aprovado';
+    const reg = dbCache as PortalData & { achados?: AchadoIndaiatuba[] };
+    const lista = Array.isArray(reg.achados) ? reg.achados : [];
+    const alvo = lista.find((a) => a.id === id);
+    if (!alvo) {
+      return res.status(404).json({ erro: 'Achado não encontrado.' });
+    }
+    alvo.statusAprovacao = statusValido;
+    saveDb(dbCache);
+    return res.json(await montarResumoAdm());
+  });
+
+  app.delete('/api/adm/achados/:id', exigirAdmin, async (req, res) => {
+    const id = String(req.params.id || '').trim();
+    const reg = dbCache as PortalData & { achados?: AchadoIndaiatuba[] };
+    const lista = Array.isArray(reg.achados) ? reg.achados : [];
+    if (!lista.some((a) => a.id === id)) {
+      return res.status(404).json({ erro: 'Achado não encontrado.' });
+    }
+    reg.achados = lista.filter((a) => a.id !== id);
+    saveDb(dbCache);
+    return res.json(await montarResumoAdm());
   });
 
   app.post('/api/adm/cupom-do-dia', exigirAdmin, async (req, res) => {

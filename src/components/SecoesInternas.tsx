@@ -53,6 +53,7 @@ import { verificarXingamentoOuOfensaLocal } from '../utils/moderacaoTexto';
 import { AvatarUsuario } from './AvatarUsuario';
 import { MinhasPublicacoes } from './MinhasPublicacoes';
 import { PainelArquivosRubi } from './PainelArquivosRubi';
+import { PainelCuponsEAchadosComercio } from './PainelCuponsEAchadosComercio';
 import { PlanoCriativoStudio } from './PlanoCriativoStudio';
 import { PublicacaoCard } from './PublicacaoCard';
 import { TextoComLinks } from './TextoComLinks';
@@ -1179,6 +1180,7 @@ export const TelaCadastro: React.FC<{
     publicacoesRemovidas?: string[];
     comercios?: Comercio[];
   }) => void;
+  abaInicialCuponsAchados?: 'cupons' | 'achados';
 }> = ({
   onVoltar,
   onSalvarComercio,
@@ -1211,6 +1213,7 @@ export const TelaCadastro: React.FC<{
   onAbrirRubiAba,
   onVideoRubiPublicado,
   onVideoRubiExcluido,
+  abaInicialCuponsAchados = 'cupons',
 }) => {
   const [tipoContaAba, setTipoContaAba] = useState<'monetizador' | 'comercio'>('comercio');
   const [modo, setModo] = useState<'cadastro' | 'login'>('cadastro');
@@ -1929,6 +1932,17 @@ export const TelaCadastro: React.FC<{
             onVideoRubiExcluido={onVideoRubiExcluido}
           />
         )}
+
+        {comercioLogado &&
+          tokenUsuario &&
+          (meuPlano?.planoAtivo === 'ouro' || meuPlano?.planoAtivo === 'rubi') && (
+            <PainelCuponsEAchadosComercio
+              tokenUsuario={tokenUsuario}
+              planoAtivo={meuPlano.planoAtivo}
+              abaInicial={abaInicialCuponsAchados}
+              onPortalAtualizado={onPortalAtualizado}
+            />
+          )}
 
         {comercioLogado && tokenUsuario && onEditarPublicacao && onExcluirPublicacao && (
           <MinhasPublicacoes

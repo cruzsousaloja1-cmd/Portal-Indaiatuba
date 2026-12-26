@@ -789,12 +789,52 @@ export interface CupomEmpresa {
   comercioCategoria?: string;
   comercioWhatsapp?: string;
   comercioBairro?: string;
+  planoComercio?: 'ouro' | 'rubi';
   titulo: string;
   desconto: string;
   codigo: string;
   validade: string; // YYYY-MM-DD
   regras?: string;
+  statusAprovacao?: 'pendente' | 'aprovado' | 'pausado';
+  pausado?: boolean;
   criadoEm: string;
+}
+
+export interface CupomDoDiaDestaque extends CupomEmpresa {
+  planoComercio: 'ouro' | 'rubi';
+  dataReferencia: string; // YYYY-MM-DD (America/Sao_Paulo)
+}
+
+export interface AchadoIndaiatuba {
+  id: string;
+  comercioId: string;
+  comercioNome: string;
+  comercioFoto?: string;
+  comercioBairro?: string;
+  comercioCategoria?: string;
+  comercioWhatsapp?: string;
+  planoComercio?: 'ouro' | 'rubi';
+  titulo: string;
+  foto: string;
+  precoAntigo: number;
+  precoNovo: number;
+  descontoPercentual: number;
+  validade: string; // YYYY-MM-DD
+  statusAprovacao: 'pendente' | 'aprovado' | 'pausado';
+  criadoEm: string;
+}
+
+export interface TopEmpresaSemanaItem {
+  posicao: number;
+  comercioId: string;
+  nome: string;
+  categoria: string;
+  bairro: string;
+  foto: string;
+  plano: 'ouro' | 'rubi';
+  viewsPagina: number;
+  viewsAnuncios: number;
+  totalViews: number;
 }
 
 export interface EventoPortal {
@@ -822,7 +862,10 @@ export interface PortalData {
   cupomResgates?: CupomResgate[];
   sorteioRelampago?: SorteioRelampagoEstado;
   cupomConfig?: CupomDoDiaConfig;
+  cupomDoDia?: CupomDoDiaDestaque | null;
   cupons?: CupomEmpresa[];
+  achados?: AchadoIndaiatuba[];
+  topEmpresasSemana?: TopEmpresaSemanaItem[];
   eventos?: EventoPortal[];
   planosConfig?: PlanoConfigItem[];
   fundoMonetizacao?: FundoMonetizacaoConfig;

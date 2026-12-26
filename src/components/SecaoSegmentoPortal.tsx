@@ -675,6 +675,7 @@ interface SecaoSegmentoCuponsProps {
   comercios: Comercio[];
   usuarioLogadoId?: string;
   usuarioLogadoTipo?: 'Monetizador' | 'Comercio' | 'Colunista';
+  planoAtivoEmpresa?: 'ouro' | 'rubi' | null;
   tokenUsuario?: string;
   onCupomCriado?: (cupons: CupomEmpresa[]) => void;
   onIrCadastro: () => void;
@@ -686,6 +687,7 @@ export const SecaoSegmentoCupons: React.FC<SecaoSegmentoCuponsProps> = ({
   comercios,
   usuarioLogadoId,
   usuarioLogadoTipo,
+  planoAtivoEmpresa = null,
   tokenUsuario = '',
   onCupomCriado,
   onIrCadastro,
@@ -710,6 +712,7 @@ export const SecaoSegmentoCupons: React.FC<SecaoSegmentoCuponsProps> = ({
     tokenUsuario &&
       usuarioLogadoId &&
       usuarioLogadoTipo === 'Comercio' &&
+      (planoAtivoEmpresa === 'ouro' || planoAtivoEmpresa === 'rubi') &&
       comercios.some((c) => c.id === usuarioLogadoId)
   );
 
@@ -997,7 +1000,7 @@ export const SecaoSegmentoCupons: React.FC<SecaoSegmentoCuponsProps> = ({
             {!podeCriarCupomEmpresa ? (
               <div className="space-y-3 text-center py-2">
                 <p className="text-sm font-medium text-slate-700">
-                  Cupons de desconto são criados por empresas cadastradas no INDAIÁ NEWS. Entre com sua conta de Comércio ou faça seu cadastro.
+                  Cupons de desconto são exclusivos para empresas com pagamento confirmado pelo ADM (Plano Ouro ou Plano Rubi).
                 </p>
                 <button
                   type="button"

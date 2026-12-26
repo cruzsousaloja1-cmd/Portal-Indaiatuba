@@ -14,12 +14,15 @@ import {
   Lock,
   LogOut,
   MessageCircle,
+  PauseCircle,
   RefreshCw,
   RotateCcw,
   Search,
   ShieldAlert,
+  Tag,
   Ticket,
   Trash2,
+  Trophy,
   Undo2,
   UserCheck,
   UserPlus,
@@ -31,12 +34,15 @@ import {
 } from 'lucide-react';
 import {
   formatarMoedaBRL,
+  type AchadoIndaiatuba,
   type BonusComercioRegistro,
   type ComentarioBloqueadoAdm,
   type Comercio,
   type ComissaoRepresentante,
   type CriadorLocalPerfil,
   type CupomDoDiaConfig,
+  type CupomDoDiaDestaque,
+  type CupomEmpresa,
   type CupomResgate,
   type EnvioTarefaUsuario,
   type EstatisticasVisitas,
@@ -50,6 +56,7 @@ import {
   type ServicoAutonomo,
   type SorteioRelampagoEstado,
   type TarefaDivulgacao,
+  type TopEmpresaSemanaItem,
 } from '../types';
 import {
   AbaAdmBonusComercio,
@@ -104,6 +111,11 @@ interface ResumoAdm {
   pagamentos: PagamentoMonetizador[];
   planosConfig: PlanoConfigItem[];
   cupomConfig: CupomDoDiaConfig | null;
+  cupomDoDia?: CupomDoDiaDestaque | null;
+  cupons?: CupomEmpresa[];
+  achados?: AchadoIndaiatuba[];
+  topEmpresasSemana?: TopEmpresaSemanaItem[];
+  semanaAtualInicio?: string;
   cupomResgates: CupomResgate[];
   sorteioRelampago: SorteioRelampagoEstado | null;
   fundoMonetizacao?: FundoMonetizacaoConfig;
@@ -1800,7 +1812,19 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
       }`,
     },
     { id: 'videos_rubi', rotulo: 'Vídeos Rubi' },
-    { id: 'cupom_sorteio', rotulo: 'Cupom do Dia e Sorteios' },
+    {
+      id: 'cupom_sorteio',
+      rotulo: `Cupons, Achados e Top 5${
+        (resumo?.cupons || []).filter((c) => c.statusAprovacao === 'pendente').length +
+          (resumo?.achados || []).filter((a) => a.statusAprovacao === 'pendente').length >
+        0
+          ? ` (${
+              (resumo?.cupons || []).filter((c) => c.statusAprovacao === 'pendente').length +
+              (resumo?.achados || []).filter((a) => a.statusAprovacao === 'pendente').length
+            })`
+          : ''
+      }`,
+    },
     {
       id: 'comentarios_bloqueados',
       rotulo: `Bloqueados${
@@ -3041,135 +3065,328 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
               </div>
             )}
 
-            {/* 7. GERENCIAR CUPOM DO DIA E SORTEIOS */}
+            {/* 7. GERENCIAR CUPOM DO DIA, ACHADOS, TOP 5 E SORTEIOS */}
             {abaAtiva === 'cupom_sorteio' && (
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-                <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
-                  <div className="flex items-center gap-2">
-                    <Ticket className="w-5 h-5 text-rose-600" />
-                    <h2 className="text-xl font-black text-slate-950">Gerenciar Cupom do Dia</h2>
-                  </div>
-
-                  <div>
-                    <label className="block text-sm font-bold text-slate-800 mb-1">
-                      Comércio em Destaque no Cupom do Dia
-                    </label>
-                    <select
-                      value={cupomComercioId}
-                      onChange={(e) => setCupomComercioId(e.target.value)}
-                      className="w-full min-h-[46px] px-3.5 rounded-xl border border-slate-300 text-sm bg-white text-slate-950"
-                    >
-                      {resumo.comercios.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.nome} ({c.bairro})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="block text-sm font-bold text-slate-800 mb-1">
-                      Título da Promoção (opcional)
-                    </label>
-                    <input
-                      type="text"
-                      value={cupomTitulo}
-                      onChange={(e) => setCupomTitulo(e.target.value)}
-                      placeholder="Ex: Pizza Grande + Refrigerante 2L"
-                      className="w-full min-h-[46px] px-3.5 rounded-xl border border-slate-300 text-sm text-slate-950"
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-sm font-bold text-slate-800 mb-1">
-                        Preço Antigo
-                      </label>
-                      <input
-                        type="text"
-                        value={cupomPrecoAntigo}
-                        onChange={(e) => setCupomPrecoAntigo(e.target.value)}
-                        placeholder="Ex: R$ 89,90"
-                        className="w-full min-h-[46px] px-3.5 rounded-xl border border-slate-300 text-sm text-slate-950"
-                      />
+              <div className="space-y-5">
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                  {/* CUPONS DE EMPRESAS + CUPOM DO DIA */}
+                  <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <Ticket className="w-5 h-5 text-rose-600" />
+                        <h2 className="text-xl font-black text-slate-950">
+                          Cupons e Cupom do Dia
+                        </h2>
+                      </div>
+                      <span className="text-xs font-bold text-slate-600 tabular-nums">
+                        {(resumo.cupons || []).length} total
+                      </span>
                     </div>
-                    <div>
-                      <label className="block text-sm font-bold text-slate-800 mb-1">
-                        Preço Novo
-                      </label>
-                      <input
-                        type="text"
-                        value={cupomPrecoNovo}
-                        onChange={(e) => setCupomPrecoNovo(e.target.value)}
-                        placeholder="Ex: R$ 49,90"
-                        className="w-full min-h-[46px] px-3.5 rounded-xl border border-slate-300 text-sm text-slate-950"
-                      />
-                    </div>
-                  </div>
 
-                  <button
-                    type="button"
-                    disabled={!cupomComercioId}
-                    onClick={() =>
-                      executarPostAdm(
-                        '/api/adm/cupom-do-dia',
-                        {
-                          comercioId: cupomComercioId,
-                          titulo: cupomTitulo,
-                          precoAntigo: cupomPrecoAntigo,
-                          precoNovo: cupomPrecoNovo,
-                        },
-                        'Cupom do Dia atualizado no Portal!',
-                        true
-                      )
-                    }
-                    className="w-full min-h-[48px] rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-base font-bold cursor-pointer"
-                  >
-                    Salvar Cupom do Dia
-                  </button>
-                  {resumo.cupomConfig && (
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        const res = await fetch('/api/adm/cupom-do-dia', {
-                          method: 'DELETE',
-                          headers: { Authorization: `Bearer ${tokenAdm}` },
-                        });
-                        if (res.ok) {
-                          const data = (await res.json()) as ResumoAdm;
-                          setResumo(data);
-                          setMensagemAcao('Cupom do Dia desativado e ocultado da página inicial.');
-                          await onPortalAtualizado();
-                        }
-                      }}
-                      className="w-full min-h-[42px] rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-sm font-bold cursor-pointer"
-                    >
-                      Desativar Cupom do Dia
-                    </button>
-                  )}
-
-                  <div className="pt-3 border-t border-slate-200 space-y-2">
-                    <p className="text-sm font-extrabold text-slate-900">
-                      Cupons resgatados ({resumo.cupomResgates.length})
-                    </p>
-                    {resumo.cupomResgates.length === 0 ? (
-                      <p className="text-sm text-slate-600">Nenhum cupom resgatado ainda.</p>
+                    {resumo.cupomDoDia ? (
+                      <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 space-y-1">
+                        <p className="text-xs font-black uppercase text-rose-800">
+                          Cupom do Dia em destaque hoje (gira à meia-noite)
+                        </p>
+                        <p className="text-base font-black text-slate-950">
+                          {resumo.cupomDoDia.desconto} · {resumo.cupomDoDia.comercioNome}
+                        </p>
+                        <p className="text-xs font-bold text-slate-700">
+                          Código: <span className="font-mono">{resumo.cupomDoDia.codigo}</span> · Plano{' '}
+                          {resumo.cupomDoDia.planoComercio === 'rubi' ? 'Rubi (Prioridade)' : 'Ouro'}
+                        </p>
+                      </div>
                     ) : (
-                      <div className="max-h-44 overflow-y-auto divide-y divide-slate-200">
-                        {resumo.cupomResgates.slice(0, 20).map((r) => (
-                          <div
-                            key={`${r.codigo}-${r.criadoEm}`}
-                            className="py-2 flex items-center justify-between text-xs sm:text-sm"
-                          >
-                            <span className="font-bold text-slate-900">{r.comercioNome}</span>
-                            <span className="font-mono font-bold text-emerald-700">{r.codigo}</span>
-                          </div>
-                        ))}
+                      <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold text-slate-600">
+                        Nenhum cupom aprovado ativo hoje para o Cupom do Dia.
+                      </div>
+                    )}
+
+                    {(resumo.cupons || []).length === 0 ? (
+                      <p className="text-sm text-slate-600">
+                        Nenhum cupom enviado pelas empresas pagantes ainda.
+                      </p>
+                    ) : (
+                      <div className="space-y-2.5 max-h-[420px] overflow-y-auto pr-1">
+                        {(resumo.cupons || []).map((cp) => {
+                          const st = cp.pausado ? 'pausado' : cp.statusAprovacao || 'aprovado';
+                          return (
+                            <div
+                              key={cp.id}
+                              className={`p-3 rounded-xl border space-y-2 ${
+                                st === 'pendente'
+                                  ? 'bg-amber-50 border-amber-300'
+                                  : st === 'pausado'
+                                    ? 'bg-slate-100 border-slate-300'
+                                    : 'bg-emerald-50/60 border-emerald-200'
+                              }`}
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="min-w-0">
+                                  <p className="text-sm font-black text-slate-950 truncate">
+                                    {cp.comercioNome} ·{' '}
+                                    <span className="text-rose-700">{cp.desconto}</span>
+                                  </p>
+                                  <p className="text-xs font-bold text-slate-700 truncate">
+                                    {cp.titulo} · Código: <span className="font-mono">{cp.codigo}</span> · Até{' '}
+                                    {cp.validade}
+                                  </p>
+                                  <p className="text-[11px] font-extrabold text-slate-600 mt-0.5">
+                                    Plano {cp.planoComercio === 'rubi' ? 'Rubi' : 'Ouro'} · Status:{' '}
+                                    {st === 'pendente'
+                                      ? 'Pendente'
+                                      : st === 'pausado'
+                                        ? 'Pausado'
+                                        : 'Aprovado'}
+                                  </p>
+                                </div>
+                              </div>
+
+                              <div className="flex flex-wrap gap-2">
+                                {st !== 'aprovado' && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void executarPostAdm(
+                                        `/api/adm/cupons/${encodeURIComponent(cp.id)}/status`,
+                                        { statusAprovacao: 'aprovado' },
+                                        'Cupom aprovado no Portal!',
+                                        true
+                                      )
+                                    }
+                                    className="min-h-[36px] px-3 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-black inline-flex items-center gap-1 cursor-pointer"
+                                  >
+                                    <Check className="w-3.5 h-3.5" />
+                                    <span>{st === 'pausado' ? 'Reativar' : 'Aprovar'}</span>
+                                  </button>
+                                )}
+                                {st === 'aprovado' && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void executarPostAdm(
+                                        `/api/adm/cupons/${encodeURIComponent(cp.id)}/status`,
+                                        { statusAprovacao: 'pausado' },
+                                        'Cupom pausado!',
+                                        true
+                                      )
+                                    }
+                                    className="min-h-[36px] px-3 rounded-lg bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-black inline-flex items-center gap-1 cursor-pointer"
+                                  >
+                                    <PauseCircle className="w-3.5 h-3.5" />
+                                    <span>Pausar</span>
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    const res = await fetch(
+                                      `/api/adm/cupons/${encodeURIComponent(cp.id)}`,
+                                      {
+                                        method: 'DELETE',
+                                        headers: { Authorization: `Bearer ${tokenAdm}` },
+                                      }
+                                    );
+                                    if (res.ok) {
+                                      const data = (await res.json()) as ResumoAdm;
+                                      setResumo(data);
+                                      setMensagemAcao('Cupom excluído.');
+                                      onPortalAtualizado();
+                                    }
+                                  }}
+                                  className="min-h-[36px] px-3 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-black inline-flex items-center gap-1 cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                  <span>Excluir</span>
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* ACHADOS DE INDAIATUBA */}
+                  <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <Tag className="w-5 h-5 text-orange-600" />
+                        <h2 className="text-xl font-black text-slate-950">
+                          Achados de Indaiatuba
+                        </h2>
+                      </div>
+                      <span className="text-xs font-bold text-slate-600 tabular-nums">
+                        {(resumo.achados || []).length} total
+                      </span>
+                    </div>
+
+                    {(resumo.achados || []).length === 0 ? (
+                      <p className="text-sm text-slate-600">
+                        Nenhum achado enviado pelas empresas pagantes ainda.
+                      </p>
+                    ) : (
+                      <div className="space-y-2.5 max-h-[420px] overflow-y-auto pr-1">
+                        {(resumo.achados || []).map((ach) => {
+                          const st = ach.statusAprovacao;
+                          return (
+                            <div
+                              key={ach.id}
+                              className={`p-3 rounded-xl border space-y-2 ${
+                                st === 'pendente'
+                                  ? 'bg-amber-50 border-amber-300'
+                                  : st === 'pausado'
+                                    ? 'bg-slate-100 border-slate-300'
+                                    : 'bg-emerald-50/60 border-emerald-200'
+                              }`}
+                            >
+                              <div className="flex items-start gap-3">
+                                <img
+                                  src={ach.foto}
+                                  alt={ach.titulo}
+                                  referrerPolicy="no-referrer"
+                                  className="w-14 h-14 rounded-lg object-cover bg-white border border-slate-200 shrink-0"
+                                />
+                                <div className="min-w-0 flex-1">
+                                  <p className="text-sm font-black text-slate-950 truncate">
+                                    {ach.titulo}
+                                  </p>
+                                  <p className="text-xs font-bold text-slate-700 truncate">
+                                    {ach.comercioNome} ·{' '}
+                                    <span className="text-rose-700">{ach.descontoPercentual}% OFF</span>
+                                  </p>
+                                  <p className="text-xs font-bold text-slate-700 tabular-nums">
+                                    <span className="line-through text-slate-500 mr-1.5">
+                                      {formatarMoedaBRL(ach.precoAntigo)}
+                                    </span>
+                                    <span className="text-emerald-800">
+                                      {formatarMoedaBRL(ach.precoNovo)}
+                                    </span>
+                                    {' · Até '}
+                                    {ach.validade}
+                                  </p>
+                                  <p className="text-[11px] font-extrabold text-slate-600 mt-0.5">
+                                    Status:{' '}
+                                    {st === 'pendente'
+                                      ? 'Pendente'
+                                      : st === 'pausado'
+                                        ? 'Pausado'
+                                        : 'Aprovado'}
+                                  </p>
+                                </div>
+                              </div>
+
+                              <div className="flex flex-wrap gap-2">
+                                {st !== 'aprovado' && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void executarPostAdm(
+                                        `/api/adm/achados/${encodeURIComponent(ach.id)}/status`,
+                                        { statusAprovacao: 'aprovado' },
+                                        'Achado aprovado no Portal!',
+                                        true
+                                      )
+                                    }
+                                    className="min-h-[36px] px-3 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-black inline-flex items-center gap-1 cursor-pointer"
+                                  >
+                                    <Check className="w-3.5 h-3.5" />
+                                    <span>{st === 'pausado' ? 'Reativar' : 'Aprovar'}</span>
+                                  </button>
+                                )}
+                                {st === 'aprovado' && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void executarPostAdm(
+                                        `/api/adm/achados/${encodeURIComponent(ach.id)}/status`,
+                                        { statusAprovacao: 'pausado' },
+                                        'Achado pausado!',
+                                        true
+                                      )
+                                    }
+                                    className="min-h-[36px] px-3 rounded-lg bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-black inline-flex items-center gap-1 cursor-pointer"
+                                  >
+                                    <PauseCircle className="w-3.5 h-3.5" />
+                                    <span>Pausar</span>
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    const res = await fetch(
+                                      `/api/adm/achados/${encodeURIComponent(ach.id)}`,
+                                      {
+                                        method: 'DELETE',
+                                        headers: { Authorization: `Bearer ${tokenAdm}` },
+                                      }
+                                    );
+                                    if (res.ok) {
+                                      const data = (await res.json()) as ResumoAdm;
+                                      setResumo(data);
+                                      setMensagemAcao('Achado excluído.');
+                                      onPortalAtualizado();
+                                    }
+                                  }}
+                                  className="min-h-[36px] px-3 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-black inline-flex items-center gap-1 cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                  <span>Excluir</span>
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
                       </div>
                     )}
                   </div>
                 </div>
 
+                {/* TOP EMPRESAS DA SEMANA (SOMENTE LEITURA ADM) */}
+                <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Trophy className="w-5 h-5 text-amber-600" />
+                      <h2 className="text-xl font-black text-slate-950">
+                        Top Empresas da Semana (Views reais)
+                      </h2>
+                    </div>
+                    {resumo.semanaAtualInicio && (
+                      <span className="text-xs font-bold text-slate-600">
+                        Semana iniciada em {resumo.semanaAtualInicio} (zera toda segunda)
+                      </span>
+                    )}
+                  </div>
+
+                  {(resumo.topEmpresasSemana || []).length === 0 ? (
+                    <p className="text-sm text-slate-600">
+                      Nenhuma empresa pagante registrou visualizações nesta semana até o momento.
+                    </p>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+                      {(resumo.topEmpresasSemana || []).map((item) => (
+                        <div
+                          key={item.comercioId}
+                          className={`p-3 rounded-xl border space-y-1 ${
+                            item.posicao === 1
+                              ? 'bg-amber-50 border-amber-400'
+                              : 'bg-slate-50 border-slate-200'
+                          }`}
+                        >
+                          <p className="text-xs font-black text-slate-700">
+                            {item.posicao}º lugar · {item.plano === 'rubi' ? 'Rubi' : 'Ouro'}
+                          </p>
+                          <p className="text-sm font-black text-slate-950 truncate">{item.nome}</p>
+                          <p className="text-xs font-bold text-emerald-800 tabular-nums">
+                            {item.totalViews} views ({item.viewsPagina} página + {item.viewsAnuncios} anúncios)
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* SORTEIO RELÂMPAGO */}
                 <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
                   <div className="flex items-center gap-2">
                     <Gift className="w-5 h-5 text-emerald-700" />

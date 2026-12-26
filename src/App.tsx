@@ -58,8 +58,10 @@ import {
   TelaCadastro,
 } from './components/SecoesInternas';
 import {
+  AchadosIndaiatubaCarousel,
   CupomDoDiaCard,
   SorteioRelampagoCard,
+  TopEmpresasSemanaCard,
 } from './components/SecoesAtracao';
 import {
   BannerPlanosCarrossel,
@@ -131,7 +133,6 @@ const CHAVE_REACOES = 'portal_indaiatuba_reacoes_v1';
 const CHAVE_VISITANTE_ID = 'portal_indaiatuba_visitante_v1';
 const CHAVE_TAB_ID = 'portal_indaiatuba_aba_v1';
 const CHAVE_VISITAS_CACHE = 'portal_indaiatuba_visitas_v1';
-const CHAVE_CUPOM_RESGATE = 'portal_indaiatuba_cupom_hoje_v1';
 const CHAVE_SORTEIO_PARTICIPACAO = 'portal_indaiatuba_sorteio_hoje_v1';
 const CHAVE_MONETIZADOR = 'portal_indaiatuba_monetizador_v1';
 
@@ -418,19 +419,7 @@ export default function App() {
     }
     return { onlineAgora: 1, visitasHoje: 1, totalVisitas: 1 };
   });
-  const [codigoCupomHoje, setCodigoCupomHoje] = useState<string>(() => {
-    try {
-      const raw = localStorage.getItem(CHAVE_CUPOM_RESGATE);
-      if (raw) {
-        const parsed = JSON.parse(raw) as { data?: string; codigo?: string };
-        if (parsed.data === dataHojeLocal() && parsed.codigo) return parsed.codigo;
-      }
-    } catch {
-      // ignora
-    }
-    return '';
-  });
-  const [resgatandoCupom, setResgatandoCupom] = useState(false);
+  const [abaInicialCuponsAchados, setAbaInicialCuponsAchados] = useState<'cupons' | 'achados'>('cupons');
   const [participandoSorteio, setParticipandoSorteio] = useState<boolean>(() => {
     try {
       const raw = localStorage.getItem(CHAVE_SORTEIO_PARTICIPACAO);
@@ -536,15 +525,6 @@ export default function App() {
           }
         }
         const meuId = obterOuCriarId(window.localStorage, CHAVE_VISITANTE_ID, 'vis');
-        const hoje = dataHojeLocal();
-        if (Array.isArray(remoto.cupomResgates)) {
-          const meuResgate = remoto.cupomResgates.find(
-            (r) => r.visitanteId === meuId && r.data === hoje
-          );
-          if (meuResgate?.codigo) {
-            setCodigoCupomHoje(meuResgate.codigo);
-          }
-        }
         if (remoto.sorteioRelampago && Array.isArray(remoto.sorteioRelampago.participantesIds)) {
           if (remoto.sorteioRelampago.participantesIds.includes(meuId)) {
             setParticipandoSorteio(true);
@@ -1964,49 +1944,69 @@ export default function App() {
     [contaAtiva?.id, tokenUsuario]
   );
 
-  const resgatarCupomDoDia = useCallback(async (comercio: Comercio) => {
-    if (resgatandoCupom) return;
-    setResgatandoCupom(true);
-    try {
-      const visitanteId = obterOuCriarId(window.localStorage, CHAVE_VISITANTE_ID, 'vis');
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (tokenUsuario) headers.Authorization = `Bearer ${tokenUsuario}`;
-      const resp = await fetch('/api/cupom-do-dia/resgatar', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          visitanteId,
-          comercioId: comercio.id,
-          comercioNome: comercio.nome,
-        }),
-      });
-      if (!resp.ok) return;
-      const payload = (await resp.json()) as {
-        resgate?: PortalData['cupomResgates'] extends (infer T)[] | undefined ? T : never;
-      };
-      if (payload.resgate?.codigo) {
-        setCodigoCupomHoje(payload.resgate.codigo);
-        try {
-          localStorage.setItem(
-            CHAVE_CUPOM_RESGATE,
-            JSON.stringify({ data: dataHojeLocal(), codigo: payload.resgate.codigo })
-          );
-        } catch {
-          // ignora
-        }
-        setDados((prev) => ({
-          ...prev,
-          cupomResgates: [
-            payload.resgate!,
-            ...(prev.cupomResgates || []).filter((r) => r.codigo !== payload.resgate!.codigo),
-          ],
-        }));
-        void atualizarMonetizadorEmMemoria();
+  const abrirCriacaoPromocaoEmpresa = useCallback(
+    (aba: 'cupons' | 'achados') => {
+      if (
+        comercioLogado &&
+        (meuPlano?.planoAtivo === 'ouro' || meuPlano?.planoAtivo === 'rubi')
+      ) {
+        setAbaInicialCuponsAchados(aba);
+        abrirSecao('cadastro');
+        window.setTimeout(() => {
+          document
+            .getElementById('painel-cupons-achados-comercio')
+            ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }, 140);
+        return;
       }
-    } finally {
-      setResgatandoCupom(false);
-    }
-  }, [resgatandoCupom, tokenUsuario, atualizarMonetizadorEmMemoria]);
+      if (comercioLogado) {
+        abrirSecao('planos');
+        return;
+      }
+      abrirSecao('cadastro');
+    },
+    [comercioLogado, meuPlano?.planoAtivo]
+  );
+
+  useEffect(() => {
+    const comercioId = comercioModal?.id;
+    if (!comercioId) return;
+    let cancelado = false;
+    const registrar = async () => {
+      try {
+        const visitanteId = obterOuCriarId(window.localStorage, CHAVE_VISITANTE_ID, 'vis');
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (tokenUsuarioRef.current) {
+          headers.Authorization = `Bearer ${tokenUsuarioRef.current}`;
+        }
+        const resp = await fetch(
+          `/api/comercios/${encodeURIComponent(comercioId)}/visualizacao`,
+          {
+            method: 'POST',
+            credentials: 'include',
+            headers,
+            body: JSON.stringify({ visitanteId }),
+          }
+        );
+        if (!resp.ok || cancelado) return;
+        const payload = (await resp.json()) as {
+          topEmpresasSemana?: PortalData['topEmpresasSemana'];
+        };
+        if (Array.isArray(payload.topEmpresasSemana) && !cancelado) {
+          setDados((prev) => ({
+            ...prev,
+            topEmpresasSemana: payload.topEmpresasSemana,
+          }));
+        }
+      } catch {
+        // ignora falha de rede para visualização de empresa
+      }
+    };
+    void registrar();
+    return () => {
+      cancelado = true;
+    };
+  }, [comercioModal?.id]);
 
   const participarSorteioRelampago = useCallback(async () => {
     if (enviandoSorteio) return;
@@ -2055,11 +2055,6 @@ export default function App() {
       }
     }, 80);
   }, []);
-
-  const totalResgatesCupomHoje = useMemo(() => {
-    const hoje = dataHojeLocal();
-    return (dados.cupomResgates || []).filter((r) => r.data === hoje).length;
-  }, [dados.cupomResgates]);
 
   const sorteioAtual: SorteioRelampagoEstado | null = useMemo(() => {
     if (dados.sorteioRelampago && dados.sorteioRelampago.premio?.trim()) {
@@ -2960,6 +2955,31 @@ export default function App() {
               }}
             />
 
+            {/* Novidades abaixo dos Destaques: Cupom do Dia, Achados de Indaiatuba e Top Empresas da Semana */}
+            <div className="max-w-6xl mx-auto px-3 sm:px-4 pt-4 space-y-5">
+              <CupomDoDiaCard
+                cupomDoDia={dados.cupomDoDia || null}
+                comercios={dados.comercios}
+                onVerComercio={(comercio) => setComercioModal(comercio)}
+                onCriarCupom={() => abrirCriacaoPromocaoEmpresa('cupons')}
+              />
+
+              <AchadosIndaiatubaCarousel
+                achados={dados.achados || []}
+                comercios={dados.comercios}
+                onVerComercio={(comercio) => setComercioModal(comercio)}
+                onCriarAchado={() => abrirCriacaoPromocaoEmpresa('achados')}
+              />
+
+              <TopEmpresasSemanaCard
+                ranking={dados.topEmpresasSemana || []}
+                comercios={dados.comercios}
+                onVerComercio={(comercio) => setComercioModal(comercio)}
+                onVerEmpresas={() => aoSelecionarCategoriaHome('empresas')}
+                onAnunciar={() => abrirSecao('cadastro')}
+              />
+            </div>
+
             {/* Capa de Indaiatuba trocável no ADM (foto ou vídeo) */}
             <CapaInicioHero
               capa={capaInicio || dados.capaInicio}
@@ -3018,35 +3038,6 @@ export default function App() {
                 onVerTodos={() => aoSelecionarCategoriaHome('servicos')}
                 onOferecerServico={() => abrirSecao('oferecer_servico')}
               />
-
-              {/* Cupom do Dia (mostra cupom ativo ou aviso quando acessado via botão Cupons) */}
-              {dados.cupomConfig?.comercioId ? (
-                <CupomDoDiaCard
-                  comercios={dados.comercios}
-                  cupomConfig={dados.cupomConfig}
-                  visitas={visitas}
-                  codigoResgatado={codigoCupomHoje}
-                  totalResgatesHoje={totalResgatesCupomHoje}
-                  resgatando={resgatandoCupom}
-                  onResgatar={resgatarCupomDoDia}
-                  onVerComercio={(comercio) => setComercioModal(comercio)}
-                />
-              ) : (
-                categoriaFaixaAtiva === 'cupons' && (
-                  <section
-                    id="secao-cupom-do-dia"
-                    aria-label="Cupons de Indaiatuba"
-                    className="rounded-2xl bg-amber-50 border border-amber-300 p-5 text-center space-y-1.5 scroll-mt-24"
-                  >
-                    <h2 className="text-lg sm:text-xl font-black text-amber-950">
-                      Cupons do Dia
-                    </h2>
-                    <p className="text-sm font-medium text-amber-900">
-                      Nenhum cupom ativo no momento. Volte em breve para conferir novas ofertas de Indaiatuba.
-                    </p>
-                  </section>
-                )
-              )}
 
               {/* Sorteio Relâmpago (só aparece se houver sorteio real configurado no ADM) */}
               {sorteioAtual && (
@@ -3322,6 +3313,7 @@ export default function App() {
             comercios={dados.comercios}
             usuarioLogadoId={usuarioLogado ? contaAtiva?.id : undefined}
             usuarioLogadoTipo={usuarioLogado ? contaAtiva?.tipo : undefined}
+            planoAtivoEmpresa={meuPlano?.planoAtivo || null}
             tokenUsuario={tokenUsuario}
             onCupomCriado={(cuponsAtualizados) => {
               persistirDadosLocal({ ...dados, cupons: cuponsAtualizados });
@@ -3870,6 +3862,7 @@ export default function App() {
             onIrPostar={() => abrirSecao('anuncio')}
             meuPlano={meuPlano}
             verificandoPlano={verificandoMeuPlano}
+            abaInicialCuponsAchados={abaInicialCuponsAchados}
             onIrCriarAnuncio={() => abrirSecao('anuncio')}
             onPedidoCriado={() => {
               void carregarMeuPlano();
@@ -4004,7 +3997,6 @@ export default function App() {
               setTokenProfissional('');
               try {
                 localStorage.removeItem(CHAVE_CACHE_PORTAL);
-                localStorage.removeItem(CHAVE_CUPOM_RESGATE);
                 localStorage.removeItem(CHAVE_SORTEIO_PARTICIPACAO);
                 localStorage.removeItem(CHAVE_MONETIZADOR);
                 localStorage.removeItem('portal_indaiatuba_rep_token_v1');
@@ -4015,7 +4007,6 @@ export default function App() {
               setRepPainelNonce((n) => n + 1);
               setDados(structuredClone(DADOS_INICIAIS));
               setTopGanhadores([]);
-              setCodigoCupomHoje('');
               setParticipandoSorteio(false);
               setChavePublicacoes((n) => n + 1);
               void carregarDadosPortal();

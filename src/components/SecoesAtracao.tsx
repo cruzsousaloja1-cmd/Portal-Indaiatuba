@@ -22,46 +22,40 @@ import {
 import {
   formatarMoedaBRL,
   formatarWhatsappLink,
+  type AchadoIndaiatuba,
   type Comercio,
-  type CupomDoDiaConfig,
+  type CupomDoDiaDestaque,
   type EstatisticasVisitas,
   type PlanoConfigItem,
   type Publicacao,
   type SorteioRelampagoEstado,
+  type TopEmpresaSemanaItem,
 } from '../types';
 import { AvatarUsuario } from './AvatarUsuario';
 import { PublicacaoCard } from './PublicacaoCard';
 
-function calcularPrecosPromocao(precoStr?: string): {
-  precoAntigo: string;
-  precoNovo: string;
-} {
-  if (!precoStr) {
-    return { precoAntigo: 'R$ 89,90', precoNovo: 'R$ 59,90' };
-  }
-  const limpo = precoStr.replace(/[^\d,]/g, '').replace(',', '.');
-  const valor = Number.parseFloat(limpo);
-  if (!Number.isFinite(valor) || valor <= 0) {
-    return { precoAntigo: 'R$ 149,90', precoNovo: 'R$ 99,90' };
-  }
-  const antigoBruto = Math.max(valor + 10, Math.ceil(valor * 1.28) - 0.1);
-  return {
-    precoAntigo: formatarMoedaBRL(antigoBruto),
-    precoNovo: formatarMoedaBRL(valor),
-  };
+function dataHojeIndaiatubaClient(): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Sao_Paulo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
 }
 
 function formatarContagemRegressivaFimDoDia(): string {
-  const agora = new Date();
-  const fimDoDia = new Date(
-    agora.getFullYear(),
-    agora.getMonth(),
-    agora.getDate(),
-    23,
-    59,
-    59
-  );
-  const diffSeg = Math.max(0, Math.floor((fimDoDia.getTime() - agora.getTime()) / 1000));
+  const partes = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'America/Sao_Paulo',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  }).formatToParts(new Date());
+  const h = Number(partes.find((p) => p.type === 'hour')?.value || '0') % 24;
+  const m = Number(partes.find((p) => p.type === 'minute')?.value || '0');
+  const s = Number(partes.find((p) => p.type === 'second')?.value || '0');
+  const decorrido = h * 3600 + m * 60 + s;
+  const diffSeg = Math.max(0, 86400 - decorrido);
   const horas = String(Math.floor(diffSeg / 3600)).padStart(2, '0');
   const minutos = String(Math.floor((diffSeg % 3600) / 60)).padStart(2, '0');
   const segundos = String(diffSeg % 60).padStart(2, '0');
@@ -69,29 +63,26 @@ function formatarContagemRegressivaFimDoDia(): string {
 }
 
 interface CupomDoDiaCardProps {
+  cupomDoDia?: CupomDoDiaDestaque | null;
   comercios: Comercio[];
-  cupomConfig?: CupomDoDiaConfig;
-  visitas: EstatisticasVisitas;
-  codigoResgatado: string;
-  totalResgatesHoje: number;
-  resgatando: boolean;
-  onResgatar: (comercio: Comercio) => Promise<void>;
   onVerComercio: (comercio: Comercio) => void;
+  onCriarCupom: () => void;
 }
 
 export const CupomDoDiaCard: React.FC<CupomDoDiaCardProps> = ({
+  cupomDoDia,
   comercios,
-  cupomConfig,
-  visitas,
-  codigoResgatado,
-  totalResgatesHoje,
-  resgatando,
-  onResgatar,
   onVerComercio,
+  onCriarCupom,
 }) => {
   const [contagem, setContagem] = useState<string>(formatarContagemRegressivaFimDoDia);
+  const [cupomPegoId, setCupomPegoId] = useState<string | null>(null);
   const [copiado, setCopiado] = useState(false);
   const [erroFoto, setErroFoto] = useState(false);
+
+  useEffect(() => {
+    setErroFoto(false);
+  }, [cupomDoDia?.id, cupomDoDia?.comercioFoto]);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -100,145 +91,215 @@ export const CupomDoDiaCard: React.FC<CupomDoDiaCardProps> = ({
     return () => window.clearInterval(timer);
   }, []);
 
-  const comercioDoDia = useMemo(() => {
-    if (!cupomConfig?.comercioId) return null;
-    const configurado = comercios.find((c) => c.id === cupomConfig.comercioId);
-    return configurado || null;
-  }, [comercios, cupomConfig?.comercioId]);
+  const comercioAlvo = useMemo(() => {
+    if (!cupomDoDia) return null;
+    const encontrado = comercios.find((c) => c.id === cupomDoDia.comercioId);
+    if (encontrado) return encontrado;
+    return {
+      id: cupomDoDia.comercioId,
+      nome: cupomDoDia.comercioNome,
+      whatsapp: cupomDoDia.comercioWhatsapp || '',
+      categoria: (cupomDoDia.comercioCategoria || 'Restaurantes') as Comercio['categoria'],
+      endereco: '',
+      bairro: cupomDoDia.comercioBairro || 'Indaiatuba',
+      descricao: cupomDoDia.titulo,
+      foto: cupomDoDia.comercioFoto || '',
+      lat: -23.0903,
+      lng: -47.2181,
+      planoDestaque: cupomDoDia.planoComercio,
+      statusAprovacao: 'aprovado' as const,
+      criadoEm: cupomDoDia.criadoEm,
+    } satisfies Comercio;
+  }, [comercios, cupomDoDia]);
 
-  if (!comercioDoDia) return null;
+  const cupomRevelado = Boolean(cupomDoDia && cupomPegoId === cupomDoDia.id);
 
-  const calculados = calcularPrecosPromocao(comercioDoDia.anuncioPreco);
-  const precoAntigo = cupomConfig?.precoAntigo?.trim() || calculados.precoAntigo;
-  const precoNovo = cupomConfig?.precoNovo?.trim() || calculados.precoNovo;
-  const tituloCupom =
-    cupomConfig?.titulo?.trim() || comercioDoDia.anuncioTitulo || comercioDoDia.descricao;
-
-  const copiarCodigo = async () => {
-    if (!codigoResgatado) return;
+  const pegarECopiarCupom = async () => {
+    if (!cupomDoDia) return;
+    setCupomPegoId(cupomDoDia.id);
     try {
-      await navigator.clipboard.writeText(codigoResgatado);
+      await navigator.clipboard.writeText(cupomDoDia.codigo);
       setCopiado(true);
-      window.setTimeout(() => setCopiado(false), 2200);
+      window.setTimeout(() => setCopiado(false), 2400);
     } catch {
       // ignora se clipboard bloqueado
     }
   };
 
+  if (!cupomDoDia || !comercioAlvo) {
+    return (
+      <section
+        id="secao-cupom-do-dia"
+        aria-label="Cupom do Dia"
+        className="w-full scroll-mt-24"
+      >
+        <div className="w-full rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+          <div className="bg-[#0B3D24] px-4 py-3.5 flex flex-wrap items-center justify-between gap-2 text-white">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-[#FACC15] text-[#0B3D24] flex items-center justify-center shrink-0">
+                <Ticket className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 className="text-lg sm:text-xl font-black tracking-tight leading-none">
+                  Cupom do Dia
+                </h2>
+                <p className="text-xs font-bold text-emerald-100 mt-1">
+                  Gira todos os dias à meia-noite · Prioridade Plano Rubi
+                </p>
+              </div>
+            </div>
+            <div className="bg-black/35 text-[#FACC15] px-3 py-1.5 rounded-xl inline-flex items-center gap-1.5 text-xs sm:text-sm font-extrabold tabular-nums">
+              <Clock className="w-4 h-4 shrink-0" />
+              <span>Termina em {contagem}</span>
+            </div>
+          </div>
+
+          <div className="p-5 sm:p-6 text-center space-y-3">
+            <p className="text-base sm:text-lg font-black text-slate-950">
+              Nenhum cupom hoje. Sua empresa pode ser a próxima
+            </p>
+            <p className="text-sm text-slate-600 max-w-md mx-auto">
+              Empresas com Plano Ouro ou Plano Rubi ativo podem publicar cupons para aparecer aqui em destaque.
+            </p>
+            <button
+              type="button"
+              onClick={onCriarCupom}
+              className="min-h-[46px] px-6 py-2.5 rounded-xl bg-[#DC2626] hover:bg-red-700 text-white text-sm sm:text-base font-black inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer transition-colors"
+            >
+              <Ticket className="w-4 h-4 shrink-0" />
+              <span>Criar cupom</span>
+            </button>
+          </div>
+        </div>
+      </section>
+    );
+  }
+
   return (
     <section
       id="secao-cupom-do-dia"
       aria-label="Cupom do Dia"
-      className="w-full pb-[100px]"
+      className="w-full scroll-mt-24"
     >
-      <div className="w-full rounded-2xl border-[3px] animate-borda-cupom bg-gradient-to-br from-rose-600 via-orange-600 to-amber-500 p-4 sm:p-5 text-white">
-        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+      <div className="w-full rounded-2xl border-2 border-[#DC2626] bg-gradient-to-br from-[#991B1B] via-[#DC2626] to-[#EA580C] p-4 sm:p-5 text-white shadow-md">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3.5">
           <div className="flex items-center gap-2.5">
-            <div className="w-10 h-10 rounded-xl bg-white text-rose-700 flex items-center justify-center shrink-0">
+            <div className="w-10 h-10 rounded-xl bg-[#FACC15] text-[#0B3D24] flex items-center justify-center shrink-0 shadow-xs">
               <Ticket className="w-6 h-6" />
             </div>
             <div>
-              <h2 className="text-xl sm:text-2xl font-black tracking-tight leading-none text-white">
-                Cupom do Dia
-              </h2>
-              <p className="text-sm font-bold text-amber-100 mt-0.5">
-                1 promoção exclusiva válida somente hoje
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-xl sm:text-2xl font-black tracking-tight leading-none text-white">
+                  Cupom do Dia
+                </h2>
+                <span className="text-xs font-extrabold text-amber-200">
+                  · {cupomDoDia.planoComercio === 'rubi' ? 'Destaque Plano Rubi' : 'Plano Ouro'}
+                </span>
+              </div>
+              <p className="text-xs sm:text-sm font-bold text-amber-100 mt-1">
+                Oferta exclusiva de hoje em Indaiatuba
               </p>
             </div>
           </div>
 
-          <div className="bg-slate-950/75 text-amber-300 px-3 py-1.5 rounded-xl inline-flex items-center gap-1.5 text-sm sm:text-base font-extrabold tabular-nums">
+          <div className="bg-slate-950/80 text-[#FACC15] px-3 py-1.5 rounded-xl inline-flex items-center gap-1.5 text-sm sm:text-base font-extrabold tabular-nums">
             <Clock className="w-4 h-4 shrink-0" />
-            <span>Acaba em {contagem}</span>
+            <span>Termina em {contagem}</span>
           </div>
         </div>
 
-        <div className="bg-white rounded-2xl p-3.5 sm:p-4 text-slate-950 space-y-3.5">
-          <div className="flex items-start gap-3">
+        <div className="bg-white rounded-2xl p-4 sm:p-5 text-slate-950 space-y-4">
+          <div className="flex items-start gap-3.5">
             <button
               type="button"
-              onClick={() => onVerComercio(comercioDoDia)}
-              className="w-20 h-20 sm:w-24 sm:h-24 rounded-xl overflow-hidden bg-slate-100 shrink-0 cursor-pointer"
+              onClick={() => onVerComercio(comercioAlvo)}
+              aria-label={`Ver empresa ${comercioAlvo.nome}`}
+              className="w-20 h-20 sm:w-24 sm:h-24 rounded-xl overflow-hidden bg-slate-100 border border-slate-200 shrink-0 cursor-pointer"
             >
-              {comercioDoDia.foto && !erroFoto ? (
+              {cupomDoDia.comercioFoto && !erroFoto ? (
                 <img
-                  src={comercioDoDia.foto}
-                  alt={comercioDoDia.nome}
+                  src={cupomDoDia.comercioFoto}
+                  alt={comercioAlvo.nome}
                   referrerPolicy="no-referrer"
                   onError={() => setErroFoto(true)}
                   className="w-full h-full object-cover"
                 />
               ) : (
-                <div className="w-full h-full bg-emerald-900 flex items-center justify-center text-amber-300">
+                <div className="w-full h-full bg-[#0B3D24] flex items-center justify-center text-[#FACC15]">
                   <Store className="w-8 h-8" />
                 </div>
               )}
             </button>
 
             <div className="min-w-0 flex-1 space-y-1">
-              <p className="text-sm font-extrabold text-rose-700">
-                {comercioDoDia.nome} · {comercioDoDia.bairro}
+              <button
+                type="button"
+                onClick={() => onVerComercio(comercioAlvo)}
+                className="text-left text-sm sm:text-base font-black text-slate-900 hover:text-[#DC2626] transition-colors cursor-pointer block truncate w-full"
+              >
+                {cupomDoDia.comercioNome}
+                {cupomDoDia.comercioBairro ? ` · ${cupomDoDia.comercioBairro}` : ''}
+              </button>
+
+              <p className="text-3xl sm:text-4xl font-black text-[#DC2626] tracking-tight leading-none py-0.5">
+                {cupomDoDia.desconto}
               </p>
-              <h3 className="text-lg sm:text-xl font-black text-slate-950 leading-snug">
-                {tituloCupom}
-              </h3>
-              <div className="flex flex-wrap items-baseline gap-2.5 pt-0.5">
-                <span className="text-base sm:text-lg font-bold text-slate-500 line-through tabular-nums">
-                  {precoAntigo}
-                </span>
-                <span className="text-3xl sm:text-4xl font-black text-emerald-600 tabular-nums drop-shadow-xs">
-                  {precoNovo}
-                </span>
-              </div>
+
+              <p className="text-sm sm:text-base font-bold text-slate-800 leading-snug">
+                {cupomDoDia.titulo}
+              </p>
+
+              {cupomDoDia.regras && (
+                <p className="text-xs font-medium text-slate-600">
+                  {cupomDoDia.regras}
+                </p>
+              )}
             </div>
           </div>
 
-          {codigoResgatado ? (
-            <div className="bg-emerald-50 border-2 border-emerald-600 rounded-xl p-3.5 space-y-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <p className="text-xs sm:text-sm font-extrabold text-emerald-900">
-                    Seu código do Cupom do Dia:
-                  </p>
-                  <p className="text-2xl sm:text-3xl font-black tracking-wider text-emerald-950 tabular-nums">
-                    {codigoResgatado}
-                  </p>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={copiarCodigo}
-                  className="min-h-[44px] px-4 py-2 rounded-xl bg-white hover:bg-emerald-100 border border-emerald-400 text-emerald-950 text-sm sm:text-base font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  {copiado ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-                  <span>{copiado ? 'Copiado!' : 'Copiar Código'}</span>
-                </button>
-              </div>
-
-              <a
-                href={formatarWhatsappLink(
-                  comercioDoDia.whatsapp,
-                  `Olá! Resgatei o Cupom do Dia (${codigoResgatado}) no INDAIÁ NEWS — Portal de Indaiatuba para: ${comercioDoDia.anuncioTitulo || comercioDoDia.nome} por ${precoNovo}.`
-                )}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="w-full min-h-[48px] rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-base font-extrabold inline-flex items-center justify-center gap-2"
-              >
-                <Phone className="w-5 h-5" />
-                <span>Usar Cupom no WhatsApp</span>
-              </a>
+          <div className="rounded-xl bg-amber-50 border border-amber-300 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-xs font-extrabold text-amber-900">
+                Código do cupom
+              </p>
+              <p className="text-xl sm:text-2xl font-black tracking-wider text-slate-950 font-mono">
+                {cupomDoDia.codigo}
+              </p>
             </div>
-          ) : (
+
+            {cupomRevelado && (
+              <span className="inline-flex items-center gap-1 text-xs sm:text-sm font-black text-emerald-800">
+                <Check className="w-4 h-4 text-emerald-700" />
+                <span>{copiado ? 'Código copiado!' : 'Código pronto para usar'}</span>
+              </span>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <button
               type="button"
-              disabled={resgatando}
-              onClick={() => onResgatar(comercioDoDia)}
-              className="w-full min-h-[54px] px-5 py-3 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-lg sm:text-xl font-black inline-flex items-center justify-center gap-2 shadow-lg transition-colors cursor-pointer disabled:opacity-60 animate-pulsar-suave"
+              onClick={() => void pegarECopiarCupom()}
+              className="min-h-[48px] px-4 py-2.5 rounded-xl bg-[#FACC15] hover:bg-yellow-300 text-[#0B3D24] text-sm sm:text-base font-black inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer transition-colors"
             >
-              <Ticket className="w-5 h-5" />
-              <span>{resgatando ? 'Gerando código...' : 'Resgatar Cupom'}</span>
+              {cupomRevelado ? <Check className="w-5 h-5 shrink-0" /> : <Copy className="w-5 h-5 shrink-0" />}
+              <span>
+                {cupomRevelado ? `Código: ${cupomDoDia.codigo}` : 'Pegar cupom'}
+              </span>
             </button>
-          )}
+
+            <a
+              href={formatarWhatsappLink(
+                cupomDoDia.comercioWhatsapp || comercioAlvo.whatsapp || '',
+                `Olá! Peguei o Cupom do Dia *${cupomDoDia.codigo}* (${cupomDoDia.desconto}) de ${cupomDoDia.comercioNome} no INDAIÁ NEWS!`
+              )}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="min-h-[48px] px-4 py-2.5 rounded-xl bg-[#0B3D24] hover:bg-emerald-900 text-white text-sm sm:text-base font-black inline-flex items-center justify-center gap-2 shadow-sm transition-colors"
+            >
+              <Phone className="w-5 h-5 shrink-0" />
+              <span>Chamar no WhatsApp</span>
+            </a>
+          </div>
         </div>
       </div>
     </section>
@@ -348,15 +409,17 @@ export const SorteioRelampagoCard: React.FC<SorteioRelampagoCardProps> = ({
 };
 
 interface AchadosIndaiatubaCarouselProps {
+  achados: AchadoIndaiatuba[];
   comercios: Comercio[];
-  visitas: EstatisticasVisitas;
   onVerComercio: (comercio: Comercio) => void;
+  onCriarAchado: () => void;
 }
 
 export const AchadosIndaiatubaCarousel: React.FC<AchadosIndaiatubaCarouselProps> = ({
+  achados,
   comercios,
-  visitas,
   onVerComercio,
+  onCriarAchado,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const posRef = useRef(0);
@@ -365,11 +428,23 @@ export const AchadosIndaiatubaCarousel: React.FC<AchadosIndaiatubaCarouselProps>
   const scrollInicialRef = useRef(0);
   const moveuRef = useRef(false);
   const tocandoRef = useRef(false);
+  const [fotosComErro, setFotosComErro] = useState<Record<string, boolean>>({});
 
   const itens = useMemo(() => {
-    const comFoto = comercios.filter((c) => Boolean(c.foto) && (c.anuncioTitulo || c.anuncioPreco));
-    return comFoto.length > 0 ? comFoto : comercios;
-  }, [comercios]);
+    const hoje = dataHojeIndaiatubaClient();
+    return achados.filter(
+      (a) =>
+        Boolean(a?.id && a.titulo && a.foto) &&
+        a.validade >= hoje &&
+        a.precoNovo > 0 &&
+        a.precoAntigo > a.precoNovo
+    );
+  }, [achados]);
+
+  const repeticoes = useMemo(() => {
+    if (itens.length === 0) return 1;
+    return Math.max(3, Math.ceil(6 / itens.length));
+  }, [itens.length]);
 
   useEffect(() => {
     if (itens.length === 0) return;
@@ -393,7 +468,7 @@ export const AchadosIndaiatubaCarousel: React.FC<AchadosIndaiatubaCarouselProps>
       ultimoTempo = agora;
       const el = containerRef.current;
       if (el && !arrastandoRef.current && !tocandoRef.current && !rolandoPagina) {
-        const bloco = el.scrollWidth / 3;
+        const bloco = el.scrollWidth / repeticoes;
         if (bloco > 0) {
           if (Math.abs(el.scrollLeft - posRef.current) > 2.5) {
             posRef.current = el.scrollLeft;
@@ -414,24 +489,93 @@ export const AchadosIndaiatubaCarousel: React.FC<AchadosIndaiatubaCarouselProps>
       window.removeEventListener('scroll', aoRolarPagina);
       window.clearTimeout(timerRolagem);
     };
-  }, [itens.length]);
+  }, [itens.length, repeticoes]);
 
-  if (itens.length === 0) return null;
+  const abrirEmpresaDoAchado = (achado: AchadoIndaiatuba) => {
+    const encontrada = comercios.find((c) => c.id === achado.comercioId);
+    if (encontrada) {
+      onVerComercio(encontrada);
+      return;
+    }
+    onVerComercio({
+      id: achado.comercioId,
+      nome: achado.comercioNome,
+      whatsapp: achado.comercioWhatsapp || '',
+      categoria: (achado.comercioCategoria || 'Restaurantes') as Comercio['categoria'],
+      endereco: '',
+      bairro: achado.comercioBairro || 'Indaiatuba',
+      descricao: achado.titulo,
+      foto: achado.comercioFoto || achado.foto,
+      lat: -23.0903,
+      lng: -47.2181,
+      planoDestaque: achado.planoComercio,
+      statusAprovacao: 'aprovado',
+      criadoEm: achado.criadoEm,
+    });
+  };
 
-  const itensLoop = [...itens, ...itens, ...itens];
+  if (itens.length === 0) {
+    return (
+      <section
+        aria-label="Achados de Indaiatuba"
+        className="w-full rounded-2xl bg-white border border-slate-200 shadow-sm overflow-hidden"
+      >
+        <div className="px-4 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Tag className="w-5 h-5 text-[#EA580C] shrink-0" />
+            <h2 className="text-lg sm:text-xl font-black text-slate-950 tracking-tight">
+              Achados de Indaiatuba
+            </h2>
+          </div>
+          <span className="text-xs font-bold text-slate-500">
+            Ofertas de empresas Ouro e Rubi
+          </span>
+        </div>
+
+        <div className="p-5 sm:p-6 text-center space-y-3">
+          <p className="text-base sm:text-lg font-black text-slate-950">
+            Nenhuma promoção nos Achados hoje
+          </p>
+          <p className="text-sm text-slate-600 max-w-md mx-auto">
+            Empresas com pagamento confirmado pelo ADM podem publicar ofertas com foto, desconto em % e preço promocional.
+          </p>
+          <button
+            type="button"
+            onClick={onCriarAchado}
+            className="min-h-[46px] px-6 py-2.5 rounded-xl bg-[#FACC15] hover:bg-yellow-300 text-[#0B3D24] text-sm sm:text-base font-black inline-flex items-center justify-center gap-2 shadow-xs cursor-pointer transition-colors"
+          >
+            <Tag className="w-4 h-4 shrink-0" />
+            <span>Publicar achado</span>
+          </button>
+        </div>
+      </section>
+    );
+  }
+
+  const itensLoop: AchadoIndaiatuba[] = [];
+  for (let i = 0; i < repeticoes; i++) {
+    itensLoop.push(...itens);
+  }
 
   return (
     <section
       aria-label="Achados de Indaiatuba"
       className="w-full rounded-2xl bg-white border border-slate-200 shadow-sm py-4"
     >
-      <div className="px-3.5 mb-3 flex flex-wrap items-center justify-between gap-2">
+      <div className="px-4 mb-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <Tag className="w-5 h-5 text-amber-600 shrink-0" />
+          <Tag className="w-5 h-5 text-[#EA580C] shrink-0" />
           <h2 className="text-xl sm:text-2xl font-black text-slate-950 tracking-tight">
             Achados de Indaiatuba
           </h2>
         </div>
+        <button
+          type="button"
+          onClick={onCriarAchado}
+          className="min-h-[38px] px-3.5 rounded-xl bg-amber-100 hover:bg-amber-200 text-[#0B3D24] text-xs sm:text-sm font-black cursor-pointer transition-colors"
+        >
+          Publicar oferta
+        </button>
       </div>
 
       <div
@@ -467,52 +611,60 @@ export const AchadosIndaiatubaCarousel: React.FC<AchadosIndaiatubaCarouselProps>
         onMouseLeave={() => {
           arrastandoRef.current = false;
         }}
-        className="flex items-stretch gap-3 px-3 overflow-x-auto no-scrollbar touch-auto select-none cursor-grab active:cursor-grabbing"
+        className="flex items-stretch gap-3 px-4 overflow-x-auto no-scrollbar touch-auto select-none cursor-grab active:cursor-grabbing"
       >
-        {itensLoop.map((comercio, idx) => {
-          const { precoAntigo, precoNovo } = calcularPrecosPromocao(comercio.anuncioPreco);
+        {itensLoop.map((achado, idx) => {
+          const fotoFalhou = Boolean(fotosComErro[achado.id]);
           return (
             <button
-              key={`achado-${comercio.id}-${idx}`}
+              key={`achado-${achado.id}-${idx}`}
               type="button"
               onClick={() => {
-                if (!moveuRef.current) onVerComercio(comercio);
+                if (!moveuRef.current) abrirEmpresaDoAchado(achado);
                 moveuRef.current = false;
               }}
-              className="w-[235px] sm:w-[265px] shrink-0 rounded-2xl overflow-hidden border border-slate-200 bg-white shadow-md hover:shadow-xl hover:border-emerald-600 transition-all text-left cursor-pointer flex flex-col"
+              className="w-[235px] sm:w-[265px] shrink-0 rounded-2xl overflow-hidden border border-slate-200 bg-white shadow-sm hover:shadow-lg hover:border-[#0B3D24] transition-all text-left cursor-pointer flex flex-col"
             >
-              <div className="w-full h-40 sm:h-48 bg-slate-100 relative overflow-hidden">
-                {comercio.foto ? (
+              <div className="w-full h-40 sm:h-44 bg-slate-100 relative overflow-hidden">
+                {achado.foto && !fotoFalhou ? (
                   <img
-                    src={comercio.foto}
-                    alt={comercio.nome}
+                    src={achado.foto}
+                    alt={achado.titulo}
                     draggable={false}
                     referrerPolicy="no-referrer"
+                    onError={() =>
+                      setFotosComErro((prev) => ({ ...prev, [achado.id]: true }))
+                    }
                     className="w-full h-full object-cover"
                   />
                 ) : (
-                  <div className="w-full h-full bg-emerald-900 flex items-center justify-center text-amber-300">
+                  <div className="w-full h-full bg-[#0B3D24] flex items-center justify-center text-[#FACC15]">
                     <Store className="w-8 h-8" />
                   </div>
                 )}
+
+                <span className="absolute top-2.5 left-2.5 px-2.5 py-1 rounded-lg bg-[#DC2626] text-white text-xs sm:text-sm font-black shadow-sm tabular-nums">
+                  {achado.descontoPercentual}% OFF
+                </span>
               </div>
 
-              <div className="p-3 flex-1 flex flex-col justify-between gap-2">
+              <div className="p-3.5 flex-1 flex flex-col justify-between gap-2">
                 <div className="space-y-1">
-                  <p className="text-xs sm:text-sm font-extrabold text-rose-700 leading-tight">
-                    Promoção que acaba hoje
-                  </p>
-                  <p className="text-base sm:text-lg font-black text-slate-950 leading-snug line-clamp-2">
-                    {comercio.nome}
+                  <h3 className="text-base font-black text-slate-950 leading-snug line-clamp-2">
+                    {achado.titulo}
+                  </h3>
+                  <p className="text-xs font-bold text-slate-600 truncate">
+                    {achado.comercioNome}
+                    {achado.comercioBairro ? ` · ${achado.comercioBairro}` : ''}
                   </p>
                 </div>
 
-                <div className="flex items-baseline gap-2 pt-1">
-                  <span className="text-sm sm:text-base font-bold text-slate-500 line-through tabular-nums">
-                    {precoAntigo}
+                <div className="flex flex-wrap items-baseline gap-2 pt-1">
+                  <span className="text-xs sm:text-sm font-bold text-slate-500 line-through tabular-nums">
+                    {formatarMoedaBRL(achado.precoAntigo)}
                   </span>
-                  <span className="text-xl sm:text-2xl font-black text-emerald-700 tabular-nums">
-                    {precoNovo}
+                  <span className="text-xl sm:text-2xl font-black text-[#0B3D24] tabular-nums">
+                    {formatarMoedaBRL(achado.precoNovo)}
                   </span>
                 </div>
               </div>
@@ -520,6 +672,180 @@ export const AchadosIndaiatubaCarousel: React.FC<AchadosIndaiatubaCarouselProps>
           );
         })}
       </div>
+    </section>
+  );
+};
+
+interface TopEmpresasSemanaCardProps {
+  ranking: TopEmpresaSemanaItem[];
+  comercios: Comercio[];
+  onVerComercio: (comercio: Comercio) => void;
+  onVerEmpresas: () => void;
+  onAnunciar: () => void;
+}
+
+export const TopEmpresasSemanaCard: React.FC<TopEmpresasSemanaCardProps> = ({
+  ranking,
+  comercios,
+  onVerComercio,
+  onVerEmpresas,
+  onAnunciar,
+}) => {
+  const [fotosComErro, setFotosComErro] = useState<Record<string, boolean>>({});
+
+  const abrirEmpresaRanking = (item: TopEmpresaSemanaItem) => {
+    const encontrada = comercios.find((c) => c.id === item.comercioId);
+    if (encontrada) {
+      onVerComercio(encontrada);
+      return;
+    }
+    onVerComercio({
+      id: item.comercioId,
+      nome: item.nome,
+      whatsapp: '',
+      categoria: (item.categoria || 'Restaurantes') as Comercio['categoria'],
+      endereco: '',
+      bairro: item.bairro || 'Indaiatuba',
+      descricao: `${item.nome} · ${item.categoria}`,
+      foto: item.foto || '',
+      lat: -23.0903,
+      lng: -47.2181,
+      planoDestaque: item.plano,
+      statusAprovacao: 'aprovado',
+      criadoEm: new Date().toISOString(),
+    });
+  };
+
+  return (
+    <section
+      aria-label="Top Empresas da Semana"
+      className="w-full rounded-2xl bg-white border border-slate-200 shadow-sm overflow-hidden"
+    >
+      <div className="bg-gradient-to-r from-[#0B3D24] to-emerald-800 px-4 py-3.5 flex flex-wrap items-center justify-between gap-2 text-white">
+        <div className="flex items-center gap-2.5">
+          <div className="w-9 h-9 rounded-xl bg-[#FACC15] text-[#0B3D24] flex items-center justify-center shrink-0">
+            <Trophy className="w-5 h-5" />
+          </div>
+          <div>
+            <h2 className="text-lg sm:text-xl font-black tracking-tight leading-none">
+              Top Empresas da Semana
+            </h2>
+            <p className="text-xs font-bold text-emerald-100 mt-1">
+              As 5 mais acessadas da semana · Zera toda segunda-feira
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {ranking.length === 0 ? (
+        <div className="p-5 sm:p-6 text-center space-y-3">
+          <p className="text-base sm:text-lg font-black text-slate-950">
+            Nenhuma empresa pontuou nesta semana ainda
+          </p>
+          <p className="text-sm text-slate-600 max-w-md mx-auto">
+            O ranking soma visualizações reais nas páginas e nos anúncios das empresas Ouro e Rubi. Visite as empresas de Indaiatuba para inaugurar o Top 5!
+          </p>
+          <div className="flex flex-wrap items-center justify-center gap-2.5">
+            <button
+              type="button"
+              onClick={onVerEmpresas}
+              className="min-h-[44px] px-5 py-2 rounded-xl bg-[#0B3D24] hover:bg-emerald-900 text-white text-sm font-black cursor-pointer transition-colors"
+            >
+              Explorar empresas
+            </button>
+            <button
+              type="button"
+              onClick={onAnunciar}
+              className="min-h-[44px] px-5 py-2 rounded-xl bg-[#FACC15] hover:bg-yellow-300 text-[#0B3D24] text-sm font-black cursor-pointer transition-colors"
+            >
+              Participar com minha empresa
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="p-3.5 sm:p-4 space-y-2.5">
+          {ranking.map((item) => {
+            const primeiro = item.posicao === 1;
+            const fotoFalhou = Boolean(fotosComErro[item.comercioId]);
+            return (
+              <button
+                key={item.comercioId}
+                type="button"
+                onClick={() => abrirEmpresaRanking(item)}
+                className={`w-full min-h-[68px] p-3 rounded-2xl text-left flex items-center justify-between gap-3 transition-all cursor-pointer ${
+                  primeiro
+                    ? 'bg-gradient-to-r from-amber-50 via-yellow-50 to-amber-100 border-2 border-[#FACC15] shadow-sm hover:shadow-md'
+                    : 'bg-slate-50/80 hover:bg-slate-100 border border-slate-200'
+                }`}
+              >
+                <div className="flex items-center gap-3 min-w-0 flex-1">
+                  <div
+                    className={`w-10 h-10 rounded-xl flex items-center justify-center font-black shrink-0 tabular-nums ${
+                      primeiro
+                        ? 'bg-[#FACC15] text-[#0B3D24] shadow-xs'
+                        : 'bg-white border border-slate-300 text-slate-900'
+                    }`}
+                  >
+                    {primeiro ? (
+                      <div className="flex flex-col items-center leading-none">
+                        <Crown className="w-4 h-4 text-[#0B3D24]" />
+                        <span className="text-[11px] font-black">1º</span>
+                      </div>
+                    ) : (
+                      <span className="text-sm font-black">{item.posicao}º</span>
+                    )}
+                  </div>
+
+                  <div className="w-12 h-12 rounded-xl overflow-hidden bg-white border border-slate-200 shrink-0">
+                    {item.foto && !fotoFalhou ? (
+                      <img
+                        src={item.foto}
+                        alt={item.nome}
+                        referrerPolicy="no-referrer"
+                        onError={() =>
+                          setFotosComErro((prev) => ({
+                            ...prev,
+                            [item.comercioId]: true,
+                          }))
+                        }
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <div className="w-full h-full bg-[#0B3D24] flex items-center justify-center text-[#FACC15]">
+                        <Store className="w-5 h-5" />
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
+                      <p className="text-sm sm:text-base font-black text-slate-950 truncate">
+                        {item.nome}
+                      </p>
+                      {primeiro && (
+                        <Crown className="w-4 h-4 text-amber-600 shrink-0" />
+                      )}
+                    </div>
+                    <p className="text-xs font-semibold text-slate-600 truncate">
+                      {item.categoria} · {item.bairro}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="text-right shrink-0 pl-2">
+                  <p className="text-sm sm:text-base font-black text-[#0B3D24] tabular-nums inline-flex items-center gap-1">
+                    <Eye className="w-4 h-4 shrink-0" />
+                    <span>{item.totalViews.toLocaleString('pt-BR')}</span>
+                  </p>
+                  <p className="text-[11px] font-bold text-slate-600">
+                    {item.totalViews === 1 ? 'visualização' : 'visualizações'}
+                  </p>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      )}
     </section>
   );
 };
