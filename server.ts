@@ -50,6 +50,13 @@ import {
   removerSorteioConfigSupabase,
   salvarCupomConfigSupabase,
   salvarCupomResgateSupabase,
+  listarCuponsSupabase,
+  salvarCupomSupabase,
+  excluirCupomSupabase,
+  listarAchadosSupabase,
+  salvarAchadoSupabase,
+  excluirAchadoSupabase,
+  normalizarDataValidade,
   atualizarPublicacaoSupabaseResultado,
   buscarPerfisAutoresSupabase,
   buscarPerfisPorNomeOuLoginSupabase,
@@ -3749,6 +3756,26 @@ async function startServer() {
     return lista.slice(0, 5).map((item, idx) => ({ ...item, posicao: idx + 1 }));
   };
 
+  const sincronizarCuponsEAchadosComSupabase = async () => {
+    if (!supabaseAtivo()) return;
+    try {
+      const [remoteCupons, remoteAchados] = await Promise.all([
+        listarCuponsSupabase(),
+        listarAchadosSupabase(),
+      ]);
+      if (Array.isArray(remoteCupons) && remoteCupons.length > 0) {
+        dbCache.cupons = remoteCupons;
+      }
+      const reg = dbCache as PortalData & { achados?: AchadoIndaiatuba[] };
+      if (Array.isArray(remoteAchados) && remoteAchados.length > 0) {
+        reg.achados = remoteAchados;
+      }
+      saveDb(dbCache);
+    } catch {
+      // ignore
+    }
+  };
+
   const obterCuponsAtivosPublico = (
     comerciosAprovados: Comercio[],
     planosConfirmados?: Map<string, 'ouro' | 'rubi'>
@@ -3762,8 +3789,10 @@ async function startServer() {
         if (!cupom.desconto?.trim() || !cupom.codigo?.trim() || !cupom.validade?.trim()) {
           return false;
         }
-        if (cupom.validade < hoje) return false;
-        if (cupom.pausado || cupom.statusAprovacao === 'pausado' || cupom.statusAprovacao === 'pendente') {
+        const valNorm = normalizarDataValidade(cupom.validade);
+        if (valNorm && valNorm < hoje) return false;
+        const st = (cupom.statusAprovacao || 'aprovado').toLowerCase();
+        if (cupom.pausado || st === 'pausado' || st === 'pendente') {
           return false;
         }
         if (!mapaComercios.has(cupom.comercioId)) return false;
@@ -3775,6 +3804,7 @@ async function startServer() {
         const plano = planosConfirmados?.get(cupom.comercioId) || cupom.planoComercio;
         return {
           ...cupom,
+          validade: normalizarDataValidade(cupom.validade),
           planoComercio: plano,
           statusAprovacao: 'aprovado' as const,
           titulo: corrigirMarcaIndaiaNews(cupom.titulo),
@@ -3824,8 +3854,10 @@ async function startServer() {
         if (!ach?.id || !ach.comercioId || !ach.titulo?.trim() || !ach.foto?.trim()) return false;
         if (!Number.isFinite(ach.precoAntigo) || !Number.isFinite(ach.precoNovo)) return false;
         if (ach.precoNovo <= 0 || ach.precoAntigo <= ach.precoNovo) return false;
-        if (!ach.validade || ach.validade < hoje) return false;
-        if (ach.statusAprovacao !== 'aprovado') return false;
+        const valNorm = normalizarDataValidade(ach.validade);
+        if (!valNorm || valNorm < hoje) return false;
+        const st = (ach.statusAprovacao || 'aprovado').toLowerCase();
+        if (st !== 'aprovado') return false;
         if (!mapaComercios.has(ach.comercioId)) return false;
         if (!planosConfirmados.has(ach.comercioId)) return false;
         return true;
@@ -3835,6 +3867,7 @@ async function startServer() {
         const plano = planosConfirmados.get(ach.comercioId) || ach.planoComercio || 'ouro';
         return {
           ...ach,
+          validade: normalizarDataValidade(ach.validade),
           planoComercio: plano,
           titulo: corrigirMarcaIndaiaNews(ach.titulo),
           comercioNome: corrigirMarcaIndaiaNews(com.nome || ach.comercioNome),
@@ -3884,6 +3917,7 @@ async function startServer() {
     if (garantirDiaAtualSorteio()) {
       saveDb(dbCache);
     }
+    await sincronizarCuponsEAchadosComSupabase();
     const hoje = dataHojeIndaiatuba();
     const [
       comerciosAprovados,
@@ -3964,9 +3998,15 @@ async function startServer() {
     if (!sessao?.usuarioId) {
       return res.status(401).json({ erro: 'Faça login para ver seus cupons.' });
     }
+    await sincronizarCuponsEAchadosComSupabase();
     const lista = Array.isArray(dbCache.cupons) ? dbCache.cupons : [];
     const meus = lista
       .filter((c) => c.comercioId === sessao.usuarioId)
+      .map((c) => ({
+        ...c,
+        validade: normalizarDataValidade(c.validade),
+        statusAprovacao: c.statusAprovacao || 'aprovado',
+      }))
       .sort((a, b) => (Date.parse(b.criadoEm) || 0) - (Date.parse(a.criadoEm) || 0));
     return res.json({ cupons: meus });
   });
@@ -3988,7 +4028,7 @@ async function startServer() {
       .toUpperCase()
       .replace(/[^A-Z0-9_-]/g, '')
       .slice(0, 24);
-    const validade = typeof body.validade === 'string' ? body.validade.trim().slice(0, 10) : '';
+    const validade = typeof body.validade === 'string' ? normalizarDataValidade(body.validade) : '';
     const regras = typeof body.regras === 'string' ? body.regras.trim().slice(0, 240) : '';
     const hoje = dataHojeIndaiatuba();
 
@@ -4065,6 +4105,7 @@ async function startServer() {
     if (!Array.isArray(dbCache.cupons)) dbCache.cupons = [];
     dbCache.cupons = [novoCupom, ...dbCache.cupons].slice(0, 120);
     saveDb(dbCache);
+    await salvarCupomSupabase(novoCupom);
 
     const cuponsAtivos = obterCuponsAtivosPublico(comerciosAprovados, planosConfirmados);
     return res.status(201).json({
@@ -4091,6 +4132,8 @@ async function startServer() {
     }
     dbCache.cupons = lista.filter((c) => c.id !== id);
     saveDb(dbCache);
+    await excluirCupomSupabase(id);
+
     const [comerciosAprovados, pedidosTodosPlanos] = await Promise.all([
       listarComerciosAprovadosSupabase(),
       listarTodosPedidosPlanosSincronizados(),
@@ -4112,10 +4155,16 @@ async function startServer() {
     if (!sessao?.usuarioId) {
       return res.status(401).json({ erro: 'Faça login para ver seus achados.' });
     }
+    await sincronizarCuponsEAchadosComSupabase();
     const reg = dbCache as PortalData & { achados?: AchadoIndaiatuba[] };
     const lista = Array.isArray(reg.achados) ? reg.achados : [];
     const meus = lista
       .filter((a) => a.comercioId === sessao.usuarioId)
+      .map((a) => ({
+        ...a,
+        validade: normalizarDataValidade(a.validade),
+        statusAprovacao: a.statusAprovacao || 'aprovado',
+      }))
       .sort((a, b) => (Date.parse(b.criadoEm) || 0) - (Date.parse(a.criadoEm) || 0));
     return res.json({ achados: meus });
   });
@@ -4142,7 +4191,7 @@ async function startServer() {
         .replace(/[^\d.,]/g, '')
         .replace(',', '.')
     );
-    const validade = typeof body.validade === 'string' ? body.validade.trim().slice(0, 10) : '';
+    const validade = typeof body.validade === 'string' ? normalizarDataValidade(body.validade) : '';
     const hoje = dataHojeIndaiatuba();
 
     if (titulo.length < 3) {
@@ -4232,6 +4281,7 @@ async function startServer() {
     if (!Array.isArray(reg.achados)) reg.achados = [];
     reg.achados = [novoAchado, ...reg.achados].slice(0, 150);
     saveDb(dbCache);
+    await salvarAchadoSupabase(novoAchado);
 
     return res.status(201).json({
       achado: novoAchado,
@@ -4257,6 +4307,8 @@ async function startServer() {
     }
     reg.achados = lista.filter((a) => a.id !== id);
     saveDb(dbCache);
+    await excluirAchadoSupabase(id);
+
     const [comerciosAprovados, pedidosTodosPlanos] = await Promise.all([
       listarComerciosAprovadosSupabase(),
       listarTodosPedidosPlanosSincronizados(),

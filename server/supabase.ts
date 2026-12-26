@@ -1,10 +1,12 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type {
+  AchadoIndaiatuba,
   CapaInicioConfig,
   CategoriaComercio,
   CategoriaNoticiaReal,
   Comercio,
   CupomDoDiaConfig,
+  CupomEmpresa,
   CupomResgate,
   MonetizadorPerfil,
   NoticiaRealItem,
@@ -1617,6 +1619,217 @@ export async function buscarCupomConfigAtualSupabase(): Promise<CupomDoDiaConfig
     };
   } catch {
     return null;
+  }
+}
+
+export function normalizarDataValidade(val?: string): string {
+  if (!val) return '';
+  const s = String(val).trim();
+  if (/^\d{2}\/\d{2}\/\d{4}$/.test(s)) {
+    const [d, m, y] = s.split('/');
+    return `${y}-${m}-${d}`;
+  }
+  return s.slice(0, 10);
+}
+
+export async function listarCuponsSupabase(): Promise<CupomEmpresa[] | null> {
+  if (!supabaseAdmin) return null;
+  try {
+    const { data, error } = await supabaseAdmin
+      .from('cupons')
+      .select('*')
+      .or('tipo_registro.is.null,tipo_registro.eq.cupom,tipo_registro.eq.cupom_empresa');
+    if (error) {
+      registrarAvisoSupabase('listarCuponsSupabase', error.message);
+      return null;
+    }
+    if (!Array.isArray(data)) return [];
+    return data
+      .filter((row: any) => row.id && row.comercio_id && row.id !== 'cupom-config-atual')
+      .map((row: any) => ({
+        id: String(row.id),
+        comercioId: String(row.comercio_id || ''),
+        comercioNome: String(row.comercio_nome || ''),
+        comercioFoto: row.comercio_foto ? String(row.comercio_foto) : undefined,
+        comercioCategoria: row.comercio_categoria ? String(row.comercio_categoria) : undefined,
+        comercioWhatsapp: row.comercio_whatsapp ? String(row.comercio_whatsapp) : undefined,
+        comercioBairro: row.comercio_bairro ? String(row.comercio_bairro) : undefined,
+        planoComercio: (row.plano_comercio === 'rubi' ? 'rubi' : 'ouro') as ('ouro' | 'rubi'),
+        titulo: String(row.titulo || ''),
+        desconto: String(row.desconto || ''),
+        codigo: String(row.codigo || ''),
+        validade: normalizarDataValidade(String(row.validade || '')),
+        regras: row.regras ? String(row.regras) : undefined,
+        statusAprovacao: (row.status_aprovacao === 'pendente' || row.status_aprovacao === 'pausado' || row.status_aprovacao === 'vencido' ? row.status_aprovacao : 'aprovado'),
+        pausado: Boolean(row.pausado),
+        criadoEm: String(row.criado_em || new Date().toISOString()),
+      }));
+  } catch {
+    return null;
+  }
+}
+
+export async function salvarCupomSupabase(cupom: CupomEmpresa): Promise<boolean> {
+  if (!supabaseAdmin) return false;
+  try {
+    const { error } = await supabaseAdmin.from('cupons').upsert(
+      {
+        id: cupom.id,
+        comercio_id: cupom.comercioId,
+        comercio_nome: cupom.comercioNome,
+        comercio_foto: cupom.comercioFoto || null,
+        comercio_categoria: cupom.comercioCategoria || null,
+        comercio_whatsapp: cupom.comercioWhatsapp || null,
+        comercio_bairro: cupom.comercioBairro || null,
+        plano_comercio: cupom.planoComercio,
+        titulo: cupom.titulo,
+        desconto: cupom.desconto,
+        codigo: cupom.codigo,
+        validade: cupom.validade,
+        regras: cupom.regras || null,
+        status_aprovacao: cupom.statusAprovacao || 'aprovado',
+        pausado: Boolean(cupom.pausado),
+        criado_em: cupom.criadoEm,
+        tipo_registro: 'cupom',
+      },
+      { onConflict: 'id' }
+    );
+    if (error) registrarAvisoSupabase('salvarCupomSupabase', error.message);
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
+export async function excluirCupomSupabase(id: string): Promise<boolean> {
+  if (!supabaseAdmin) return false;
+  try {
+    const { error } = await supabaseAdmin.from('cupons').delete().eq('id', id);
+    if (error) registrarAvisoSupabase('excluirCupomSupabase', error.message);
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
+export async function listarAchadosSupabase(): Promise<AchadoIndaiatuba[] | null> {
+  if (!supabaseAdmin) return null;
+  try {
+    const { data, error } = await supabaseAdmin.from('achados').select('*').order('criado_em', { ascending: false });
+    if (!error && Array.isArray(data)) {
+      return data.map((row: any) => ({
+        id: String(row.id),
+        comercioId: String(row.comercio_id || row.usuario_id || ''),
+        comercioNome: String(row.comercio_nome || row.autor_nome || ''),
+        comercioFoto: row.comercio_foto ? String(row.comercio_foto) : row.autor_foto ? String(row.autor_foto) : undefined,
+        comercioBairro: row.comercio_bairro ? String(row.comercio_bairro) : row.bairro ? String(row.bairro) : undefined,
+        comercioCategoria: row.comercio_categoria ? String(row.comercio_categoria) : row.categoria ? String(row.categoria) : undefined,
+        comercioWhatsapp: row.comercio_whatsapp ? String(row.comercio_whatsapp) : row.whatsapp ? String(row.whatsapp) : undefined,
+        planoComercio: (row.plano_comercio === 'rubi' ? 'rubi' : 'ouro') as ('ouro' | 'rubi'),
+        titulo: String(row.titulo || ''),
+        foto: String(row.foto || row.midia_url || ''),
+        precoAntigo: Number(row.preco_antigo || 0),
+        precoNovo: Number(row.preco_novo || 0),
+        descontoPercentual: Number(row.desconto_percentual || 0),
+        validade: normalizarDataValidade(String(row.validade || '')),
+        statusAprovacao: (row.status_aprovacao === 'pendente' || row.status_aprovacao === 'pausado' || row.status_aprovacao === 'vencido' ? row.status_aprovacao : 'aprovado'),
+        criadoEm: String(row.criado_em || new Date().toISOString()),
+      }));
+    }
+
+    const { data: pubs, error: errPubs } = await supabaseAdmin
+      .from('publicacoes')
+      .select('*')
+      .eq('tipo', 'achado')
+      .order('criado_em', { ascending: false });
+    if (!errPubs && Array.isArray(pubs)) {
+      return pubs.map((row: any) => ({
+        id: String(row.id),
+        comercioId: String(row.usuario_id || ''),
+        comercioNome: String(row.autor_nome || ''),
+        comercioFoto: row.autor_foto ? String(row.autor_foto) : undefined,
+        comercioBairro: row.bairro ? String(row.bairro) : undefined,
+        comercioCategoria: row.categoria ? String(row.categoria) : undefined,
+        comercioWhatsapp: row.whatsapp ? String(row.whatsapp) : undefined,
+        planoComercio: 'ouro' as const,
+        titulo: String(row.titulo || ''),
+        foto: String(row.midia_url || ''),
+        precoAntigo: Number(row.preco_antigo || 0),
+        precoNovo: Number(row.preco_novo || 0),
+        descontoPercentual: Number(row.desconto_percentual || 0),
+        validade: normalizarDataValidade(String(row.validade || '')),
+        statusAprovacao: (row.status_aprovacao || 'aprovado') as any,
+        criadoEm: String(row.criado_em || new Date().toISOString()),
+      }));
+    }
+
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export async function salvarAchadoSupabase(achado: AchadoIndaiatuba): Promise<boolean> {
+  if (!supabaseAdmin) return false;
+  try {
+    const payload = {
+      id: achado.id,
+      comercio_id: achado.comercioId,
+      usuario_id: achado.comercioId,
+      comercio_nome: achado.comercioNome,
+      autor_nome: achado.comercioNome,
+      comercio_foto: achado.comercioFoto || null,
+      autor_foto: achado.comercioFoto || null,
+      comercio_bairro: achado.comercioBairro || null,
+      bairro: achado.comercioBairro || null,
+      comercio_categoria: achado.comercioCategoria || null,
+      categoria: achado.comercioCategoria || null,
+      comercio_whatsapp: achado.comercioWhatsapp || null,
+      whatsapp: achado.comercioWhatsapp || null,
+      plano_comercio: achado.planoComercio,
+      titulo: achado.titulo,
+      foto: achado.foto,
+      midia_url: achado.foto,
+      preco_antigo: achado.precoAntigo,
+      preco_novo: achado.precoNovo,
+      desconto_percentual: achado.descontoPercentual,
+      validade: achado.validade,
+      status_aprovacao: achado.statusAprovacao || 'aprovado',
+      tipo: 'achado',
+      criado_em: achado.criadoEm,
+    };
+    try {
+      await supabaseAdmin.from('achados').upsert(payload, { onConflict: 'id' });
+    } catch {
+      // ignore
+    }
+    try {
+      await supabaseAdmin.from('publicacoes').upsert(payload, { onConflict: 'id' });
+    } catch {
+      // ignore
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function excluirAchadoSupabase(id: string): Promise<boolean> {
+  if (!supabaseAdmin) return false;
+  try {
+    try {
+      await supabaseAdmin.from('achados').delete().eq('id', id);
+    } catch {
+      // ignore
+    }
+    try {
+      await supabaseAdmin.from('publicacoes').delete().eq('id', id);
+    } catch {
+      // ignore
+    }
+    return true;
+  } catch {
+    return false;
   }
 }
 
