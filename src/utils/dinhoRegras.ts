@@ -1085,7 +1085,7 @@ export function resolverRegraLocalDinho(
         `• Comércio Rubi (${dados.rubiParcelado} ou ${dados.rubiPix} no Pix): tudo do Ouro + catálogo e até ${dados.limiteVideosRubi} vídeos IA/mês.\n` +
         `• Serviço Profissional: grátis, com foto redonda, 4 fotos e vídeo até 60s.\n` +
         `• Monetizador: ganha pontos postando, comentando, com visualizações e indicações.\n` +
-        `• Representante: ganha 30% na 1ª venda e 10% na renovação.`,
+        `• Representante: ganha 40% na 1ª venda e 40% na renovação (após pagamento confirmado pelo ADM).`,
       comerciosIds: [],
       servicosIds: [],
       acoes: [
@@ -1117,7 +1117,7 @@ export function resolverRegraLocalDinho(
     return {
       resposta:
         `Representante do Portal:\n` +
-        `• Comissão: 30% na 1ª venda e 10% na renovação.\n` +
+        `• Comissão: 40% na 1ª venda e 40% na renovação (só vira saldo após confirmação do pagamento pelo ADM).\n` +
         `• Ouro: ${formatarReais(VALORES_COMISSAO_REPRESENTANTE.ouro.comissaoPrimeira)} (1ª) / ${formatarReais(VALORES_COMISSAO_REPRESENTANTE.ouro.comissaoRenovacao)} (renovação).\n` +
         `• Rubi: ${formatarReais(VALORES_COMISSAO_REPRESENTANTE.rubi.comissaoPrimeira)} (1ª) / ${formatarReais(VALORES_COMISSAO_REPRESENTANTE.rubi.comissaoRenovacao)} (renovação).\n` +
         `• Código travado: no Painel você copia seu link e acompanha valores a receber e pagos.`,

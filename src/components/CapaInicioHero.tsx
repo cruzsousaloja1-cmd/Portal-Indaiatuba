@@ -26,13 +26,19 @@ const CAPA_PADRAO: CapaInicioConfig = {
 };
 
 function ehTituloPadrao(titulo?: string): boolean {
-  const t = (titulo || '').trim().toLowerCase();
+  const t = (titulo || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toLowerCase();
   return (
     !t ||
     t === 'portal comercial de indaiatuba' ||
     t === 'portal indaiatuba' ||
+    t === 'portal de indaiatuba' ||
     t === 'inda news' ||
-    t === 'indaia news'
+    t === 'indaia news' ||
+    t.startsWith('indaia news')
   );
 }
 

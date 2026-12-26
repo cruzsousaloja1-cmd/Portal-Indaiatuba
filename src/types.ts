@@ -227,18 +227,18 @@ export const VALORES_COMISSAO_REPRESENTANTE = {
   ouro: {
     nome: 'Plano Ouro',
     valorPlano: 299.4,
-    percentualPrimeira: 30,
-    percentualRenovacao: 10,
-    comissaoPrimeira: 89.82,
-    comissaoRenovacao: 29.94,
+    percentualPrimeira: 40,
+    percentualRenovacao: 40,
+    comissaoPrimeira: 119.76,
+    comissaoRenovacao: 119.76,
   },
   rubi: {
     nome: 'Plano Rubi',
     valorPlano: 598.8,
-    percentualPrimeira: 30,
-    percentualRenovacao: 10,
-    comissaoPrimeira: 179.64,
-    comissaoRenovacao: 59.88,
+    percentualPrimeira: 40,
+    percentualRenovacao: 40,
+    comissaoPrimeira: 239.52,
+    comissaoRenovacao: 239.52,
   },
 } as const;
 

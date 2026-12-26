@@ -582,7 +582,7 @@ export const AbaAdmBonusComercio: React.FC<AbaAdmBonusComercioProps> = ({
   return (
     <div className="space-y-5">
       <div className="bg-amber-50 border border-amber-300 rounded-2xl p-4 text-sm font-semibold text-amber-950">
-        Regra: <strong>R$ 30,00 no Ouro</strong> e <strong>R$ 60,00 no Rubi</strong> após confirmação do pagamento. Se quem indicou for <strong>Representante aprovado</strong>, vale só a comissão de 30%/10% — nunca acumula.
+        Regra: <strong>R$ 30,00 no Ouro</strong> e <strong>R$ 60,00 no Rubi</strong> após confirmação do pagamento. Se quem indicou for <strong>Representante aprovado</strong>, vale só a comissão de 40% na 1ª venda e 40% nas renovações — nunca acumula.
       </div>
 
       <form

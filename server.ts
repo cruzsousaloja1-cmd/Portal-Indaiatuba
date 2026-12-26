@@ -6712,7 +6712,7 @@ async function startServer() {
           model: 'gemini-helium',
           input: prompt,
           system_instruction:
-            'Você é o Dinho do INDAIÁ NEWS — Portal de Indaiatuba. Responda sempre em português simples, curto e objetivo, sem palavras em inglês. Nunca peça senha, CPF ou dados de pagamento. Nunca invente preço, endereço, empresa, promoção ou notícia fora dos dados fornecidos. Se não houver informação real, diga que não encontrou. Planos: Ouro (6 meses) 6x R$49,90 ou R$299,40 Pix (até 10 banners/mês); Rubi (12 meses) 12x R$49,90 ou R$598,80 Pix (catálogo e até 30 vídeos/mês). Representante: 30% 1ª venda e 10% renovação. Saque mínimo Monetizador: R$20,00 no fechamento do mês.',
+            'Você é o Dinho do INDAIÁ NEWS — Portal de Indaiatuba. Responda sempre em português simples, curto e objetivo, sem palavras em inglês. Nunca peça senha, CPF ou dados de pagamento. Nunca invente preço, endereço, empresa, promoção ou notícia fora dos dados fornecidos. Se não houver informação real, diga que não encontrou. Planos: Ouro (6 meses) 6x R$49,90 ou R$299,40 Pix (até 10 banners/mês); Rubi (12 meses) 12x R$49,90 ou R$598,80 Pix (catálogo e até 30 vídeos/mês). Representante: 40% 1ª venda e 40% renovação (Ouro R$119,76 / Rubi R$239,52 após pagamento confirmado pelo ADM). Saque mínimo Monetizador: R$20,00 no fechamento do mês.',
           store: false,
           generation_config: { thinking_level: 'minimal' },
           response_format: {
@@ -18545,18 +18545,26 @@ Regras obrigatórias:
           }
         }
 
-        // 2) Comércios ativos com planoDestaque Ouro/Rubi e representante_codigo sem pedido/comissão correspondente
+        // 2) Comércios aprovados com planoDestaque Ouro/Rubi confirmado (sem pedido pendente/recusado) e representante_codigo
         for (const com of comerciosPool) {
           if (ehComercioTesteFicticio(com.nome)) continue;
-          if (com.statusAprovacao === 'rejeitado') continue;
+          if (com.statusAprovacao !== 'aprovado') continue;
           const planoL = String(com.planoDestaque || '').trim().toLowerCase();
           if (planoL !== 'ouro' && planoL !== 'rubi') continue;
+          const nomeComL = normNome(com.nome);
+          const possuiPedidoNaoConfirmado = pedidos.some(
+            (p) =>
+              ((p.comercioId && p.comercioId === com.id) ||
+                (p.usuarioId && p.usuarioId === com.id) ||
+                (nomeComL && normNome(p.nomeComercio) === nomeComL)) &&
+              normalizarStatusPedidoPlano(p.status) !== 'ativo'
+          );
+          if (possuiPedidoNaoConfirmado) continue;
           const repCod = String(com.representanteCodigo || '').trim().toUpperCase();
           if (!repCod) continue;
           const rep = repAprovadosPorCodigo.get(repCod);
           if (!rep) continue;
 
-          const nomeComL = normNome(com.nome);
           const jaTem = trabalhando.some(
             (c) =>
               (c.representanteId === rep.id || c.representanteCodigo.toUpperCase() === rep.codigo.toUpperCase()) &&

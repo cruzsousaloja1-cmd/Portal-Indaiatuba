@@ -3918,11 +3918,16 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
 
                   {/* Lista de representantes */}
                   <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4 shadow-sm">
-                    <div className="flex items-center gap-2">
-                      <Handshake className="w-5 h-5 text-[#123366]" />
-                      <h2 className="text-lg font-black text-slate-950">
-                        Representantes Cadastrados e Comissões
-                      </h2>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <Handshake className="w-5 h-5 text-[#123366]" />
+                        <h2 className="text-lg font-black text-slate-950">
+                          Representantes Cadastrados e Comissões
+                        </h2>
+                      </div>
+                      <span className="text-xs font-bold text-[#123366] bg-slate-100 border border-slate-200 px-3 py-1 rounded-lg">
+                        40% na 1ª venda e 40% na renovação (Ouro R$ 119,76 · Rubi R$ 239,52 após pagamento confirmado)
+                      </span>
                     </div>
 
                     {reps.length === 0 ? (
@@ -4267,8 +4272,8 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                                         const planoLabel = String(com.plano || 'ouro').toUpperCase();
                                         const tipoLabel =
                                           com.tipoVenda === 'renovacao'
-                                            ? 'Renovação (10%)'
-                                            : '1ª venda (30%)';
+                                            ? 'Renovação (40%)'
+                                            : '1ª venda (40%)';
                                         const valorPlanoNum = numeroSeguroAdm(com.valorPlano);
                                         const valorComissaoNum = numeroSeguroAdm(com.valorComissao);
                                         const comNome = String(com.comercioNome || 'Comércio');
@@ -4361,7 +4366,7 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                           const dataPago = ehPago && com.pagaEm ? dataSeguraBrAdm(com.pagaEm) : '';
                           const planoLabel = String(com.plano || 'ouro').toUpperCase();
                           const tipoLabel =
-                            com.tipoVenda === 'renovacao' ? 'Renovação (10%)' : '1ª venda (30%)';
+                            com.tipoVenda === 'renovacao' ? 'Renovação (40%)' : '1ª venda (40%)';
                           const valorComissaoNum = numeroSeguroAdm(com.valorComissao);
                           const comNome = String(com.comercioNome || 'Comércio');
                           const repLabel = repDono?.nome

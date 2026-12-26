@@ -1218,7 +1218,7 @@ export default function App() {
         const err = (await resp.json().catch(() => ({}))) as { erro?: string };
         throw new Error(err.erro || 'Erro ao salvar comércio no Supabase.');
       }
-      // O código de representante continua salvo no aparelho para renovações futuras gerarem 10% para o mesmo representante
+      // O código de representante continua salvo no aparelho para renovações futuras gerarem 40% para o mesmo representante
       const payload = (await resp.json()) as {
         comercio: Comercio;
         publicacao: PortalData['publicacoes'][number];

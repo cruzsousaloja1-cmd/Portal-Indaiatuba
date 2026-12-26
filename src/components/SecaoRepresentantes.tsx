@@ -153,9 +153,9 @@ const SecaoCadastroEInformacoesRepresentante: React.FC<
 
         <p className="text-sm sm:text-base text-slate-100 max-w-2xl leading-relaxed">
           Apresente os planos Ouro e Rubi para comércios da sua região usando apenas o celular. Você
-          recebe <strong className="text-amber-300">30% na primeira venda</strong> e{' '}
-          <strong className="text-amber-300">10% nas renovações</strong> sempre que o ADM confirmar o
-          pagamento.
+          recebe <strong className="text-amber-300">40% na primeira venda</strong> e{' '}
+          <strong className="text-amber-300">40% nas renovações</strong>, liberados no saldo
+          somente depois que o pagamento do cliente for confirmado pelo ADM.
         </p>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
@@ -206,13 +206,13 @@ const SecaoCadastroEInformacoesRepresentante: React.FC<
 
           <div className="space-y-2 pt-1">
             <div className="flex items-center justify-between rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5">
-              <span className="text-sm font-bold text-slate-800">1ª venda (30%)</span>
+              <span className="text-sm font-bold text-slate-800">1ª venda (40%)</span>
               <span className="text-lg font-black text-emerald-700 tabular-nums">
                 {formatarMoedaBRL(ouro.comissaoPrimeira)}
               </span>
             </div>
             <div className="flex items-center justify-between rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5">
-              <span className="text-sm font-bold text-slate-800">Renovações (10%)</span>
+              <span className="text-sm font-bold text-slate-800">Renovações (40%)</span>
               <span className="text-lg font-black text-[#123366] tabular-nums">
                 {formatarMoedaBRL(ouro.comissaoRenovacao)}
               </span>
@@ -233,13 +233,13 @@ const SecaoCadastroEInformacoesRepresentante: React.FC<
 
           <div className="space-y-2 pt-1">
             <div className="flex items-center justify-between rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5">
-              <span className="text-sm font-bold text-slate-800">1ª venda (30%)</span>
+              <span className="text-sm font-bold text-slate-800">1ª venda (40%)</span>
               <span className="text-lg font-black text-emerald-700 tabular-nums">
                 {formatarMoedaBRL(rubi.comissaoPrimeira)}
               </span>
             </div>
             <div className="flex items-center justify-between rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5">
-              <span className="text-sm font-bold text-slate-800">Renovações (10%)</span>
+              <span className="text-sm font-bold text-slate-800">Renovações (40%)</span>
               <span className="text-lg font-black text-[#123366] tabular-nums">
                 {formatarMoedaBRL(rubi.comissaoRenovacao)}
               </span>
@@ -906,7 +906,7 @@ export const SecaoPainelRepresentante: React.FC<SecaoPainelRepresentanteProps> =
           {/* Histórico de comissões */}
           <section className="rounded-2xl bg-white border border-slate-200 p-5 space-y-3 shadow-sm">
             <h2 className="text-lg font-black text-slate-950">
-              Comissões (30% 1ª venda e 10% renovações)
+              Comissões (40% 1ª venda e 40% renovações)
             </h2>
             {!resumo?.comissoes.length ? (
               <p className="text-sm text-slate-600 py-3">
@@ -923,7 +923,7 @@ export const SecaoPainelRepresentante: React.FC<SecaoPainelRepresentanteProps> =
                       <p className="text-base font-black text-slate-950">{item.comercioNome}</p>
                       <p className="text-xs font-semibold text-slate-600">
                         Plano {item.plano === 'rubi' ? 'Rubi' : 'Ouro'} ({formatarMoedaBRL(item.valorPlano)}) ·{' '}
-                        {item.tipoVenda === 'renovacao' ? 'Renovação (10%)' : '1ª venda (30%)'} ·{' '}
+                        {item.tipoVenda === 'renovacao' ? 'Renovação (40%)' : '1ª venda (40%)'} ·{' '}
                         {formatarDataHoraBr(item.criadoEm)}
                       </p>
                     </div>
