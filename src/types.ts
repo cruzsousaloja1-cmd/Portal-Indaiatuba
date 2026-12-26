@@ -827,6 +827,13 @@ export interface AchadoIndaiatuba {
   criadoEm: string;
 }
 
+export type OrigemVisualizacaoComercio =
+  | 'pagina'
+  | 'anuncio'
+  | 'video'
+  | 'cupom'
+  | 'achado';
+
 export interface TopEmpresaSemanaItem {
   posicao: number;
   comercioId: string;
@@ -837,6 +844,9 @@ export interface TopEmpresaSemanaItem {
   plano: 'ouro' | 'rubi';
   viewsPagina: number;
   viewsAnuncios: number;
+  viewsVideos?: number;
+  viewsCupons?: number;
+  viewsAchados?: number;
   totalViews: number;
 }
 
@@ -887,9 +897,11 @@ export function calcularPontosPublicacao(visualizacoes: number): number {
 export function corrigirMarcaIndaiaNews(valor: string): string {
   if (!valor) return valor;
   return valor
-    .replace(/INDAIA\s+NEUWS|INDAIA\s+NEWS/gi, 'INDAIÁ NEWS')
-    .replace(/INDA\s+NEUWS|INDA\s+NEWS/gi, 'INDAIÁ NEWS')
-    .replace(/\bNEUWS\b/gi, 'NEWS');
+    .replace(/INDAI[AÁ]\s*[-_]?\s*N+E+U+W+S+/gi, 'INDAIÁ NEWS')
+    .replace(/INDAIA\s*[-_]?\s*NEWS/gi, 'INDAIÁ NEWS')
+    .replace(/IND[AÁ]IA\s*[-_]?\s*NEUWS/gi, 'INDAIÁ NEWS')
+    .replace(/INDA\s*[-_]?\s*(?:NEUWS|NEWS)/gi, 'INDAIÁ NEWS')
+    .replace(/NEUWS/gi, 'NEWS');
 }
 
 export function formatarMoedaBRL(valor: number): string {

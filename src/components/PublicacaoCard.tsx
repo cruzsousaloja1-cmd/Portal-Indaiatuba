@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import {
   calcularPontosPublicacao,
+  corrigirMarcaIndaiaNews,
   formatarWhatsappLink,
   montarLinkIndicacaoPublico,
   montarMensagemIndicacao,
@@ -150,9 +151,12 @@ export const PublicacaoCard: React.FC<PublicacaoCardProps> = ({
     ? `${publicacao.bairro}, Indaiatuba`
     : 'Indaiatuba, SP';
 
-  const textoCompleto = publicacao.titulo
-    ? `${publicacao.titulo} — ${publicacao.texto}`
-    : publicacao.texto;
+  const autorNomeLimpo = corrigirMarcaIndaiaNews(publicacao.autorNome);
+  const textoCompleto = corrigirMarcaIndaiaNews(
+    publicacao.titulo
+      ? `${publicacao.titulo} — ${publicacao.texto}`
+      : publicacao.texto
+  );
   const resultadoTruncamento = textoExpandido
     ? { textoExibido: textoCompleto, truncado: false }
     : textoCompleto.length > 115
@@ -165,11 +169,11 @@ export const PublicacaoCard: React.FC<PublicacaoCardProps> = ({
     const linkPublico = montarLinkIndicacaoPublico(codigoIndicacaoUsuario);
     const texto = codigoIndicacaoUsuario
       ? montarMensagemIndicacao(codigoIndicacaoUsuario)
-      : `${publicacao.autorNome}: ${publicacao.titulo || publicacao.texto} - ${linkPublico}`;
+      : `${autorNomeLimpo}: ${corrigirMarcaIndaiaNews(publicacao.titulo || publicacao.texto)} - ${linkPublico}`;
     try {
       if (navigator.share) {
         await navigator.share({
-          title: `INDAIÁ NEWS — Portal de Indaiatuba · ${publicacao.autorNome}`,
+          title: `INDAIÁ NEWS — Portal de Indaiatuba · ${autorNomeLimpo}`,
           text: texto,
         });
       } else if (navigator.clipboard) {
@@ -247,7 +251,7 @@ export const PublicacaoCard: React.FC<PublicacaoCardProps> = ({
                   <div className="relative z-10 w-full h-full p-[14%] flex items-center justify-center">
                     <img
                       src={publicacao.autorFoto}
-                      alt={publicacao.autorNome}
+                      alt={autorNomeLimpo}
                       referrerPolicy="no-referrer"
                       onError={() => setErroAvatar(true)}
                       className="w-full h-full object-contain"
@@ -255,7 +259,7 @@ export const PublicacaoCard: React.FC<PublicacaoCardProps> = ({
                   </div>
                 </>
               ) : (
-                publicacao.autorNome.charAt(0).toUpperCase()
+                autorNomeLimpo.charAt(0).toUpperCase()
               )}
             </div>
           </div>
@@ -263,7 +267,7 @@ export const PublicacaoCard: React.FC<PublicacaoCardProps> = ({
           <div className="min-w-0">
             {/* Linha 1: nome em negrito + "está em" + local em negrito */}
             <p className="text-base sm:text-[17px] leading-snug text-slate-950 break-words">
-              <strong className="font-extrabold">{publicacao.autorNome}</strong>{' '}
+              <strong className="font-extrabold">{autorNomeLimpo}</strong>{' '}
               <span className="text-slate-700 font-normal">está em</span>{' '}
               <strong className="font-extrabold">{localTexto}</strong>
             </p>
@@ -493,7 +497,7 @@ export const PublicacaoCard: React.FC<PublicacaoCardProps> = ({
           />
           <img
             src={publicacao.midiaUrl}
-            alt={publicacao.titulo || publicacao.autorNome}
+            alt={corrigirMarcaIndaiaNews(publicacao.titulo || autorNomeLimpo)}
             referrerPolicy="no-referrer"
             onError={() => setErroImagem(true)}
             className="relative z-10 w-full max-h-[600px] object-contain mx-auto block rounded-none"
@@ -504,7 +508,7 @@ export const PublicacaoCard: React.FC<PublicacaoCardProps> = ({
         <div className="w-full h-56 overflow-hidden rounded-none">
           <EmpresaFotoOuIniciais
             foto=""
-            nome={publicacao.autorNome}
+            nome={autorNomeLimpo}
             modo="card"
             mostrarNomeAbaixo
           />
@@ -667,7 +671,7 @@ export const PublicacaoCard: React.FC<PublicacaoCardProps> = ({
                     )}
                     <div className="flex-1 min-w-0 flex items-start justify-between gap-2.5">
                       <p className="text-sm sm:text-base text-slate-900 leading-snug whitespace-pre-line break-words flex-1 min-w-0">
-                        <TextoComLinks texto={c.texto} />
+                        <TextoComLinks texto={corrigirMarcaIndaiaNews(c.texto)} />
                       </p>
                       <span className="text-xs sm:text-sm font-medium text-slate-500 shrink-0 pt-0.5 tabular-nums">
                         {tempoRelativoPt(c.criadoEm)}

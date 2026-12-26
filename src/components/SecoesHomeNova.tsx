@@ -25,6 +25,7 @@ import { CapaPadraoNoticia } from './CapaPadraoNoticia';
 import { EmpresaFotoOuIniciais } from './EmpresaFotoOuIniciais';
 import {
   CATEGORIAS_NOTICIAS_REAIS,
+  corrigirMarcaIndaiaNews,
   formatarWhatsappLink,
   type CategoriaNoticiaReal,
   type Comercio,
@@ -1492,11 +1493,11 @@ export const CarrosselComerciosHome: React.FC<CarrosselComerciosHomeProps> = ({
                     {item.categoria}
                   </p>
                   <h3 className="text-base font-black text-slate-950 leading-snug truncate">
-                    {item.nome}
+                    {corrigirMarcaIndaiaNews(item.nome)}
                   </h3>
                   {item.anuncioTitulo && (
                     <p className="text-xs font-semibold text-slate-600 line-clamp-1">
-                      {item.anuncioTitulo}
+                      {corrigirMarcaIndaiaNews(item.anuncioTitulo)}
                     </p>
                   )}
                 </div>
@@ -1657,7 +1658,9 @@ export const SecaoVideosRubiFeedHome: React.FC<SecaoVideosRubiFeedHomeProps> = (
                 className="px-4 py-2 rounded-xl bg-black/80 hover:bg-black text-white text-xs sm:text-sm font-black shadow-lg backdrop-blur-md inline-flex items-center gap-2 cursor-pointer pointer-events-auto border border-white/20 transition-all hover:scale-105 active:scale-95"
               >
                 <Store className="w-4 h-4 text-amber-300 shrink-0" />
-                <span className="truncate max-w-[200px] sm:max-w-[300px]">{comercio.nome}</span>
+                <span className="truncate max-w-[200px] sm:max-w-[300px]">
+                  {corrigirMarcaIndaiaNews(comercio.nome)}
+                </span>
                 <span className="text-[10px] text-amber-300 font-extrabold uppercase bg-rose-900/60 px-1.5 py-0.5 rounded">
                   Ver página
                 </span>
@@ -1783,7 +1786,7 @@ export const SecaoEmpresasListagemHome: React.FC<SecaoEmpresasListagemHomeProps>
                       {c.categoria}
                     </span>
                     <h3 className="text-base font-black text-slate-950 leading-snug truncate">
-                      {c.nome}
+                      {corrigirMarcaIndaiaNews(c.nome)}
                     </h3>
                     <p className="text-xs font-semibold text-slate-500 inline-flex items-center gap-1 truncate max-w-full">
                       <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
@@ -1798,7 +1801,7 @@ export const SecaoEmpresasListagemHome: React.FC<SecaoEmpresasListagemHomeProps>
                       <a
                         href={formatarWhatsappLink(
                           c.whatsapp,
-                          `Olá! Vi ${c.nome} no INDAIÁ NEWS — Portal de Indaiatuba.`
+                          `Olá! Vi ${corrigirMarcaIndaiaNews(c.nome)} no INDAIÁ NEWS — Portal de Indaiatuba.`
                         )}
                         target="_blank"
                         rel="noopener noreferrer"

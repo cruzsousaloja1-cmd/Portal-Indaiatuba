@@ -4219,14 +4219,17 @@ export async function salvarCandidaturaSupabase(
   }
 }
 
-function corrigirTextoNeuws(valor: string): string {
+export function corrigirTextoNeuws(valor: string): string {
+  if (!valor) return valor;
   return valor
-    .replace(/INDAIA\s+NEUWS|INDAIA\s+NEWS/gi, 'INDAIÁ NEWS')
-    .replace(/INDA\s+NEUWS|INDA\s+NEWS/gi, 'INDAIÁ NEWS')
-    .replace(/\bNEUWS\b/gi, 'NEWS');
+    .replace(/INDAI[AÁ]\s*[-_]?\s*N+E+U+W+S+/gi, 'INDAIÁ NEWS')
+    .replace(/INDAIA\s*[-_]?\s*NEWS/gi, 'INDAIÁ NEWS')
+    .replace(/IND[AÁ]IA\s*[-_]?\s*NEUWS/gi, 'INDAIÁ NEWS')
+    .replace(/INDA\s*[-_]?\s*(?:NEUWS|NEWS)/gi, 'INDAIÁ NEWS')
+    .replace(/NEUWS/gi, 'NEWS');
 }
 
-function corrigirJsonNeuws<T>(obj: T): { valor: T; alterou: boolean } {
+export function corrigirJsonNeuws<T>(obj: T): { valor: T; alterou: boolean } {
   if (obj === null || obj === undefined) return { valor: obj, alterou: false };
   if (typeof obj === 'string') {
     const novo = corrigirTextoNeuws(obj);
@@ -4258,11 +4261,17 @@ export async function corrigirMarcaIndaiaNeuwsSupabase(): Promise<{
   publicacoesAtualizadas: number;
   pedidosAtualizados: number;
   usuariosAtualizados: number;
+  servicosAtualizados: number;
+  cuponsAtualizados: number;
+  representantesAtualizados: number;
 }> {
   const resultado = {
     publicacoesAtualizadas: 0,
     pedidosAtualizados: 0,
     usuariosAtualizados: 0,
+    servicosAtualizados: 0,
+    cuponsAtualizados: 0,
+    representantesAtualizados: 0,
   };
   if (!supabaseAdmin) return resultado;
 
@@ -4321,27 +4330,125 @@ export async function corrigirMarcaIndaiaNeuwsSupabase(): Promise<{
   }
 
   try {
-    const { data: usrs } = await supabaseAdmin
+    let usrsRes = await supabaseAdmin
       .from('usuarios')
-      .select('id, nome, descricao');
-    for (const row of usrs || []) {
+      .select('id, nome, descricao, anuncio_titulo, anuncio_texto');
+    if (usrsRes.error) {
+      usrsRes = (await supabaseAdmin
+        .from('usuarios')
+        .select('id, nome, descricao')) as typeof usrsRes;
+    }
+    for (const row of (usrsRes.data || []) as Array<Record<string, unknown>>) {
       const nomeOrig = String(row.nome || '');
       const descOrig = String(row.descricao || '');
+      const anunTitOrig = String(row.anuncio_titulo || '');
+      const anunTxtOrig = String(row.anuncio_texto || '');
       const nomeNovo = corrigirTextoNeuws(nomeOrig);
       const descNovo = corrigirTextoNeuws(descOrig);
-      if (nomeNovo !== nomeOrig || descNovo !== descOrig) {
+      const anunTitNovo = corrigirTextoNeuws(anunTitOrig);
+      const anunTxtNovo = corrigirTextoNeuws(anunTxtOrig);
+      const patch: Record<string, unknown> = {};
+      if (nomeNovo !== nomeOrig) patch.nome = nomeNovo;
+      if (descNovo !== descOrig) patch.descricao = descNovo || null;
+      if ('anuncio_titulo' in row && anunTitNovo !== anunTitOrig) {
+        patch.anuncio_titulo = anunTitNovo || null;
+      }
+      if ('anuncio_texto' in row && anunTxtNovo !== anunTxtOrig) {
+        patch.anuncio_texto = anunTxtNovo || null;
+      }
+      if (Object.keys(patch).length > 0) {
         const { error } = await supabaseAdmin
           .from('usuarios')
-          .update({
-            nome: nomeNovo,
-            descricao: descNovo || null,
-          })
+          .update(patch)
           .eq('id', row.id);
         if (!error) resultado.usuariosAtualizados++;
       }
     }
   } catch (err) {
     registrarAvisoSupabase('corrigirNeuwsUsuarios', err instanceof Error ? err.message : '');
+  }
+
+  try {
+    const { data: srvs } = await supabaseAdmin
+      .from('servicos')
+      .select('id, nome, profissao, descricao, bairros');
+    for (const row of (srvs || []) as Array<Record<string, unknown>>) {
+      const nomeOrig = String(row.nome || '');
+      const profOrig = String(row.profissao || '');
+      const descOrig = String(row.descricao || '');
+      const bairrosOrig = String(row.bairros || '');
+      const nomeNovo = corrigirTextoNeuws(nomeOrig);
+      const profNovo = corrigirTextoNeuws(profOrig);
+      const descNovo = corrigirTextoNeuws(descOrig);
+      const bairrosNovo = corrigirTextoNeuws(bairrosOrig);
+      if (
+        nomeNovo !== nomeOrig ||
+        profNovo !== profOrig ||
+        descNovo !== descOrig ||
+        bairrosNovo !== bairrosOrig
+      ) {
+        const { error } = await supabaseAdmin
+          .from('servicos')
+          .update({
+            nome: nomeNovo,
+            profissao: profNovo,
+            descricao: descNovo,
+            bairros: bairrosNovo,
+          })
+          .eq('id', row.id);
+        if (!error) resultado.servicosAtualizados++;
+      }
+    }
+  } catch {
+    // tabela opcional
+  }
+
+  try {
+    const { data: cupons } = await supabaseAdmin
+      .from('cupons')
+      .select('id, comercio_nome, titulo');
+    for (const row of (cupons || []) as Array<Record<string, unknown>>) {
+      const nomeOrig = String(row.comercio_nome || '');
+      const titOrig = String(row.titulo || '');
+      const nomeNovo = corrigirTextoNeuws(nomeOrig);
+      const titNovo = corrigirTextoNeuws(titOrig);
+      if (nomeNovo !== nomeOrig || titNovo !== titOrig) {
+        const { error } = await supabaseAdmin
+          .from('cupons')
+          .update({
+            comercio_nome: nomeNovo || null,
+            titulo: titNovo || null,
+          })
+          .eq('id', row.id);
+        if (!error) resultado.cuponsAtualizados++;
+      }
+    }
+  } catch {
+    // ignora
+  }
+
+  try {
+    const { data: reps } = await supabaseAdmin
+      .from('representantes')
+      .select('id, nome, cidade');
+    for (const row of (reps || []) as Array<Record<string, unknown>>) {
+      const nomeOrig = String(row.nome || '');
+      const cidOrig = String(row.cidade || '');
+      const nomeNovo = corrigirTextoNeuws(nomeOrig);
+      const cidNovo = corrigirTextoNeuws(cidOrig);
+      if (nomeNovo !== nomeOrig || cidNovo !== cidOrig) {
+        const { error } = await supabaseAdmin
+          .from('representantes')
+          .update({
+            nome: nomeNovo,
+            cidade: cidNovo,
+          })
+          .eq('id', row.id);
+        if (!error) resultado.representantesAtualizados++;
+      }
+    }
+  } catch {
+    // ignora
   }
 
   return resultado;

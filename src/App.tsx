@@ -107,6 +107,7 @@ import {
 } from './config/segmentosPortal';
 import { DADOS_INICIAIS } from './data/seedData';
 import {
+  corrigirMarcaIndaiaNews,
   formatarMoedaBRL,
   type AtualizacaoTempoRealIA,
   type CapaInicioConfig,
@@ -121,6 +122,7 @@ import {
   type MeuPlanoStatus,
   type MonetizadorPerfil,
   type NoticiasEstadoPublico,
+  type OrigemVisualizacaoComercio,
   type PedidoPlano,
   type PortalData,
   type SecaoAtiva,
@@ -471,6 +473,7 @@ export default function App() {
 
   const filaVisualizacoesRef = useRef<Set<string>>(new Set());
   const timerVisualizacoesRef = useRef<number | null>(null);
+  const ultimaVisitaEmpresaRef = useRef<Map<string, number>>(new Map());
   const tokenUsuarioRef = useRef<string>('');
   const feedPortalRef = useRef<HTMLElement | null>(null);
   const storiesContainerRef = useRef<HTMLDivElement | null>(null);
@@ -673,6 +676,60 @@ export default function App() {
     void carregarMeuPlano();
   }, [carregarMeuPlano, contaAtiva?.id]);
 
+  const registrarVisualizacaoEmpresa = useCallback(
+    async (
+      comercioId?: string,
+      origem: OrigemVisualizacaoComercio = 'pagina'
+    ) => {
+      const idLimpo = String(comercioId || '').trim();
+      if (!idLimpo) return;
+      const agora = Date.now();
+      const chaveLocal = `${idLimpo}:${origem}`;
+      const ultimo = ultimaVisitaEmpresaRef.current.get(chaveLocal) || 0;
+      if (agora - ultimo < 5000) return;
+      ultimaVisitaEmpresaRef.current.set(chaveLocal, agora);
+
+      try {
+        const visitanteId = obterOuCriarId(window.localStorage, CHAVE_VISITANTE_ID, 'vis');
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (tokenUsuarioRef.current) {
+          headers.Authorization = `Bearer ${tokenUsuarioRef.current}`;
+          headers['X-Requested-With'] = 'XMLHttpRequest';
+        }
+        const resp = await fetch(
+          `/api/comercios/${encodeURIComponent(idLimpo)}/visualizacao`,
+          {
+            method: 'POST',
+            credentials: 'include',
+            headers,
+            body: JSON.stringify({ visitanteId, origem }),
+          }
+        );
+        if (!resp.ok) return;
+        const payload = (await resp.json().catch(() => ({}))) as {
+          topEmpresasSemana?: PortalData['topEmpresasSemana'];
+        };
+        if (Array.isArray(payload.topEmpresasSemana)) {
+          setDados((prev) => {
+            const atualizado: PortalData = {
+              ...prev,
+              topEmpresasSemana: payload.topEmpresasSemana,
+            };
+            try {
+              localStorage.setItem(CHAVE_CACHE_PORTAL, JSON.stringify(atualizado));
+            } catch {
+              // ignora
+            }
+            return atualizado;
+          });
+        }
+      } catch {
+        // ignora falha de rede para visualização de empresa
+      }
+    },
+    []
+  );
+
   const abrirPaginaCatalogo = useCallback(
     async (comercioOuId: Comercio | string, catalogoOpcional?: CatalogoItem[]) => {
       const alvoId =
@@ -707,6 +764,10 @@ export default function App() {
       setSecaoAtiva('catalogo_comercio');
       window.scrollTo({ top: 0, behavior: 'smooth' });
 
+      if (encontradoLocal?.id) {
+        void registrarVisualizacaoEmpresa(encontradoLocal.id, 'pagina');
+      }
+
       try {
         const urlAtual = new URL(window.location.href);
         urlAtual.searchParams.set('catalogo', alvoId);
@@ -734,8 +795,12 @@ export default function App() {
           }));
           return;
         }
+        const comercioFinal = payload.comercio || encontradoLocal;
+        if (comercioFinal?.id && comercioFinal.id !== encontradoLocal?.id) {
+          void registrarVisualizacaoEmpresa(comercioFinal.id, 'pagina');
+        }
         setCatalogoAlvo({
-          comercio: payload.comercio || encontradoLocal,
+          comercio: comercioFinal,
           catalogo:
             Array.isArray(payload.catalogo) && payload.catalogo.length > 0
               ? payload.catalogo
@@ -755,7 +820,7 @@ export default function App() {
         }));
       }
     },
-    [dados.comercios]
+    [dados.comercios, registrarVisualizacaoEmpresa]
   );
 
   useEffect(() => {
@@ -1012,16 +1077,22 @@ export default function App() {
         if (resp.ok) {
           const payload = (await resp.json()) as {
             visualizacoes?: Record<string, number>;
+            topEmpresasSemana?: PortalData['topEmpresasSemana'];
           };
-          if (payload.visualizacoes) {
+          if (payload.visualizacoes || Array.isArray(payload.topEmpresasSemana)) {
             setDados((prev) => {
               const atualizado: PortalData = {
                 ...prev,
-                publicacoes: prev.publicacoes.map((p) =>
-                  payload.visualizacoes?.[p.id] !== undefined
-                    ? { ...p, visualizacoes: payload.visualizacoes[p.id] }
-                    : p
-                ),
+                publicacoes: payload.visualizacoes
+                  ? prev.publicacoes.map((p) =>
+                      payload.visualizacoes?.[p.id] !== undefined
+                        ? { ...p, visualizacoes: payload.visualizacoes[p.id] }
+                        : p
+                    )
+                  : prev.publicacoes,
+                topEmpresasSemana: Array.isArray(payload.topEmpresasSemana)
+                  ? payload.topEmpresasSemana
+                  : prev.topEmpresasSemana,
               };
               try {
                 localStorage.setItem(CHAVE_CACHE_PORTAL, JSON.stringify(atualizado));
@@ -1986,42 +2057,30 @@ export default function App() {
   useEffect(() => {
     const comercioId = comercioModal?.id;
     if (!comercioId) return;
-    let cancelado = false;
-    const registrar = async () => {
-      try {
-        const visitanteId = obterOuCriarId(window.localStorage, CHAVE_VISITANTE_ID, 'vis');
-        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-        if (tokenUsuarioRef.current) {
-          headers.Authorization = `Bearer ${tokenUsuarioRef.current}`;
-        }
-        const resp = await fetch(
-          `/api/comercios/${encodeURIComponent(comercioId)}/visualizacao`,
-          {
-            method: 'POST',
-            credentials: 'include',
-            headers,
-            body: JSON.stringify({ visitanteId }),
-          }
-        );
-        if (!resp.ok || cancelado) return;
-        const payload = (await resp.json()) as {
-          topEmpresasSemana?: PortalData['topEmpresasSemana'];
-        };
-        if (Array.isArray(payload.topEmpresasSemana) && !cancelado) {
-          setDados((prev) => ({
-            ...prev,
-            topEmpresasSemana: payload.topEmpresasSemana,
-          }));
-        }
-      } catch {
-        // ignora falha de rede para visualização de empresa
-      }
-    };
-    void registrar();
-    return () => {
-      cancelado = true;
-    };
-  }, [comercioModal?.id]);
+    void registrarVisualizacaoEmpresa(
+      comercioId,
+      autoPlayVideoModal ? 'video' : 'pagina'
+    );
+  }, [comercioModal?.id, autoPlayVideoModal, registrarVisualizacaoEmpresa]);
+
+  useEffect(() => {
+    const item = destaqueAberto?.item;
+    if (!item) return;
+    const cid =
+      item.comercio?.id ||
+      item.publicacao?.comercioId ||
+      item.publicacao?.usuarioId ||
+      '';
+    if (cid) {
+      void registrarVisualizacaoEmpresa(
+        cid,
+        item.tipo === 'Vídeo' ? 'video' : 'anuncio'
+      );
+    }
+    if (item.publicacao?.id) {
+      registrarVisualizacao(item.publicacao.id);
+    }
+  }, [destaqueAberto?.item, registrarVisualizacao, registrarVisualizacaoEmpresa]);
 
   const participarSorteioRelampago = useCallback(async () => {
     if (enviandoSorteio) return;
@@ -2794,7 +2853,7 @@ export default function App() {
                                   {comercio.categoria} · {comercio.bairro ? `${comercio.bairro} · Indaiatuba` : 'Indaiatuba'}
                                 </p>
                                 <h4 className="text-base font-black text-slate-950 truncate">
-                                  {comercio.nome}
+                                  {corrigirMarcaIndaiaNews(comercio.nome)}
                                 </h4>
                               </div>
                               <button
@@ -2952,6 +3011,7 @@ export default function App() {
               onAbrirPublicacao={() => {
                 feedPortalRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
               }}
+              onVisualizarEmpresa={registrarVisualizacaoEmpresa}
             />
 
             {/* Novidades abaixo dos Destaques: Cupom do Dia, Achados de Indaiatuba e Top Empresas da Semana */}
@@ -2961,6 +3021,7 @@ export default function App() {
                 comercios={dados.comercios}
                 onVerComercio={(comercio) => setComercioModal(comercio)}
                 onCriarCupom={() => abrirCriacaoPromocaoEmpresa('cupons')}
+                onVisualizarEmpresa={registrarVisualizacaoEmpresa}
               />
 
               <AchadosIndaiatubaCarousel
@@ -2968,6 +3029,7 @@ export default function App() {
                 comercios={dados.comercios}
                 onVerComercio={(comercio) => setComercioModal(comercio)}
                 onCriarAchado={() => abrirCriacaoPromocaoEmpresa('achados')}
+                onVisualizarEmpresa={registrarVisualizacaoEmpresa}
               />
 
               <TopEmpresasSemanaCard

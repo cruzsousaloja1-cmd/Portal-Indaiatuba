@@ -149,6 +149,7 @@ import {
   salvarCandidaturaSupabase,
   salvarCurriculoPrivadoSupabase,
   salvarVagaEmpresaPortalSupabase,
+  corrigirJsonNeuws,
   type CacheVagasPublicasSupabase,
   type CurriculoRegistroServidor,
 } from './server/supabase.ts';
@@ -215,6 +216,7 @@ import {
   type IndicadoResumo,
   type MeuPlanoStatus,
   type MonetizadorPerfil,
+  type OrigemVisualizacaoComercio,
   type MovimentoSaldo,
   type OrigemExtrato,
   type PagamentoMonetizador,
@@ -447,6 +449,30 @@ function ensureDb(): PortalData {
       for (const idPub of idsPubsResiduais) {
         if (idPub in parsedExt.visualizadoresPorPub) {
           delete parsedExt.visualizadoresPorPub[idPub];
+          alterou = true;
+        }
+      }
+    }
+    const chavesLimparNeuws = [
+      'comercios',
+      'publicacoes',
+      'cupons',
+      'achados',
+      'eventos',
+      'servicos',
+      'pedidosPlanos',
+      'monetizadores',
+      'comerciosUsuarios',
+      'representantes',
+      'capaInicio',
+      'cupomConfig',
+    ] as const;
+    for (const chave of chavesLimparNeuws) {
+      const regParsed = parsed as unknown as Record<string, unknown>;
+      if (regParsed[chave] !== undefined) {
+        const resSan = corrigirJsonNeuws(regParsed[chave]);
+        if (resSan.alterou) {
+          regParsed[chave] = resSan.valor;
           alterou = true;
         }
       }
@@ -951,7 +977,7 @@ async function startServer() {
     };
   };
 
-  const dataIndaiatubaDeIso = (iso?: string): string => {
+  const dataIndaiatubaDeIsoEstrita = (iso?: string): string => {
     if (!iso) return dataHojeIndaiatuba();
     const dt = new Date(iso);
     if (Number.isNaN(dt.getTime())) return dataHojeIndaiatuba();
@@ -2523,41 +2549,64 @@ async function startServer() {
   };
 
   const sanitizarPublicacaoParaPortal = (pub: Publicacao): Publicacao => {
-    const ehVideo = pub.tipo === 'video' || pub.midiaTipo === 'video';
+    const pubCorrigida: Publicacao = {
+      ...pub,
+      autorNome: corrigirMarcaIndaiaNews(pub.autorNome || ''),
+      ...(pub.titulo ? { titulo: corrigirMarcaIndaiaNews(pub.titulo) } : {}),
+      texto: corrigirMarcaIndaiaNews(pub.texto || ''),
+      ...(Array.isArray(pub.comentarios)
+        ? {
+            comentarios: pub.comentarios.map((cm) => ({
+              ...cm,
+              autor: corrigirMarcaIndaiaNews(cm.autor || ''),
+              texto: corrigirMarcaIndaiaNews(cm.texto || ''),
+            })),
+          }
+        : {}),
+    };
+    const ehVideo = pubCorrigida.tipo === 'video' || pubCorrigida.midiaTipo === 'video';
     const ehVideoDataUrl =
-      (typeof pub.videoUrl === 'string' && pub.videoUrl.startsWith('data:video/')) ||
-      (typeof pub.midiaUrl === 'string' && pub.midiaUrl.startsWith('data:video/'));
-    if (!ehVideoDataUrl && !ehVideo) return pub;
+      (typeof pubCorrigida.videoUrl === 'string' &&
+        pubCorrigida.videoUrl.startsWith('data:video/')) ||
+      (typeof pubCorrigida.midiaUrl === 'string' &&
+        pubCorrigida.midiaUrl.startsWith('data:video/'));
+    if (!ehVideoDataUrl && !ehVideo) return pubCorrigida;
     if (
-      pub.videoInvalido ||
-      ehUrlVideoTemporaria(pub.videoUrl) ||
-      ehUrlVideoTemporaria(pub.midiaUrl)
+      pubCorrigida.videoInvalido ||
+      ehUrlVideoTemporaria(pubCorrigida.videoUrl) ||
+      ehUrlVideoTemporaria(pubCorrigida.midiaUrl)
     ) {
       return {
-        ...pub,
+        ...pubCorrigida,
         midiaTipo: 'video',
         videoUrl: '',
         midiaUrl: '',
         videoInvalido: true,
       };
     }
-    if (ehUrlVideoPublicaPermanente(pub.videoUrl)) {
-      const limpa = pub.videoUrl!.trim();
+    if (ehUrlVideoPublicaPermanente(pubCorrigida.videoUrl)) {
+      const limpa = pubCorrigida.videoUrl!.trim();
       return {
-        ...pub,
+        ...pubCorrigida,
         midiaTipo: 'video',
         videoUrl: limpa,
-        midiaUrl: ehImagemValidaCard(pub.midiaUrl) && !pub.midiaUrl!.includes('/api/planos/video-') ? pub.midiaUrl! : limpa,
+        midiaUrl:
+          ehImagemValidaCard(pubCorrigida.midiaUrl) &&
+          !pubCorrigida.midiaUrl!.includes('/api/planos/video-')
+            ? pubCorrigida.midiaUrl!
+            : limpa,
         videoInvalido: false,
       };
     }
-    const urlStream = `/api/planos/video-publicacao/${encodeURIComponent(pub.id)}`;
+    const urlStream = `/api/planos/video-publicacao/${encodeURIComponent(pubCorrigida.id)}`;
     return {
-      ...pub,
+      ...pubCorrigida,
       midiaTipo: 'video',
       videoUrl:
-        typeof pub.videoUrl === 'string' && pub.videoUrl.trim() && !pub.videoUrl.startsWith('data:video/')
-          ? pub.videoUrl
+        typeof pubCorrigida.videoUrl === 'string' &&
+        pubCorrigida.videoUrl.trim() &&
+        !pubCorrigida.videoUrl.startsWith('data:video/')
+          ? pubCorrigida.videoUrl
           : urlStream,
       midiaUrl: urlStream,
     };
@@ -3075,10 +3124,37 @@ async function startServer() {
         const temVideoPublicadoRubi = Boolean(c.videoRubi?.publicacaoId);
         const temCatalogoRubi = Array.isArray(c.catalogo) && c.catalogo.length > 0;
         const temPlanoAtivo = c.planoDestaque === 'ouro' || c.planoDestaque === 'rubi';
-        if (temPlanoAtivo && (temVideoPublicadoRubi || temCatalogoRubi)) {
-          return { ...c, planoDestaque: 'rubi' as const };
-        }
-        return c;
+        const atualizadoPlano =
+          temPlanoAtivo && (temVideoPublicadoRubi || temCatalogoRubi)
+            ? { ...c, planoDestaque: 'rubi' as const }
+            : c;
+        return {
+          ...atualizadoPlano,
+          nome: corrigirMarcaIndaiaNews(atualizadoPlano.nome),
+          descricao: corrigirMarcaIndaiaNews(atualizadoPlano.descricao || ''),
+          ...(atualizadoPlano.anuncioTitulo
+            ? { anuncioTitulo: corrigirMarcaIndaiaNews(atualizadoPlano.anuncioTitulo) }
+            : {}),
+          ...(atualizadoPlano.anuncioTexto
+            ? { anuncioTexto: corrigirMarcaIndaiaNews(atualizadoPlano.anuncioTexto) }
+            : {}),
+          ...(atualizadoPlano.videoRubi
+            ? {
+                videoRubi: {
+                  ...atualizadoPlano.videoRubi,
+                  comercioNome: corrigirMarcaIndaiaNews(
+                    atualizadoPlano.videoRubi.comercioNome || ''
+                  ),
+                  titulo: corrigirMarcaIndaiaNews(
+                    atualizadoPlano.videoRubi.titulo || ''
+                  ),
+                  texto: corrigirMarcaIndaiaNews(
+                    atualizadoPlano.videoRubi.texto || ''
+                  ),
+                },
+              }
+            : {}),
+        };
       })
       .sort((a, b) => {
         const da = pesoPlano(a.planoDestaque);
@@ -3249,10 +3325,10 @@ async function startServer() {
     const fotosNorm = normalizarFotosServico(s.fotos, s.foto);
     return {
       id: s.id,
-      nome: s.nome,
-      profissao: s.profissao,
-      descricao: s.descricao,
-      bairros: s.bairros,
+      nome: corrigirMarcaIndaiaNews(s.nome),
+      profissao: corrigirMarcaIndaiaNews(s.profissao),
+      descricao: corrigirMarcaIndaiaNews(s.descricao),
+      bairros: corrigirMarcaIndaiaNews(s.bairros),
       whatsapp: s.whatsapp,
       precoAPartir: s.precoAPartir,
       fotoProfissional: urlFotoSegura(s.fotoProfissional),
@@ -3295,15 +3371,56 @@ async function startServer() {
     ).map(sanitizarServicoPublico);
   };
 
+  const INTERVALO_VISITA_COMERCIO_HORA_MS = 60 * 60 * 1000;
+
+  const dataIndaiatubaDeIso = (iso?: string): string => {
+    if (!iso) return '';
+    const ts = Date.parse(iso);
+    if (!Number.isFinite(ts)) return '';
+    try {
+      return new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'America/Sao_Paulo',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).format(new Date(ts));
+    } catch {
+      return '';
+    }
+  };
+
   interface VisualizacaoComercioSemanaEntry {
     pagina: number;
     anuncios: number;
-    viewersPagina: string[];
+    videos?: number;
+    cupons?: number;
+    achados?: number;
+    viewersPagina?: string[];
+    visitasPorChaveEmMs?: Record<string, number>;
+  }
+
+  interface HistoricoSemanaComercioResumo {
+    semanaInicio: string;
+    encerradoEm: string;
+    porComercio: Record<
+      string,
+      {
+        nome?: string;
+        pagina: number;
+        anuncios: number;
+        videos: number;
+        cupons: number;
+        achados: number;
+        total: number;
+      }
+    >;
+    topEmpresas: TopEmpresaSemanaItem[];
   }
 
   interface EstadoVisualizacoesSemanaisComercios {
     semanaInicio: string;
     porComercio: Record<string, VisualizacaoComercioSemanaEntry>;
+    historico?: HistoricoSemanaComercioResumo[];
   }
 
   const garantirSemanaAtualComercios = (): {
@@ -3314,29 +3431,205 @@ async function startServer() {
     const reg = dbCache as PortalData & {
       visualizacoesSemanaisComercios?: EstadoVisualizacoesSemanaisComercios;
     };
-    if (
-      !reg.visualizacoesSemanaisComercios ||
-      typeof reg.visualizacoesSemanaisComercios !== 'object' ||
-      reg.visualizacoesSemanaisComercios.semanaInicio !== semanaAtual ||
-      !reg.visualizacoesSemanaisComercios.porComercio
-    ) {
+    const prev = reg.visualizacoesSemanaisComercios;
+
+    if (!prev || typeof prev !== 'object' || !prev.porComercio) {
       reg.visualizacoesSemanaisComercios = {
         semanaInicio: semanaAtual,
         porComercio: {},
+        historico: Array.isArray(prev?.historico) ? prev.historico : [],
       };
       return { estado: reg.visualizacoesSemanaisComercios, alterou: true };
     }
-    return { estado: reg.visualizacoesSemanaisComercios, alterou: false };
+
+    if (prev.semanaInicio !== semanaAtual) {
+      const historicoAtual = Array.isArray(prev.historico) ? [...prev.historico] : [];
+      const porComercioPrev = prev.porComercio || {};
+      const porComercioHist: HistoricoSemanaComercioResumo['porComercio'] = {};
+      const rankingSemanaAnterior: TopEmpresaSemanaItem[] = [];
+
+      for (const [cid, entry] of Object.entries(porComercioPrev)) {
+        const pagina = Math.max(0, Number(entry?.pagina || 0));
+        const anuncios = Math.max(0, Number(entry?.anuncios || 0));
+        const videos = Math.max(0, Number(entry?.videos || 0));
+        const cupons = Math.max(0, Number(entry?.cupons || 0));
+        const achados = Math.max(0, Number(entry?.achados || 0));
+        const total = pagina + anuncios + videos + cupons + achados;
+        if (total <= 0) continue;
+        const comLocal = dbCache.comercios.find((c) => c.id === cid);
+        porComercioHist[cid] = {
+          ...(comLocal?.nome ? { nome: corrigirMarcaIndaiaNews(comLocal.nome) } : {}),
+          pagina,
+          anuncios,
+          videos,
+          cupons,
+          achados,
+          total,
+        };
+        rankingSemanaAnterior.push({
+          posicao: 0,
+          comercioId: cid,
+          nome: corrigirMarcaIndaiaNews(comLocal?.nome || cid),
+          categoria: comLocal?.categoria || 'Comércios',
+          bairro: comLocal?.bairro || 'Indaiatuba',
+          foto: comLocal?.foto || '',
+          plano: comLocal?.planoDestaque === 'rubi' ? 'rubi' : 'ouro',
+          viewsPagina: pagina,
+          viewsAnuncios: anuncios + videos + cupons + achados,
+          viewsVideos: videos,
+          viewsCupons: cupons,
+          viewsAchados: achados,
+          totalViews: total,
+        });
+      }
+
+      if (prev.semanaInicio && Object.keys(porComercioHist).length > 0) {
+        rankingSemanaAnterior.sort((a, b) => b.totalViews - a.totalViews);
+        const novoRegistroHistorico: HistoricoSemanaComercioResumo = {
+          semanaInicio: prev.semanaInicio,
+          encerradoEm: new Date().toISOString(),
+          porComercio: porComercioHist,
+          topEmpresas: rankingSemanaAnterior
+            .slice(0, 5)
+            .map((item, idx) => ({ ...item, posicao: idx + 1 })),
+        };
+        const filtrado = historicoAtual.filter(
+          (h) => h.semanaInicio !== prev.semanaInicio
+        );
+        historicoAtual.length = 0;
+        historicoAtual.push(novoRegistroHistorico, ...filtrado);
+      }
+
+      reg.visualizacoesSemanaisComercios = {
+        semanaInicio: semanaAtual,
+        porComercio: {},
+        historico: historicoAtual.slice(0, 52),
+      };
+      return { estado: reg.visualizacoesSemanaisComercios, alterou: true };
+    }
+
+    if (!Array.isArray(prev.historico)) {
+      prev.historico = [];
+      return { estado: prev, alterou: true };
+    }
+
+    return { estado: prev, alterou: false };
   };
 
-  const registrarVisualizacaoAnuncioComercioSemana = (comercioId: string): boolean => {
-    const cid = String(comercioId || '').trim();
-    if (!cid) return false;
-    const { estado } = garantirSemanaAtualComercios();
-    const atual = estado.porComercio[cid] || { pagina: 0, anuncios: 0, viewersPagina: [] };
-    atual.anuncios = Number(atual.anuncios || 0) + 1;
+  const registrarVisitaComercioSemana = (params: {
+    comercioId: string;
+    origem: OrigemVisualizacaoComercio;
+    chavesViewer: string[];
+    agoraMs?: number;
+  }): { contou: boolean; alterouSemana: boolean; totalEntry: number } => {
+    const cid = String(params.comercioId || '').trim();
+    if (!cid) return { contou: false, alterouSemana: false, totalEntry: 0 };
+    const agoraMs = params.agoraMs ?? Date.now();
+    const { estado, alterou: alterouSemana } = garantirSemanaAtualComercios();
+
+    const raw = estado.porComercio[cid];
+    const atual: VisualizacaoComercioSemanaEntry = {
+      pagina: Math.max(0, Number(raw?.pagina || 0)),
+      anuncios: Math.max(0, Number(raw?.anuncios || 0)),
+      videos: Math.max(0, Number(raw?.videos || 0)),
+      cupons: Math.max(0, Number(raw?.cupons || 0)),
+      achados: Math.max(0, Number(raw?.achados || 0)),
+      visitasPorChaveEmMs: { ...(raw?.visitasPorChaveEmMs || {}) },
+    };
+
+    const visitas = atual.visitasPorChaveEmMs || {};
+    // Remove timestamps expirados (> 2h) para manter o banco enxuto
+    for (const [chave, ts] of Object.entries(visitas)) {
+      if (!Number.isFinite(ts) || agoraMs - ts > INTERVALO_VISITA_COMERCIO_HORA_MS * 2) {
+        delete visitas[chave];
+      }
+    }
+
+    let ultimoTsRecente = 0;
+    for (const chave of params.chavesViewer) {
+      const ts = Number(visitas[chave] || 0);
+      if (ts > 0 && agoraMs - ts < INTERVALO_VISITA_COMERCIO_HORA_MS && ts > ultimoTsRecente) {
+        ultimoTsRecente = ts;
+      }
+    }
+
+    if (ultimoTsRecente > 0) {
+      for (const chave of params.chavesViewer) {
+        if (!visitas[chave]) visitas[chave] = ultimoTsRecente;
+      }
+      atual.visitasPorChaveEmMs = visitas;
+      estado.porComercio[cid] = atual;
+      return {
+        contou: false,
+        alterouSemana,
+        totalEntry:
+          atual.pagina +
+          atual.anuncios +
+          (atual.videos || 0) +
+          (atual.cupons || 0) +
+          (atual.achados || 0),
+      };
+    }
+
+    if (params.origem === 'pagina') {
+      atual.pagina += 1;
+    } else if (params.origem === 'video') {
+      atual.videos = (atual.videos || 0) + 1;
+    } else if (params.origem === 'cupom') {
+      atual.cupons = (atual.cupons || 0) + 1;
+    } else if (params.origem === 'achado') {
+      atual.achados = (atual.achados || 0) + 1;
+    } else {
+      atual.anuncios += 1;
+    }
+
+    for (const chave of params.chavesViewer) {
+      visitas[chave] = agoraMs;
+    }
+    atual.visitasPorChaveEmMs = visitas;
     estado.porComercio[cid] = atual;
-    return true;
+
+    return {
+      contou: true,
+      alterouSemana: true,
+      totalEntry:
+        atual.pagina +
+        atual.anuncios +
+        (atual.videos || 0) +
+        (atual.cupons || 0) +
+        (atual.achados || 0),
+    };
+  };
+
+  const resolverDonoComercioParaPublicacao = (
+    pub: Publicacao,
+    comerciosLista: Comercio[]
+  ): Comercio | undefined => {
+    if (pub.comercioId) {
+      const porComId = comerciosLista.find((c) => c.id === pub.comercioId);
+      if (porComId) return porComId;
+    }
+    if (pub.usuarioId) {
+      const porUsrId = comerciosLista.find((c) => c.id === pub.usuarioId);
+      if (porUsrId) return porUsrId;
+    }
+    const digPub = normalizarDigitsWhatsapp(pub.whatsapp);
+    if (digPub.length >= 8) {
+      const porWhats = comerciosLista.find(
+        (c) => normalizarDigitsWhatsapp(c.whatsapp) === digPub
+      );
+      if (porWhats) return porWhats;
+    }
+    const autorNorm = corrigirMarcaIndaiaNews(pub.autorNome || '')
+      .trim()
+      .toLowerCase();
+    if (autorNorm) {
+      const porNome = comerciosLista.find(
+        (c) => corrigirMarcaIndaiaNews(c.nome || '').trim().toLowerCase() === autorNorm
+      );
+      if (porNome) return porNome;
+    }
+    return undefined;
   };
 
   const obterMapaPlanosConfirmadosComercios = (
@@ -3388,25 +3681,63 @@ async function startServer() {
     if (alterou) {
       saveDb(dbCache);
     }
+
+    const pubsSemanaPorComercio = new Map<string, { anuncios: number; videos: number }>();
+    for (const pub of dbCache.publicacoes || []) {
+      const viewsPub = Math.max(0, Number(pub?.visualizacoes || 0));
+      if (viewsPub <= 0) continue;
+      const dataPub = dataIndaiatubaDeIsoEstrita(pub.criadoEm);
+      if (!dataPub || dataPub < estado.semanaInicio) continue;
+      const donoComercio = resolverDonoComercioParaPublicacao(pub, comerciosPortal);
+      if (!donoComercio) continue;
+      const atualMap = pubsSemanaPorComercio.get(donoComercio.id) || {
+        anuncios: 0,
+        videos: 0,
+      };
+      if (pub.tipo === 'video' || pub.midiaTipo === 'video') {
+        atualMap.videos += viewsPub;
+      } else {
+        atualMap.anuncios += viewsPub;
+      }
+      pubsSemanaPorComercio.set(donoComercio.id, atualMap);
+    }
+
     const lista: TopEmpresaSemanaItem[] = [];
     for (const c of comerciosPortal) {
       const plano = planosConfirmados.get(c.id);
       if (!plano) continue;
       const entry = estado.porComercio[c.id];
+      const pubsEstaSemana = pubsSemanaPorComercio.get(c.id);
       const viewsPagina = Math.max(0, Number(entry?.pagina || 0));
-      const viewsAnuncios = Math.max(0, Number(entry?.anuncios || 0));
-      const totalViews = viewsPagina + viewsAnuncios;
+      const viewsAnunciosTracked = Math.max(0, Number(entry?.anuncios || 0));
+      const viewsVideosTracked = Math.max(0, Number(entry?.videos || 0));
+      const viewsAnunciosBase = Math.max(
+        viewsAnunciosTracked,
+        pubsEstaSemana?.anuncios || 0
+      );
+      const viewsVideos = Math.max(
+        viewsVideosTracked,
+        pubsEstaSemana?.videos || 0
+      );
+      const viewsCupons = Math.max(0, Number(entry?.cupons || 0));
+      const viewsAchados = Math.max(0, Number(entry?.achados || 0));
+      const viewsAnunciosTotal =
+        viewsAnunciosBase + viewsVideos + viewsCupons + viewsAchados;
+      const totalViews = viewsPagina + viewsAnunciosTotal;
       if (totalViews <= 0) continue;
       lista.push({
         posicao: 0,
         comercioId: c.id,
-        nome: c.nome,
+        nome: corrigirMarcaIndaiaNews(c.nome),
         categoria: c.categoria,
-        bairro: c.bairro,
+        bairro: c.bairro || 'Indaiatuba',
         foto: c.foto || '',
         plano,
         viewsPagina,
-        viewsAnuncios,
+        viewsAnuncios: viewsAnunciosTotal,
+        viewsVideos,
+        viewsCupons,
+        viewsAchados,
         totalViews,
       });
     }
@@ -3446,7 +3777,10 @@ async function startServer() {
           ...cupom,
           planoComercio: plano,
           statusAprovacao: 'aprovado' as const,
-          comercioNome: com.nome || cupom.comercioNome,
+          titulo: corrigirMarcaIndaiaNews(cupom.titulo),
+          desconto: corrigirMarcaIndaiaNews(cupom.desconto),
+          ...(cupom.regras ? { regras: corrigirMarcaIndaiaNews(cupom.regras) } : {}),
+          comercioNome: corrigirMarcaIndaiaNews(com.nome || cupom.comercioNome),
           comercioFoto: com.foto || cupom.comercioFoto,
           comercioCategoria: com.categoria || cupom.comercioCategoria,
           comercioWhatsapp: com.whatsapp || cupom.comercioWhatsapp,
@@ -3502,7 +3836,8 @@ async function startServer() {
         return {
           ...ach,
           planoComercio: plano,
-          comercioNome: com.nome || ach.comercioNome,
+          titulo: corrigirMarcaIndaiaNews(ach.titulo),
+          comercioNome: corrigirMarcaIndaiaNews(com.nome || ach.comercioNome),
           comercioFoto: com.foto || ach.comercioFoto,
           comercioBairro: com.bairro || ach.comercioBairro,
           comercioCategoria: com.categoria || ach.comercioCategoria,
@@ -3536,6 +3871,12 @@ async function startServer() {
         if (REGEX_EVENTO_ACIDENTE_CRIME.test(`${ev.titulo} ${ev.descricao || ''}`)) return false;
         return true;
       })
+      .map((ev) => ({
+        ...ev,
+        titulo: corrigirMarcaIndaiaNews(ev.titulo),
+        descricao: corrigirMarcaIndaiaNews(ev.descricao || ''),
+        ...(ev.fonteNome ? { fonteNome: corrigirMarcaIndaiaNews(ev.fonteNome) } : {}),
+      }))
       .sort((a, b) => a.data.localeCompare(b.data) || a.hora.localeCompare(b.hora));
   };
 
@@ -3936,9 +4277,14 @@ async function startServer() {
       return res.status(400).json({ erro: 'Empresa inválida.' });
     }
     const sessaoViewer = extrairSessaoUsuario(req);
-    if (sessaoViewer?.usuarioId && sessaoViewer.usuarioId === comercioId) {
-      return res.json({ ok: true, ignorado: true });
-    }
+    const origemBruta = typeof req.body?.origem === 'string' ? req.body.origem.trim() : 'pagina';
+    const origem: OrigemVisualizacaoComercio =
+      origemBruta === 'anuncio' ||
+      origemBruta === 'video' ||
+      origemBruta === 'cupom' ||
+      origemBruta === 'achado'
+        ? origemBruta
+        : 'pagina';
 
     const visitanteLimpo =
       typeof req.body?.visitanteId === 'string' && req.body.visitanteId.trim().length >= 4
@@ -3958,23 +4304,12 @@ async function startServer() {
       chavesViewer.push(hashIdentidadeVisualizador(`ip:${ipBruto}|${uaBruto}`));
     }
 
-    const { estado, alterou } = garantirSemanaAtualComercios();
-    const atual = estado.porComercio[comercioId] || {
-      pagina: 0,
-      anuncios: 0,
-      viewersPagina: [],
-    };
-    const viewers = Array.isArray(atual.viewersPagina) ? atual.viewersPagina : [];
-    const jaViuSemana = chavesViewer.some((c) => viewers.includes(c));
-    if (!jaViuSemana) {
-      atual.pagina = Number(atual.pagina || 0) + 1;
-      for (const c of chavesViewer) {
-        if (!viewers.includes(c)) viewers.push(c);
-      }
-      atual.viewersPagina = viewers.slice(-10000);
-      estado.porComercio[comercioId] = atual;
-      saveDb(dbCache);
-    } else if (alterou) {
+    const { contou, alterouSemana, totalEntry } = registrarVisitaComercioSemana({
+      comercioId,
+      origem,
+      chavesViewer,
+    });
+    if (contou || alterouSemana) {
       saveDb(dbCache);
     }
 
@@ -3988,7 +4323,8 @@ async function startServer() {
     );
     return res.json({
       ok: true,
-      viewsSemana: (atual.pagina || 0) + (atual.anuncios || 0),
+      contou,
+      viewsSemana: totalEntry,
       topEmpresasSemana: obterTopEmpresasSemana(comerciosAprovados, planosConfirmados),
     });
   });
@@ -6384,9 +6720,33 @@ async function startServer() {
     const pubsAlteradas: Publicacao[] = [];
     let alterouBanco = false;
 
+    const [comerciosAprovados, pedidosTodosPlanos] =
+      idsUnicos.length > 0
+        ? await Promise.all([
+            listarComerciosAprovadosSupabase(),
+            listarTodosPedidosPlanosSincronizados(),
+          ])
+        : [[], []];
+    const comerciosParaMatch =
+      comerciosAprovados.length > 0 ? comerciosAprovados : dbCache.comercios;
+
     for (const id of idsUnicos) {
       const pub = dbCache.publicacoes.find((p) => p.id === id);
       if (!pub) continue;
+
+      const comercioDono = resolverDonoComercioParaPublicacao(pub, comerciosParaMatch);
+      if (comercioDono) {
+        const origemPub: OrigemVisualizacaoComercio =
+          pub.tipo === 'video' || pub.midiaTipo === 'video' ? 'video' : 'anuncio';
+        const resVisita = registrarVisitaComercioSemana({
+          comercioId: comercioDono.id,
+          origem: origemPub,
+          chavesViewer,
+        });
+        if (resVisita.contou || resVisita.alterouSemana) {
+          alterouBanco = true;
+        }
+      }
 
       const donoId = pub.usuarioId || pub.comercioId;
       const ehProprioUsuario = Boolean(sessaoViewer?.usuarioId && donoId && sessaoViewer.usuarioId === donoId);
@@ -6394,7 +6754,7 @@ async function startServer() {
         visitanteLimpo && mapaAutoresVisitantes[pub.id] && mapaAutoresVisitantes[pub.id] === visitanteLimpo
       );
 
-      // Nunca conta visualização da própria pessoa (autor da publicação ou mesmo navegador de criação)
+      // Nunca conta visualização da própria pessoa para pontos (autor da publicação ou mesmo navegador de criação)
       if (ehProprioUsuario || ehProprioVisitante) {
         atualizadas[pub.id] = pub.visualizacoes;
         continue;
@@ -6403,7 +6763,7 @@ async function startServer() {
       const listaVistos = Array.isArray(mapaVistos[pub.id]) ? mapaVistos[pub.id] : [];
       const jaVisualizou = chavesViewer.some((c) => listaVistos.includes(c));
 
-      // Trava anti-spam: visualização repetida da mesma pessoa/dispositivo não conta novamente
+      // Trava anti-spam: visualização repetida da mesma pessoa/dispositivo não conta novamente para pontos
       if (jaVisualizou) {
         for (const c of chavesViewer) {
           if (!listaVistos.includes(c)) {
@@ -6427,15 +6787,6 @@ async function startServer() {
       atualizadas[pub.id] = pub.visualizacoes;
       pubsAlteradas.push(pub);
       alterouBanco = true;
-
-      const comercioIdAnuncio =
-        pub.comercioId ||
-        (pub.usuarioId && dbCache.comercios.some((c) => c.id === pub.usuarioId)
-          ? pub.usuarioId
-          : '');
-      if (comercioIdAnuncio) {
-        registrarVisualizacaoAnuncioComercioSemana(comercioIdAnuncio);
-      }
 
       // Somente publicações vinculadas a um usuário cadastrado real pontuam (20 pts a cada 100 views válidas)
       if (!donoId) continue;
@@ -6495,7 +6846,14 @@ async function startServer() {
     for (const pub of pubsAlteradas) {
       await salvarPublicacaoSupabase(pub);
     }
-    return res.json({ visualizacoes: atualizadas });
+    const planosConfirmados = obterMapaPlanosConfirmadosComercios(
+      comerciosParaMatch,
+      pedidosTodosPlanos
+    );
+    return res.json({
+      visualizacoes: atualizadas,
+      topEmpresasSemana: obterTopEmpresasSemana(comerciosParaMatch, planosConfirmados),
+    });
   });
 
   const executarComTimeout = async <T,>(
@@ -13865,6 +14223,7 @@ Regras obrigatórias:
       achados: achadosTodosAdm,
       topEmpresasSemana: topEmpresasSemanaAdm,
       semanaAtualInicio: obterSemanaAtualIndaiatuba(),
+      historicoSemanalComercios: garantirSemanaAtualComercios().estado.historico || [],
       cupomResgates: dbCache.cupomResgates || [],
       sorteioRelampago:
         (supabaseAtivo() ? await buscarSorteioConfigHojeSupabase(dataHojeIndaiatuba()) : null) ||

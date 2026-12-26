@@ -13,6 +13,7 @@ import {
   Store,
 } from 'lucide-react';
 import {
+  corrigirMarcaIndaiaNews,
   formatarWhatsappLink,
   montarLinkCatalogoPublico,
   type CatalogoItem,
@@ -43,7 +44,7 @@ export const SecaoCatalogoComercio: React.FC<SecaoCatalogoComercioProps> = ({
   const [erroDownload, setErroDownload] = useState('');
 
   const itens = (catalogo.length > 0 ? catalogo : comercio?.catalogo || []).slice(0, 20);
-  const nomeComercio = comercio?.nome || 'Catálogo do Comércio';
+  const nomeComercio = corrigirMarcaIndaiaNews(comercio?.nome || 'Catálogo do Comércio');
   const whatsappComercio = comercio?.whatsapp || '';
   const linkCatalogo = montarLinkCatalogoPublico(comercio?.id || nomeComercio);
 
@@ -300,7 +301,7 @@ export const SecaoCatalogoComercio: React.FC<SecaoCatalogoComercioProps> = ({
                       <div className="p-4 space-y-1.5">
                         <div className="flex items-start justify-between gap-2">
                           <h3 className="text-base sm:text-lg font-black text-slate-950 leading-snug">
-                            {produto.nome}
+                            {corrigirMarcaIndaiaNews(produto.nome)}
                           </h3>
                           {produto.preco && (
                             <span className="px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-300 text-emerald-900 text-sm font-black shrink-0 tabular-nums">
@@ -310,7 +311,7 @@ export const SecaoCatalogoComercio: React.FC<SecaoCatalogoComercioProps> = ({
                         </div>
                         {produto.descricao && (
                           <p className="text-sm text-slate-700 leading-relaxed whitespace-pre-line break-words">
-                            {produto.descricao}
+                            {corrigirMarcaIndaiaNews(produto.descricao)}
                           </p>
                         )}
                       </div>

@@ -37,6 +37,7 @@ import {
 import { EmpresaFotoOuIniciais } from './EmpresaFotoOuIniciais';
 import {
   CATEGORIAS_COMERCIO,
+  corrigirMarcaIndaiaNews,
   formatarMoedaBRL,
   formatarWhatsappLink,
   type AtualizacaoTempoRealIA,
@@ -483,10 +484,12 @@ export const SecaoComercios: React.FC<{
                         </span>
                       )}
                     </div>
-                    <h3 className="text-lg font-extrabold text-slate-950">{comercio.nome}</h3>
+                    <h3 className="text-lg font-extrabold text-slate-950">
+                      {corrigirMarcaIndaiaNews(comercio.nome)}
+                    </h3>
                     {comercio.anuncioTitulo && (
                       <p className="text-sm font-bold text-slate-800 line-clamp-2">
-                        {comercio.anuncioTitulo}
+                        {corrigirMarcaIndaiaNews(comercio.anuncioTitulo)}
                       </p>
                     )}
                     <p className="text-sm text-slate-700 flex items-start gap-1.5">
@@ -551,7 +554,7 @@ export const SecaoComercios: React.FC<{
                       <a
                         href={formatarWhatsappLink(
                           comercio.whatsapp,
-                          `Olá! Vi ${comercio.nome} no INDAIÁ NEWS — Portal de Indaiatuba.`
+                          `Olá! Vi ${corrigirMarcaIndaiaNews(comercio.nome)} no INDAIÁ NEWS — Portal de Indaiatuba.`
                         )}
                         target="_blank"
                         rel="noopener noreferrer"
@@ -3684,14 +3687,16 @@ export const ModalAnuncio: React.FC<{
             <p className="text-sm font-bold text-emerald-800">
               {comercio.categoria} · {comercio.bairro}
             </p>
-            <h3 className="text-xl sm:text-2xl font-extrabold text-slate-950 mt-0.5">{comercio.nome}</h3>
+            <h3 className="text-xl sm:text-2xl font-extrabold text-slate-950 mt-0.5">
+              {corrigirMarcaIndaiaNews(comercio.nome)}
+            </h3>
           </div>
 
           {comercio.anuncioTitulo && (
             <div className="p-4 rounded-2xl bg-amber-50 border border-amber-300 space-y-1.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-base font-extrabold text-slate-950">
-                  <TextoComLinks texto={comercio.anuncioTitulo} />
+                  <TextoComLinks texto={corrigirMarcaIndaiaNews(comercio.anuncioTitulo)} />
                 </p>
                 {comercio.anuncioPreco && (
                   <span className="text-base font-extrabold text-emerald-900 tabular-nums shrink-0">
@@ -3701,14 +3706,14 @@ export const ModalAnuncio: React.FC<{
               </div>
               {comercio.anuncioTexto && (
                 <p className="text-sm sm:text-base text-slate-800 whitespace-pre-line break-words">
-                  <TextoComLinks texto={comercio.anuncioTexto} />
+                  <TextoComLinks texto={corrigirMarcaIndaiaNews(comercio.anuncioTexto)} />
                 </p>
               )}
             </div>
           )}
 
           <p className="text-base text-slate-800 leading-relaxed whitespace-pre-line break-words">
-            <TextoComLinks texto={comercio.descricao} />
+            <TextoComLinks texto={corrigirMarcaIndaiaNews(comercio.descricao)} />
           </p>
 
           <p className="text-sm text-slate-700 font-medium flex items-center gap-1.5">
@@ -3823,7 +3828,7 @@ export const ModalAnuncio: React.FC<{
             <a
               href={formatarWhatsappLink(
                 comercio.whatsapp,
-                `Olá! Vi o anúncio de ${comercio.nome} no INDAIÁ NEWS — Portal de Indaiatuba.`
+                `Olá! Vi o anúncio de ${corrigirMarcaIndaiaNews(comercio.nome)} no INDAIÁ NEWS — Portal de Indaiatuba.`
               )}
               target="_blank"
               rel="noopener noreferrer"

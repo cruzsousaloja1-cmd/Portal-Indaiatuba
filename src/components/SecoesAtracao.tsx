@@ -20,12 +20,14 @@ import {
   Users,
 } from 'lucide-react';
 import {
+  corrigirMarcaIndaiaNews,
   formatarMoedaBRL,
   formatarWhatsappLink,
   type AchadoIndaiatuba,
   type Comercio,
   type CupomDoDiaDestaque,
   type EstatisticasVisitas,
+  type OrigemVisualizacaoComercio,
   type PlanoConfigItem,
   type Publicacao,
   type SorteioRelampagoEstado,
@@ -68,6 +70,7 @@ interface CupomDoDiaCardProps {
   comercios: Comercio[];
   onVerComercio: (comercio: Comercio) => void;
   onCriarCupom: () => void;
+  onVisualizarEmpresa?: (comercioId: string, origem: OrigemVisualizacaoComercio) => void;
 }
 
 export const CupomDoDiaCard: React.FC<CupomDoDiaCardProps> = ({
@@ -75,11 +78,14 @@ export const CupomDoDiaCard: React.FC<CupomDoDiaCardProps> = ({
   comercios,
   onVerComercio,
   onCriarCupom,
+  onVisualizarEmpresa,
 }) => {
   const [contagem, setContagem] = useState<string>(formatarContagemRegressivaFimDoDia);
   const [cupomPegoId, setCupomPegoId] = useState<string | null>(null);
   const [copiado, setCopiado] = useState(false);
   const [erroFoto, setErroFoto] = useState(false);
+  const secaoRef = useRef<HTMLElement | null>(null);
+  const vistoCupomRef = useRef<string>('');
 
   useEffect(() => {
     setErroFoto(false);
@@ -92,18 +98,49 @@ export const CupomDoDiaCard: React.FC<CupomDoDiaCardProps> = ({
     return () => window.clearInterval(timer);
   }, []);
 
+  useEffect(() => {
+    const cid = cupomDoDia?.comercioId;
+    const cupomId = cupomDoDia?.id;
+    const el = secaoRef.current;
+    if (!cid || !cupomId || !el || !onVisualizarEmpresa) return;
+    if (vistoCupomRef.current === `${cupomId}:${cid}`) return;
+
+    if (typeof IntersectionObserver === 'undefined') {
+      vistoCupomRef.current = `${cupomId}:${cid}`;
+      onVisualizarEmpresa(cid, 'cupom');
+      return;
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          if (vistoCupomRef.current !== `${cupomId}:${cid}`) {
+            vistoCupomRef.current = `${cupomId}:${cid}`;
+            onVisualizarEmpresa(cid, 'cupom');
+          }
+          observer.disconnect();
+        }
+      },
+      { threshold: 0.25 }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [cupomDoDia?.id, cupomDoDia?.comercioId, onVisualizarEmpresa]);
+
   const comercioAlvo = useMemo(() => {
     if (!cupomDoDia) return null;
     const encontrado = comercios.find((c) => c.id === cupomDoDia.comercioId);
-    if (encontrado) return encontrado;
+    if (encontrado) {
+      return { ...encontrado, nome: corrigirMarcaIndaiaNews(encontrado.nome) };
+    }
     return {
       id: cupomDoDia.comercioId,
-      nome: cupomDoDia.comercioNome,
+      nome: corrigirMarcaIndaiaNews(cupomDoDia.comercioNome),
       whatsapp: cupomDoDia.comercioWhatsapp || '',
       categoria: (cupomDoDia.comercioCategoria || 'Restaurantes') as Comercio['categoria'],
       endereco: '',
       bairro: cupomDoDia.comercioBairro || 'Indaiatuba',
-      descricao: cupomDoDia.titulo,
+      descricao: corrigirMarcaIndaiaNews(cupomDoDia.titulo),
       foto: cupomDoDia.comercioFoto || '',
       lat: -23.0903,
       lng: -47.2181,
@@ -118,6 +155,9 @@ export const CupomDoDiaCard: React.FC<CupomDoDiaCardProps> = ({
   const pegarECopiarCupom = async () => {
     if (!cupomDoDia) return;
     setCupomPegoId(cupomDoDia.id);
+    if (cupomDoDia.comercioId) {
+      onVisualizarEmpresa?.(cupomDoDia.comercioId, 'cupom');
+    }
     try {
       await navigator.clipboard.writeText(cupomDoDia.codigo);
       setCopiado(true);
@@ -178,6 +218,7 @@ export const CupomDoDiaCard: React.FC<CupomDoDiaCardProps> = ({
 
   return (
     <section
+      ref={secaoRef}
       id="secao-cupom-do-dia"
       aria-label="Cupom do Dia"
       className="w-full scroll-mt-24"
@@ -213,7 +254,10 @@ export const CupomDoDiaCard: React.FC<CupomDoDiaCardProps> = ({
           <div className="flex items-start gap-3.5">
             <button
               type="button"
-              onClick={() => onVerComercio(comercioAlvo)}
+              onClick={() => {
+                onVisualizarEmpresa?.(comercioAlvo.id, 'cupom');
+                onVerComercio(comercioAlvo);
+              }}
               aria-label={`Ver empresa ${comercioAlvo.nome}`}
               className="w-20 h-20 sm:w-24 sm:h-24 rounded-xl overflow-hidden bg-slate-100 border border-slate-200 shrink-0 cursor-pointer"
             >
@@ -227,24 +271,27 @@ export const CupomDoDiaCard: React.FC<CupomDoDiaCardProps> = ({
             <div className="min-w-0 flex-1 space-y-1">
               <button
                 type="button"
-                onClick={() => onVerComercio(comercioAlvo)}
+                onClick={() => {
+                  onVisualizarEmpresa?.(comercioAlvo.id, 'cupom');
+                  onVerComercio(comercioAlvo);
+                }}
                 className="text-left text-sm sm:text-base font-black text-slate-900 hover:text-[#DC2626] transition-colors cursor-pointer block truncate w-full"
               >
-                {cupomDoDia.comercioNome}
+                {corrigirMarcaIndaiaNews(cupomDoDia.comercioNome)}
                 {cupomDoDia.comercioBairro ? ` · ${cupomDoDia.comercioBairro}` : ''}
               </button>
 
               <p className="text-3xl sm:text-4xl font-black text-[#DC2626] tracking-tight leading-none py-0.5">
-                {cupomDoDia.desconto}
+                {corrigirMarcaIndaiaNews(cupomDoDia.desconto)}
               </p>
 
               <p className="text-sm sm:text-base font-bold text-slate-800 leading-snug">
-                {cupomDoDia.titulo}
+                {corrigirMarcaIndaiaNews(cupomDoDia.titulo)}
               </p>
 
               {cupomDoDia.regras && (
                 <p className="text-xs font-medium text-slate-600">
-                  {cupomDoDia.regras}
+                  {corrigirMarcaIndaiaNews(cupomDoDia.regras)}
                 </p>
               )}
             </div>
@@ -283,10 +330,11 @@ export const CupomDoDiaCard: React.FC<CupomDoDiaCardProps> = ({
             <a
               href={formatarWhatsappLink(
                 cupomDoDia.comercioWhatsapp || comercioAlvo.whatsapp || '',
-                `Olá! Peguei o Cupom do Dia *${cupomDoDia.codigo}* (${cupomDoDia.desconto}) de ${cupomDoDia.comercioNome} no INDAIÁ NEWS!`
+                `Olá! Peguei o Cupom do Dia *${cupomDoDia.codigo}* (${cupomDoDia.desconto}) de ${corrigirMarcaIndaiaNews(cupomDoDia.comercioNome)} no INDAIÁ NEWS!`
               )}
               target="_blank"
               rel="noopener noreferrer"
+              onClick={() => onVisualizarEmpresa?.(comercioAlvo.id, 'cupom')}
               className="min-h-[48px] px-4 py-2.5 rounded-xl bg-[#0B3D24] hover:bg-emerald-900 text-white text-sm sm:text-base font-black inline-flex items-center justify-center gap-2 shadow-sm transition-colors"
             >
               <Phone className="w-5 h-5 shrink-0" />
@@ -406,6 +454,7 @@ interface AchadosIndaiatubaCarouselProps {
   comercios: Comercio[];
   onVerComercio: (comercio: Comercio) => void;
   onCriarAchado: () => void;
+  onVisualizarEmpresa?: (comercioId: string, origem: OrigemVisualizacaoComercio) => void;
 }
 
 export const AchadosIndaiatubaCarousel: React.FC<AchadosIndaiatubaCarouselProps> = ({
@@ -413,7 +462,9 @@ export const AchadosIndaiatubaCarousel: React.FC<AchadosIndaiatubaCarouselProps>
   comercios,
   onVerComercio,
   onCriarAchado,
+  onVisualizarEmpresa,
 }) => {
+  const secaoAchadosRef = useRef<HTMLElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const posRef = useRef(0);
   const arrastandoRef = useRef(false);
@@ -421,7 +472,8 @@ export const AchadosIndaiatubaCarousel: React.FC<AchadosIndaiatubaCarouselProps>
   const scrollInicialRef = useRef(0);
   const moveuRef = useRef(false);
   const tocandoRef = useRef(false);
-  const [fotosComErro, setFotosComErro] = useState<Record<string, boolean>>({});
+  const achadosVistosRef = useRef<Set<string>>(new Set());
+  const [fotosComErro] = useState<Record<string, boolean>>({});
 
   const itens = useMemo(() => {
     const hoje = dataHojeIndaiatubaClient();
@@ -434,13 +486,54 @@ export const AchadosIndaiatubaCarousel: React.FC<AchadosIndaiatubaCarouselProps>
     );
   }, [achados]);
 
+  const movimentarCarrossel = itens.length >= 3;
+
   const repeticoes = useMemo(() => {
-    if (itens.length === 0) return 1;
+    if (!movimentarCarrossel) return 1;
     return Math.max(3, Math.ceil(6 / itens.length));
-  }, [itens.length]);
+  }, [movimentarCarrossel, itens.length]);
 
   useEffect(() => {
-    if (itens.length === 0) return;
+    const el = secaoAchadosRef.current;
+    if (!el || itens.length === 0 || !onVisualizarEmpresa) return;
+
+    const notificarVisiveis = () => {
+      for (const a of itens) {
+        if (!a.comercioId) continue;
+        const chave = `${a.id}:${a.comercioId}`;
+        if (!achadosVistosRef.current.has(chave)) {
+          achadosVistosRef.current.add(chave);
+          onVisualizarEmpresa(a.comercioId, 'achado');
+        }
+      }
+    };
+
+    if (typeof IntersectionObserver === 'undefined') {
+      notificarVisiveis();
+      return;
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          notificarVisiveis();
+          observer.disconnect();
+        }
+      },
+      { threshold: 0.2 }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [itens, onVisualizarEmpresa]);
+
+  useEffect(() => {
+    if (!movimentarCarrossel) {
+      posRef.current = 0;
+      if (containerRef.current) {
+        containerRef.current.scrollLeft = 0;
+      }
+      return;
+    }
     let frameId = 0;
     let ultimoTempo = performance.now();
     let rolandoPagina = false;
@@ -482,9 +575,12 @@ export const AchadosIndaiatubaCarousel: React.FC<AchadosIndaiatubaCarouselProps>
       window.removeEventListener('scroll', aoRolarPagina);
       window.clearTimeout(timerRolagem);
     };
-  }, [itens.length, repeticoes]);
+  }, [movimentarCarrossel, repeticoes]);
 
   const abrirEmpresaDoAchado = (achado: AchadoIndaiatuba) => {
+    if (achado.comercioId) {
+      onVisualizarEmpresa?.(achado.comercioId, 'achado');
+    }
     const encontrada = comercios.find((c) => c.id === achado.comercioId);
     if (encontrada) {
       onVerComercio(encontrada);
@@ -492,12 +588,12 @@ export const AchadosIndaiatubaCarousel: React.FC<AchadosIndaiatubaCarouselProps>
     }
     onVerComercio({
       id: achado.comercioId,
-      nome: achado.comercioNome,
+      nome: corrigirMarcaIndaiaNews(achado.comercioNome),
       whatsapp: achado.comercioWhatsapp || '',
       categoria: (achado.comercioCategoria || 'Restaurantes') as Comercio['categoria'],
       endereco: '',
       bairro: achado.comercioBairro || 'Indaiatuba',
-      descricao: achado.titulo,
+      descricao: corrigirMarcaIndaiaNews(achado.titulo),
       foto: achado.comercioFoto || achado.foto,
       lat: -23.0903,
       lng: -47.2181,
@@ -552,6 +648,7 @@ export const AchadosIndaiatubaCarousel: React.FC<AchadosIndaiatubaCarouselProps>
 
   return (
     <section
+      ref={secaoAchadosRef}
       aria-label="Achados de Indaiatuba"
       className="w-full rounded-2xl bg-white border border-slate-200 shadow-sm py-4"
     >
@@ -574,14 +671,17 @@ export const AchadosIndaiatubaCarousel: React.FC<AchadosIndaiatubaCarouselProps>
       <div
         ref={containerRef}
         onTouchStart={() => {
+          if (!movimentarCarrossel) return;
           tocandoRef.current = true;
           if (containerRef.current) posRef.current = containerRef.current.scrollLeft;
         }}
         onTouchEnd={() => {
+          if (!movimentarCarrossel) return;
           tocandoRef.current = false;
           if (containerRef.current) posRef.current = containerRef.current.scrollLeft;
         }}
         onMouseDown={(e) => {
+          if (!movimentarCarrossel) return;
           const el = containerRef.current;
           if (!el) return;
           arrastandoRef.current = true;
@@ -590,6 +690,7 @@ export const AchadosIndaiatubaCarousel: React.FC<AchadosIndaiatubaCarouselProps>
           scrollInicialRef.current = el.scrollLeft;
         }}
         onMouseMove={(e) => {
+          if (!movimentarCarrossel) return;
           const el = containerRef.current;
           if (!arrastandoRef.current || !el) return;
           const delta = e.pageX - inicioXRef.current;
@@ -598,16 +699,23 @@ export const AchadosIndaiatubaCarousel: React.FC<AchadosIndaiatubaCarouselProps>
           posRef.current = el.scrollLeft;
         }}
         onMouseUp={() => {
+          if (!movimentarCarrossel) return;
           arrastandoRef.current = false;
           if (containerRef.current) posRef.current = containerRef.current.scrollLeft;
         }}
         onMouseLeave={() => {
           arrastandoRef.current = false;
         }}
-        className="flex items-stretch gap-3 px-4 overflow-x-auto no-scrollbar touch-auto select-none cursor-grab active:cursor-grabbing"
+        className={
+          movimentarCarrossel
+            ? 'flex items-stretch gap-3 px-4 overflow-x-auto no-scrollbar touch-auto select-none cursor-grab active:cursor-grabbing'
+            : 'grid grid-cols-1 sm:grid-cols-2 gap-3 px-4 max-w-2xl'
+        }
       >
         {itensLoop.map((achado, idx) => {
           const fotoFalhou = Boolean(fotosComErro[achado.id]);
+          const tituloLimpo = corrigirMarcaIndaiaNews(achado.titulo);
+          const nomeEmpresaLimpo = corrigirMarcaIndaiaNews(achado.comercioNome);
           return (
             <button
               key={`achado-${achado.id}-${idx}`}
@@ -616,16 +724,18 @@ export const AchadosIndaiatubaCarousel: React.FC<AchadosIndaiatubaCarouselProps>
                 if (!moveuRef.current) abrirEmpresaDoAchado(achado);
                 moveuRef.current = false;
               }}
-              className="w-[235px] sm:w-[265px] shrink-0 rounded-2xl overflow-hidden border border-slate-200 bg-white shadow-sm hover:shadow-lg hover:border-[#0B3D24] transition-all text-left cursor-pointer flex flex-col"
+              className={`${
+                movimentarCarrossel ? 'w-[235px] sm:w-[265px] shrink-0' : 'w-full'
+              } rounded-2xl overflow-hidden border border-slate-200 bg-white shadow-sm hover:shadow-lg hover:border-[#0B3D24] transition-all text-left cursor-pointer flex flex-col`}
             >
-              <div className="w-full h-40 sm:h-44 bg-slate-100 relative overflow-hidden">
+              <div className="w-full h-44 sm:h-48 bg-[#0B3D24] relative overflow-hidden">
                 <EmpresaFotoOuIniciais
                   foto={achado.foto && !fotoFalhou ? achado.foto : ''}
-                  nome={achado.comercioNome || achado.titulo}
+                  nome={nomeEmpresaLimpo || tituloLimpo}
                   modo="cover"
                 />
 
-                <span className="absolute top-2.5 left-2.5 px-2.5 py-1 rounded-lg bg-[#DC2626] text-white text-xs sm:text-sm font-black shadow-sm tabular-nums">
+                <span className="absolute top-2.5 left-2.5 z-20 px-2.5 py-1 rounded-lg bg-[#DC2626] text-white text-xs sm:text-sm font-black shadow-sm tabular-nums">
                   {achado.descontoPercentual}% OFF
                 </span>
               </div>
@@ -633,10 +743,10 @@ export const AchadosIndaiatubaCarousel: React.FC<AchadosIndaiatubaCarouselProps>
               <div className="p-3.5 flex-1 flex flex-col justify-between gap-2">
                 <div className="space-y-1">
                   <h3 className="text-base font-black text-slate-950 leading-snug line-clamp-2">
-                    {achado.titulo}
+                    {tituloLimpo}
                   </h3>
                   <p className="text-xs font-bold text-slate-600 truncate">
-                    {achado.comercioNome}
+                    {nomeEmpresaLimpo}
                     {achado.comercioBairro ? ` · ${achado.comercioBairro}` : ''}
                   </p>
                 </div>
@@ -781,7 +891,7 @@ export const TopEmpresasSemanaCard: React.FC<TopEmpresasSemanaCardProps> = ({
                   <div className="w-12 h-12 rounded-xl overflow-hidden bg-white border border-slate-200 shrink-0">
                     <EmpresaFotoOuIniciais
                       foto={item.foto && !fotoFalhou ? item.foto : ''}
-                      nome={item.nome}
+                      nome={corrigirMarcaIndaiaNews(item.nome)}
                       modo="avatar"
                     />
                   </div>
@@ -789,7 +899,7 @@ export const TopEmpresasSemanaCard: React.FC<TopEmpresasSemanaCardProps> = ({
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5">
                       <p className="text-sm sm:text-base font-black text-slate-950 truncate">
-                        {item.nome}
+                        {corrigirMarcaIndaiaNews(item.nome)}
                       </p>
                       {primeiro && (
                         <Crown className="w-4 h-4 text-amber-600 shrink-0" />

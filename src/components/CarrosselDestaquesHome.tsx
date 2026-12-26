@@ -12,6 +12,7 @@ import {
 import {
   corrigirMarcaIndaiaNews,
   type Comercio,
+  type OrigemVisualizacaoComercio,
   type Publicacao,
 } from '../types';
 import {
@@ -45,6 +46,7 @@ interface CarrosselDestaquesHomeProps {
   onVerComercio: (comercio: Comercio) => void;
   onAbrirPublicacao?: (publicacao: Publicacao) => void;
   onAbrirDestaque?: (item: ItemDestaqueHome) => void;
+  onVisualizarEmpresa?: (comercioId: string, origem: OrigemVisualizacaoComercio) => void;
 }
 
 function normDig(w?: string): string {
@@ -508,6 +510,7 @@ export const CarrosselDestaquesHome: React.FC<CarrosselDestaquesHomeProps> = ({
   onVerComercio,
   onAbrirPublicacao,
   onAbrirDestaque,
+  onVisualizarEmpresa,
 }) => {
   const moveuArrastoRef = useRef(false);
   const inicioXRef = useRef<number | null>(null);
@@ -638,9 +641,9 @@ export const CarrosselDestaquesHome: React.FC<CarrosselDestaquesHomeProps> = ({
         chave: `com-vid-${c.id}-${v.id || srcVideo}`,
         plano: planoEfetivo,
         tipo: 'Vídeo',
-        nomeEmpresa: c.nome,
-        titulo: v.titulo || c.anuncioTitulo || c.nome,
-        texto: v.texto || pubVinculada?.texto || c.anuncioTexto || c.descricao || '',
+        nomeEmpresa: corrigirMarcaIndaiaNews(c.nome),
+        titulo: corrigirMarcaIndaiaNews(v.titulo || c.anuncioTitulo || c.nome),
+        texto: corrigirMarcaIndaiaNews(v.texto || pubVinculada?.texto || c.anuncioTexto || c.descricao || ''),
         videoUrl: srcVideo,
         duracaoSegundos:
           typeof v.duracaoSegundos === 'number' && v.duracaoSegundos > 0
@@ -703,9 +706,9 @@ export const CarrosselDestaquesHome: React.FC<CarrosselDestaquesHomeProps> = ({
         chave: `pub-${pub.id}`,
         plano: planoItem,
         tipo: tipoItem,
-        nomeEmpresa: comercio?.nome || pub.autorNome || 'INDAIÁ NEWS',
-        titulo: pub.titulo || pub.texto?.slice(0, 80) || pub.autorNome,
-        texto: pub.texto || '',
+        nomeEmpresa: corrigirMarcaIndaiaNews(comercio?.nome || pub.autorNome || 'INDAIÁ NEWS'),
+        titulo: corrigirMarcaIndaiaNews(pub.titulo || pub.texto?.slice(0, 80) || pub.autorNome),
+        texto: corrigirMarcaIndaiaNews(pub.texto || ''),
         videoUrl: temVideoPub ? urlVid : undefined,
         duracaoSegundos:
           temVideoPub &&
@@ -740,9 +743,9 @@ export const CarrosselDestaquesHome: React.FC<CarrosselDestaquesHomeProps> = ({
         chave: `com-ban-${c.id}`,
         plano: c.planoDestaque,
         tipo: ehBanner || !c.anuncioTitulo ? 'Banner' : 'Anúncio',
-        nomeEmpresa: c.nome,
-        titulo: c.anuncioTitulo || c.descricao || c.nome,
-        texto: c.anuncioTexto || c.descricao || '',
+        nomeEmpresa: corrigirMarcaIndaiaNews(c.nome),
+        titulo: corrigirMarcaIndaiaNews(c.anuncioTitulo || c.descricao || c.nome),
+        texto: corrigirMarcaIndaiaNews(c.anuncioTexto || c.descricao || ''),
         imagemUrl: foto,
         posterUrl: foto,
         dataIso: c.criadoEm || '',
@@ -894,11 +897,48 @@ export const CarrosselDestaquesHome: React.FC<CarrosselDestaquesHomeProps> = ({
     }
   };
 
+  const secaoRef = useRef<HTMLElement | null>(null);
+  const chavesVistasRef = useRef<Set<string>>(new Set());
+  const [visivelNaTela, setVisivelNaTela] = useState(true);
+
+  useEffect(() => {
+    const el = secaoRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        setVisivelNaTela(entries.some((e) => e.isIntersecting));
+      },
+      { threshold: 0.25 }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [total]);
+
+  useEffect(() => {
+    if (pausado || !visivelNaTela || !itemAtivo || !onVisualizarEmpresa) return;
+    const cid =
+      itemAtivo.comercio?.id ||
+      itemAtivo.publicacao?.comercioId ||
+      itemAtivo.publicacao?.usuarioId ||
+      '';
+    if (!cid || chavesVistasRef.current.has(itemAtivo.chave)) return;
+    chavesVistasRef.current.add(itemAtivo.chave);
+    onVisualizarEmpresa(cid, itemAtivo.tipo === 'Vídeo' ? 'video' : 'anuncio');
+  }, [pausado, visivelNaTela, itemAtivo, onVisualizarEmpresa]);
+
   const abrirItem = useCallback(
     (item: ItemDestaqueHome) => {
       if (moveuArrastoRef.current) {
         moveuArrastoRef.current = false;
         return;
+      }
+      const cid =
+        item.comercio?.id ||
+        item.publicacao?.comercioId ||
+        item.publicacao?.usuarioId ||
+        '';
+      if (cid) {
+        onVisualizarEmpresa?.(cid, item.tipo === 'Vídeo' ? 'video' : 'anuncio');
       }
       if (onAbrirDestaque) {
         onAbrirDestaque(item);
@@ -910,7 +950,7 @@ export const CarrosselDestaquesHome: React.FC<CarrosselDestaquesHomeProps> = ({
         onVerComercio(item.comercio);
       }
     },
-    [onAbrirDestaque, onAbrirPublicacao, onVerComercio]
+    [onAbrirDestaque, onAbrirPublicacao, onVerComercio, onVisualizarEmpresa]
   );
 
   // Sem destaques -> a seção some e as notícias sobem
@@ -918,6 +958,7 @@ export const CarrosselDestaquesHome: React.FC<CarrosselDestaquesHomeProps> = ({
 
   return (
     <section
+      ref={secaoRef}
       id="secao-destaques-home"
       aria-label="Destaques"
       className="w-full pt-3 pb-1 space-y-2 overflow-hidden"
