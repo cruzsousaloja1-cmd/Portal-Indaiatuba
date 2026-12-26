@@ -3764,17 +3764,18 @@ async function startServer() {
         listarAchadosSupabase(),
       ]);
       if (Array.isArray(remoteCupons)) {
-        dbCache.cupons = remoteCupons.map((c) =>
-          c.codigo.toUpperCase() === 'RACE20' && !c.linkUrl
-            ? { ...c, linkUrl: 'https://raceindaiatuba.com.br' }
-            : c
-        );
+        dbCache.cupons = remoteCupons.map((c) => {
+          const cod = c.codigo.toUpperCase();
+          return (cod === 'RACE20' || cod === 'INDAIA20') && !c.linkUrl
+            ? { ...c, linkUrl: 'https://www.raceindaiatuba.com.br' }
+            : c;
+        });
       }
       const reg = dbCache as PortalData & { achados?: AchadoIndaiatuba[] };
       if (Array.isArray(remoteAchados)) {
         reg.achados = remoteAchados.map((a) =>
           /race|corrida/i.test(a.titulo) && !a.linkUrl
-            ? { ...a, linkUrl: 'https://raceindaiatuba.com.br' }
+            ? { ...a, linkUrl: 'https://www.raceindaiatuba.com.br' }
             : a
         );
       }
@@ -4120,6 +4121,7 @@ async function startServer() {
         erro:
           salvoSupa.erro ||
           'Não foi possível salvar o cupom no banco Supabase. Tente novamente.',
+        ...(salvoSupa.colunasFaltando ? { colunasFaltando: salvoSupa.colunasFaltando } : {}),
       });
     }
 
@@ -4135,6 +4137,8 @@ async function startServer() {
       cupom: cupomFinal,
       cupons: cuponsAtivos,
       cupomDoDia: obterCupomDoDiaDestaque(cuponsAtivos),
+      ...(salvoSupa.aviso ? { aviso: salvoSupa.aviso } : {}),
+      ...(salvoSupa.colunasFaltando ? { colunasFaltando: salvoSupa.colunasFaltando } : {}),
     });
   });
 
@@ -4318,6 +4322,7 @@ async function startServer() {
         erro:
           salvoAchado.erro ||
           'Não foi possível salvar o achado no banco Supabase. Tente novamente.',
+        ...(salvoAchado.colunasFaltando ? { colunasFaltando: salvoAchado.colunasFaltando } : {}),
       });
     }
 
@@ -4331,6 +4336,8 @@ async function startServer() {
     return res.status(201).json({
       achado: achadoFinal,
       achados: obterAchadosAtivosPublico(comerciosAprovados, planosConfirmados),
+      ...(salvoAchado.aviso ? { aviso: salvoAchado.aviso } : {}),
+      ...(salvoAchado.colunasFaltando ? { colunasFaltando: salvoAchado.colunasFaltando } : {}),
     });
   });
 

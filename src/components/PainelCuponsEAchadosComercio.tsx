@@ -193,7 +193,7 @@ export const PainelCuponsEAchadosComercio: React.FC<PainelCuponsEAchadosComercio
           linkUrl: cpLinkUrl.trim(),
         }),
       });
-      const payload = (await resp.json().catch(() => ({}))) as { erro?: string };
+      const payload = (await resp.json().catch(() => ({}))) as { erro?: string; aviso?: string };
       if (!resp.ok) {
         throw new Error(payload.erro || 'Não foi possível salvar o cupom.');
       }
@@ -204,6 +204,7 @@ export const PainelCuponsEAchadosComercio: React.FC<PainelCuponsEAchadosComercio
           ? 'Cupom atualizado! Ele voltou para status Pendente até aprovação do ADM.'
           : 'Cupom enviado! Assim que o ADM aprovar, ele entra no Cupom do Dia.'
       );
+      if (payload.aviso) setErroCp(payload.aviso);
       await carregarListas();
       onPortalAtualizado?.();
     } catch (err) {
@@ -287,7 +288,7 @@ export const PainelCuponsEAchadosComercio: React.FC<PainelCuponsEAchadosComercio
           linkUrl: achLinkUrl.trim(),
         }),
       });
-      const payload = (await resp.json().catch(() => ({}))) as { erro?: string };
+      const payload = (await resp.json().catch(() => ({}))) as { erro?: string; aviso?: string };
       if (!resp.ok) {
         throw new Error(payload.erro || 'Não foi possível salvar o achado.');
       }
@@ -298,6 +299,7 @@ export const PainelCuponsEAchadosComercio: React.FC<PainelCuponsEAchadosComercio
           ? 'Achado atualizado! Ele voltou para status Pendente até aprovação do ADM.'
           : 'Achado enviado! Assim que o ADM aprovar, ele aparece nos Achados de Indaiatuba.'
       );
+      if (payload.aviso) setErroAch(payload.aviso);
       await carregarListas();
       onPortalAtualizado?.();
     } catch (err) {

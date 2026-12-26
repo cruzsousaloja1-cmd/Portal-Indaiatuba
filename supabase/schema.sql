@@ -164,8 +164,11 @@ set link_url = 'https://raceindaiatuba.com.br'
 where upper(coalesce(codigo, '')) = 'RACE20' and (link_url is null or trim(link_url) = '');
 
 update public.achados
-set link_url = 'https://raceindaiatuba.com.br'
+set link_url = 'https://www.raceindaiatuba.com.br'
 where (titulo ilike '%race%' or titulo ilike '%corrida%') and (link_url is null or trim(link_url) = '');
+
+grant all on table public.cupons to service_role;
+notify pgrst, 'reload schema';
 
 -- 4. Tabela de sorteios (Sorteio Relâmpago do dia e participações)
 create table if not exists public.sorteios (
@@ -829,4 +832,7 @@ grant all on all tables in schema public to service_role;
 grant all on table public.representantes to service_role;
 grant all on table public.comissoes_representantes to service_role;
 grant all on table public.pedidos_planos to service_role;
+grant all on table public.cupons to service_role;
+grant all on table public.achados to service_role;
 
+notify pgrst, 'reload schema';

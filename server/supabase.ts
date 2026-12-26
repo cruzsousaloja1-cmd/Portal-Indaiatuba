@@ -139,6 +139,18 @@ function registrarAvisoSupabase(contexto: string, mensagem?: string) {
   ultimoAvisoSupabase = `${contexto}: ${mensagem}`;
 }
 
+export function extrairColunaAusenteSupabase(mensagem?: string): string | null {
+  const texto = (mensagem || '').trim();
+  if (!texto) return null;
+  const m1 = /Could not find the '([^']+)' column of '[^']+' in the schema cache/i.exec(texto);
+  if (m1?.[1]) return m1[1];
+  const m2 = /column "([^"]+)" of relation "[^"]+" does not exist/i.exec(texto);
+  if (m2?.[1]) return m2[1];
+  const m3 = /column (?:\w+\.)?([a-zA-Z0-9_]+) does not exist/i.exec(texto);
+  if (m3?.[1]) return m3[1];
+  return null;
+}
+
 export function traduzirErroSupabase(mensagem?: string): string {
   const texto = (mensagem || '').trim();
   const lower = texto.toLowerCase();
@@ -161,8 +173,13 @@ export function traduzirErroSupabase(mensagem?: string): string {
     if (lower.includes('codigo')) return 'Este código já está em uso.';
     return 'Já existe um cadastro com esses dados.';
   }
-  if (lower.includes('column') && lower.includes('login')) {
-    return 'A coluna login ainda não existe na tabela do Supabase. Execute o script supabase/schema.sql no SQL Editor.';
+  const tabelaAusente = /Could not find the table '([^']+)' in the schema cache/i.exec(texto);
+  if (tabelaAusente?.[1]) {
+    return `A tabela '${tabelaAusente[1]}' ainda não existe no Supabase. Execute supabase/migrar_cupons_achados.sql no SQL Editor (inclui NOTIFY pgrst, 'reload schema';).`;
+  }
+  const colunaAusente = extrairColunaAusenteSupabase(texto);
+  if (colunaAusente) {
+    return `A coluna '${colunaAusente}' não existe no schema cache do Supabase. Execute supabase/migrar_cupons_achados.sql no SQL Editor (inclui NOTIFY pgrst, 'reload schema';).`;
   }
   if (lower.includes('fetch failed') || lower.includes('network')) {
     return 'Falha de conexão com o Supabase. Verifique a internet e tente novamente.';
@@ -1632,6 +1649,69 @@ export function normalizarDataValidade(val?: string): string {
   return s.slice(0, 10);
 }
 
+const COLUNAS_OPCIONAIS_EXIBICAO = new Set([
+  'comercio_foto',
+  'comercio_categoria',
+  'comercio_whatsapp',
+  'comercio_bairro',
+  'plano_comercio',
+]);
+
+async function upsertComRetryColunasOpcionais(
+  tabela: 'cupons' | 'achados',
+  payloadInicial: Record<string, unknown>,
+  contextoLog: string
+): Promise<{ ok: boolean; erro?: string; colunasFaltando?: string[]; aviso?: string }> {
+  if (!supabaseAdmin) {
+    return { ok: false, erro: 'Banco de dados Supabase não configurado no servidor.' };
+  }
+  const payload: Record<string, unknown> = { ...payloadInicial };
+  const colunasFaltando: string[] = [];
+
+  for (let tentativa = 0; tentativa <= COLUNAS_OPCIONAIS_EXIBICAO.size; tentativa++) {
+    const { error } = await supabaseAdmin.from(tabela).upsert(payload, { onConflict: 'id' });
+    if (!error) {
+      if (colunasFaltando.length > 0) {
+        const lista = colunasFaltando.join(', ');
+        return {
+          ok: true,
+          colunasFaltando,
+          aviso: `Salvo no Supabase, mas faltam as colunas (${lista}) na tabela '${tabela}'. Execute supabase/migrar_cupons_achados.sql no SQL Editor para atualizar o banco e recarregar o schema cache.`,
+        };
+      }
+      return { ok: true };
+    }
+
+    const colAusente = extrairColunaAusenteSupabase(error.message);
+    if (
+      colAusente &&
+      COLUNAS_OPCIONAIS_EXIBICAO.has(colAusente) &&
+      Object.prototype.hasOwnProperty.call(payload, colAusente)
+    ) {
+      delete payload[colAusente];
+      colunasFaltando.push(colAusente);
+      registrarAvisoSupabase(
+        contextoLog,
+        `Coluna opcional '${colAusente}' ausente em public.${tabela}; salvando sem ela.`
+      );
+      continue;
+    }
+
+    registrarAvisoSupabase(contextoLog, error.message);
+    return {
+      ok: false,
+      erro: traduzirErroSupabase(error.message),
+      ...(colAusente ? { colunasFaltando: [...colunasFaltando, colAusente] } : {}),
+    };
+  }
+
+  return {
+    ok: false,
+    erro: `Não foi possível salvar em public.${tabela}. Execute supabase/migrar_cupons_achados.sql no SQL Editor do Supabase.`,
+    colunasFaltando,
+  };
+}
+
 export async function listarCuponsSupabase(): Promise<CupomEmpresa[] | null> {
   if (!supabaseAdmin) return null;
   try {
@@ -1646,7 +1726,7 @@ export async function listarCuponsSupabase(): Promise<CupomEmpresa[] | null> {
     if (!Array.isArray(data)) return [];
     return data
       .filter((row: any) => {
-        if (!row?.id || !row?.comercio_id) return false;
+        if (!row?.id || !(row?.comercio_id || row?.empresa_id)) return false;
         if (row.id === 'cupom-config-atual') return false;
         const tipo = String(row.tipo_registro || '').toLowerCase();
         if (tipo === 'config' || tipo === 'resgate') return false;
@@ -1655,20 +1735,25 @@ export async function listarCuponsSupabase(): Promise<CupomEmpresa[] | null> {
       .map((row: any) => {
         const codigo = String(row.codigo || '').trim();
         const linkBruto = row.link_url || row.link ? String(row.link_url || row.link).trim() : '';
+        const codUpper = codigo.toUpperCase();
         const linkFinal =
-          linkBruto || (codigo.toUpperCase() === 'RACE20' ? 'https://raceindaiatuba.com.br' : '');
-        const statusBruto = String(row.status_aprovacao || '').toLowerCase();
+          linkBruto ||
+          (codUpper === 'RACE20' || codUpper === 'INDAIA20'
+            ? 'https://www.raceindaiatuba.com.br'
+            : '');
+        const statusBruto = String(row.status_aprovacao || row.status || '').toLowerCase();
         const pausado = Boolean(row.pausado) || statusBruto === 'pausado';
         const statusAprovacao: 'pendente' | 'aprovado' | 'pausado' | 'vencido' = pausado
           ? 'pausado'
           : statusBruto === 'pendente' || statusBruto === 'vencido' || statusBruto === 'aprovado'
             ? (statusBruto as 'pendente' | 'aprovado' | 'vencido')
             : 'aprovado';
+        const foto = row.comercio_foto || row.comercio_logo;
         return {
           id: String(row.id),
-          comercioId: String(row.comercio_id || ''),
+          comercioId: String(row.comercio_id || row.empresa_id || ''),
           comercioNome: String(row.comercio_nome || ''),
-          comercioFoto: row.comercio_foto ? String(row.comercio_foto) : undefined,
+          comercioFoto: foto ? String(foto) : undefined,
           comercioCategoria: row.comercio_categoria ? String(row.comercio_categoria) : undefined,
           comercioWhatsapp: row.comercio_whatsapp ? String(row.comercio_whatsapp) : undefined,
           comercioBairro: row.comercio_bairro ? String(row.comercio_bairro) : undefined,
@@ -1692,14 +1777,15 @@ export async function listarCuponsSupabase(): Promise<CupomEmpresa[] | null> {
 
 export async function salvarCupomSupabase(
   cupom: CupomEmpresa
-): Promise<{ ok: boolean; erro?: string }> {
+): Promise<{ ok: boolean; erro?: string; colunasFaltando?: string[]; aviso?: string }> {
   if (!supabaseAdmin) {
     return { ok: false, erro: 'Banco de dados Supabase não configurado no servidor.' };
   }
   try {
     const validadeNorm = normalizarDataValidade(cupom.validade);
     const dataCupom = validadeNorm || new Date().toISOString().slice(0, 10);
-    const { error } = await supabaseAdmin.from('cupons').upsert(
+    return await upsertComRetryColunasOpcionais(
+      'cupons',
       {
         id: cupom.id,
         comercio_id: cupom.comercioId,
@@ -1721,13 +1807,8 @@ export async function salvarCupomSupabase(
         criado_em: cupom.criadoEm || new Date().toISOString(),
         tipo_registro: 'cupom',
       },
-      { onConflict: 'id' }
+      'salvarCupomSupabase'
     );
-    if (error) {
-      registrarAvisoSupabase('salvarCupomSupabase', error.message);
-      return { ok: false, erro: traduzirErroSupabase(error.message) };
-    }
-    return { ok: true };
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Erro ao salvar cupom no banco.';
     registrarAvisoSupabase('salvarCupomSupabase', msg);
@@ -1768,23 +1849,24 @@ export async function listarAchadosSupabase(): Promise<AchadoIndaiatuba[] | null
     }
     if (!Array.isArray(data)) return [];
     return data
-      .filter((row: any) => row?.id && row?.comercio_id)
+      .filter((row: any) => row?.id && (row?.comercio_id || row?.empresa_id))
       .map((row: any) => {
         const titulo = String(row.titulo || '');
         const linkBruto = row.link_url || row.link ? String(row.link_url || row.link).trim() : '';
         const linkFinal =
           linkBruto ||
-          (/race|corrida/i.test(titulo) ? 'https://raceindaiatuba.com.br' : '');
-        const statusBruto = String(row.status_aprovacao || '').toLowerCase();
+          (/race|corrida/i.test(titulo) ? 'https://www.raceindaiatuba.com.br' : '');
+        const statusBruto = String(row.status_aprovacao || row.status || '').toLowerCase();
         const statusAprovacao: 'pendente' | 'aprovado' | 'pausado' | 'vencido' =
           statusBruto === 'pendente' || statusBruto === 'pausado' || statusBruto === 'vencido'
             ? (statusBruto as 'pendente' | 'pausado' | 'vencido')
             : 'aprovado';
+        const fotoCom = row.comercio_foto || row.comercio_logo;
         return {
           id: String(row.id),
-          comercioId: String(row.comercio_id || ''),
+          comercioId: String(row.comercio_id || row.empresa_id || ''),
           comercioNome: String(row.comercio_nome || ''),
-          comercioFoto: row.comercio_foto ? String(row.comercio_foto) : undefined,
+          comercioFoto: fotoCom ? String(fotoCom) : undefined,
           comercioBairro: row.comercio_bairro ? String(row.comercio_bairro) : undefined,
           comercioCategoria: row.comercio_categoria ? String(row.comercio_categoria) : undefined,
           comercioWhatsapp: row.comercio_whatsapp ? String(row.comercio_whatsapp) : undefined,
@@ -1808,13 +1890,14 @@ export async function listarAchadosSupabase(): Promise<AchadoIndaiatuba[] | null
 
 export async function salvarAchadoSupabase(
   achado: AchadoIndaiatuba
-): Promise<{ ok: boolean; erro?: string }> {
+): Promise<{ ok: boolean; erro?: string; colunasFaltando?: string[]; aviso?: string }> {
   if (!supabaseAdmin) {
     return { ok: false, erro: 'Banco de dados Supabase não configurado no servidor.' };
   }
   try {
     const validadeNorm = normalizarDataValidade(achado.validade);
-    const { error } = await supabaseAdmin.from('achados').upsert(
+    return await upsertComRetryColunasOpcionais(
+      'achados',
       {
         id: achado.id,
         comercio_id: achado.comercioId,
@@ -1834,13 +1917,8 @@ export async function salvarAchadoSupabase(
         status_aprovacao: achado.statusAprovacao || 'pendente',
         criado_em: achado.criadoEm || new Date().toISOString(),
       },
-      { onConflict: 'id' }
+      'salvarAchadoSupabase'
     );
-    if (error) {
-      registrarAvisoSupabase('salvarAchadoSupabase', error.message);
-      return { ok: false, erro: traduzirErroSupabase(error.message) };
-    }
-    return { ok: true };
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Erro ao salvar achado no banco.';
     registrarAvisoSupabase('salvarAchadoSupabase', msg);
