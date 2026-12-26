@@ -247,10 +247,12 @@
   "tempoRealIA": [],
   "visitas": {
     "onlineAgora": 0,
-    "visitasHoje": 0,
-    "totalVisitas": 2,
+    "visitasHoje": 1,
+    "totalVisitas": 3,
     "dataHoje": "2026-12-26",
-    "visitantesHojeIds": []
+    "visitantesHojeIds": [
+      "vis-975dea3c-3081-4a88-9d80-2f278037f2d1"
+    ]
   },
   "fundoMonetizacao": {
     "mesReferencia": "2026-12",
@@ -7007,11 +7009,11 @@
       "com-1798114771955": {
         "pagina": 0,
         "anuncios": 0,
-        "videos": 1,
+        "videos": 2,
         "cupons": 0,
         "achados": 0,
         "visitasPorChaveEmMs": {
-          "94b4a143657be6ea": 1798311269488
+          "94b4a143657be6ea": 1798324386012
         }
       }
     },

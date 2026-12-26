@@ -240,13 +240,13 @@ export const SecaoImoveis: React.FC<SecaoImoveisProps> = ({
             <span>Simular no site oficial da Caixa</span>
           </a>
           <a
-            href="https://www.gov.br/cidades/pt-br/assuntos/habitacao/minha-casa-minha-vida"
+            href="https://www.caixa.gov.br/voce/habitacao/minha-casa-minha-vida/Paginas/default.aspx"
             target="_blank"
             rel="noopener noreferrer"
             className="min-h-[50px] px-5 py-3 rounded-2xl bg-white/15 hover:bg-white/25 border border-white/30 text-white text-sm sm:text-base font-bold inline-flex items-center gap-2 transition-colors"
           >
             <ShieldCheck className="w-5 h-5 shrink-0" />
-            <span>Portal Minha Casa, Minha Vida (gov.br)</span>
+            <span>Minha Casa, Minha Vida na Caixa</span>
           </a>
         </div>
       </section>
