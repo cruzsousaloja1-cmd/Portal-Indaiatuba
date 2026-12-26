@@ -3764,11 +3764,11 @@ async function startServer() {
         listarAchadosSupabase(),
       ]);
       if (Array.isArray(remoteCupons) && remoteCupons.length > 0) {
-        dbCache.cupons = remoteCupons;
+        dbCache.cupons = remoteCupons.map(c => c.codigo === 'RACE20' && !c.linkUrl ? { ...c, linkUrl: 'https://raceindaiatuba.com.br' } : c);
       }
       const reg = dbCache as PortalData & { achados?: AchadoIndaiatuba[] };
       if (Array.isArray(remoteAchados) && remoteAchados.length > 0) {
-        reg.achados = remoteAchados;
+        reg.achados = remoteAchados.map(a => (a.titulo.toLowerCase().includes('race') || a.titulo.toLowerCase().includes('corrida')) && !a.linkUrl ? { ...a, linkUrl: 'https://raceindaiatuba.com.br' } : a);
       }
       saveDb(dbCache);
     } catch {
@@ -4030,6 +4030,8 @@ async function startServer() {
       .slice(0, 24);
     const validade = typeof body.validade === 'string' ? normalizarDataValidade(body.validade) : '';
     const regras = typeof body.regras === 'string' ? body.regras.trim().slice(0, 240) : '';
+    const linkUrl = typeof body.linkUrl === 'string' ? body.linkUrl.trim() : typeof body.link === 'string' ? body.link.trim() : undefined;
+    const cupomId = typeof body.id === 'string' ? body.id.trim() : '';
     const hoje = dataHojeIndaiatuba();
 
     if (titulo.length < 3) {
@@ -4083,8 +4085,10 @@ async function startServer() {
       });
     }
 
-    const novoCupom: CupomEmpresa = {
-      id: `cup-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    const existente = cupomId ? (dbCache.cupons || []).find((c) => c.id === cupomId && (ehAdm || c.comercioId === comercioAlvo.id)) : null;
+
+    const cupomFinal: CupomEmpresa = {
+      id: existente ? existente.id : `cup-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       comercioId: comercioAlvo.id,
       comercioNome: comercioAlvo.nome,
       comercioFoto: comercioAlvo.foto || undefined,
@@ -4097,19 +4101,24 @@ async function startServer() {
       codigo,
       validade,
       ...(regras ? { regras: corrigirMarcaIndaiaNews(regras) } : {}),
+      ...(linkUrl ? { linkUrl } : {}),
       statusAprovacao: ehAdm ? 'aprovado' : 'pendente',
-      pausado: false,
-      criadoEm: new Date().toISOString(),
+      pausado: existente ? Boolean(existente.pausado) : false,
+      criadoEm: existente ? existente.criadoEm : new Date().toISOString(),
     };
 
     if (!Array.isArray(dbCache.cupons)) dbCache.cupons = [];
-    dbCache.cupons = [novoCupom, ...dbCache.cupons].slice(0, 120);
+    if (existente) {
+      dbCache.cupons = dbCache.cupons.map((c) => (c.id === cupomFinal.id ? cupomFinal : c));
+    } else {
+      dbCache.cupons = [cupomFinal, ...dbCache.cupons].slice(0, 120);
+    }
     saveDb(dbCache);
-    await salvarCupomSupabase(novoCupom);
+    await salvarCupomSupabase(cupomFinal);
 
     const cuponsAtivos = obterCuponsAtivosPublico(comerciosAprovados, planosConfirmados);
     return res.status(201).json({
-      cupom: novoCupom,
+      cupom: cupomFinal,
       cupons: cuponsAtivos,
       cupomDoDia: obterCupomDoDiaDestaque(cuponsAtivos),
     });
@@ -4192,6 +4201,8 @@ async function startServer() {
         .replace(',', '.')
     );
     const validade = typeof body.validade === 'string' ? normalizarDataValidade(body.validade) : '';
+    const linkUrl = typeof body.linkUrl === 'string' ? body.linkUrl.trim() : typeof body.link === 'string' ? body.link.trim() : undefined;
+    const achadoId = typeof body.id === 'string' ? body.id.trim() : '';
     const hoje = dataHojeIndaiatuba();
 
     if (titulo.length < 3) {
@@ -4258,8 +4269,12 @@ async function startServer() {
       Math.min(99, Math.round(((precoAntigoNum - precoNovoNum) / precoAntigoNum) * 100))
     );
 
-    const novoAchado: AchadoIndaiatuba = {
-      id: `ach-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    const reg = dbCache as PortalData & { achados?: AchadoIndaiatuba[] };
+    const listaAchados = Array.isArray(reg.achados) ? reg.achados : [];
+    const existenteAchado = achadoId ? listaAchados.find((a) => a.id === achadoId && (ehAdm || a.comercioId === comercioAlvo.id)) : null;
+
+    const achadoFinal: AchadoIndaiatuba = {
+      id: existenteAchado ? existenteAchado.id : `ach-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       comercioId: comercioAlvo.id,
       comercioNome: comercioAlvo.nome,
       comercioFoto: comercioAlvo.foto || undefined,
@@ -4273,18 +4288,22 @@ async function startServer() {
       precoNovo: Number(precoNovoNum.toFixed(2)),
       descontoPercentual,
       validade,
+      ...(linkUrl ? { linkUrl } : {}),
       statusAprovacao: ehAdm ? 'aprovado' : 'pendente',
-      criadoEm: new Date().toISOString(),
+      criadoEm: existenteAchado ? existenteAchado.criadoEm : new Date().toISOString(),
     };
 
-    const reg = dbCache as PortalData & { achados?: AchadoIndaiatuba[] };
     if (!Array.isArray(reg.achados)) reg.achados = [];
-    reg.achados = [novoAchado, ...reg.achados].slice(0, 150);
+    if (existenteAchado) {
+      reg.achados = reg.achados.map((a) => (a.id === achadoFinal.id ? achadoFinal : a));
+    } else {
+      reg.achados = [achadoFinal, ...reg.achados].slice(0, 150);
+    }
     saveDb(dbCache);
-    await salvarAchadoSupabase(novoAchado);
+    await salvarAchadoSupabase(achadoFinal);
 
     return res.status(201).json({
-      achado: novoAchado,
+      achado: achadoFinal,
       achados: obterAchadosAtivosPublico(comerciosAprovados, planosConfirmados),
     });
   });
@@ -13944,6 +13963,7 @@ Regras obrigatórias:
     }
 
     await reconciliarPlanosComerciosAprovados();
+    await sincronizarCuponsEAchadosComSupabase();
 
     let comerciosAdm: Comercio[] = dbCache.comercios.map((c) => ({
       ...c,
@@ -18199,6 +18219,7 @@ Regras obrigatórias:
     alvo.statusAprovacao = statusValido;
     alvo.pausado = statusValido === 'pausado';
     saveDb(dbCache);
+    await salvarCupomSupabase(alvo);
     return res.json(await montarResumoAdm());
   });
 
@@ -18210,6 +18231,7 @@ Regras obrigatórias:
     }
     dbCache.cupons = lista.filter((c) => c.id !== id);
     saveDb(dbCache);
+    await excluirCupomSupabase(id);
     return res.json(await montarResumoAdm());
   });
 
@@ -18230,6 +18252,7 @@ Regras obrigatórias:
     }
     alvo.statusAprovacao = statusValido;
     saveDb(dbCache);
+    await salvarAchadoSupabase(alvo);
     return res.json(await montarResumoAdm());
   });
 
@@ -18242,6 +18265,7 @@ Regras obrigatórias:
     }
     reg.achados = lista.filter((a) => a.id !== id);
     saveDb(dbCache);
+    await excluirAchadoSupabase(id);
     return res.json(await montarResumoAdm());
   });
 

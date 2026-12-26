@@ -798,6 +798,7 @@ export interface CupomEmpresa {
   codigo: string;
   validade: string; // YYYY-MM-DD
   regras?: string;
+  linkUrl?: string;
   statusAprovacao?: 'pendente' | 'aprovado' | 'pausado';
   pausado?: boolean;
   criadoEm: string;
@@ -823,6 +824,7 @@ export interface AchadoIndaiatuba {
   precoNovo: number;
   descontoPercentual: number;
   validade: string; // YYYY-MM-DD
+  linkUrl?: string;
   statusAprovacao: 'pendente' | 'aprovado' | 'pausado';
   criadoEm: string;
 }

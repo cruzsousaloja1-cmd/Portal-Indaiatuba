@@ -5,9 +5,11 @@ import {
   Clock,
   Copy,
   Crown,
+  ExternalLink,
   Eye,
   Gem,
   Gift,
+  Globe,
   Megaphone,
   MessageCircle,
   MessageSquareWarning,
@@ -151,6 +153,15 @@ export const CupomDoDiaCard: React.FC<CupomDoDiaCardProps> = ({
   }, [comercios, cupomDoDia]);
 
   const cupomRevelado = Boolean(cupomDoDia && cupomPegoId === cupomDoDia.id);
+
+  const infoLinkCupom = useMemo(() => {
+    if (!cupomDoDia) return { link: '', texto: '', ehRace: false };
+    const textoComp = `${cupomDoDia.comercioNome || ''} ${cupomDoDia.titulo || ''} ${cupomDoDia.codigo || ''}`.toUpperCase();
+    const ehRace = textoComp.includes('RACE');
+    const link = (cupomDoDia.linkUrl || '').trim() || (ehRace ? 'https://raceindaiatuba.com.br' : '');
+    const texto = ehRace ? 'Acessar o RACE' : 'Acessar o site';
+    return { link, texto, ehRace };
+  }, [cupomDoDia]);
 
   const pegarECopiarCupom = async () => {
     if (!cupomDoDia) return;
@@ -315,7 +326,7 @@ export const CupomDoDiaCard: React.FC<CupomDoDiaCardProps> = ({
             )}
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div className={`grid grid-cols-1 ${infoLinkCupom.link ? 'sm:grid-cols-3' : 'sm:grid-cols-2'} gap-2.5`}>
             <button
               type="button"
               onClick={() => void pegarECopiarCupom()}
@@ -327,6 +338,20 @@ export const CupomDoDiaCard: React.FC<CupomDoDiaCardProps> = ({
               </span>
             </button>
 
+            {infoLinkCupom.link && (
+              <a
+                href={infoLinkCupom.link}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => onVisualizarEmpresa?.(comercioAlvo.id, 'cupom')}
+                className="min-h-[48px] px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm sm:text-base font-black inline-flex items-center justify-center gap-2 shadow-sm transition-colors text-center"
+              >
+                <Globe className="w-5 h-5 shrink-0" />
+                <span className="truncate">{infoLinkCupom.texto}</span>
+                <ExternalLink className="w-4 h-4 shrink-0 opacity-80" />
+              </a>
+            )}
+
             <a
               href={formatarWhatsappLink(
                 cupomDoDia.comercioWhatsapp || comercioAlvo.whatsapp || '',
@@ -335,7 +360,7 @@ export const CupomDoDiaCard: React.FC<CupomDoDiaCardProps> = ({
               target="_blank"
               rel="noopener noreferrer"
               onClick={() => onVisualizarEmpresa?.(comercioAlvo.id, 'cupom')}
-              className="min-h-[48px] px-4 py-2.5 rounded-xl bg-[#0B3D24] hover:bg-emerald-900 text-white text-sm sm:text-base font-black inline-flex items-center justify-center gap-2 shadow-sm transition-colors"
+              className="min-h-[48px] px-4 py-2.5 rounded-xl bg-[#0B3D24] hover:bg-emerald-900 text-white text-sm sm:text-base font-black inline-flex items-center justify-center gap-2 shadow-sm transition-colors text-center"
             >
               <Phone className="w-5 h-5 shrink-0" />
               <span>Chamar no WhatsApp</span>
@@ -449,6 +474,77 @@ export const SorteioRelampagoCard: React.FC<SorteioRelampagoCardProps> = ({
   );
 };
 
+const AchadoFotoCard: React.FC<{
+  foto?: string;
+  titulo: string;
+  descontoPercentual: number;
+}> = ({ foto, titulo, descontoPercentual }) => {
+  const [corFundo, setCorFundo] = useState<string>('#0B3D24');
+  const [erro, setErro] = useState(false);
+
+  useEffect(() => {
+    setErro(false);
+    setCorFundo('#0B3D24');
+  }, [foto]);
+
+  const aoCarregar = (e: React.SyntheticEvent<HTMLImageElement>) => {
+    try {
+      const img = e.currentTarget;
+      const canvas = document.createElement('canvas');
+      canvas.width = 16;
+      canvas.height = 16;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      ctx.drawImage(img, 0, 0, 16, 16);
+      const p1 = ctx.getImageData(1, 1, 1, 1).data;
+      const p2 = ctx.getImageData(14, 1, 1, 1).data;
+      const p3 = ctx.getImageData(1, 14, 1, 1).data;
+      const p4 = ctx.getImageData(14, 14, 1, 1).data;
+      const r = Math.round((p1[0] + p2[0] + p3[0] + p4[0]) / 4);
+      const g = Math.round((p1[1] + p2[1] + p3[1] + p4[1]) / 4);
+      const b = Math.round((p1[2] + p2[2] + p3[2] + p4[2]) / 4);
+      setCorFundo(`rgb(${r}, ${g}, ${b})`);
+    } catch {
+      // fallback elegante
+    }
+  };
+
+  return (
+    <div
+      style={{ backgroundColor: corFundo }}
+      className="w-full h-44 sm:h-48 relative overflow-hidden flex items-center justify-center transition-colors duration-200"
+    >
+      {foto && !erro ? (
+        <img
+          src={foto}
+          alt={titulo}
+          referrerPolicy="no-referrer"
+          crossOrigin="anonymous"
+          onError={() => setErro(true)}
+          onLoad={aoCarregar}
+          className="w-full h-full object-contain relative z-10 select-none"
+        />
+      ) : (
+        <div className="w-full h-full flex items-center justify-center bg-[#0B3D24] text-white">
+          <Tag className="w-10 h-10 text-white/60" />
+        </div>
+      )}
+
+      <span className="absolute top-2.5 left-2.5 z-20 px-2.5 py-1 rounded-lg bg-[#DC2626] text-white text-xs sm:text-sm font-black shadow-sm tabular-nums">
+        {descontoPercentual}% OFF
+      </span>
+    </div>
+  );
+};
+
+function obterLinkETextoAchado(achado: AchadoIndaiatuba): { link: string; texto: string; ehRace: boolean } {
+  const textoComp = `${achado.comercioNome || ''} ${achado.titulo || ''}`.toUpperCase();
+  const ehRace = textoComp.includes('RACE') || textoComp.includes('CORRIDA');
+  const link = (achado.linkUrl || '').trim() || (ehRace ? 'https://raceindaiatuba.com.br' : '');
+  const texto = ehRace ? 'Acessar o RACE' : 'Acessar o site';
+  return { link, texto, ehRace };
+}
+
 interface AchadosIndaiatubaCarouselProps {
   achados: AchadoIndaiatuba[];
   comercios: Comercio[];
@@ -473,17 +569,24 @@ export const AchadosIndaiatubaCarousel: React.FC<AchadosIndaiatubaCarouselProps>
   const moveuRef = useRef(false);
   const tocandoRef = useRef(false);
   const achadosVistosRef = useRef<Set<string>>(new Set());
-  const [fotosComErro] = useState<Record<string, boolean>>({});
 
   const itens = useMemo(() => {
     const hoje = dataHojeIndaiatubaClient();
-    return achados.filter(
-      (a) =>
-        Boolean(a?.id && a.titulo && a.foto) &&
+    const idsVistos = new Set<string>();
+    const lista: AchadoIndaiatuba[] = [];
+    for (const a of achados) {
+      if (!a?.id || idsVistos.has(a.id)) continue;
+      if (
+        Boolean(a.titulo && a.foto) &&
         a.validade >= hoje &&
         a.precoNovo > 0 &&
         a.precoAntigo > a.precoNovo
-    );
+      ) {
+        idsVistos.add(a.id);
+        lista.push(a);
+      }
+    }
+    return lista;
   }, [achados]);
 
   const movimentarCarrossel = itens.length >= 3;
@@ -713,13 +816,12 @@ export const AchadosIndaiatubaCarousel: React.FC<AchadosIndaiatubaCarouselProps>
         }
       >
         {itensLoop.map((achado, idx) => {
-          const fotoFalhou = Boolean(fotosComErro[achado.id]);
           const tituloLimpo = corrigirMarcaIndaiaNews(achado.titulo);
           const nomeEmpresaLimpo = corrigirMarcaIndaiaNews(achado.comercioNome);
+          const linkInfo = obterLinkETextoAchado(achado);
           return (
-            <button
+            <div
               key={`achado-${achado.id}-${idx}`}
-              type="button"
               onClick={() => {
                 if (!moveuRef.current) abrirEmpresaDoAchado(achado);
                 moveuRef.current = false;
@@ -728,19 +830,13 @@ export const AchadosIndaiatubaCarousel: React.FC<AchadosIndaiatubaCarouselProps>
                 movimentarCarrossel ? 'w-[235px] sm:w-[265px] shrink-0' : 'w-full'
               } rounded-2xl overflow-hidden border border-slate-200 bg-white shadow-sm hover:shadow-lg hover:border-[#0B3D24] transition-all text-left cursor-pointer flex flex-col`}
             >
-              <div className="w-full h-44 sm:h-48 bg-[#0B3D24] relative overflow-hidden">
-                <EmpresaFotoOuIniciais
-                  foto={achado.foto && !fotoFalhou ? achado.foto : ''}
-                  nome={nomeEmpresaLimpo || tituloLimpo}
-                  modo="cover"
-                />
+              <AchadoFotoCard
+                foto={achado.foto}
+                titulo={tituloLimpo}
+                descontoPercentual={achado.descontoPercentual}
+              />
 
-                <span className="absolute top-2.5 left-2.5 z-20 px-2.5 py-1 rounded-lg bg-[#DC2626] text-white text-xs sm:text-sm font-black shadow-sm tabular-nums">
-                  {achado.descontoPercentual}% OFF
-                </span>
-              </div>
-
-              <div className="p-3.5 flex-1 flex flex-col justify-between gap-2">
+              <div className="p-3.5 flex-1 flex flex-col justify-between gap-2.5">
                 <div className="space-y-1">
                   <h3 className="text-base font-black text-slate-950 leading-snug line-clamp-2">
                     {tituloLimpo}
@@ -751,16 +847,37 @@ export const AchadosIndaiatubaCarousel: React.FC<AchadosIndaiatubaCarouselProps>
                   </p>
                 </div>
 
-                <div className="flex flex-wrap items-baseline gap-2 pt-1">
-                  <span className="text-xs sm:text-sm font-bold text-slate-500 line-through tabular-nums">
-                    {formatarMoedaBRL(achado.precoAntigo)}
-                  </span>
-                  <span className="text-xl sm:text-2xl font-black text-[#0B3D24] tabular-nums">
-                    {formatarMoedaBRL(achado.precoNovo)}
-                  </span>
+                <div className="space-y-2 pt-1">
+                  <div className="flex flex-wrap items-baseline gap-2">
+                    <span className="text-xs sm:text-sm font-bold text-slate-500 line-through tabular-nums">
+                      {formatarMoedaBRL(achado.precoAntigo)}
+                    </span>
+                    <span className="text-xl sm:text-2xl font-black text-[#0B3D24] tabular-nums">
+                      {formatarMoedaBRL(achado.precoNovo)}
+                    </span>
+                  </div>
+
+                  {linkInfo.link && (
+                    <a
+                      href={linkInfo.link}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (achado.comercioId) {
+                          onVisualizarEmpresa?.(achado.comercioId, 'achado');
+                        }
+                      }}
+                      className="w-full min-h-[38px] px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-black inline-flex items-center justify-center gap-1.5 shadow-xs transition-colors cursor-pointer"
+                    >
+                      <Globe className="w-4 h-4 shrink-0" />
+                      <span className="truncate">{linkInfo.texto}</span>
+                      <ExternalLink className="w-3.5 h-3.5 shrink-0 opacity-80" />
+                    </a>
+                  )}
                 </div>
               </div>
-            </button>
+            </div>
           );
         })}
       </div>

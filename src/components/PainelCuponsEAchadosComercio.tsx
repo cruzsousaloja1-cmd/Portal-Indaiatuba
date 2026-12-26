@@ -3,12 +3,15 @@ import {
   Camera,
   CheckCircle2,
   Clock,
+  ExternalLink,
   PauseCircle,
+  Pencil,
   PlusCircle,
   Store,
   Tag,
   Ticket,
   Trash2,
+  X,
 } from 'lucide-react';
 import {
   formatarMoedaBRL,
@@ -52,24 +55,74 @@ export const PainelCuponsEAchadosComercio: React.FC<PainelCuponsEAchadosComercio
   const [carregando, setCarregando] = useState(false);
 
   // Formulário Cupom
+  const [editandoCupomId, setEditandoCupomId] = useState<string | null>(null);
   const [cpTitulo, setCpTitulo] = useState('');
   const [cpDesconto, setCpDesconto] = useState('');
   const [cpCodigo, setCpCodigo] = useState('');
   const [cpValidade, setCpValidade] = useState(hojeIso);
   const [cpRegras, setCpRegras] = useState('');
+  const [cpLinkUrl, setCpLinkUrl] = useState('');
   const [salvandoCp, setSalvandoCp] = useState(false);
   const [erroCp, setErroCp] = useState('');
   const [sucessoCp, setSucessoCp] = useState('');
 
   // Formulário Achado
+  const [editandoAchadoId, setEditandoAchadoId] = useState<string | null>(null);
   const [achTitulo, setAchTitulo] = useState('');
   const [achFoto, setAchFoto] = useState('');
   const [achPrecoAntigo, setAchPrecoAntigo] = useState('');
   const [achPrecoNovo, setAchPrecoNovo] = useState('');
   const [achValidade, setAchValidade] = useState(hojeIso);
+  const [achLinkUrl, setAchLinkUrl] = useState('');
   const [salvandoAch, setSalvandoAch] = useState(false);
   const [erroAch, setErroAch] = useState('');
   const [sucessoAch, setSucessoAch] = useState('');
+
+  const cancelarEdicaoCupom = () => {
+    setEditandoCupomId(null);
+    setCpTitulo('');
+    setCpDesconto('');
+    setCpCodigo('');
+    setCpValidade(hojeIso);
+    setCpRegras('');
+    setCpLinkUrl('');
+    setErroCp('');
+  };
+
+  const iniciarEdicaoCupom = (cp: CupomEmpresa) => {
+    setEditandoCupomId(cp.id);
+    setCpTitulo(cp.titulo);
+    setCpDesconto(cp.desconto);
+    setCpCodigo(cp.codigo);
+    setCpValidade(cp.validade);
+    setCpRegras(cp.regras || '');
+    setCpLinkUrl(cp.linkUrl || '');
+    setErroCp('');
+    setSucessoCp('');
+  };
+
+  const cancelarEdicaoAchado = () => {
+    setEditandoAchadoId(null);
+    setAchTitulo('');
+    setAchFoto('');
+    setAchPrecoAntigo('');
+    setAchPrecoNovo('');
+    setAchValidade(hojeIso);
+    setAchLinkUrl('');
+    setErroAch('');
+  };
+
+  const iniciarEdicaoAchado = (ach: AchadoIndaiatuba) => {
+    setEditandoAchadoId(ach.id);
+    setAchTitulo(ach.titulo);
+    setAchFoto(ach.foto);
+    setAchPrecoAntigo(String(ach.precoAntigo).replace('.', ','));
+    setAchPrecoNovo(String(ach.precoNovo).replace('.', ','));
+    setAchValidade(ach.validade);
+    setAchLinkUrl(ach.linkUrl || '');
+    setErroAch('');
+    setSucessoAch('');
+  };
 
   const carregarListas = useCallback(async () => {
     if (!tokenUsuario) return;
@@ -131,26 +184,30 @@ export const PainelCuponsEAchadosComercio: React.FC<PainelCuponsEAchadosComercio
           'X-Requested-With': 'XMLHttpRequest',
         },
         body: JSON.stringify({
+          ...(editandoCupomId ? { id: editandoCupomId } : {}),
           titulo: cpTitulo.trim(),
           desconto: cpDesconto.trim(),
           codigo: cpCodigo.trim().toUpperCase(),
           validade: cpValidade,
           regras: cpRegras.trim(),
+          linkUrl: cpLinkUrl.trim(),
         }),
       });
       const payload = (await resp.json().catch(() => ({}))) as { erro?: string };
       if (!resp.ok) {
-        throw new Error(payload.erro || 'Não foi possível criar o cupom.');
+        throw new Error(payload.erro || 'Não foi possível salvar o cupom.');
       }
-      setCpTitulo('');
-      setCpDesconto('');
-      setCpCodigo('');
-      setCpRegras('');
-      setSucessoCp('Cupom enviado! Assim que o ADM aprovar, ele entra no Cupom do Dia.');
+      const eraEdicao = Boolean(editandoCupomId);
+      cancelarEdicaoCupom();
+      setSucessoCp(
+        eraEdicao
+          ? 'Cupom atualizado! Ele voltou para status Pendente até aprovação do ADM.'
+          : 'Cupom enviado! Assim que o ADM aprovar, ele entra no Cupom do Dia.'
+      );
       await carregarListas();
       onPortalAtualizado?.();
     } catch (err) {
-      setErroCp(err instanceof Error ? err.message : 'Erro ao criar cupom.');
+      setErroCp(err instanceof Error ? err.message : 'Erro ao salvar cupom.');
     } finally {
       setSalvandoCp(false);
     }
@@ -168,6 +225,7 @@ export const PainelCuponsEAchadosComercio: React.FC<PainelCuponsEAchadosComercio
       });
       if (resp.ok) {
         setMeusCupons((prev) => prev.filter((c) => c.id !== id));
+        if (editandoCupomId === id) cancelarEdicaoCupom();
         onPortalAtualizado?.();
       }
     } catch {
@@ -220,26 +278,30 @@ export const PainelCuponsEAchadosComercio: React.FC<PainelCuponsEAchadosComercio
           'X-Requested-With': 'XMLHttpRequest',
         },
         body: JSON.stringify({
+          ...(editandoAchadoId ? { id: editandoAchadoId } : {}),
           titulo: achTitulo.trim(),
           foto: achFoto,
           precoAntigo: antigo,
           precoNovo: novo,
           validade: achValidade,
+          linkUrl: achLinkUrl.trim(),
         }),
       });
       const payload = (await resp.json().catch(() => ({}))) as { erro?: string };
       if (!resp.ok) {
-        throw new Error(payload.erro || 'Não foi possível criar o achado.');
+        throw new Error(payload.erro || 'Não foi possível salvar o achado.');
       }
-      setAchTitulo('');
-      setAchFoto('');
-      setAchPrecoAntigo('');
-      setAchPrecoNovo('');
-      setSucessoAch('Achado enviado! Assim que o ADM aprovar, ele aparece nos Achados de Indaiatuba.');
+      const eraEdicao = Boolean(editandoAchadoId);
+      cancelarEdicaoAchado();
+      setSucessoAch(
+        eraEdicao
+          ? 'Achado atualizado! Ele voltou para status Pendente até aprovação do ADM.'
+          : 'Achado enviado! Assim que o ADM aprovar, ele aparece nos Achados de Indaiatuba.'
+      );
       await carregarListas();
       onPortalAtualizado?.();
     } catch (err) {
-      setErroAch(err instanceof Error ? err.message : 'Erro ao criar achado.');
+      setErroAch(err instanceof Error ? err.message : 'Erro ao salvar achado.');
     } finally {
       setSalvandoAch(false);
     }
@@ -344,6 +406,22 @@ export const PainelCuponsEAchadosComercio: React.FC<PainelCuponsEAchadosComercio
       {aba === 'cupons' ? (
         <div className="space-y-4">
           <form onSubmit={enviarCupom} className="space-y-3">
+            {editandoCupomId && (
+              <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 flex items-center justify-between gap-2">
+                <span className="text-xs font-extrabold text-amber-900">
+                  Editando cupom. Ao salvar, ele volta para Pendente para aprovação do ADM.
+                </span>
+                <button
+                  type="button"
+                  onClick={cancelarEdicaoCupom}
+                  className="px-2.5 py-1 rounded-lg bg-amber-200 hover:bg-amber-300 text-xs font-black text-amber-950 inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  <span>Cancelar</span>
+                </button>
+              </div>
+            )}
+
             <div>
               <label className="block text-xs font-bold text-slate-800 mb-1">
                 O que tem desconto? *
@@ -413,6 +491,19 @@ export const PainelCuponsEAchadosComercio: React.FC<PainelCuponsEAchadosComercio
               </div>
             </div>
 
+            <div>
+              <label className="block text-xs font-bold text-slate-800 mb-1">
+                Link do site ou aplicativo (opcional)
+              </label>
+              <input
+                type="url"
+                value={cpLinkUrl}
+                onChange={(e) => setCpLinkUrl(e.target.value)}
+                placeholder="Ex: https://suaempresa.com.br ou https://raceindaiatuba.com.br"
+                className="w-full h-11 px-3 rounded-xl border border-slate-300 text-sm text-slate-950"
+              />
+            </div>
+
             {erroCp && <p className="text-xs font-bold text-red-700">{erroCp}</p>}
             {sucessoCp && <p className="text-xs font-bold text-emerald-700">{sucessoCp}</p>}
 
@@ -422,7 +513,15 @@ export const PainelCuponsEAchadosComercio: React.FC<PainelCuponsEAchadosComercio
               className="w-full min-h-[46px] px-4 rounded-xl bg-[#DC2626] hover:bg-red-700 text-white text-sm font-black inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
             >
               <PlusCircle className="w-4 h-4 shrink-0" />
-              <span>{salvandoCp ? 'Salvando cupom...' : 'Criar cupom'}</span>
+              <span>
+                {editandoCupomId
+                  ? salvandoCp
+                    ? 'Salvando alterações...'
+                    : 'Salvar alterações do cupom'
+                  : salvandoCp
+                    ? 'Salvando cupom...'
+                    : 'Criar cupom'}
+              </span>
             </button>
           </form>
 
@@ -436,25 +535,47 @@ export const PainelCuponsEAchadosComercio: React.FC<PainelCuponsEAchadosComercio
                   key={cp.id}
                   className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-2"
                 >
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1">
                     <p className="text-sm font-black text-slate-950 truncate">
                       {cp.desconto} · {cp.codigo}
                     </p>
                     <p className="text-xs text-slate-600 truncate">
                       {cp.titulo} · Até {formatarDataBr(cp.validade)}
                     </p>
+                    {cp.linkUrl && (
+                      <a
+                        href={cp.linkUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-[11px] font-bold text-blue-700 hover:underline inline-flex items-center gap-1 truncate max-w-xs mt-0.5"
+                      >
+                        <ExternalLink className="w-3 h-3 shrink-0" />
+                        <span className="truncate">{cp.linkUrl}</span>
+                      </a>
+                    )}
                     <div className="mt-1">
                       {renderStatus(cp.statusAprovacao, cp.validade, cp.pausado)}
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => void excluirCupom(cp.id)}
-                    aria-label="Excluir cupom"
-                    className="min-h-[40px] min-w-[40px] rounded-xl bg-white hover:bg-red-50 border border-slate-200 text-red-700 flex items-center justify-center cursor-pointer shrink-0"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => iniciarEdicaoCupom(cp)}
+                      aria-label="Editar cupom"
+                      className="min-h-[40px] px-3 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-slate-800 text-xs font-black inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Pencil className="w-3.5 h-3.5 text-blue-600" />
+                      <span>Editar</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void excluirCupom(cp.id)}
+                      aria-label="Excluir cupom"
+                      className="min-h-[40px] min-w-[40px] rounded-xl bg-white hover:bg-red-50 border border-slate-200 text-red-700 flex items-center justify-center cursor-pointer"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>
@@ -463,6 +584,22 @@ export const PainelCuponsEAchadosComercio: React.FC<PainelCuponsEAchadosComercio
       ) : (
         <div className="space-y-4">
           <form onSubmit={enviarAchado} className="space-y-3">
+            {editandoAchadoId && (
+              <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 flex items-center justify-between gap-2">
+                <span className="text-xs font-extrabold text-amber-900">
+                  Editando achado. Ao salvar, ele volta para Pendente para aprovação do ADM.
+                </span>
+                <button
+                  type="button"
+                  onClick={cancelarEdicaoAchado}
+                  className="px-2.5 py-1 rounded-lg bg-amber-200 hover:bg-amber-300 text-xs font-black text-amber-950 inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  <span>Cancelar</span>
+                </button>
+              </div>
+            )}
+
             <div className="flex items-center gap-3">
               <div className="w-20 h-20 rounded-xl bg-slate-100 border border-slate-300 overflow-hidden flex items-center justify-center shrink-0">
                 {achFoto ? (
@@ -549,6 +686,19 @@ export const PainelCuponsEAchadosComercio: React.FC<PainelCuponsEAchadosComercio
               />
             </div>
 
+            <div>
+              <label className="block text-xs font-bold text-slate-800 mb-1">
+                Link do site ou aplicativo (opcional)
+              </label>
+              <input
+                type="url"
+                value={achLinkUrl}
+                onChange={(e) => setAchLinkUrl(e.target.value)}
+                placeholder="Ex: https://suaempresa.com.br ou https://raceindaiatuba.com.br"
+                className="w-full h-11 px-3 rounded-xl border border-slate-300 text-sm text-slate-950"
+              />
+            </div>
+
             {erroAch && <p className="text-xs font-bold text-red-700">{erroAch}</p>}
             {sucessoAch && <p className="text-xs font-bold text-emerald-700">{sucessoAch}</p>}
 
@@ -558,7 +708,15 @@ export const PainelCuponsEAchadosComercio: React.FC<PainelCuponsEAchadosComercio
               className="w-full min-h-[46px] px-4 rounded-xl bg-[#0B3D24] hover:bg-emerald-900 text-white text-sm font-black inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
             >
               <PlusCircle className="w-4 h-4 shrink-0" />
-              <span>{salvandoAch ? 'Publicando achado...' : 'Publicar nos Achados'}</span>
+              <span>
+                {editandoAchadoId
+                  ? salvandoAch
+                    ? 'Salvando alterações...'
+                    : 'Salvar alterações do achado'
+                  : salvandoAch
+                    ? 'Publicando achado...'
+                    : 'Publicar nos Achados'}
+              </span>
             </button>
           </form>
 
@@ -572,14 +730,14 @@ export const PainelCuponsEAchadosComercio: React.FC<PainelCuponsEAchadosComercio
                   key={ach.id}
                   className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-2.5"
                 >
-                  <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
                     <img
                       src={ach.foto}
                       alt={ach.titulo}
                       referrerPolicy="no-referrer"
                       className="w-12 h-12 rounded-lg object-cover bg-white border border-slate-200 shrink-0"
                     />
-                    <div className="min-w-0">
+                    <div className="min-w-0 flex-1">
                       <p className="text-sm font-black text-slate-950 truncate">
                         {ach.titulo}
                       </p>
@@ -595,19 +753,41 @@ export const PainelCuponsEAchadosComercio: React.FC<PainelCuponsEAchadosComercio
                         {' · Até '}
                         {formatarDataBr(ach.validade)}
                       </p>
+                      {ach.linkUrl && (
+                        <a
+                          href={ach.linkUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-[11px] font-bold text-blue-700 hover:underline inline-flex items-center gap-1 truncate max-w-xs mt-0.5"
+                        >
+                          <ExternalLink className="w-3 h-3 shrink-0" />
+                          <span className="truncate">{ach.linkUrl}</span>
+                        </a>
+                      )}
                       <div className="mt-1">
                         {renderStatus(ach.statusAprovacao, ach.validade)}
                       </div>
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => void excluirAchado(ach.id)}
-                    aria-label="Excluir achado"
-                    className="min-h-[40px] min-w-[40px] rounded-xl bg-white hover:bg-red-50 border border-slate-200 text-red-700 flex items-center justify-center cursor-pointer shrink-0"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => iniciarEdicaoAchado(ach)}
+                      aria-label="Editar achado"
+                      className="min-h-[40px] px-3 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-slate-800 text-xs font-black inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Pencil className="w-3.5 h-3.5 text-blue-600" />
+                      <span>Editar</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void excluirAchado(ach.id)}
+                      aria-label="Excluir achado"
+                      className="min-h-[40px] min-w-[40px] rounded-xl bg-white hover:bg-red-50 border border-slate-200 text-red-700 flex items-center justify-center cursor-pointer"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>
