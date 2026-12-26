@@ -929,6 +929,7 @@ async function startServer() {
       whatsapp: rowSupa?.whatsapp || com.whatsapp,
       email: auth?.email || rowSupa?.email || '',
       cidade: rowSupa?.cidade || 'Indaiatuba',
+      horarioFuncionamento: rowSupa?.horario_funcionamento || com.horarioFuncionamento || undefined,
       foto: fotoResolvida,
       codigoIndicacao:
         auth?.codigoIndicacao ||
@@ -2856,18 +2857,22 @@ async function startServer() {
         const catMatch = buscarCatalogoChaves(chaves);
         const vidMatch = buscarMelhorVideoChaves(chaves);
         const com = converterRowParaComercio(u);
-        const fotoCadastrada = ehImagemValidaCard(pubFoto?.midiaUrl)
-          ? pubFoto!.midiaUrl!
-          : ehImagemValidaCard(u.foto)
-            ? u.foto!
-            : ehImagemValidaCard(com.foto)
-              ? com.foto
-              : ehImagemValidaCard(pub?.midiaUrl)
-                ? pub!.midiaUrl!
-                : '';
+        const comCacheLocal = dbCache.comercios.find((c) => c.id === u.id);
+        const fotoCadastrada = ehImagemValidaCard(u.foto)
+          ? u.foto!
+          : ehImagemValidaCard(comCacheLocal?.foto)
+            ? comCacheLocal!.foto!
+            : ehImagemValidaCard(pubFoto?.midiaUrl)
+              ? pubFoto!.midiaUrl!
+              : ehImagemValidaCard(com.foto)
+                ? com.foto
+                : ehImagemValidaCard(pub?.midiaUrl)
+                  ? pub!.midiaUrl!
+                  : '';
         const planoFinalUsuario = escolherMaiorPlano(com.planoDestaque, planoAtivo);
         mapaComercios.set(com.id, {
           ...com,
+          horarioFuncionamento: com.horarioFuncionamento || comCacheLocal?.horarioFuncionamento,
           foto: fotoCadastrada,
           anuncioTitulo: com.anuncioTitulo || pub?.titulo || undefined,
           anuncioTexto: com.anuncioTexto || pub?.texto || undefined,
@@ -2934,10 +2939,14 @@ async function startServer() {
       );
       const melhorPlanoChaves = buscarMelhorPlanoChaves(chaves);
       // Nunca usa foto de perfil pessoal de Monetizador como imagem de card de empresa
+      const comCacheMerge = dbCache.comercios.find((c) => c.id === idAlvo || (usuarioMatch?.id && c.id === usuarioMatch.id));
       const fotoUsuarioValida =
-        usuarioMatch?.tipo === 'Comercio' && ehImagemValidaCard(usuarioMatch?.foto)
+        (usuarioMatch?.tipo === 'Comercio' || usuarioMatch?.tipo === 'Colunista') &&
+        ehImagemValidaCard(usuarioMatch?.foto)
           ? usuarioMatch!.foto!
-          : '';
+          : ehImagemValidaCard(comCacheMerge?.foto)
+            ? comCacheMerge!.foto!
+            : '';
 
       if (existente) {
         const planoFinal = escolherMaiorPlano(
@@ -2951,12 +2960,12 @@ async function startServer() {
           (dig.length >= 8 ? pubFotoPorChave.get(`w:${dig}`) : undefined) ||
           (nomePedidoLower ? pubFotoPorChave.get(`n:${nomePedidoLower}`) : undefined);
         const fotoFinalExistente =
-          (ehImagemValidaCard(pubFotoExist?.midiaUrl) ? pubFotoExist!.midiaUrl! : '') ||
           fotoUsuarioValida ||
+          (ehImagemValidaCard(existente.foto) ? existente.foto : '') ||
+          (ehImagemValidaCard(pubFotoExist?.midiaUrl) ? pubFotoExist!.midiaUrl! : '') ||
           (ehImagemValidaCard(vidFinal?.logoFoto) ? vidFinal!.logoFoto! : '') ||
           (ehImagemValidaCard(pubMatch?.midiaUrl) ? pubMatch!.midiaUrl! : '') ||
           (ehImagemValidaCard(anuncioSalvo?.bannerEmpresas) ? anuncioSalvo!.bannerEmpresas! : '') ||
-          (ehImagemValidaCard(existente.foto) ? existente.foto : '') ||
           '';
         const vidMesclado =
           vidFinal && existente.videoRubi
@@ -3020,10 +3029,10 @@ async function startServer() {
           (ped.usuario_id ? pubFotoPorChave.get(`id:${ped.usuario_id}`) : undefined) ||
           (dig.length >= 8 ? pubFotoPorChave.get(`w:${dig}`) : undefined) ||
           (nomePedidoLower ? pubFotoPorChave.get(`n:${nomePedidoLower}`) : undefined);
-        // Prioriza banner/foto mais recente do anúncio; depois logo cadastrada do comércio (nunca foto pessoal de Monetizador)
+        // Prioriza logo cadastrada do comércio; depois banner/foto mais recente do anúncio (nunca foto pessoal de Monetizador)
         const fotoFinal =
-          (ehImagemValidaCard(pubFotoNova?.midiaUrl) ? pubFotoNova!.midiaUrl! : '') ||
           fotoUsuarioValida ||
+          (ehImagemValidaCard(pubFotoNova?.midiaUrl) ? pubFotoNova!.midiaUrl! : '') ||
           (ehImagemValidaCard(vidFinal?.logoFoto) ? vidFinal!.logoFoto! : '') ||
           (ehImagemValidaCard(pubMatch?.midiaUrl) ? pubMatch!.midiaUrl! : '') ||
           (ehImagemValidaCard(anuncioSalvo?.bannerEmpresas) ? anuncioSalvo!.bannerEmpresas! : '') ||
@@ -8444,7 +8453,11 @@ Regras obrigatórias:
           dataLiberacaoVideos: cota.dataLiberacao,
         });
       }
-      return res.json(status);
+      return res.json({
+        ...status,
+        videosNoMes: 0,
+        limiteVideosMes: 30,
+      });
     } catch (err) {
       return res.status(500).json({
         erro: err instanceof Error ? err.message : 'Erro ao consultar status do plano.',
@@ -12398,7 +12411,13 @@ Regras obrigatórias:
           topGanhadores,
         });
       }
-      const comSupa = converterRowParaComercio(rowSupa);
+      const comSupaBase = converterRowParaComercio(rowSupa);
+      const comLocalCacheEu = dbCache.comercios.find((c) => c.id === comSupaBase.id);
+      const comSupa: Comercio = {
+        ...comSupaBase,
+        horarioFuncionamento:
+          comSupaBase.horarioFuncionamento || comLocalCacheEu?.horarioFuncionamento,
+      };
       const listaComAuth = obterListaComerciosAuth();
       let authComSupa = listaComAuth.find((u) => u.id === comSupa.id);
       if (!authComSupa) {
@@ -12463,14 +12482,42 @@ Regras obrigatórias:
       return res.status(401).json({ erro: 'Faça login para editar seu cadastro.' });
     }
 
-    const { nome, whatsapp, foto, novaSenha } = req.body ?? {};
+    const {
+      nome,
+      whatsapp,
+      email,
+      foto,
+      novaSenha,
+      cidade,
+      categoria,
+      bairro,
+      endereco,
+      descricao,
+      horarioFuncionamento,
+    } = req.body ?? {};
     const nomeLimpo = typeof nome === 'string' ? nome.trim().slice(0, 100) : '';
     const whatsappLimpo = typeof whatsapp === 'string' ? whatsapp.trim().slice(0, 30) : '';
+    const emailInformado = typeof email === 'string' ? email.trim().toLowerCase().slice(0, 120) : '';
     const senhaStr = typeof novaSenha === 'string' ? novaSenha : '';
+    const cidadeLimpa = typeof cidade === 'string' ? cidade.trim().slice(0, 80) : undefined;
+    const categoriaLimpa = typeof categoria === 'string' ? categoria.trim().slice(0, 60) : undefined;
+    const bairroLimpo = typeof bairro === 'string' ? bairro.trim().slice(0, 80) : undefined;
+    const enderecoLimpo = typeof endereco === 'string' ? endereco.trim().slice(0, 180) : undefined;
+    const descricaoLimpa = typeof descricao === 'string' ? descricao.trim().slice(0, 600) : undefined;
+    const horarioLimpo =
+      typeof horarioFuncionamento === 'string'
+        ? horarioFuncionamento.trim().slice(0, 120)
+        : undefined;
 
     if (!nomeLimpo || whatsappLimpo.replace(/\D/g, '').length < 8) {
       return res.status(400).json({
         erro: 'Informe um nome válido e um WhatsApp com DDD.',
+      });
+    }
+
+    if (emailInformado && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailInformado)) {
+      return res.status(400).json({
+        erro: 'Informe um e-mail válido.',
       });
     }
 
@@ -12492,9 +12539,9 @@ Regras obrigatórias:
     const listaComAuth = obterListaComerciosAuth();
     const monLocal = listaMon.find((m) => m.id === sessao.usuarioId);
     const comAuthLocal = listaComAuth.find((u) => u.id === sessao.usuarioId);
-    const rowSupaById = await buscarUsuarioPorIdSupabase(sessao.usuarioId);
+    const rowSupaById = supabaseAtivo() ? await buscarUsuarioPorIdSupabase(sessao.usuarioId) : null;
 
-    const emailLogado = (
+    const emailAtual = (
       rowSupaById?.email ||
       monLocal?.email ||
       comAuthLocal?.email ||
@@ -12503,29 +12550,73 @@ Regras obrigatórias:
       .trim()
       .toLowerCase();
 
-    if (!emailLogado) {
+    if (!emailAtual && !rowSupaById && !monLocal && !comAuthLocal) {
       return res.status(404).json({ erro: 'Conta autenticada não encontrada.' });
     }
 
+    const emailFinal = emailInformado || emailAtual;
+    if (emailFinal && supabaseAtivo()) {
+      const dup = await buscarDuplicidadeUsuarioSupabase({
+        email: emailFinal,
+        whatsapp: whatsappLimpo,
+        ignorarUsuarioId: sessao.usuarioId,
+      });
+      if (dup) {
+        return res.status(409).json({
+          erro:
+            dup.campo === 'email'
+              ? 'Este e-mail já está em uso por outra conta.'
+              : dup.campo === 'whatsapp'
+                ? 'Este WhatsApp já está em uso por outra conta.'
+                : dup.erro,
+        });
+      }
+    }
+
     const senhaHashNova = senhaStr ? hashSenha(senhaStr) : undefined;
+    const tipoEfetivoInicial = rowSupaById?.tipo || sessao.tipo;
     const patchSupa: Partial<UsuarioSupabaseRow> = {
       nome: nomeLimpo,
       whatsapp: whatsappLimpo,
+      ...(emailFinal ? { email: emailFinal } : {}),
     };
     if (validacaoFoto.valor !== undefined) {
-      patchSupa.foto = validacaoFoto.valor;
+      patchSupa.foto = validacaoFoto.valor || null;
     }
     if (senhaHashNova) {
       patchSupa.senha = senhaHashNova;
     }
-
-    const resSupaAtualizada = await atualizarUsuarioPorEmailSupabase(emailLogado, patchSupa);
-    if (!resSupaAtualizada.ok) {
-      return res.status(502).json({
-        erro: resSupaAtualizada.erro || 'Não foi possível atualizar seu cadastro no Supabase.',
-      });
+    if (tipoEfetivoInicial === 'Monetizador') {
+      if (cidadeLimpa) patchSupa.cidade = cidadeLimpa;
+    } else {
+      if (categoriaLimpa) patchSupa.categoria = categoriaLimpa;
+      if (bairroLimpo !== undefined) patchSupa.bairro = bairroLimpo || 'Centro';
+      if (enderecoLimpo !== undefined) patchSupa.endereco = enderecoLimpo || 'Indaiatuba - SP';
+      if (descricaoLimpa !== undefined) patchSupa.descricao = descricaoLimpa;
+      if (horarioLimpo !== undefined) patchSupa.horario_funcionamento = horarioLimpo;
     }
-    const rowSupaAtualizada = resSupaAtualizada.row;
+
+    let rowSupaAtualizada: UsuarioSupabaseRow | null = null;
+    if (supabaseAtivo()) {
+      const resId = await atualizarUsuarioSupabaseResultado(sessao.usuarioId, patchSupa);
+      if (!resId.ok) {
+        return res.status(502).json({
+          erro: resId.erro || 'Não foi possível atualizar seu cadastro no Supabase.',
+        });
+      }
+      if (resId.linhas === 0 && emailAtual) {
+        const resEmail = await atualizarUsuarioPorEmailSupabase(emailAtual, patchSupa);
+        if (!resEmail.ok) {
+          return res.status(502).json({
+            erro: resEmail.erro || 'Não foi possível atualizar seu cadastro no Supabase.',
+          });
+        }
+        rowSupaAtualizada = resEmail.row;
+      } else {
+        rowSupaAtualizada = await buscarUsuarioPorIdSupabase(sessao.usuarioId);
+      }
+    }
+
     const tipoEfetivo =
       rowSupaAtualizada?.tipo || rowSupaById?.tipo || sessao.tipo;
 
@@ -12534,6 +12625,8 @@ Regras obrigatórias:
       if (monAtualizado) {
         monAtualizado.nome = nomeLimpo;
         monAtualizado.whatsapp = whatsappLimpo;
+        if (emailFinal) monAtualizado.email = emailFinal;
+        if (cidadeLimpa) monAtualizado.cidade = cidadeLimpa;
         if (validacaoFoto.valor !== undefined) {
           monAtualizado.foto = validacaoFoto.valor || undefined;
         }
@@ -12548,6 +12641,8 @@ Regras obrigatórias:
             ...baseRow,
             nome: nomeLimpo,
             whatsapp: whatsappLimpo,
+            ...(emailFinal ? { email: emailFinal } : {}),
+            ...(cidadeLimpa ? { cidade: cidadeLimpa } : {}),
             ...(validacaoFoto.valor !== undefined ? { foto: validacaoFoto.valor } : {}),
             ...(senhaHashNova ? { senha: senhaHashNova } : {}),
           },
@@ -12559,25 +12654,45 @@ Regras obrigatórias:
         return res.status(404).json({ erro: 'Cadastro de monetizador não encontrado.' });
       }
 
+      // Se também existir vínculo em publicacoes/servicos, atualiza nome/foto lá também
+      let alterouConteudo = false;
+      for (const pub of dbCache.publicacoes) {
+        if (pub.usuarioId === sessao.usuarioId) {
+          pub.autorNome = nomeLimpo;
+          pub.whatsapp = whatsappLimpo;
+          if (validacaoFoto.valor !== undefined) {
+            pub.autorFoto = validacaoFoto.valor || undefined;
+          }
+          alterouConteudo = true;
+        }
+      }
+      if (alterouConteudo) saveDb(dbCache);
+
       const monFinal = hidratarMonetizadorLocal({
         ...monAtualizado,
         nome: rowSupaAtualizada?.nome || monAtualizado.nome,
         whatsapp: rowSupaAtualizada?.whatsapp || monAtualizado.whatsapp,
+        email: rowSupaAtualizada?.email || monAtualizado.email,
+        cidade: rowSupaAtualizada?.cidade || monAtualizado.cidade,
         foto:
-          rowSupaAtualizada && rowSupaAtualizada.foto !== undefined
-            ? rowSupaAtualizada.foto || undefined
-            : monAtualizado.foto,
+          validacaoFoto.valor !== undefined
+            ? validacaoFoto.valor || undefined
+            : rowSupaAtualizada && rowSupaAtualizada.foto !== undefined
+              ? rowSupaAtualizada.foto || undefined
+              : monAtualizado.foto,
       });
 
       return res.json({
         tipo: 'Monetizador',
         monetizador: sanitizarMonetizador(monFinal),
+        publicacoes: dbCache.publicacoes.map(sanitizarPublicacaoParaPortal),
         topGanhadores: await obterTopGanhadoresComSupabase(),
-        mensagem: 'Cadastro atualizado com sucesso',
+        mensagem: 'Perfil atualizado com sucesso',
       });
     }
 
     if (comAuthLocal) {
+      if (emailFinal) comAuthLocal.email = emailFinal;
       if (validacaoFoto.valor !== undefined) {
         comAuthLocal.foto = validacaoFoto.valor;
       }
@@ -12587,46 +12702,144 @@ Regras obrigatórias:
     }
 
     const idxComercio = dbCache.comercios.findIndex((c) => c.id === sessao.usuarioId);
-    if (idxComercio >= 0) {
-      dbCache.comercios[idxComercio] = {
-        ...dbCache.comercios[idxComercio],
-        nome: nomeLimpo,
-        whatsapp: whatsappLimpo,
-        foto:
-          validacaoFoto.valor !== undefined
-            ? validacaoFoto.valor
-            : dbCache.comercios[idxComercio].foto,
-      };
-    }
-    saveDb(dbCache);
+    const comercioExistente =
+      idxComercio >= 0
+        ? dbCache.comercios[idxComercio]
+        : rowSupaAtualizada || rowSupaById
+          ? converterRowParaComercio((rowSupaAtualizada || rowSupaById)!)
+          : null;
 
-    const rowEfetivoCom = rowSupaAtualizada || rowSupaById;
-    const comBase =
-      dbCache.comercios[idxComercio] ||
-      (rowEfetivoCom ? converterRowParaComercio(rowEfetivoCom) : null);
-
-    if (!comBase) {
+    if (!comercioExistente) {
       return res.status(404).json({ erro: 'Cadastro não encontrado.' });
     }
 
+    const fotoComercioFinal =
+      validacaoFoto.valor !== undefined ? validacaoFoto.valor : comercioExistente.foto || '';
+
+    const comercioAtualizadoObj: Comercio = {
+      ...comercioExistente,
+      nome: nomeLimpo,
+      whatsapp: whatsappLimpo,
+      categoria: ((categoriaLimpa || comercioExistente.categoria || 'Comércios') as CategoriaComercio),
+      bairro: bairroLimpo !== undefined ? bairroLimpo || 'Centro' : comercioExistente.bairro,
+      endereco:
+        enderecoLimpo !== undefined
+          ? enderecoLimpo || 'Indaiatuba - SP'
+          : comercioExistente.endereco,
+      descricao:
+        descricaoLimpa !== undefined ? descricaoLimpa : comercioExistente.descricao,
+      horarioFuncionamento:
+        horarioLimpo !== undefined
+          ? horarioLimpo || undefined
+          : comercioExistente.horarioFuncionamento,
+      foto: fotoComercioFinal,
+    };
+
+    if (idxComercio >= 0) {
+      dbCache.comercios[idxComercio] = comercioAtualizadoObj;
+    } else {
+      dbCache.comercios.unshift(comercioAtualizadoObj);
+    }
+
+    for (const pub of dbCache.publicacoes) {
+      if (pub.usuarioId === sessao.usuarioId || pub.comercioId === sessao.usuarioId) {
+        pub.autorNome = comercioAtualizadoObj.nome;
+        pub.whatsapp = comercioAtualizadoObj.whatsapp;
+        pub.categoria = comercioAtualizadoObj.categoria;
+        pub.bairro = comercioAtualizadoObj.bairro;
+        pub.endereco = comercioAtualizadoObj.endereco;
+        if (validacaoFoto.valor !== undefined) {
+          pub.autorFoto = validacaoFoto.valor || undefined;
+        }
+      }
+    }
+    if (Array.isArray(dbCache.cupons)) {
+      for (const cupom of dbCache.cupons) {
+        if (cupom.comercioId === sessao.usuarioId) {
+          cupom.comercioNome = comercioAtualizadoObj.nome;
+          cupom.comercioWhatsapp = comercioAtualizadoObj.whatsapp;
+          cupom.comercioBairro = comercioAtualizadoObj.bairro;
+          cupom.comercioCategoria = comercioAtualizadoObj.categoria;
+          cupom.comercioFoto = fotoComercioFinal || undefined;
+        }
+      }
+    }
+    const regAch = dbCache as PortalData & { achados?: AchadoIndaiatuba[] };
+    if (Array.isArray(regAch.achados)) {
+      for (const ach of regAch.achados) {
+        if (ach.comercioId === sessao.usuarioId) {
+          ach.comercioNome = comercioAtualizadoObj.nome;
+          ach.comercioWhatsapp = comercioAtualizadoObj.whatsapp;
+          ach.comercioBairro = comercioAtualizadoObj.bairro;
+          ach.comercioCategoria = comercioAtualizadoObj.categoria;
+          ach.comercioFoto = fotoComercioFinal || undefined;
+        }
+      }
+    }
+    saveDb(dbCache);
+
     const usuarioAtualizado = montarContaSaldoComercio(
-      comBase,
+      comercioAtualizadoObj,
       comAuthLocal,
       rowSupaAtualizada || rowSupaById
     );
-    usuarioAtualizado.nome = nomeLimpo;
-    usuarioAtualizado.whatsapp = whatsappLimpo;
-    if (validacaoFoto.valor !== undefined) {
-      usuarioAtualizado.foto = validacaoFoto.valor || undefined;
-    }
+    usuarioAtualizado.nome = comercioAtualizadoObj.nome;
+    usuarioAtualizado.whatsapp = comercioAtualizadoObj.whatsapp;
+    if (emailFinal) usuarioAtualizado.email = emailFinal;
+    usuarioAtualizado.horarioFuncionamento = comercioAtualizadoObj.horarioFuncionamento;
+    usuarioAtualizado.foto = fotoComercioFinal || undefined;
+
+    const [comerciosPortalLista, pedidosTodosPlanos] = await Promise.all([
+      supabaseAtivo()
+        ? listarComerciosAprovadosSupabase()
+        : Promise.resolve(dbCache.comercios),
+      listarTodosPedidosPlanosSincronizados(),
+    ]);
+    const comerciosPortalComAtualizado = comerciosPortalLista.map((c) =>
+      c.id === comercioAtualizadoObj.id
+        ? {
+            ...c,
+            nome: comercioAtualizadoObj.nome,
+            whatsapp: comercioAtualizadoObj.whatsapp,
+            categoria: comercioAtualizadoObj.categoria,
+            bairro: comercioAtualizadoObj.bairro,
+            endereco: comercioAtualizadoObj.endereco,
+            descricao: comercioAtualizadoObj.descricao,
+            horarioFuncionamento: comercioAtualizadoObj.horarioFuncionamento,
+            foto: fotoComercioFinal,
+          }
+        : c
+    );
+    const planosConfirmados = obterMapaPlanosConfirmadosComercios(
+      comerciosPortalComAtualizado,
+      pedidosTodosPlanos
+    );
+    const cuponsAtivos = obterCuponsAtivosPublico(
+      comerciosPortalComAtualizado,
+      planosConfirmados
+    );
+    const cupomDoDia = obterCupomDoDiaDestaque(cuponsAtivos);
+    const achadosAtivos = obterAchadosAtivosPublico(
+      comerciosPortalComAtualizado,
+      planosConfirmados
+    );
+    const topEmpresasSemana = obterTopEmpresasSemana(
+      comerciosPortalComAtualizado,
+      planosConfirmados
+    );
 
     return res.json({
       tipo: usuarioAtualizado.tipo,
       usuario: usuarioAtualizado,
-      comercio: comBase,
-      comercios: dbCache.comercios,
+      comercio: comercioAtualizadoObj,
+      comercios: comerciosPortalComAtualizado,
+      publicacoes: dbCache.publicacoes.map(sanitizarPublicacaoParaPortal),
+      cupons: cuponsAtivos,
+      cupomDoDia,
+      achados: achadosAtivos,
+      topEmpresasSemana,
       topGanhadores: await obterTopGanhadoresComSupabase(),
-      mensagem: 'Cadastro atualizado com sucesso',
+      mensagem: 'Perfil atualizado com sucesso',
     });
   };
 
@@ -17994,6 +18207,7 @@ Regras obrigatórias:
       chavePix: row.chave_pix ? String(row.chave_pix) : undefined,
       login: row.login ? String(row.login) : undefined,
       email: row.email ? String(row.email) : undefined,
+      foto: row.foto ? String(row.foto) : undefined,
       codigo: String(row.codigo || '').trim().toUpperCase(),
       statusAprovacao: statusNorm,
       criadoEm: dataIsoSegura(row.criado_em),
@@ -18701,8 +18915,23 @@ Regras obrigatórias:
         .toFixed(2)
     );
 
+    const repComFoto = { ...rep };
+    if (!repComFoto.foto) {
+      const localMatch = obterRepresentantesLocal().find(
+        (r) =>
+          (repComFoto.id && r.id === repComFoto.id) ||
+          (codigoRep && r.codigo.toUpperCase() === codigoRep)
+      );
+      if (localMatch?.foto) {
+        repComFoto.foto = localMatch.foto;
+      } else if (supabaseAtivo() && ehUuidValido(repComFoto.usuarioId)) {
+        const usr = await buscarUsuarioPorIdSupabase(repComFoto.usuarioId);
+        if (usr?.foto) repComFoto.foto = usr.foto;
+      }
+    }
+
     return {
-      representante: rep,
+      representante: repComFoto,
       linkCompartilhamento: montarLinkRepresentantePublico(codigoRep),
       comerciosCadastrados,
       comissoes,
@@ -18837,6 +19066,184 @@ Regras obrigatórias:
 
     return res.json(await montarResumoPainelRepresentante(rep));
   });
+
+  const atualizarPerfilRepresentanteHandler: express.RequestHandler = async (req, res) => {
+    try {
+      const headerRep =
+        typeof req.headers['x-representante-token'] === 'string'
+          ? req.headers['x-representante-token'].trim()
+          : '';
+      const sessaoRep = extrairSessaoRepresentante(req);
+      if (headerRep && !sessaoRep) {
+        return res.status(401).json({ erro: 'Sessão de representante encerrada ou inválida.' });
+      }
+      const sessaoUsr = !sessaoRep ? extrairSessaoUsuario(req) : null;
+      if (!sessaoRep && !sessaoUsr?.usuarioId) {
+        return res.status(401).json({ erro: 'Faça login para editar seu perfil de representante.' });
+      }
+
+      const { nome, whatsapp, email, regiao, chavePix, foto, novaSenha } = req.body ?? {};
+      const nomeLimpo = typeof nome === 'string' ? nome.trim().slice(0, 100) : '';
+      const whatsappLimpo = typeof whatsapp === 'string' ? whatsapp.trim().slice(0, 30) : '';
+      const emailLimpo = typeof email === 'string' ? email.trim().toLowerCase().slice(0, 120) : '';
+      const regiaoLimpa = typeof regiao === 'string' ? regiao.trim().slice(0, 120) : '';
+      const pixLimpo = typeof chavePix === 'string' ? chavePix.trim().slice(0, 120) : '';
+      const senhaStr = typeof novaSenha === 'string' ? novaSenha : '';
+
+      if (!nomeLimpo || whatsappLimpo.replace(/\D/g, '').length < 8 || !regiaoLimpa) {
+        return res.status(400).json({
+          erro: 'Informe nome completo, WhatsApp com DDD e região de atuação.',
+        });
+      }
+      if (emailLimpo && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailLimpo)) {
+        return res.status(400).json({ erro: 'Informe um e-mail válido.' });
+      }
+      if (senhaStr && (senhaStr.length < 4 || senhaStr.length > 128)) {
+        return res.status(400).json({ erro: 'A nova senha deve ter entre 4 e 128 caracteres.' });
+      }
+      const validacaoFoto = validarUrlFotoPerfil(foto);
+      if (!validacaoFoto.valida) {
+        return res.status(400).json({
+          erro: 'Formato de foto inválido. Use PNG, JPG, WEBP ou GIF.',
+        });
+      }
+
+      let repAtual: RepresentantePerfil | null = null;
+      let rowSupa: RepresentanteSupabaseRow | null = null;
+      if (sessaoRep) {
+        rowSupa = supabaseAtivo()
+          ? await buscarRepresentanteFlexivelSupabase({
+              id: sessaoRep.repId,
+              codigo: sessaoRep.codigo,
+              usuarioId: sessaoRep.usuarioId,
+            })
+          : null;
+        const localRep =
+          obterRepresentantesLocal().find(
+            (r) =>
+              r.id === sessaoRep.repId ||
+              r.codigo.toUpperCase() === sessaoRep.codigo.toUpperCase()
+          ) || null;
+        repAtual = rowSupa ? converterRowParaRepresentante(rowSupa) : localRep;
+      } else if (sessaoUsr?.usuarioId) {
+        const rowUsuario = supabaseAtivo()
+          ? await buscarUsuarioPorIdSupabase(sessaoUsr.usuarioId)
+          : null;
+        const localMon = obterListaMonetizadores().find((m) => m.id === sessaoUsr.usuarioId);
+        const loginU = rowUsuario?.login || localMon?.login || undefined;
+        const emailU = rowUsuario?.email || localMon?.email || undefined;
+        rowSupa = supabaseAtivo()
+          ? await buscarRepresentantePorUsuarioSupabase(sessaoUsr.usuarioId, loginU, emailU)
+          : null;
+        const localRep =
+          obterRepresentantesLocal().find(
+            (r) =>
+              r.usuarioId === sessaoUsr.usuarioId ||
+              (loginU && (r.login || '').toLowerCase() === loginU.toLowerCase()) ||
+              (emailU && (r.email || '').toLowerCase() === emailU.toLowerCase())
+          ) || null;
+        repAtual = rowSupa ? converterRowParaRepresentante(rowSupa) : localRep;
+      }
+
+      if (!repAtual) {
+        return res.status(404).json({ erro: 'Cadastro de representante não encontrado.' });
+      }
+
+      const senhaHashNova = senhaStr ? hashSenha(senhaStr) : undefined;
+      const camposRep: Partial<RepresentanteSupabaseRow> = {
+        nome: nomeLimpo,
+        whatsapp: whatsappLimpo,
+        regiao: regiaoLimpa,
+        bairro_cidade: regiaoLimpa,
+        chave_pix: pixLimpo || null,
+        ...(emailLimpo ? { email: emailLimpo } : {}),
+        ...(validacaoFoto.valor !== undefined ? { foto: validacaoFoto.valor || null } : {}),
+        ...(senhaHashNova ? { senha: senhaHashNova } : {}),
+      };
+
+      if (supabaseAtivo()) {
+        const resRep = await atualizarRepresentanteSupabase(
+          {
+            id: repAtual.id,
+            codigo: repAtual.codigo,
+            login: repAtual.login,
+            usuarioId: repAtual.usuarioId,
+          },
+          camposRep
+        );
+        if (!resRep.ok) {
+          return res.status(502).json({
+            erro: resRep.erro || 'Não foi possível atualizar os dados do representante.',
+          });
+        }
+        if (resRep.row) {
+          rowSupa = resRep.row;
+        }
+        const usuarioVinculadoId =
+          repAtual.usuarioId || (rowSupa?.usuario_id ? String(rowSupa.usuario_id) : '');
+        if (ehUuidValido(usuarioVinculadoId)) {
+          await atualizarUsuarioSupabaseResultado(usuarioVinculadoId, {
+            nome: nomeLimpo,
+            whatsapp: whatsappLimpo,
+            cidade: regiaoLimpa,
+            ...(emailLimpo ? { email: emailLimpo } : {}),
+            ...(validacaoFoto.valor !== undefined ? { foto: validacaoFoto.valor || null } : {}),
+            ...(senhaHashNova ? { senha: senhaHashNova } : {}),
+          });
+        }
+      }
+
+      const locais = obterRepresentantesLocal();
+      const idxLocal = locais.findIndex(
+        (r) => r.id === repAtual!.id || r.codigo.toUpperCase() === repAtual!.codigo.toUpperCase()
+      );
+      const fotoFinalRep =
+        validacaoFoto.valor !== undefined
+          ? validacaoFoto.valor || undefined
+          : repAtual.foto;
+      const repAtualizado: RepresentantePerfil = {
+        ...(rowSupa ? converterRowParaRepresentante(rowSupa) : repAtual),
+        nome: nomeLimpo,
+        whatsapp: whatsappLimpo,
+        regiao: regiaoLimpa,
+        chavePix: pixLimpo || undefined,
+        email: emailLimpo || repAtual.email,
+        foto: fotoFinalRep,
+      };
+      if (idxLocal >= 0) {
+        locais[idxLocal] = repAtualizado;
+      } else {
+        locais.unshift(repAtualizado);
+      }
+
+      if (repAtualizado.usuarioId) {
+        const mon = obterListaMonetizadores().find((m) => m.id === repAtualizado.usuarioId);
+        if (mon) {
+          mon.nome = nomeLimpo;
+          mon.whatsapp = whatsappLimpo;
+          mon.cidade = regiaoLimpa;
+          if (emailLimpo) mon.email = emailLimpo;
+          if (validacaoFoto.valor !== undefined) mon.foto = validacaoFoto.valor || undefined;
+          if (senhaHashNova) mon.senhaHash = senhaHashNova;
+        }
+      }
+      saveDb(dbCache);
+
+      const resumo = await montarResumoPainelRepresentante(repAtualizado);
+      return res.json({
+        representante: resumo.representante || repAtualizado,
+        resumo,
+        mensagem: 'Perfil atualizado com sucesso',
+      });
+    } catch (err) {
+      return res.status(500).json({
+        erro: err instanceof Error ? err.message : 'Erro ao atualizar perfil do representante.',
+      });
+    }
+  };
+
+  app.put('/api/representantes/meu', atualizarPerfilRepresentanteHandler);
+  app.post('/api/representantes/perfil', atualizarPerfilRepresentanteHandler);
 
   app.post('/api/representantes/login', async (req, res) => {
     try {

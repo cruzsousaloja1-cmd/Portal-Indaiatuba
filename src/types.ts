@@ -251,6 +251,7 @@ export interface RepresentantePerfil {
   chavePix?: string;
   login?: string;
   email?: string;
+  foto?: string;
   codigo: string;
   statusAprovacao: StatusRepresentante;
   criadoEm: string;
@@ -433,6 +434,7 @@ export interface Comercio {
   endereco: string;
   bairro: string;
   descricao: string;
+  horarioFuncionamento?: string;
   foto: string;
   lat: number;
   lng: number;
@@ -736,6 +738,7 @@ export interface ContaUsuarioSaldo {
   whatsapp: string;
   email: string;
   cidade?: string;
+  horarioFuncionamento?: string;
   foto?: string;
   codigoIndicacao: string;
   saldo: number;

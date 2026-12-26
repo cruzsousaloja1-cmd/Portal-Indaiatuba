@@ -32,6 +32,7 @@ import {
   type TopEmpresaSemanaItem,
 } from '../types';
 import { AvatarUsuario } from './AvatarUsuario';
+import { EmpresaFotoOuIniciais } from './EmpresaFotoOuIniciais';
 import { PublicacaoCard } from './PublicacaoCard';
 
 function dataHojeIndaiatubaClient(): string {
@@ -216,19 +217,11 @@ export const CupomDoDiaCard: React.FC<CupomDoDiaCardProps> = ({
               aria-label={`Ver empresa ${comercioAlvo.nome}`}
               className="w-20 h-20 sm:w-24 sm:h-24 rounded-xl overflow-hidden bg-slate-100 border border-slate-200 shrink-0 cursor-pointer"
             >
-              {cupomDoDia.comercioFoto && !erroFoto ? (
-                <img
-                  src={cupomDoDia.comercioFoto}
-                  alt={comercioAlvo.nome}
-                  referrerPolicy="no-referrer"
-                  onError={() => setErroFoto(true)}
-                  className="w-full h-full object-cover"
-                />
-              ) : (
-                <div className="w-full h-full bg-[#0B3D24] flex items-center justify-center text-[#FACC15]">
-                  <Store className="w-8 h-8" />
-                </div>
-              )}
+              <EmpresaFotoOuIniciais
+                foto={cupomDoDia.comercioFoto && !erroFoto ? cupomDoDia.comercioFoto : ''}
+                nome={comercioAlvo.nome}
+                modo="avatar"
+              />
             </button>
 
             <div className="min-w-0 flex-1 space-y-1">
@@ -626,22 +619,11 @@ export const AchadosIndaiatubaCarousel: React.FC<AchadosIndaiatubaCarouselProps>
               className="w-[235px] sm:w-[265px] shrink-0 rounded-2xl overflow-hidden border border-slate-200 bg-white shadow-sm hover:shadow-lg hover:border-[#0B3D24] transition-all text-left cursor-pointer flex flex-col"
             >
               <div className="w-full h-40 sm:h-44 bg-slate-100 relative overflow-hidden">
-                {achado.foto && !fotoFalhou ? (
-                  <img
-                    src={achado.foto}
-                    alt={achado.titulo}
-                    draggable={false}
-                    referrerPolicy="no-referrer"
-                    onError={() =>
-                      setFotosComErro((prev) => ({ ...prev, [achado.id]: true }))
-                    }
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  <div className="w-full h-full bg-[#0B3D24] flex items-center justify-center text-[#FACC15]">
-                    <Store className="w-8 h-8" />
-                  </div>
-                )}
+                <EmpresaFotoOuIniciais
+                  foto={achado.foto && !fotoFalhou ? achado.foto : ''}
+                  nome={achado.comercioNome || achado.titulo}
+                  modo="cover"
+                />
 
                 <span className="absolute top-2.5 left-2.5 px-2.5 py-1 rounded-lg bg-[#DC2626] text-white text-xs sm:text-sm font-black shadow-sm tabular-nums">
                   {achado.descontoPercentual}% OFF
@@ -797,24 +779,11 @@ export const TopEmpresasSemanaCard: React.FC<TopEmpresasSemanaCardProps> = ({
                   </div>
 
                   <div className="w-12 h-12 rounded-xl overflow-hidden bg-white border border-slate-200 shrink-0">
-                    {item.foto && !fotoFalhou ? (
-                      <img
-                        src={item.foto}
-                        alt={item.nome}
-                        referrerPolicy="no-referrer"
-                        onError={() =>
-                          setFotosComErro((prev) => ({
-                            ...prev,
-                            [item.comercioId]: true,
-                          }))
-                        }
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      <div className="w-full h-full bg-[#0B3D24] flex items-center justify-center text-[#FACC15]">
-                        <Store className="w-5 h-5" />
-                      </div>
-                    )}
+                    <EmpresaFotoOuIniciais
+                      foto={item.foto && !fotoFalhou ? item.foto : ''}
+                      nome={item.nome}
+                      modo="avatar"
+                    />
                   </div>
 
                   <div className="min-w-0 flex-1">

@@ -24,6 +24,7 @@ import {
   Play,
   Plus,
   QrCode,
+  RefreshCw,
   Share2,
   Sparkles,
   Store,
@@ -183,6 +184,7 @@ interface SecaoPlanosProps {
     nonce: number;
     planoId?: 'ouro' | 'rubi';
     forma?: FormaPagamento;
+    renovar?: boolean;
   } | null;
   onCadastroInicialConsumido?: () => void;
   onIrEmpresas?: () => void;
@@ -2055,33 +2057,39 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
     }
   };
 
-  const abrirPagamento = async (plano: PlanoInfo, forma: FormaPagamento) => {
+  const abrirPagamento = async (
+    plano: PlanoInfo,
+    forma: FormaPagamento,
+    forcarRenovacao = false
+  ) => {
     // Não logado como Comércio: nunca abre Pix/Cartão direto sem cadastro
     if (!ehComercioSessao) {
       abrirWizardCadastroPlano(plano.id, forma);
       return;
     }
 
-    setVerificandoAcessoPlano(true);
-    let statusServidor: MeuPlanoStatus | null = null;
-    try {
-      statusServidor = await verificarPlanoServidor();
-    } finally {
-      setVerificandoAcessoPlano(false);
-    }
-    const ativo = statusServidor?.planoAtivo || null;
-    if (ativo === 'rubi' || (ativo === 'ouro' && plano.id === 'ouro')) {
-      setPagamentoAberto(null);
-      setModalBloqueioPlano({
-        tipo: 'ja_ativo',
-        titulo: ativo === 'rubi' ? 'Plano Rubi já está ativo' : 'Plano Ouro já está ativo',
-        mensagem:
-          ativo === 'rubi'
-            ? 'Seu comércio já possui o Plano Rubi ativo. Não é necessário pagar novamente nem gerar novo pedido — use direto Criar Anúncio, Criar Vídeo ou Criar Catálogo.'
-            : 'Seu comércio já possui o Plano Ouro ativo. Não é necessário pagar novamente nem gerar novo pedido — use direto Criar Anúncio.',
-        planoAtivoAtual: ativo,
-      });
-      return;
+    if (!forcarRenovacao) {
+      setVerificandoAcessoPlano(true);
+      let statusServidor: MeuPlanoStatus | null = null;
+      try {
+        statusServidor = await verificarPlanoServidor();
+      } finally {
+        setVerificandoAcessoPlano(false);
+      }
+      const ativo = statusServidor?.planoAtivo || null;
+      if (ativo === 'rubi' || (ativo === 'ouro' && plano.id === 'ouro')) {
+        setPagamentoAberto(null);
+        setModalBloqueioPlano({
+          tipo: 'ja_ativo',
+          titulo: ativo === 'rubi' ? 'Plano Rubi já está ativo' : 'Plano Ouro já está ativo',
+          mensagem:
+            ativo === 'rubi'
+              ? 'Seu comércio já possui o Plano Rubi ativo. Não é necessário pagar novamente nem gerar novo pedido — use direto Criar Anúncio, Criar Vídeo ou Criar Catálogo.'
+              : 'Seu comércio já possui o Plano Ouro ativo. Não é necessário pagar novamente nem gerar novo pedido — use direto Criar Anúncio.',
+          planoAtivoAtual: ativo,
+        });
+        return;
+      }
     }
 
     setPagamentoAberto({ plano, forma });
@@ -2200,7 +2208,7 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
                       <p className="text-base sm:text-lg font-black text-emerald-950">
-                        Seu plano Rubi está ativo
+                        Meu plano: Plano Rubi
                       </p>
                       <span className="px-2.5 py-0.5 rounded-full text-xs font-black bg-emerald-700 text-white uppercase">
                         Ativo
@@ -2213,14 +2221,27 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                     </p>
                   </div>
                 </div>
-                <div
-                  className={`px-3.5 py-2 rounded-xl border-2 text-sm font-black tabular-nums ${
-                    atingiuLimiteVideos
-                      ? 'bg-red-50 border-red-400 text-red-900'
-                      : 'bg-white border-emerald-400 text-emerald-950'
-                  }`}
-                >
-                  Vídeos este mês: {videosEsteMes} de {limiteVideosMes}
+                <div className="flex flex-wrap items-center gap-2">
+                  <div
+                    className={`px-3.5 py-2 rounded-xl border-2 text-xs sm:text-sm font-black tabular-nums ${
+                      atingiuLimiteVideos
+                        ? 'bg-red-50 border-red-400 text-red-900'
+                        : 'bg-white border-emerald-400 text-emerald-950'
+                    }`}
+                  >
+                    Vídeos usados: {videosEsteMes} de {limiteVideosMes}
+                  </div>
+                  <div className="px-3.5 py-2 rounded-xl border-2 bg-white border-emerald-400 text-emerald-950 text-xs sm:text-sm font-black tabular-nums">
+                    Banners usados: {bannersEsteMes} de {limiteBannersMes}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void abrirPagamento(PLANOS[1], 'pix', true)}
+                    className="min-h-[44px] px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-black inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
+                  >
+                    <RefreshCw className="w-4 h-4 shrink-0" />
+                    <span>Renovar plano</span>
+                  </button>
                 </div>
               </div>
 
@@ -2326,21 +2347,43 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
               )}
             </div>
           ) : (
-            <div className="rounded-2xl bg-emerald-50 border-2 border-emerald-500 p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3 shadow-xs">
-              <div className="flex items-start gap-3">
-                <CheckCircle2 className="w-6 h-6 text-emerald-700 shrink-0 mt-0.5" />
-                <div>
-                  <p className="text-base sm:text-lg font-black text-emerald-950">
-                    Seu plano Ouro está ativo
-                  </p>
-                  <p className="text-xs sm:text-sm text-emerald-900 font-bold">
-                    {vencimentoAtivoTexto
-                      ? `Vencimento: ${vencimentoAtivoTexto}`
-                      : 'Validade: 6 meses a partir da ativação'}
-                  </p>
-                  <p className="text-sm text-emerald-900 font-medium mt-0.5">
-                    Seu comércio já pode usar Criar banner com IA e Criar imagem com IA direto no formulário de anúncio.
-                  </p>
+            <div className="rounded-3xl bg-white border-2 border-emerald-500 p-5 sm:p-6 shadow-md space-y-4">
+              <div className="rounded-2xl bg-emerald-50 border-2 border-emerald-500 p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-11 h-11 rounded-2xl bg-emerald-700 text-white flex items-center justify-center shrink-0 shadow-sm">
+                    <CheckCircle2 className="w-6 h-6" />
+                  </div>
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="text-base sm:text-lg font-black text-emerald-950">
+                        Meu plano: Plano Ouro
+                      </p>
+                      <span className="px-2.5 py-0.5 rounded-full text-xs font-black bg-emerald-700 text-white uppercase">
+                        Ativo
+                      </span>
+                    </div>
+                    <p className="text-xs sm:text-sm text-emerald-900 font-bold">
+                      {vencimentoAtivoTexto
+                        ? `Vencimento: ${vencimentoAtivoTexto}`
+                        : 'Validade: 6 meses a partir da ativação'}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="px-3.5 py-2 rounded-xl border-2 bg-white border-emerald-400 text-emerald-950 text-xs sm:text-sm font-black tabular-nums">
+                    Vídeos usados: {videosEsteMes} de {limiteVideosMes}
+                  </div>
+                  <div className="px-3.5 py-2 rounded-xl border-2 bg-white border-emerald-400 text-emerald-950 text-xs sm:text-sm font-black tabular-nums">
+                    Banners usados: {bannersEsteMes} de {limiteBannersMes}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void abrirPagamento(PLANOS[0], 'pix', true)}
+                    className="min-h-[44px] px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-black inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
+                  >
+                    <RefreshCw className="w-4 h-4 shrink-0" />
+                    <span>Renovar plano</span>
+                  </button>
                 </div>
               </div>
               <div className="flex flex-wrap gap-2">
@@ -2804,7 +2847,7 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
               </button>
             </div>
           </form>
-        ) : (
+        ) : !(ehComercioSessao && planoAtivoEfetivo) ? (
         <>
         <div
           id="planos-assinatura-lista"
@@ -3025,7 +3068,7 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
           </div>
         )}
         </>
-        )}
+        ) : null}
       </div>
 
       {/* Modal Criar Anúncio / Vídeo Rubi / Catálogo Rubi */}

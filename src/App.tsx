@@ -29,7 +29,8 @@ import { PublicacaoCard } from './components/PublicacaoCard';
 import { SecaoAdm } from './components/SecaoAdm';
 import { SecaoCadastroEscolha } from './components/SecaoCadastroEscolha';
 import { SecaoCatalogoComercio } from './components/SecaoCatalogoComercio';
-import { SecaoEditarCadastro } from './components/SecaoEditarCadastro';
+import { SecaoEditarCadastro, type DadosEditarPerfilForm } from './components/SecaoEditarCadastro';
+import { EmpresaFotoOuIniciais } from './components/EmpresaFotoOuIniciais';
 import { SecaoEmpregos, type AbaEmpregos } from './components/SecaoEmpregos';
 import { SecaoMeuSaldo } from './components/SecaoMeuSaldo';
 import { SecaoMonetizar, type TopGanhadorItem } from './components/SecaoMonetizar';
@@ -382,6 +383,7 @@ export default function App() {
     nonce: number;
     planoId?: 'ouro' | 'rubi';
     forma?: 'pix' | 'cartao';
+    renovar?: boolean;
   } | null>(null);
   const [reacoes, setReacoes] = useState<ReacoesUsuario>(carregarReacoesLocais);
   const [menuTresPontosAberto, setMenuTresPontosAberto] = useState(false);
@@ -1819,14 +1821,9 @@ export default function App() {
   }, []);
 
   const editarCadastroUsuario = useCallback(
-    async (form: {
-      nome: string;
-      whatsapp: string;
-      foto?: string;
-      novaSenha?: string;
-    }) => {
+    async (form: DadosEditarPerfilForm) => {
       if (!tokenUsuario || !contaAtiva) {
-        throw new Error('Faça login para editar seu cadastro.');
+        throw new Error('Faça login para editar seu perfil.');
       }
       const resp = await fetch('/api/usuarios/perfil', {
         method: 'PUT',
@@ -1843,12 +1840,17 @@ export default function App() {
         monetizador?: MonetizadorPerfil;
         usuario?: ContaUsuarioSaldo;
         comercios?: Comercio[];
+        publicacoes?: PortalData['publicacoes'];
+        cupons?: PortalData['cupons'];
+        cupomDoDia?: PortalData['cupomDoDia'];
+        achados?: PortalData['achados'];
+        topEmpresasSemana?: PortalData['topEmpresasSemana'];
         topGanhadores?: TopGanhadorItem[];
         mensagem?: string;
         erro?: string;
       };
       if (!resp.ok || (!payload.monetizador && !payload.usuario)) {
-        throw new Error(payload.erro || 'Não foi possível atualizar seu cadastro.');
+        throw new Error(payload.erro || 'Não foi possível atualizar seu perfil.');
       }
 
       if (payload.monetizador) {
@@ -1859,27 +1861,40 @@ export default function App() {
         setComercioLogado(payload.usuario);
       }
 
-      if (Array.isArray(payload.comercios)) {
-        setDados((prev) => {
-          const atualizado: PortalData = { ...prev, comercios: payload.comercios! };
-          try {
-            localStorage.setItem(CHAVE_CACHE_PORTAL, JSON.stringify(atualizado));
-          } catch {
-            // ignora
-          }
-          return atualizado;
-        });
-      }
+      setDados((prev) => {
+        const atualizado: PortalData = {
+          ...prev,
+          comercios: Array.isArray(payload.comercios) ? payload.comercios : prev.comercios,
+          publicacoes: Array.isArray(payload.publicacoes)
+            ? payload.publicacoes
+            : prev.publicacoes,
+          cupons: Array.isArray(payload.cupons) ? payload.cupons : prev.cupons,
+          cupomDoDia:
+            payload.cupomDoDia !== undefined ? payload.cupomDoDia : prev.cupomDoDia,
+          achados: Array.isArray(payload.achados) ? payload.achados : prev.achados,
+          topEmpresasSemana: Array.isArray(payload.topEmpresasSemana)
+            ? payload.topEmpresasSemana
+            : prev.topEmpresasSemana,
+        };
+        try {
+          localStorage.setItem(CHAVE_CACHE_PORTAL, JSON.stringify(atualizado));
+        } catch {
+          // ignora
+        }
+        return atualizado;
+      });
 
       if (Array.isArray(payload.topGanhadores)) {
         setTopGanhadores(payload.topGanhadores);
       }
 
-      setMensagemSucessoConta(payload.mensagem || 'Cadastro atualizado com sucesso');
+      setChavePublicacoes((n) => n + 1);
+      setMensagemSucessoConta(payload.mensagem || 'Perfil atualizado com sucesso');
       setSecaoAtiva(payload.monetizador ? 'monetizar' : 'cadastro');
       window.scrollTo({ top: 0, behavior: 'smooth' });
+      void carregarDadosPortal();
     },
-    [tokenUsuario, contaAtiva]
+    [tokenUsuario, contaAtiva, carregarDadosPortal]
   );
 
   const atualizarMonetizadorEmMemoria = useCallback(async () => {
@@ -2750,27 +2765,11 @@ export default function App() {
                             className="rounded-2xl bg-white border border-slate-200 shadow-sm overflow-hidden flex flex-col justify-between"
                           >
                             <div className="relative aspect-[16/10] w-full bg-slate-900 overflow-hidden">
-                              {comercio.foto ? (
-                                <>
-                                  <img
-                                    src={comercio.foto}
-                                    alt=""
-                                    aria-hidden="true"
-                                    referrerPolicy="no-referrer"
-                                    className="absolute inset-0 w-full h-full object-cover scale-110 blur-md opacity-45 pointer-events-none"
-                                  />
-                                  <img
-                                    src={comercio.foto}
-                                    alt={comercio.nome}
-                                    referrerPolicy="no-referrer"
-                                    className="relative z-10 w-full h-full object-contain"
-                                  />
-                                </>
-                              ) : (
-                                <div className="w-full h-full bg-gradient-to-br from-emerald-800 to-teal-700 flex items-center justify-center text-amber-200">
-                                  <Store className="w-9 h-9" />
-                                </div>
-                              )}
+                              <EmpresaFotoOuIniciais
+                                foto={comercio.foto}
+                                nome={comercio.nome}
+                                modo="card"
+                              />
                               {(comercio.planoDestaque === 'ouro' ||
                                 comercio.planoDestaque === 'rubi') && (
                                 <span
@@ -3867,12 +3866,13 @@ export default function App() {
             onPedidoCriado={() => {
               void carregarMeuPlano();
             }}
-            onAbrirPlanos={(planoEscolhido) => {
+            onAbrirPlanos={(planoEscolhido, renovar) => {
               if (planoEscolhido === 'ouro' || planoEscolhido === 'rubi') {
                 setAbrirCadastroPlanoModal({
                   nonce: Date.now(),
                   planoId: planoEscolhido,
                   forma: 'pix',
+                  renovar: Boolean(renovar),
                 });
               }
               abrirSecao('planos');
@@ -3976,6 +3976,7 @@ export default function App() {
         {secaoAtiva === 'editar_cadastro' && usuarioLogado && contaAtiva && (
           <SecaoEditarCadastro
             usuario={contaAtiva}
+            comercio={dados.comercios.find((c) => c.id === contaAtiva.id) || null}
             onVoltar={() => abrirSecao(monetizador ? 'monetizar' : 'cadastro')}
             onSalvar={editarCadastroUsuario}
           />

@@ -1,30 +1,77 @@
 import React, { useState } from 'react';
-import { Camera, Lock, Mail, Phone, Save, Trash2, User } from 'lucide-react';
-import type { ContaUsuarioSaldo } from '../types';
+import {
+  AlignLeft,
+  Building2,
+  Camera,
+  Clock,
+  Lock,
+  Mail,
+  MapPin,
+  Phone,
+  Save,
+  Tag,
+  Trash2,
+  User,
+} from 'lucide-react';
+import {
+  CATEGORIAS_COMERCIO,
+  type Comercio,
+  type ContaUsuarioSaldo,
+} from '../types';
 import { lerImagemComprimida } from '../utils/midiaHelper';
 import { AvatarUsuario } from './AvatarUsuario';
 import { BarraVoltar } from './SecoesInternas';
 
+export interface DadosEditarPerfilForm {
+  nome: string;
+  whatsapp: string;
+  email: string;
+  foto?: string;
+  novaSenha?: string;
+  cidade?: string;
+  categoria?: string;
+  bairro?: string;
+  endereco?: string;
+  descricao?: string;
+  horarioFuncionamento?: string;
+}
+
 interface SecaoEditarCadastroProps {
   usuario: ContaUsuarioSaldo;
+  comercio?: Comercio | null;
   onVoltar: () => void;
-  onSalvar: (dados: {
-    nome: string;
-    whatsapp: string;
-    foto?: string;
-    novaSenha?: string;
-  }) => Promise<void>;
+  onSalvar: (dados: DadosEditarPerfilForm) => Promise<void>;
 }
 
 export const SecaoEditarCadastro: React.FC<SecaoEditarCadastroProps> = ({
   usuario,
+  comercio,
   onVoltar,
   onSalvar,
 }) => {
-  const [nome, setNome] = useState(usuario.nome || '');
-  const [whatsapp, setWhatsapp] = useState(usuario.whatsapp || '');
-  const [foto, setFoto] = useState(usuario.foto || '');
+  const ehMonetizador = usuario.tipo === 'Monetizador';
+  const ehComercio = !ehMonetizador;
+
+  const [nome, setNome] = useState(comercio?.nome || usuario.nome || '');
+  const [whatsapp, setWhatsapp] = useState(comercio?.whatsapp || usuario.whatsapp || '');
+  const [email, setEmail] = useState(usuario.email || '');
+  const [foto, setFoto] = useState(comercio?.foto || usuario.foto || '');
   const [fotoAlterada, setFotoAlterada] = useState(false);
+
+  // Campos de Comércio
+  const [categoria, setCategoria] = useState<string>(
+    comercio?.categoria || CATEGORIAS_COMERCIO[0]
+  );
+  const [bairro, setBairro] = useState(comercio?.bairro || 'Centro');
+  const [endereco, setEndereco] = useState(comercio?.endereco || 'Indaiatuba - SP');
+  const [descricao, setDescricao] = useState(comercio?.descricao || '');
+  const [horarioFuncionamento, setHorarioFuncionamento] = useState(
+    comercio?.horarioFuncionamento || usuario.horarioFuncionamento || ''
+  );
+
+  // Campo de Monetizador
+  const [cidade, setCidade] = useState(usuario.cidade || 'Indaiatuba');
+
   const [novaSenha, setNovaSenha] = useState('');
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState('');
@@ -53,13 +100,18 @@ export const SecaoEditarCadastro: React.FC<SecaoEditarCadastroProps> = ({
     e.preventDefault();
     const nomeLimpo = nome.trim();
     const whatsappLimpo = whatsapp.trim();
+    const emailLimpo = email.trim().toLowerCase();
 
     if (!nomeLimpo) {
-      setErro('Informe seu nome.');
+      setErro(ehComercio ? 'Informe o nome do comércio.' : 'Informe seu nome completo.');
       return;
     }
     if (whatsappLimpo.replace(/\D/g, '').length < 8) {
       setErro('Informe um WhatsApp válido com DDD.');
+      return;
+    }
+    if (!emailLimpo || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailLimpo)) {
+      setErro('Informe um e-mail válido.');
       return;
     }
     if (novaSenha && novaSenha.length < 4) {
@@ -73,12 +125,22 @@ export const SecaoEditarCadastro: React.FC<SecaoEditarCadastroProps> = ({
       await onSalvar({
         nome: nomeLimpo,
         whatsapp: whatsappLimpo,
+        email: emailLimpo,
         ...(fotoAlterada ? { foto } : {}),
         ...(novaSenha ? { novaSenha } : {}),
+        ...(ehMonetizador
+          ? { cidade: cidade.trim() || 'Indaiatuba' }
+          : {
+              categoria: categoria.trim() || CATEGORIAS_COMERCIO[0],
+              bairro: bairro.trim() || 'Centro',
+              endereco: endereco.trim() || 'Indaiatuba - SP',
+              descricao: descricao.trim(),
+              horarioFuncionamento: horarioFuncionamento.trim(),
+            }),
       });
     } catch (err) {
       setErro(
-        err instanceof Error ? err.message : 'Não foi possível atualizar seu cadastro.'
+        err instanceof Error ? err.message : 'Não foi possível atualizar seu perfil.'
       );
     } finally {
       setSalvando(false);
@@ -89,14 +151,14 @@ export const SecaoEditarCadastro: React.FC<SecaoEditarCadastroProps> = ({
     usuario.tipo === 'Monetizador'
       ? 'Monetizador'
       : usuario.tipo === 'Colunista'
-      ? 'Colunista'
-      : 'Comércio';
+        ? 'Colunista'
+        : 'Comércio';
 
   return (
     <div className="space-y-5 pb-24">
       <BarraVoltar
-        titulo="Editar Cadastro"
-        subtitulo={`Atualize seus dados da conta ${rotuloTipo}`}
+        titulo="Editar perfil"
+        subtitulo={`Atualize os dados da sua conta ${rotuloTipo}`}
         onVoltar={onVoltar}
       />
 
@@ -105,7 +167,7 @@ export const SecaoEditarCadastro: React.FC<SecaoEditarCadastroProps> = ({
           onSubmit={handleSubmit}
           className="bg-white border-2 border-emerald-600 rounded-3xl p-5 sm:p-6 shadow-md space-y-5"
         >
-          {/* Foto de perfil */}
+          {/* Foto ou logo */}
           <div className="flex flex-col sm:flex-row items-center gap-4 pb-4 border-b border-slate-200">
             <AvatarUsuario
               nome={nome || usuario.nome}
@@ -115,11 +177,13 @@ export const SecaoEditarCadastro: React.FC<SecaoEditarCadastroProps> = ({
             />
 
             <div className="space-y-2 text-center sm:text-left">
-              <p className="text-base font-black text-slate-950">Foto de perfil</p>
+              <p className="text-base font-black text-slate-950">
+                {ehComercio ? 'Foto ou logo da empresa' : 'Foto de perfil'}
+              </p>
               <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
                 <label className="min-h-[44px] px-4 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-400 text-emerald-950 text-sm font-extrabold inline-flex items-center gap-2 cursor-pointer">
                   <Camera className="w-4 h-4 text-emerald-700" />
-                  <span>{foto ? 'Trocar Foto' : 'Enviar Foto'}</span>
+                  <span>{foto ? 'Trocar foto' : 'Enviar foto'}</span>
                   <input
                     type="file"
                     accept="image/*"
@@ -148,62 +212,208 @@ export const SecaoEditarCadastro: React.FC<SecaoEditarCadastroProps> = ({
               htmlFor="editar-nome"
               className="block text-sm font-extrabold text-slate-900 mb-1.5"
             >
-              Nome *
+              {ehComercio ? 'Nome do comércio *' : 'Nome completo *'}
             </label>
             <div className="relative">
-              <User className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              {ehComercio ? (
+                <Building2 className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              ) : (
+                <User className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              )}
               <input
                 id="editar-nome"
                 type="text"
                 value={nome}
                 onChange={(e) => setNome(e.target.value)}
-                placeholder="Seu nome completo"
+                placeholder={ehComercio ? 'Nome da sua empresa' : 'Seu nome completo'}
                 className="w-full min-h-[48px] pl-10 pr-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
               />
             </div>
           </div>
 
-          {/* WhatsApp */}
-          <div>
-            <label
-              htmlFor="editar-whatsapp"
-              className="block text-sm font-extrabold text-slate-900 mb-1.5"
-            >
-              WhatsApp *
-            </label>
-            <div className="relative">
-              <Phone className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                id="editar-whatsapp"
-                type="tel"
-                value={whatsapp}
-                onChange={(e) => setWhatsapp(e.target.value)}
-                placeholder="Ex: 19991234567"
-                className="w-full min-h-[48px] pl-10 pr-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
-              />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {/* WhatsApp */}
+            <div>
+              <label
+                htmlFor="editar-whatsapp"
+                className="block text-sm font-extrabold text-slate-900 mb-1.5"
+              >
+                WhatsApp *
+              </label>
+              <div className="relative">
+                <Phone className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  id="editar-whatsapp"
+                  type="tel"
+                  value={whatsapp}
+                  onChange={(e) => setWhatsapp(e.target.value)}
+                  placeholder="Ex: 19991234567"
+                  className="w-full min-h-[48px] pl-10 pr-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
+                />
+              </div>
+            </div>
+
+            {/* E-mail */}
+            <div>
+              <label
+                htmlFor="editar-email"
+                className="block text-sm font-extrabold text-slate-900 mb-1.5"
+              >
+                E-mail *
+              </label>
+              <div className="relative">
+                <Mail className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  id="editar-email"
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="contato@empresa.com.br"
+                  className="w-full min-h-[48px] pl-10 pr-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
+                />
+              </div>
             </div>
           </div>
 
-          {/* E-mail bloqueado (cinza) */}
-          <div>
-            <label
-              htmlFor="editar-email"
-              className="block text-sm font-extrabold text-slate-700 mb-1.5"
-            >
-              E-mail (não pode ser alterado)
-            </label>
-            <div className="relative">
-              <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                id="editar-email"
-                type="email"
-                value={usuario.email || ''}
-                readOnly
-                disabled
-                className="w-full min-h-[48px] pl-10 pr-3.5 rounded-xl border border-slate-300 bg-slate-200 text-slate-500 text-base font-semibold cursor-not-allowed"
-              />
+          {ehComercio ? (
+            <>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {/* Categoria */}
+                <div>
+                  <label
+                    htmlFor="editar-categoria"
+                    className="block text-sm font-extrabold text-slate-900 mb-1.5"
+                  >
+                    Categoria *
+                  </label>
+                  <div className="relative">
+                    <Tag className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <select
+                      id="editar-categoria"
+                      value={categoria}
+                      onChange={(e) => setCategoria(e.target.value)}
+                      className="w-full min-h-[48px] pl-10 pr-3.5 rounded-xl border border-slate-300 bg-white text-base text-slate-950"
+                    >
+                      {CATEGORIAS_COMERCIO.map((cat) => (
+                        <option key={cat} value={cat}>
+                          {cat}
+                        </option>
+                      ))}
+                      {!CATEGORIAS_COMERCIO.includes(categoria as typeof CATEGORIAS_COMERCIO[number]) &&
+                        categoria && (
+                          <option value={categoria}>{categoria}</option>
+                        )}
+                    </select>
+                  </div>
+                </div>
+
+                {/* Bairro */}
+                <div>
+                  <label
+                    htmlFor="editar-bairro"
+                    className="block text-sm font-extrabold text-slate-900 mb-1.5"
+                  >
+                    Bairro
+                  </label>
+                  <div className="relative">
+                    <MapPin className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      id="editar-bairro"
+                      type="text"
+                      value={bairro}
+                      onChange={(e) => setBairro(e.target.value)}
+                      placeholder="Ex: Centro, Cidade Nova"
+                      className="w-full min-h-[48px] pl-10 pr-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Endereço */}
+              <div>
+                <label
+                  htmlFor="editar-endereco"
+                  className="block text-sm font-extrabold text-slate-900 mb-1.5"
+                >
+                  Endereço
+                </label>
+                <div className="relative">
+                  <MapPin className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    id="editar-endereco"
+                    type="text"
+                    value={endereco}
+                    onChange={(e) => setEndereco(e.target.value)}
+                    placeholder="Rua, número e complemento em Indaiatuba"
+                    className="w-full min-h-[48px] pl-10 pr-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
+                  />
+                </div>
+              </div>
+
+              {/* Horário de funcionamento */}
+              <div>
+                <label
+                  htmlFor="editar-horario"
+                  className="block text-sm font-extrabold text-slate-900 mb-1.5"
+                >
+                  Horário de funcionamento
+                </label>
+                <div className="relative">
+                  <Clock className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    id="editar-horario"
+                    type="text"
+                    value={horarioFuncionamento}
+                    onChange={(e) => setHorarioFuncionamento(e.target.value)}
+                    placeholder="Ex: Seg a Sex 08:00 às 18:00 · Sáb 08:00 às 13:00"
+                    className="w-full min-h-[48px] pl-10 pr-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
+                  />
+                </div>
+              </div>
+
+              {/* Descrição */}
+              <div>
+                <label
+                  htmlFor="editar-descricao"
+                  className="block text-sm font-extrabold text-slate-900 mb-1.5"
+                >
+                  Descrição da empresa
+                </label>
+                <div className="relative">
+                  <AlignLeft className="w-4 h-4 text-slate-500 absolute left-3.5 top-3.5 pointer-events-none" />
+                  <textarea
+                    id="editar-descricao"
+                    rows={3}
+                    value={descricao}
+                    onChange={(e) => setDescricao(e.target.value)}
+                    placeholder="Conte o que sua empresa oferece, diferenciais e especialidades..."
+                    className="w-full pl-10 pr-3.5 py-3 rounded-xl border border-slate-300 text-base text-slate-950"
+                  />
+                </div>
+              </div>
+            </>
+          ) : (
+            /* Cidade do Monetizador */
+            <div>
+              <label
+                htmlFor="editar-cidade"
+                className="block text-sm font-extrabold text-slate-900 mb-1.5"
+              >
+                Cidade
+              </label>
+              <div className="relative">
+                <MapPin className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  id="editar-cidade"
+                  type="text"
+                  value={cidade}
+                  onChange={(e) => setCidade(e.target.value)}
+                  placeholder="Ex: Indaiatuba"
+                  className="w-full min-h-[48px] pl-10 pr-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
+                />
+              </div>
             </div>
-          </div>
+          )}
 
           {/* Nova Senha (opcional) */}
           <div>
@@ -211,7 +421,7 @@ export const SecaoEditarCadastro: React.FC<SecaoEditarCadastroProps> = ({
               htmlFor="editar-nova-senha"
               className="block text-sm font-extrabold text-slate-900 mb-1.5"
             >
-              Nova Senha (opcional)
+              Nova senha (opcional)
             </label>
             <div className="relative">
               <Lock className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -240,11 +450,11 @@ export const SecaoEditarCadastro: React.FC<SecaoEditarCadastroProps> = ({
               className="flex-1 min-h-[54px] px-5 py-3 rounded-2xl bg-emerald-700 hover:bg-emerald-800 text-white text-lg font-black shadow-md inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
             >
               {salvando ? (
-                <span>Salvando Alterações...</span>
+                <span>Salvando...</span>
               ) : (
                 <>
                   <Save className="w-5 h-5" />
-                  <span>Salvar Alterações</span>
+                  <span>Salvar alterações</span>
                 </>
               )}
             </button>

@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { ClimaIndaiatubaCompacto } from './ClimaIndaiatubaCompacto';
 import { CapaPadraoNoticia } from './CapaPadraoNoticia';
+import { EmpresaFotoOuIniciais } from './EmpresaFotoOuIniciais';
 import {
   CATEGORIAS_NOTICIAS_REAIS,
   formatarWhatsappLink,
@@ -1431,7 +1432,13 @@ export const CarrosselComerciosHome: React.FC<CarrosselComerciosHomeProps> = ({
               className="w-[74vw] max-w-[290px] sm:w-[270px] shrink-0 rounded-2xl bg-white border border-slate-200/90 shadow-sm overflow-hidden flex flex-col justify-between"
             >
               <div className="relative aspect-[16/10] w-full bg-slate-900 overflow-hidden shrink-0">
-                {temFoto ? (
+                {!isServico ? (
+                  <EmpresaFotoOuIniciais
+                    foto={item.foto}
+                    nome={item.nome}
+                    modo="card"
+                  />
+                ) : temFoto ? (
                   <>
                     <img
                       src={fotoLimpa}
@@ -1453,18 +1460,8 @@ export const CarrosselComerciosHome: React.FC<CarrosselComerciosHomeProps> = ({
                     />
                   </>
                 ) : (
-                  <div
-                    className={`w-full h-full flex items-center justify-center ${
-                      isServico
-                        ? 'bg-gradient-to-br from-[#123366] to-[#1D4E89] text-amber-200'
-                        : 'bg-gradient-to-br from-emerald-800 to-teal-700 text-amber-200'
-                    }`}
-                  >
-                    {isServico ? (
-                      <Wrench className="w-10 h-10" />
-                    ) : (
-                      <Store className="w-10 h-10" />
-                    )}
+                  <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-[#123366] to-[#1D4E89] text-amber-200">
+                    <Wrench className="w-10 h-10" />
                   </div>
                 )}
                 {(item.planoDestaque === 'ouro' || item.planoDestaque === 'rubi') && (
@@ -1765,30 +1762,12 @@ export const SecaoEmpresasListagemHome: React.FC<SecaoEmpresasListagemHomeProps>
                 className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs hover:shadow-md transition-shadow flex flex-col cursor-pointer group"
               >
                 <div className="relative aspect-[16/10] w-full bg-slate-900 overflow-hidden shrink-0">
-                  {temFoto ? (
-                    <>
-                      <img
-                        src={c.foto}
-                        alt=""
-                        aria-hidden="true"
-                        referrerPolicy="no-referrer"
-                        className="absolute inset-0 w-full h-full object-cover scale-110 blur-md opacity-45 pointer-events-none"
-                      />
-                      <img
-                        src={c.foto}
-                        alt={c.nome}
-                        referrerPolicy="no-referrer"
-                        onError={() =>
-                          setFotosComErro((prev) => ({ ...prev, [c.id]: true }))
-                        }
-                        className="relative z-10 w-full h-full object-contain group-hover:scale-[1.02] transition-transform"
-                      />
-                    </>
-                  ) : (
-                    <div className="w-full h-full bg-gradient-to-br from-[#0B3D24] to-emerald-800 flex items-center justify-center text-amber-300">
-                      <Store className="w-10 h-10" />
-                    </div>
-                  )}
+                  <EmpresaFotoOuIniciais
+                    foto={temFoto ? c.foto : ''}
+                    nome={c.nome}
+                    modo="card"
+                    imgClassName="group-hover:scale-[1.02] transition-transform"
+                  />
 
                   {ehDestaque && (
                     <span className="absolute top-2.5 left-2.5 z-20 px-2.5 py-1 rounded-lg bg-[#FACC15] text-[#0B3D24] text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1 shadow-md">

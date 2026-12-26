@@ -20,6 +20,7 @@ import {
 } from '../types';
 import { baixarDataUrlImagem } from '../utils/bannerAnuncioHelper';
 import { gerarImagemCatalogoRubi } from '../utils/videoRubiHelper';
+import { EmpresaFotoOuIniciais } from './EmpresaFotoOuIniciais';
 import { BarraVoltar } from './SecoesInternas';
 
 interface SecaoCatalogoComercioProps {
@@ -140,18 +141,13 @@ export const SecaoCatalogoComercio: React.FC<SecaoCatalogoComercioProps> = ({
             <div className="rounded-3xl bg-white border-2 border-rose-500 shadow-md overflow-hidden">
               <div className="bg-gradient-to-r from-rose-700 via-rose-600 to-amber-600 p-5 sm:p-6 text-white flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
                 <div className="flex items-center gap-3.5 min-w-0">
-                  {comercio?.foto ? (
-                    <img
-                      src={comercio.foto}
-                      alt={nomeComercio}
-                      referrerPolicy="no-referrer"
-                      className="w-16 h-16 rounded-2xl object-cover border-2 border-white shadow-sm shrink-0 bg-white"
+                  <div className="w-16 h-16 rounded-2xl overflow-hidden border-2 border-white shadow-sm shrink-0 bg-white">
+                    <EmpresaFotoOuIniciais
+                      foto={comercio?.foto}
+                      nome={nomeComercio}
+                      modo="avatar"
                     />
-                  ) : (
-                    <div className="w-16 h-16 rounded-2xl bg-white/20 border-2 border-white flex items-center justify-center shrink-0">
-                      <Store className="w-8 h-8 text-amber-200" />
-                    </div>
-                  )}
+                  </div>
                   <div className="min-w-0 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="px-2.5 py-0.5 rounded-lg bg-amber-400 text-slate-950 text-xs font-black inline-flex items-center gap-1">

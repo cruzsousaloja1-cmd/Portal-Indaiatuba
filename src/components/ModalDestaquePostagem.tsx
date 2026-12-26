@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { corrigirMarcaIndaiaNews, type Comercio } from '../types';
 import type { ItemDestaqueHome } from './CarrosselDestaquesHome';
+import { EmpresaFotoOuIniciais } from './EmpresaFotoOuIniciais';
 
 interface ModalDestaquePostagemProps {
   item: ItemDestaqueHome | null;
@@ -155,9 +156,13 @@ export const ModalDestaquePostagem: React.FC<ModalDestaquePostagemProps> = ({
               className="w-full max-h-[70vh] object-contain bg-slate-950 mx-auto block"
             />
           ) : (
-            <div className="aspect-video w-full flex flex-col items-center justify-center gap-2 bg-emerald-950 text-emerald-100 p-6 text-center">
-              <Store className="w-10 h-10 opacity-80" />
-              <p className="text-base font-black">{nomeEmpresa}</p>
+            <div className="aspect-video w-full overflow-hidden">
+              <EmpresaFotoOuIniciais
+                foto=""
+                nome={nomeEmpresa}
+                modo="hero"
+                mostrarNomeAbaixo
+              />
             </div>
           )}
         </div>

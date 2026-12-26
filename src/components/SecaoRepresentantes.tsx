@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   ArrowLeft,
   BadgeDollarSign,
+  Camera,
   Check,
   Clock,
   Copy,
@@ -13,10 +14,13 @@ import {
   LogIn,
   LogOut,
   MessageCircle,
+  Pencil,
   RefreshCw,
+  Save,
   Send,
   Smartphone,
   Store,
+  Trash2,
   UserCheck,
   XCircle,
 } from 'lucide-react';
@@ -27,6 +31,8 @@ import {
   type RepresentantePerfil,
   type ResumoPainelRepresentante,
 } from '../types';
+import { lerImagemComprimida } from '../utils/midiaHelper';
+import { AvatarUsuario } from './AvatarUsuario';
 import { IndaNewsLogo } from './IndaNewsLogo';
 import { MaterialRepresentante } from './MaterialRepresentante';
 
@@ -248,11 +254,11 @@ const SecaoCadastroEInformacoesRepresentante: React.FC<
         </div>
       </section>
 
-      {/* Formulário Cadastro de Representante v2 */}
+      {/* Formulário Cadastro de Representante */}
       <section className="rounded-2xl bg-white border border-slate-200 p-5 shadow-sm space-y-4">
         <form onSubmit={enviarSolicitacao} className="space-y-4">
           <div>
-            <h3 className="text-xl font-black text-slate-950">Cadastro de Representante v2</h3>
+            <h3 className="text-xl font-black text-slate-950">Cadastro de Representante</h3>
             <p className="text-sm text-slate-600">
               Preencha seus dados abaixo. Seu cadastro entra como pendente até o ADM aprovar.
             </p>
@@ -528,6 +534,110 @@ export const SecaoPainelRepresentante: React.FC<SecaoPainelRepresentanteProps> =
   };
 
   const rep = resumo?.representante || repRecemEnviado;
+  const [editandoPerfilRep, setEditandoPerfilRep] = useState(false);
+  const [repFotoEdit, setRepFotoEdit] = useState('');
+  const [repFotoAlterada, setRepFotoAlterada] = useState(false);
+  const [repNomeEdit, setRepNomeEdit] = useState('');
+  const [repWhatsappEdit, setRepWhatsappEdit] = useState('');
+  const [repEmailEdit, setRepEmailEdit] = useState('');
+  const [repRegiaoEdit, setRepRegiaoEdit] = useState('');
+  const [repPixEdit, setRepPixEdit] = useState('');
+  const [repSenhaEdit, setRepSenhaEdit] = useState('');
+  const [repSalvandoEdit, setRepSalvandoEdit] = useState(false);
+  const [repErroEdit, setRepErroEdit] = useState('');
+  const [repSucessoEdit, setRepSucessoEdit] = useState('');
+
+  const abrirEdicaoPerfilRep = () => {
+    if (!rep) return;
+    setRepFotoEdit(rep.foto || '');
+    setRepFotoAlterada(false);
+    setRepNomeEdit(rep.nome || '');
+    setRepWhatsappEdit(rep.whatsapp || '');
+    setRepEmailEdit(rep.email || '');
+    setRepRegiaoEdit(rep.regiao || '');
+    setRepPixEdit(rep.chavePix || '');
+    setRepSenhaEdit('');
+    setRepErroEdit('');
+    setRepSucessoEdit('');
+    setEditandoPerfilRep(true);
+  };
+
+  const selecionarFotoRep = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const arq = e.target.files?.[0];
+    e.target.value = '';
+    if (!arq) return;
+    try {
+      const url = await lerImagemComprimida(arq);
+      setRepFotoEdit(url);
+      setRepFotoAlterada(true);
+      setRepErroEdit('');
+    } catch (err) {
+      setRepErroEdit(err instanceof Error ? err.message : 'Não foi possível carregar a foto.');
+    }
+  };
+
+  const salvarPerfilRep = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!repNomeEdit.trim() || repWhatsappEdit.replace(/\D/g, '').length < 8 || !repRegiaoEdit.trim()) {
+      setRepErroEdit('Informe nome completo, WhatsApp com DDD e região de atuação.');
+      return;
+    }
+    if (repEmailEdit.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(repEmailEdit.trim())) {
+      setRepErroEdit('Informe um e-mail válido.');
+      return;
+    }
+    if (repSenhaEdit && repSenhaEdit.length < 4) {
+      setRepErroEdit('A nova senha deve ter pelo menos 4 caracteres.');
+      return;
+    }
+
+    setRepSalvandoEdit(true);
+    setRepErroEdit('');
+    try {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+      };
+      if (tokenRepresentante) {
+        headers.Authorization = `Bearer ${tokenRepresentante}`;
+        headers['X-Representante-Token'] = tokenRepresentante;
+      }
+      const resp = await fetch('/api/representantes/meu', {
+        method: 'PUT',
+        credentials: 'include',
+        headers,
+        body: JSON.stringify({
+          nome: repNomeEdit.trim(),
+          whatsapp: repWhatsappEdit.trim(),
+          email: repEmailEdit.trim().toLowerCase(),
+          regiao: repRegiaoEdit.trim(),
+          chavePix: repPixEdit.trim(),
+          ...(repFotoAlterada ? { foto: repFotoEdit } : {}),
+          ...(repSenhaEdit ? { novaSenha: repSenhaEdit } : {}),
+        }),
+      });
+      const payload = (await resp.json().catch(() => ({}))) as {
+        representante?: RepresentantePerfil;
+        resumo?: ResumoPainelRepresentante;
+        mensagem?: string;
+        erro?: string;
+      };
+      if (!resp.ok || !payload.representante) {
+        throw new Error(payload.erro || 'Não foi possível salvar seu perfil.');
+      }
+      if (payload.resumo) {
+        setResumo(payload.resumo);
+      }
+      setRepRecemEnviado(payload.representante);
+      setEditandoPerfilRep(false);
+      setRepSucessoEdit(payload.mensagem || 'Perfil atualizado com sucesso');
+    } catch (err) {
+      setRepErroEdit(err instanceof Error ? err.message : 'Erro ao atualizar perfil.');
+    } finally {
+      setRepSalvandoEdit(false);
+    }
+  };
+
   const link =
     rep?.statusAprovacao === 'aprovado'
       ? resumo?.linkCompartilhamento || montarLinkRepresentantePublico(rep.codigo)
@@ -728,6 +838,14 @@ export const SecaoPainelRepresentante: React.FC<SecaoPainelRepresentanteProps> =
             Enquanto aguarda aprovação, você fica <strong>sem link de venda e sem comissão</strong>.
           </p>
           <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+            <button
+              type="button"
+              onClick={abrirEdicaoPerfilRep}
+              className="min-h-[44px] px-5 py-2 rounded-xl bg-white hover:bg-emerald-50 border-2 border-emerald-700 text-emerald-950 text-sm font-black inline-flex items-center gap-2 shadow-xs cursor-pointer"
+            >
+              <Pencil className="w-4 h-4 text-emerald-700 shrink-0" />
+              <span>Editar perfil</span>
+            </button>
             {tokenRepresentante && (
               <button
                 type="button"
@@ -740,6 +858,75 @@ export const SecaoPainelRepresentante: React.FC<SecaoPainelRepresentanteProps> =
               </button>
             )}
           </div>
+          {editandoPerfilRep && (
+            <form
+              onSubmit={salvarPerfilRep}
+              className="mt-4 text-left bg-white border-2 border-emerald-600 rounded-2xl p-4 sm:p-5 space-y-4 shadow-md"
+            >
+              <div className="flex flex-col sm:flex-row items-center gap-3 pb-3 border-b border-slate-200">
+                <AvatarUsuario nome={repNomeEdit || rep.nome} foto={repFotoEdit} tamanho="xl" />
+                <div className="space-y-1.5 text-center sm:text-left">
+                  <p className="text-sm font-black text-slate-950">Foto de perfil</p>
+                  <div className="flex flex-wrap justify-center sm:justify-start gap-2">
+                    <label className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-400 text-emerald-950 text-xs sm:text-sm font-extrabold inline-flex items-center gap-1.5 cursor-pointer">
+                      <Camera className="w-4 h-4 text-emerald-700" />
+                      <span>{repFotoEdit ? 'Trocar foto' : 'Enviar foto'}</span>
+                      <input type="file" accept="image/*" onChange={selecionarFotoRep} className="hidden" />
+                    </label>
+                    {repFotoEdit && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRepFotoEdit('');
+                          setRepFotoAlterada(true);
+                        }}
+                        className="min-h-[40px] px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Remover</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-extrabold text-slate-800 mb-1">Nome completo *</label>
+                  <input type="text" required value={repNomeEdit} onChange={(e) => setRepNomeEdit(e.target.value)} className="w-full min-h-[46px] px-3 rounded-xl border border-slate-300 text-sm text-slate-950" />
+                </div>
+                <div>
+                  <label className="block text-xs font-extrabold text-slate-800 mb-1">WhatsApp *</label>
+                  <input type="tel" required value={repWhatsappEdit} onChange={(e) => setRepWhatsappEdit(e.target.value)} className="w-full min-h-[46px] px-3 rounded-xl border border-slate-300 text-sm text-slate-950" />
+                </div>
+                <div>
+                  <label className="block text-xs font-extrabold text-slate-800 mb-1">E-mail</label>
+                  <input type="email" value={repEmailEdit} onChange={(e) => setRepEmailEdit(e.target.value)} className="w-full min-h-[46px] px-3 rounded-xl border border-slate-300 text-sm text-slate-950" />
+                </div>
+                <div>
+                  <label className="block text-xs font-extrabold text-slate-800 mb-1">Região (cidade/bairro) *</label>
+                  <input type="text" required value={repRegiaoEdit} onChange={(e) => setRepRegiaoEdit(e.target.value)} className="w-full min-h-[46px] px-3 rounded-xl border border-slate-300 text-sm text-slate-950" />
+                </div>
+                <div>
+                  <label className="block text-xs font-extrabold text-slate-800 mb-1">Chave Pix</label>
+                  <input type="text" value={repPixEdit} onChange={(e) => setRepPixEdit(e.target.value)} className="w-full min-h-[46px] px-3 rounded-xl border border-slate-300 text-sm text-slate-950" />
+                </div>
+                <div>
+                  <label className="block text-xs font-extrabold text-slate-800 mb-1">Nova senha (opcional)</label>
+                  <input type="password" autoComplete="new-password" value={repSenhaEdit} onChange={(e) => setRepSenhaEdit(e.target.value)} placeholder="Manter senha atual" className="w-full min-h-[46px] px-3 rounded-xl border border-slate-300 text-sm text-slate-950" />
+                </div>
+              </div>
+              {repErroEdit && <p className="text-xs font-bold text-rose-700">{repErroEdit}</p>}
+              <div className="flex flex-wrap gap-2">
+                <button type="submit" disabled={repSalvandoEdit} className="min-h-[46px] px-5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-black inline-flex items-center gap-2 cursor-pointer disabled:opacity-60">
+                  <Save className="w-4 h-4" />
+                  <span>{repSalvandoEdit ? 'Salvando...' : 'Salvar alterações'}</span>
+                </button>
+                <button type="button" onClick={() => setEditandoPerfilRep(false)} className="min-h-[46px] px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-sm font-bold cursor-pointer">
+                  Cancelar
+                </button>
+              </div>
+            </form>
+          )}
         </div>
       ) : rep.statusAprovacao === 'rejeitado' ? (
         <div className="rounded-2xl bg-rose-50 border-2 border-rose-300 p-6 text-center space-y-3">
@@ -765,21 +952,108 @@ export const SecaoPainelRepresentante: React.FC<SecaoPainelRepresentanteProps> =
       ) : (
         <>
           {/* Identificação do representante aprovado */}
-          <div className="rounded-2xl bg-emerald-50 border-2 border-emerald-400 p-4 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-11 h-11 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
-                <UserCheck className="w-5 h-5" />
+          <div className="rounded-2xl bg-emerald-50 border-2 border-emerald-400 p-4 space-y-3">
+            {repSucessoEdit && (
+              <div className="p-3 rounded-xl bg-white border border-emerald-500 text-emerald-950 text-sm font-bold flex items-center gap-2">
+                <Check className="w-4 h-4 text-emerald-700 shrink-0" />
+                <span>{repSucessoEdit}</span>
               </div>
-              <div className="min-w-0">
-                <p className="text-xs font-black uppercase tracking-wide text-emerald-800">
-                  Representante aprovado
-                </p>
-                <p className="text-lg font-black text-slate-950 truncate">{rep.nome}</p>
+            )}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <AvatarUsuario nome={rep.nome} foto={rep.foto} tamanho="lg" />
+                <div className="min-w-0">
+                  <p className="text-xs font-black uppercase tracking-wide text-emerald-800">
+                    Representante aprovado
+                  </p>
+                  <p className="text-lg font-black text-slate-950 truncate">{rep.nome}</p>
+                </div>
               </div>
+              <span className="px-3 py-1.5 rounded-xl bg-[#123366] text-white text-sm font-black font-mono tracking-wide">
+                Código: {rep.codigo}
+              </span>
             </div>
-            <span className="px-3 py-1.5 rounded-xl bg-[#123366] text-white text-sm font-black font-mono tracking-wide">
-              Código: {rep.codigo}
-            </span>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={abrirEdicaoPerfilRep}
+                className="min-h-[44px] px-5 py-2 rounded-xl bg-white hover:bg-emerald-100 border-2 border-emerald-700 text-emerald-950 text-sm font-black inline-flex items-center gap-2 shadow-xs cursor-pointer"
+              >
+                <Pencil className="w-4 h-4 text-emerald-700 shrink-0" />
+                <span>Editar perfil</span>
+              </button>
+            </div>
+
+            {editandoPerfilRep && (
+              <form
+                onSubmit={salvarPerfilRep}
+                className="bg-white border-2 border-emerald-600 rounded-2xl p-4 sm:p-5 space-y-4 shadow-md"
+              >
+                <div className="flex flex-col sm:flex-row items-center gap-3 pb-3 border-b border-slate-200">
+                  <AvatarUsuario nome={repNomeEdit || rep.nome} foto={repFotoEdit} tamanho="xl" />
+                  <div className="space-y-1.5 text-center sm:text-left">
+                    <p className="text-sm font-black text-slate-950">Foto de perfil</p>
+                    <div className="flex flex-wrap justify-center sm:justify-start gap-2">
+                      <label className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-400 text-emerald-950 text-xs sm:text-sm font-extrabold inline-flex items-center gap-1.5 cursor-pointer">
+                        <Camera className="w-4 h-4 text-emerald-700" />
+                        <span>{repFotoEdit ? 'Trocar foto' : 'Enviar foto'}</span>
+                        <input type="file" accept="image/*" onChange={selecionarFotoRep} className="hidden" />
+                      </label>
+                      {repFotoEdit && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRepFotoEdit('');
+                            setRepFotoAlterada(true);
+                          }}
+                          className="min-h-[40px] px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Remover</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-extrabold text-slate-800 mb-1">Nome completo *</label>
+                    <input type="text" required value={repNomeEdit} onChange={(e) => setRepNomeEdit(e.target.value)} className="w-full min-h-[46px] px-3 rounded-xl border border-slate-300 text-sm text-slate-950" />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-extrabold text-slate-800 mb-1">WhatsApp *</label>
+                    <input type="tel" required value={repWhatsappEdit} onChange={(e) => setRepWhatsappEdit(e.target.value)} className="w-full min-h-[46px] px-3 rounded-xl border border-slate-300 text-sm text-slate-950" />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-extrabold text-slate-800 mb-1">E-mail</label>
+                    <input type="email" value={repEmailEdit} onChange={(e) => setRepEmailEdit(e.target.value)} className="w-full min-h-[46px] px-3 rounded-xl border border-slate-300 text-sm text-slate-950" />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-extrabold text-slate-800 mb-1">Região (cidade/bairro) *</label>
+                    <input type="text" required value={repRegiaoEdit} onChange={(e) => setRepRegiaoEdit(e.target.value)} className="w-full min-h-[46px] px-3 rounded-xl border border-slate-300 text-sm text-slate-950" />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-extrabold text-slate-800 mb-1">Chave Pix</label>
+                    <input type="text" value={repPixEdit} onChange={(e) => setRepPixEdit(e.target.value)} className="w-full min-h-[46px] px-3 rounded-xl border border-slate-300 text-sm text-slate-950" />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-extrabold text-slate-800 mb-1">Nova senha (opcional)</label>
+                    <input type="password" autoComplete="new-password" value={repSenhaEdit} onChange={(e) => setRepSenhaEdit(e.target.value)} placeholder="Manter senha atual" className="w-full min-h-[46px] px-3 rounded-xl border border-slate-300 text-sm text-slate-950" />
+                  </div>
+                </div>
+                {repErroEdit && <p className="text-xs font-bold text-rose-700">{repErroEdit}</p>}
+                <div className="flex flex-wrap gap-2">
+                  <button type="submit" disabled={repSalvandoEdit} className="min-h-[46px] px-5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-black inline-flex items-center gap-2 cursor-pointer disabled:opacity-60">
+                    <Save className="w-4 h-4" />
+                    <span>{repSalvandoEdit ? 'Salvando...' : 'Salvar alterações'}</span>
+                  </button>
+                  <button type="button" onClick={() => setEditandoPerfilRep(false)} className="min-h-[46px] px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-sm font-bold cursor-pointer">
+                    Cancelar
+                  </button>
+                </div>
+              </form>
+            )}
           </div>
 
           {/* Resumo financeiro (SOMENTE do representante logado) */}

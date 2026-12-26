@@ -707,26 +707,29 @@ export const SecaoMonetizar: React.FC<SecaoMonetizarProps> = ({
                     tamanho="lg"
                     className="border-white"
                   />
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <p className="text-sm sm:text-base font-black text-slate-950">
-                        Olá, {monetizador.nome} · {monetizador.tipo}
-                      </p>
+                  <div className="min-w-0 space-y-1.5">
+                    <p className="text-sm sm:text-base font-black text-slate-950">
+                      Olá, {monetizador.nome} · {monetizador.tipo}
+                    </p>
+                    <h2 className="text-xl sm:text-2xl font-black text-slate-950 leading-tight">
+                      Carteira Meu Saldo
+                    </h2>
+                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
                       {onEditarCadastro && (
                         <button
                           type="button"
                           onClick={onEditarCadastro}
-                          className="min-h-[36px] px-3 py-1 rounded-xl bg-white hover:bg-emerald-50 border-2 border-emerald-700 text-emerald-950 text-xs sm:text-sm font-black inline-flex items-center gap-1.5 shadow-xs cursor-pointer"
+                          className="min-h-[44px] px-4 py-2 rounded-xl bg-white hover:bg-emerald-50 border-2 border-emerald-700 text-emerald-950 text-sm font-black inline-flex items-center gap-2 shadow-sm cursor-pointer"
                         >
-                          <Pencil className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
-                          <span>Editar Cadastro</span>
+                          <Pencil className="w-4 h-4 text-emerald-700 shrink-0" />
+                          <span>Editar perfil</span>
                         </button>
                       )}
                       {onOferecerServico && (
                         <button
                           type="button"
                           onClick={onOferecerServico}
-                          className="min-h-[36px] px-3 py-1 rounded-xl bg-[#123366] hover:bg-[#0B234A] text-white text-xs sm:text-sm font-black inline-flex items-center gap-1.5 shadow-xs cursor-pointer"
+                          className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#123366] hover:bg-[#0B234A] text-white text-xs sm:text-sm font-black inline-flex items-center gap-1.5 shadow-xs cursor-pointer"
                         >
                           <Wrench className="w-3.5 h-3.5 text-amber-300 shrink-0" />
                           <span>Oferecer meu serviço</span>
@@ -736,7 +739,7 @@ export const SecaoMonetizar: React.FC<SecaoMonetizarProps> = ({
                         <button
                           type="button"
                           onClick={onCriadorLocal}
-                          className="min-h-[36px] px-3 py-1 rounded-xl bg-sky-700 hover:bg-sky-800 text-white text-xs sm:text-sm font-black inline-flex items-center gap-1.5 shadow-xs cursor-pointer"
+                          className="min-h-[38px] px-3 py-1.5 rounded-xl bg-sky-700 hover:bg-sky-800 text-white text-xs sm:text-sm font-black inline-flex items-center gap-1.5 shadow-xs cursor-pointer"
                         >
                           <Camera className="w-3.5 h-3.5 text-white shrink-0" />
                           <span>Ser Criador Local</span>
@@ -746,7 +749,7 @@ export const SecaoMonetizar: React.FC<SecaoMonetizarProps> = ({
                         <button
                           type="button"
                           onClick={onMeusGanhos}
-                          className="min-h-[36px] px-3 py-1 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-black inline-flex items-center gap-1.5 shadow-xs cursor-pointer"
+                          className="min-h-[38px] px-3 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-black inline-flex items-center gap-1.5 shadow-xs cursor-pointer"
                         >
                           <Wallet className="w-3.5 h-3.5 text-white shrink-0" />
                           <span>Meus Ganhos</span>
@@ -756,16 +759,13 @@ export const SecaoMonetizar: React.FC<SecaoMonetizarProps> = ({
                         <button
                           type="button"
                           onClick={onTarefasPontos}
-                          className="min-h-[36px] px-3 py-1 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white text-xs sm:text-sm font-black inline-flex items-center gap-1.5 shadow-xs cursor-pointer"
+                          className="min-h-[38px] px-3 py-1.5 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white text-xs sm:text-sm font-black inline-flex items-center gap-1.5 shadow-xs cursor-pointer"
                         >
                           <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" />
                           <span>Tarefas para Ganhar Pontos</span>
                         </button>
                       )}
                     </div>
-                    <h2 className="text-xl sm:text-2xl font-black text-slate-950 leading-tight">
-                      Carteira Meu Saldo
-                    </h2>
                   </div>
                 </div>
                 <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-emerald-800 text-white text-xs sm:text-sm font-extrabold">

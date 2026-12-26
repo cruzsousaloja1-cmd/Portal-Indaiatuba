@@ -2850,7 +2850,7 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                   <h3 className="text-lg font-black text-slate-950 flex flex-wrap items-center justify-between gap-2">
                     <span>Pedidos Recebidos e Acessos ({itensPlanosEAcessos.length})</span>
                     <span className="text-xs font-bold text-rose-700 bg-rose-50 px-2.5 py-1 rounded-lg border border-rose-200">
-                      Painel Ativo v2
+                      Painel Ativo
                     </span>
                   </h3>
 

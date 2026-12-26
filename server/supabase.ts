@@ -199,6 +199,7 @@ export interface UsuarioSupabaseRow {
   endereco?: string | null;
   bairro?: string | null;
   descricao?: string | null;
+  horario_funcionamento?: string | null;
   foto?: string | null;
   lat?: number | null;
   lng?: number | null;
@@ -268,6 +269,7 @@ export function converterRowParaComercio(row: UsuarioSupabaseRow): Comercio {
     endereco: row.endereco || 'Indaiatuba - SP',
     bairro: row.bairro || 'Centro',
     descricao: row.descricao || '',
+    horarioFuncionamento: row.horario_funcionamento || undefined,
     foto: row.foto || '',
     lat: typeof row.lat === 'number' ? row.lat : -23.0905,
     lng: typeof row.lng === 'number' ? row.lng : -47.213,
@@ -288,11 +290,13 @@ export async function buscarDuplicidadeUsuarioSupabase(dados: {
   email: string;
   whatsapp: string;
   login?: string;
+  ignorarUsuarioId?: string;
 }): Promise<{ campo: 'email' | 'whatsapp' | 'login'; erro: string } | null> {
   if (!supabaseAdmin) return null;
   const emailLimpo = dados.email.trim().toLowerCase();
   const loginLimpo = (dados.login || '').trim().toLowerCase();
   const whatsDigitos = normalizarDigitosWhatsapp(dados.whatsapp);
+  const ignorarId = String(dados.ignorarUsuarioId || '').trim();
 
   try {
     let { data, error } = await supabaseAdmin
@@ -316,6 +320,7 @@ export async function buscarDuplicidadeUsuarioSupabase(dados: {
       login?: string | null;
       whatsapp?: string | null;
     }>) {
+      if (ignorarId && item.id === ignorarId) continue;
       if (loginLimpo && item.login && item.login.trim().toLowerCase() === loginLimpo) {
         return {
           campo: 'login',
@@ -2187,6 +2192,7 @@ export interface RepresentanteSupabaseRow {
   chave_pix?: string | null;
   login?: string | null;
   email?: string | null;
+  foto?: string | null;
   senha?: string | null;
   codigo: string;
   status?: string | null;
@@ -2236,6 +2242,7 @@ const COLUNAS_PERMITIDAS_REPRESENTANTES = new Set([
   'aprovado_em',
   'recusado_em',
   'email',
+  'foto',
   'status_aprovacao',
   'ativo',
   'aprovado',

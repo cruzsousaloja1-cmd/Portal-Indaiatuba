@@ -25,6 +25,7 @@ import {
   type Publicacao,
 } from '../types';
 import { AvatarUsuario } from './AvatarUsuario';
+import { EmpresaFotoOuIniciais } from './EmpresaFotoOuIniciais';
 import { TextoComLinks, truncarTextoSemCortarLink } from './TextoComLinks';
 import { VideoReelPlayer } from './VideoReelPlayer';
 
@@ -482,9 +483,13 @@ export const PublicacaoCard: React.FC<PublicacaoCardProps> = ({
         </div>
       )}
       {publicacao.midiaTipo === 'foto' && erroImagem && (
-        <div className="w-full h-56 bg-gradient-to-br from-emerald-900 to-slate-900 flex flex-col items-center justify-center text-white p-6 text-center rounded-none">
-          <Store className="w-8 h-8 text-amber-400 mb-2" />
-          <p className="font-bold text-sm">{publicacao.autorNome}</p>
+        <div className="w-full h-56 overflow-hidden rounded-none">
+          <EmpresaFotoOuIniciais
+            foto=""
+            nome={publicacao.autorNome}
+            modo="card"
+            mostrarNomeAbaixo
+          />
         </div>
       )}
       {(Boolean(publicacao.videoUrl) || publicacao.midiaTipo === 'video' || Boolean(publicacao.videoInvalido)) && (

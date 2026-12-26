@@ -14,6 +14,10 @@ import {
   type Comercio,
   type Publicacao,
 } from '../types';
+import {
+  EmpresaFotoOuIniciais,
+  ehFotoEmpresaValida,
+} from './EmpresaFotoOuIniciais';
 
 export type TipoItemDestaque = 'Vídeo' | 'Banner' | 'Anúncio';
 
@@ -148,9 +152,13 @@ const CardSlideDestaque: React.FC<CardSlideDestaqueProps> = ({
 
   const temVideoDeclarado = item.tipo === 'Vídeo' && Boolean(item.videoUrl);
   const temVideo = temVideoDeclarado && !erroVideo;
+  const fotoComercioFallback = ehFotoEmpresaValida(item.comercio?.foto)
+    ? (item.comercio?.foto || '').trim()
+    : '';
   const imgExibir =
     (item.imagemUrl && !erroImagem ? item.imagemUrl : '') ||
-    (item.posterUrl && !erroImagem ? item.posterUrl : '');
+    (item.posterUrl && !erroImagem ? item.posterUrl : '') ||
+    (!erroImagem ? fotoComercioFallback : '');
 
   const dispararFimVideo = useCallback(() => {
     if (avancouEsteCicloRef.current || ehClone || ehUnico) return;
@@ -413,11 +421,13 @@ const CardSlideDestaque: React.FC<CardSlideDestaqueProps> = ({
           className="absolute inset-0 w-full h-full object-cover pointer-events-none"
         />
       ) : (
-        <div className="absolute inset-0 w-full h-full bg-gradient-to-br from-[#0B3D24] via-emerald-900 to-[#123366] flex flex-col items-center justify-center gap-3 px-6 text-center text-white">
-          <Store className="w-12 h-12 text-amber-300" />
-          <p className="text-xl font-black leading-snug line-clamp-3">
-            {corrigirMarcaIndaiaNews(item.titulo || item.nomeEmpresa)}
-          </p>
+        <div className="absolute inset-0 w-full h-full">
+          <EmpresaFotoOuIniciais
+            foto=""
+            nome={corrigirMarcaIndaiaNews(item.titulo || item.nomeEmpresa)}
+            modo="hero"
+            mostrarNomeAbaixo
+          />
         </div>
       )}
 
