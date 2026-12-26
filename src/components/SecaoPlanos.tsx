@@ -4122,7 +4122,7 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                           <img
                             src={catProdFoto}
                             alt="Prévia do produto"
-                            className="w-10 h-10 rounded-lg object-cover border border-slate-300"
+                            className="w-10 h-10 rounded-lg object-contain bg-[#0B3D24] p-0.5 border border-slate-300"
                           />
                         )}
                       </div>
@@ -4177,7 +4177,7 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                                 <img
                                   src={item.foto}
                                   alt={item.nome}
-                                  className="w-11 h-11 rounded-lg object-cover border border-slate-200 shrink-0"
+                                  className="w-11 h-11 rounded-lg object-contain bg-[#0B3D24] p-0.5 border border-slate-200 shrink-0"
                                 />
                               ) : (
                                 <div className="w-11 h-11 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">

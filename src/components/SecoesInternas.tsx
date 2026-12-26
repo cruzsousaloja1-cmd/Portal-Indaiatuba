@@ -741,7 +741,7 @@ export const SecaoColunistas: React.FC<
                 <img
                   src={foto}
                   alt="Prévia do colunista"
-                  className="w-12 h-12 rounded-xl object-cover border border-slate-200"
+                  className="w-12 h-12 rounded-xl object-contain bg-[#0B3D24] p-1 border border-slate-200"
                 />
               )}
             </div>
@@ -1024,7 +1024,7 @@ export const SecaoVozDoPovo: React.FC<
                       <img
                         src={foto}
                         alt="Prévia da foto"
-                        className="w-full h-48 object-cover block"
+                        className="w-full h-48 object-contain bg-[#0B3D24] block"
                       />
                       <button
                         type="button"
@@ -3116,7 +3116,7 @@ export const TelaAnuncio: React.FC<{
                     <img
                       src={pubMidiaUrl}
                       alt="Prévia da publicação"
-                      className="w-full max-h-72 object-cover rounded-2xl border border-slate-200"
+                      className="w-full max-h-72 object-contain bg-[#0B3D24] rounded-2xl border border-slate-200"
                     />
                   ) : (
                     <video
@@ -3415,7 +3415,7 @@ export const TelaAnuncio: React.FC<{
                     <img
                       src={comMidiaUrl}
                       alt="Prévia do anúncio"
-                      className="w-full max-h-64 object-cover rounded-2xl border border-slate-200"
+                      className="w-full max-h-64 object-contain bg-[#0B3D24] rounded-2xl border border-slate-200"
                     />
                   ) : (
                     <video

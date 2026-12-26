@@ -350,7 +350,11 @@ const CardSlideDestaque: React.FC<CardSlideDestaqueProps> = ({
     <article
       data-slide-destaque="true"
       onClick={() => onAbrir(item)}
-      className="relative w-full shrink-0 overflow-hidden bg-[#0B3D24] cursor-pointer select-none h-[76svh] min-h-[460px] max-h-[700px] sm:h-[580px]"
+      className={`relative w-full shrink-0 overflow-hidden bg-[#0B3D24] cursor-pointer select-none ${
+        temVideo
+          ? 'h-[76svh] min-h-[460px] max-h-[700px] sm:h-[580px]'
+          : 'h-[280px] sm:h-[360px]'
+      }`}
     >
       {temVideo ? (
         <video
@@ -412,14 +416,26 @@ const CardSlideDestaque: React.FC<CardSlideDestaqueProps> = ({
           className="absolute inset-0 w-full h-full object-cover pointer-events-none"
         />
       ) : imgExibir ? (
-        <img
-          src={imgExibir}
-          alt={item.titulo || item.nomeEmpresa}
-          draggable={false}
-          referrerPolicy="no-referrer"
-          onError={() => setErroImagem(true)}
-          className="absolute inset-0 w-full h-full object-cover pointer-events-none"
-        />
+        <div className="absolute inset-0 w-full h-full bg-[#0B3D24] overflow-hidden">
+          <img
+            src={imgExibir}
+            alt=""
+            aria-hidden="true"
+            draggable={false}
+            referrerPolicy="no-referrer"
+            className="absolute inset-0 w-full h-full object-cover scale-110 blur-md opacity-45 pointer-events-none"
+          />
+          <div className="relative z-10 w-full h-full px-4 py-12 sm:px-8 sm:py-12 flex items-center justify-center">
+            <img
+              src={imgExibir}
+              alt={item.titulo || item.nomeEmpresa}
+              draggable={false}
+              referrerPolicy="no-referrer"
+              onError={() => setErroImagem(true)}
+              className="w-full h-full object-contain pointer-events-none drop-shadow-md"
+            />
+          </div>
+        </div>
       ) : (
         <div className="absolute inset-0 w-full h-full">
           <EmpresaFotoOuIniciais
@@ -928,7 +944,11 @@ export const CarrosselDestaquesHome: React.FC<CarrosselDestaquesHomeProps> = ({
       </div>
 
       <div
-        className="relative w-full overflow-hidden touch-pan-y"
+        className={`relative w-full overflow-hidden touch-pan-y transition-[height] duration-300 ${
+          ehSlideComVideo
+            ? 'h-[76svh] min-h-[460px] max-h-[700px] sm:h-[580px]'
+            : 'h-[280px] sm:h-[360px]'
+        }`}
         onTouchStart={(e) => {
           const x = e.touches[0]?.clientX;
           if (typeof x === 'number') iniciarArrasto(x);
@@ -952,7 +972,7 @@ export const CarrosselDestaquesHome: React.FC<CarrosselDestaquesHomeProps> = ({
             transform: `translate3d(-${domIndex * 100}%, 0, 0)`,
             transition: comTransicao ? 'transform 520ms cubic-bezier(0.22, 1, 0.36, 1)' : 'none',
           }}
-          className="flex w-full will-change-transform"
+          className="flex items-start w-full will-change-transform"
         >
           {slidesRender.map((item, idx) => {
             const ehClone = total > 1 && idx >= total;

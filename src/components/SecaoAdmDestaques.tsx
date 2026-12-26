@@ -149,7 +149,7 @@ export const SecaoAdmDestaques: React.FC<SecaoAdmDestaquesProps> = ({
                     <img
                       src={thumb}
                       alt={pub.titulo || pub.autorNome}
-                      className="w-full h-full object-cover"
+                      className="w-full h-full object-contain bg-[#0B3D24] p-1"
                     />
                   ) : ehVideo ? (
                     <Film className="w-6 h-6 text-rose-700" />

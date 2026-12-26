@@ -241,7 +241,7 @@ const ModalPerfilServico: React.FC<ModalPerfilServicoProps> = ({
                       src={src}
                       alt={`Miniatura ${idx + 1}`}
                       referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover"
+                      className="w-full h-full object-contain bg-[#0B3D24]"
                     />
                   </button>
                 ))}
@@ -382,17 +382,27 @@ export const CardServicoPublico: React.FC<CardServicoPublicoProps> = ({
         } ${className}`}
       >
         <div
-          className={`relative ${compacto ? 'aspect-[16/10]' : 'aspect-[4/3]'} w-full bg-slate-100 overflow-hidden shrink-0`}
+          className={`relative ${compacto ? 'aspect-[16/10]' : 'aspect-[4/3]'} w-full bg-[#0B3D24] overflow-hidden shrink-0`}
         >
           {temFoto ? (
-            <img
-              src={fotoCapa}
-              alt={`${servico.nome} - ${servico.profissao}`}
-              draggable={false}
-              referrerPolicy="no-referrer"
-              onError={() => setErroFoto(true)}
-              className="w-full h-full object-cover"
-            />
+            <>
+              <img
+                src={fotoCapa}
+                alt=""
+                aria-hidden="true"
+                draggable={false}
+                referrerPolicy="no-referrer"
+                className="absolute inset-0 w-full h-full object-cover scale-110 blur-md opacity-40 pointer-events-none"
+              />
+              <img
+                src={fotoCapa}
+                alt={`${servico.nome} - ${servico.profissao}`}
+                draggable={false}
+                referrerPolicy="no-referrer"
+                onError={() => setErroFoto(true)}
+                className="relative z-10 w-full h-full object-contain p-1.5"
+              />
+            </>
           ) : (
             <div className="w-full h-full bg-gradient-to-br from-[#123366] to-[#064E3B] text-amber-200 flex flex-col items-center justify-center gap-1">
               <Wrench className="w-10 h-10" />

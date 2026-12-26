@@ -270,14 +270,23 @@ export const SecaoCatalogoComercio: React.FC<SecaoCatalogoComercioProps> = ({
                     className="rounded-2xl bg-white border border-slate-200 shadow-sm hover:shadow-md transition-shadow overflow-hidden flex flex-col justify-between"
                   >
                     <div>
-                      <div className="aspect-[4/3] w-full bg-slate-100 overflow-hidden">
+                      <div className="relative aspect-[4/3] w-full bg-[#0B3D24] overflow-hidden">
                         {produto.foto ? (
-                          <img
-                            src={produto.foto}
-                            alt={produto.nome}
-                            referrerPolicy="no-referrer"
-                            className="w-full h-full object-cover"
-                          />
+                          <>
+                            <img
+                              src={produto.foto}
+                              alt=""
+                              aria-hidden="true"
+                              referrerPolicy="no-referrer"
+                              className="absolute inset-0 w-full h-full object-cover scale-110 blur-md opacity-40 pointer-events-none"
+                            />
+                            <img
+                              src={produto.foto}
+                              alt={produto.nome}
+                              referrerPolicy="no-referrer"
+                              className="relative z-10 w-full h-full object-contain p-1.5"
+                            />
+                          </>
                         ) : (
                           <div className="w-full h-full bg-gradient-to-br from-rose-700 to-amber-600 flex flex-col items-center justify-center text-white p-4">
                             <BookOpen className="w-8 h-8 text-amber-200 mb-1" />

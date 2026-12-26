@@ -3245,7 +3245,7 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                                   src={ach.foto}
                                   alt={ach.titulo}
                                   referrerPolicy="no-referrer"
-                                  className="w-14 h-14 rounded-lg object-cover bg-white border border-slate-200 shrink-0"
+                                  className="w-14 h-14 rounded-lg object-contain bg-[#0B3D24] p-0.5 border border-slate-200 shrink-0"
                                 />
                                 <div className="min-w-0 flex-1">
                                   <p className="text-sm font-black text-slate-950 truncate">
@@ -3631,7 +3631,7 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                                 src={srv.foto}
                                 alt={srv.nome}
                                 referrerPolicy="no-referrer"
-                                className="w-16 h-16 rounded-xl object-cover border border-slate-300 shrink-0"
+                                className="w-16 h-16 rounded-xl object-contain bg-[#0B3D24] p-0.5 border border-slate-300 shrink-0"
                               />
                             ) : (
                               <div className="w-16 h-16 rounded-xl bg-[#123366] text-amber-300 flex items-center justify-center shrink-0">

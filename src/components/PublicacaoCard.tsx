@@ -234,15 +234,26 @@ export const PublicacaoCard: React.FC<PublicacaoCardProps> = ({
         <div className="flex items-start gap-3 min-w-0">
           {/* Foto de perfil redonda com borda azul/vermelha */}
           <div className="p-[2px] rounded-full bg-gradient-to-tr from-blue-600 via-rose-500 to-amber-500 shrink-0">
-            <div className="w-11 h-11 rounded-full bg-emerald-900 border-2 border-white text-amber-400 font-bold text-base flex items-center justify-center overflow-hidden">
+            <div className="relative w-11 h-11 rounded-full bg-[#0B3D24] border-2 border-white text-amber-400 font-bold text-base flex items-center justify-center overflow-hidden">
               {publicacao.autorFoto && !erroAvatar ? (
-                <img
-                  src={publicacao.autorFoto}
-                  alt={publicacao.autorNome}
-                  referrerPolicy="no-referrer"
-                  onError={() => setErroAvatar(true)}
-                  className="w-full h-full object-cover"
-                />
+                <>
+                  <img
+                    src={publicacao.autorFoto}
+                    alt=""
+                    aria-hidden="true"
+                    referrerPolicy="no-referrer"
+                    className="absolute inset-0 w-full h-full object-cover scale-110 blur-md opacity-35 pointer-events-none"
+                  />
+                  <div className="relative z-10 w-full h-full p-[14%] flex items-center justify-center">
+                    <img
+                      src={publicacao.autorFoto}
+                      alt={publicacao.autorNome}
+                      referrerPolicy="no-referrer"
+                      onError={() => setErroAvatar(true)}
+                      className="w-full h-full object-contain"
+                    />
+                  </div>
+                </>
               ) : (
                 publicacao.autorNome.charAt(0).toUpperCase()
               )}
@@ -472,13 +483,20 @@ export const PublicacaoCard: React.FC<PublicacaoCardProps> = ({
 
       {/* Foto / Vídeo da publicação em tela cheia, de borda a borda, sem corte lateral, sem borda arredondada */}
       {publicacao.midiaTipo === 'foto' && publicacao.midiaUrl && !erroImagem && (
-        <div className="w-full bg-slate-100 rounded-none">
+        <div className="relative w-full bg-[#0B3D24] overflow-hidden rounded-none">
+          <img
+            src={publicacao.midiaUrl}
+            alt=""
+            aria-hidden="true"
+            referrerPolicy="no-referrer"
+            className="absolute inset-0 w-full h-full object-cover scale-110 blur-md opacity-40 pointer-events-none"
+          />
           <img
             src={publicacao.midiaUrl}
             alt={publicacao.titulo || publicacao.autorNome}
             referrerPolicy="no-referrer"
             onError={() => setErroImagem(true)}
-            className="w-full max-h-[600px] object-cover block rounded-none"
+            className="relative z-10 w-full max-h-[600px] object-contain mx-auto block rounded-none"
           />
         </div>
       )}

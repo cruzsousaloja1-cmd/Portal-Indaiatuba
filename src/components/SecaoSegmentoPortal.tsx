@@ -30,6 +30,7 @@ import {
   type ServicoAutonomo,
 } from '../types';
 import { verificarXingamentoOuOfensaLocal } from '../utils/moderacaoTexto';
+import { EmpresaFotoOuIniciais } from './EmpresaFotoOuIniciais';
 import { PublicacaoCard } from './PublicacaoCard';
 import type { Publicacao } from '../types';
 
@@ -113,7 +114,7 @@ const BannerCarrosselSegmento: React.FC<{
   const atual = banners[indice % banners.length];
 
   return (
-    <div className="relative rounded-2xl overflow-hidden bg-slate-900 shadow-md border border-slate-200 aspect-[16/7] sm:aspect-[21/7] max-h-[240px]">
+    <div className="relative rounded-2xl overflow-hidden bg-[#0B3D24] shadow-md border border-slate-200 aspect-[16/7] sm:aspect-[21/7] max-h-[240px]">
       <button
         type="button"
         onClick={() => onVerComercio(atual)}
@@ -121,12 +122,21 @@ const BannerCarrosselSegmento: React.FC<{
       >
         <img
           src={atual.foto}
-          alt={atual.nome}
-          className="w-full h-full object-cover"
+          alt=""
+          aria-hidden="true"
+          className="absolute inset-0 w-full h-full object-cover scale-110 blur-md opacity-45 pointer-events-none"
           referrerPolicy="no-referrer"
         />
-        <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/25 to-transparent" />
-        <div className="absolute bottom-3 left-4 right-14 text-white">
+        <div className="relative z-10 w-full h-full px-4 pt-3 pb-14 flex items-center justify-center">
+          <img
+            src={atual.foto}
+            alt={atual.nome}
+            className="w-full h-full object-contain"
+            referrerPolicy="no-referrer"
+          />
+        </div>
+        <div className="absolute inset-0 z-10 bg-gradient-to-t from-black/80 via-black/15 to-transparent pointer-events-none" />
+        <div className="absolute bottom-3 left-4 right-14 z-20 text-white">
           <span className="inline-block px-2 py-0.5 rounded-md bg-[#FACC15] text-[#0B3D24] text-[10px] font-black uppercase tracking-wide mb-1">
             {atual.planoDestaque === 'rubi' ? 'Plano Rubi' : 'Plano Ouro'}
           </span>
@@ -1262,11 +1272,13 @@ export const SecaoSegmentoEspecialistas: React.FC<SecaoSegmentoEspecialistasProp
               >
                 <div className="flex items-center gap-3">
                   {it.foto ? (
-                    <img
-                      src={it.foto}
-                      alt={it.nome}
-                      className="w-12 h-12 rounded-full object-cover border border-purple-200 shrink-0"
-                    />
+                    <div className="w-12 h-12 rounded-full overflow-hidden border border-purple-200 shrink-0 bg-[#0B3D24] p-1.5 flex items-center justify-center">
+                      <img
+                        src={it.foto}
+                        alt={it.nome}
+                        className="w-full h-full object-contain"
+                      />
+                    </div>
                   ) : (
                     <div className="w-12 h-12 rounded-full bg-purple-100 text-purple-700 font-black flex items-center justify-center shrink-0">
                       {it.nome.slice(0, 1).toUpperCase()}
@@ -1678,14 +1690,9 @@ export const SecaoSegmentoTurismo: React.FC<SecaoSegmentoTurismoProps> = ({
                   key={c.id}
                   className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs flex flex-col"
                 >
-                  {c.foto && (
-                    <img
-                      src={c.foto}
-                      alt={c.nome}
-                      referrerPolicy="no-referrer"
-                      className="w-full h-36 object-cover bg-slate-100"
-                    />
-                  )}
+                  <div className="w-full h-36 overflow-hidden">
+                    <EmpresaFotoOuIniciais foto={c.foto} nome={c.nome} modo="card" />
+                  </div>
                   <div className="p-4 flex-1 flex flex-col gap-2">
                     <span className="self-start px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 text-[10px] font-black uppercase">
                       {c.categoria}

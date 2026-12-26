@@ -312,7 +312,7 @@ export const MinhasPublicacoes: React.FC<MinhasPublicacoesProps> = ({
                     src={extra.fotoUrl || fotoFallback}
                     alt={corrigirMarcaIndaiaNews(extra.titulo)}
                     referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover"
+                    className="w-full h-full object-contain bg-[#0B3D24] p-1"
                   />
                 ) : extra.tipo === 'catalogo' ? (
                   <BookOpen className="w-7 h-7 text-slate-500" />
@@ -427,7 +427,7 @@ export const MinhasPublicacoes: React.FC<MinhasPublicacoesProps> = ({
                       src={urlFoto}
                       alt={tituloExibido || 'Foto da publicação'}
                       referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover"
+                      className="w-full h-full object-contain bg-[#0B3D24] p-1"
                     />
                   ) : urlVideo ? (
                     <>
@@ -449,7 +449,7 @@ export const MinhasPublicacoes: React.FC<MinhasPublicacoesProps> = ({
                       src={logoReserva}
                       alt={pub.autorNome || tituloExibido || 'Logo do comércio'}
                       referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover"
+                      className="w-full h-full object-contain bg-[#0B3D24] p-1"
                     />
                   ) : (
                     <Camera className="w-7 h-7 text-slate-400" />

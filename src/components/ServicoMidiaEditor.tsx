@@ -250,14 +250,28 @@ export const AvatarProfissional: React.FC<AvatarProfissionalProps> = ({
 
   if (temFoto) {
     return (
-      <img
-        src={foto}
-        alt={`Foto de ${nome || 'profissional'}`}
-        referrerPolicy="no-referrer"
-        draggable={false}
-        onError={() => setErroFoto(true)}
-        className={`${classesTamanho} rounded-full object-cover border-2 border-white shadow-sm shrink-0 bg-slate-100 ${className}`}
-      />
+      <div
+        className={`${classesTamanho} relative rounded-full overflow-hidden border-2 border-white shadow-sm shrink-0 bg-[#0B3D24] flex items-center justify-center ${className}`}
+      >
+        <img
+          src={foto}
+          alt=""
+          aria-hidden="true"
+          draggable={false}
+          referrerPolicy="no-referrer"
+          className="absolute inset-0 w-full h-full object-cover scale-110 blur-md opacity-35 pointer-events-none"
+        />
+        <div className="relative z-10 w-full h-full p-[14%] flex items-center justify-center">
+          <img
+            src={foto}
+            alt={`Foto de ${nome || 'profissional'}`}
+            referrerPolicy="no-referrer"
+            draggable={false}
+            onError={() => setErroFoto(true)}
+            className="w-full h-full object-contain"
+          />
+        </div>
+      </div>
     );
   }
 
