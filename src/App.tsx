@@ -91,6 +91,7 @@ import {
 import { ordenarNoticiasPorRelevanciaEData } from './utils/noticiasRelevancia';
 import { SecaoAcontecendoAgora } from './components/TempoRealIA';
 import { RelogioClimaTopo } from './components/ClimaIndaiatubaCompacto';
+import { SecaoImoveis } from './components/SecaoImoveis';
 import {
   CabecalhoSegmentoPortal,
   SecaoSegmentoClassificados,
@@ -2406,6 +2407,7 @@ export default function App() {
     if (secaoAtiva === 'classificados') return 'classificados';
     if (secaoAtiva === 'turismo') return 'turismo';
     if (secaoAtiva === 'orcamentos') return 'orcamentos';
+    if (secaoAtiva === 'imoveis') return 'imoveis';
     if (secaoAtiva === 'voz_do_povo') return 'voz_do_povo';
     if (secaoAtiva === 'inicio' && categoriaFaixaAtiva !== 'inicio') {
       return categoriaFaixaAtiva;
@@ -2475,6 +2477,10 @@ export default function App() {
         case 'orcamentos':
           setBuscaPortal('');
           abrirSecao('orcamentos');
+          break;
+        case 'imoveis':
+          setBuscaPortal('');
+          abrirSecao('imoveis');
           break;
         case 'voz_do_povo':
           abrirSecao('voz_do_povo');
@@ -3431,6 +3437,14 @@ export default function App() {
             servicos={servicosAprovados}
             onOferecerServico={() => abrirSecao('oferecer_servico')}
             onVerComercio={(comercio) => setComercioModal(comercio)}
+          />
+        )}
+
+        {secaoAtiva === 'imoveis' && (
+          <SecaoImoveis
+            comercios={dados.comercios}
+            onVoltar={() => aoSelecionarCategoriaHome('inicio')}
+            onAbrirPlanos={() => abrirSecao('planos')}
           />
         )}
 

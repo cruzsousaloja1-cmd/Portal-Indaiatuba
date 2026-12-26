@@ -12,6 +12,7 @@ import {
   CreditCard,
   Crown,
   Gem,
+  Handshake,
   Lock,
   LogOut,
   MapPin,
@@ -32,8 +33,11 @@ import {
   Volume2,
   VolumeX,
   Wallet,
+  Wrench,
   X,
 } from 'lucide-react';
+import { SecaoOferecerServico } from './SecaoServicos';
+import { SecaoPainelRepresentante } from './SecaoRepresentantes';
 import { EmpresaFotoOuIniciais } from './EmpresaFotoOuIniciais';
 import {
   CATEGORIAS_COMERCIO,
@@ -1200,7 +1204,9 @@ export const TelaCadastro: React.FC<{
   onVideoRubiExcluido,
   abaInicialCuponsAchados = 'cupons',
 }) => {
-  const [tipoContaAba, setTipoContaAba] = useState<'monetizador' | 'comercio'>('comercio');
+  const [tipoContaAba, setTipoContaAba] = useState<
+    'comercio' | 'monetizador' | 'servicos' | 'representante'
+  >('comercio');
   const [modo, setModo] = useState<'cadastro' | 'login'>('cadastro');
   const [planoSelecionado, setPlanoSelecionado] = useState<'ouro' | 'rubi' | null>(null);
   const [formaPagamentoPendente, setFormaPagamentoPendente] = useState<'pix' | 'cartao'>('pix');
@@ -1983,48 +1989,101 @@ export const TelaCadastro: React.FC<{
         )}
 
         {!comercioLogado && (
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 p-1.5 rounded-2xl bg-slate-100 border border-slate-200">
+              <button
+                type="button"
+                onClick={() => {
+                  setTipoContaAba('comercio');
+                  setModo('cadastro');
+                  setErro('');
+                  setLoginSucessoNome('');
+                }}
+                className={`min-h-[48px] px-2.5 rounded-xl text-xs sm:text-sm font-black inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                  tipoContaAba === 'comercio'
+                    ? 'bg-amber-400 text-slate-950 shadow-xs'
+                    : 'bg-white/70 text-slate-800 hover:bg-white'
+                }`}
+              >
+                <Store className="w-4 h-4 shrink-0" />
+                <span>Sou Comércio</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setTipoContaAba('monetizador');
+                  setModo('cadastro');
+                  setErro('');
+                  setLoginSucessoNome('');
+                }}
+                className={`min-h-[48px] px-2.5 rounded-xl text-xs sm:text-sm font-black inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                  tipoContaAba === 'monetizador'
+                    ? 'bg-emerald-800 text-white shadow-xs'
+                    : 'bg-white/70 text-slate-800 hover:bg-white'
+                }`}
+              >
+                <Coins className="w-4 h-4 shrink-0" />
+                <span>Sou Monetizador</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setTipoContaAba('servicos');
+                  setModo('cadastro');
+                  setErro('');
+                  setLoginSucessoNome('');
+                }}
+                className={`min-h-[48px] px-2.5 rounded-xl text-xs sm:text-sm font-black inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                  tipoContaAba === 'servicos'
+                    ? 'bg-blue-700 text-white shadow-xs'
+                    : 'bg-white/70 text-slate-800 hover:bg-white'
+                }`}
+              >
+                <Wrench className="w-4 h-4 shrink-0" />
+                <span>Sou Serviços</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setTipoContaAba('representante');
+                  setModo('cadastro');
+                  setErro('');
+                  setLoginSucessoNome('');
+                }}
+                className={`min-h-[48px] px-2.5 rounded-xl text-xs sm:text-sm font-black inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                  tipoContaAba === 'representante'
+                    ? 'bg-[#123366] text-amber-300 shadow-xs'
+                    : 'bg-white/70 text-slate-800 hover:bg-white'
+                }`}
+              >
+                <Handshake className="w-4 h-4 shrink-0" />
+                <span>Sou Representante</span>
+              </button>
+            </div>
+
+            {tipoContaAba === 'servicos' ? (
+              <div className="bg-white border border-slate-200 rounded-2xl p-2 sm:p-4">
+                <SecaoOferecerServico
+                  tokenUsuario=""
+                  nomeInicial=""
+                  whatsappInicial=""
+                  onVoltar={onVoltar}
+                  onVerPlanos={() => onAbrirPlanos?.()}
+                  onEntrarConta={() => {
+                    setTipoContaAba('comercio');
+                    setModo('login');
+                  }}
+                />
+              </div>
+            ) : tipoContaAba === 'representante' ? (
+              <div className="bg-white border border-slate-200 rounded-2xl p-2 sm:p-4">
+                <SecaoPainelRepresentante onVoltar={onVoltar} />
+              </div>
+            ) : (
         <form
           onSubmit={enviar}
           className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4"
         >
-          <div className="space-y-3">
-              <div className="grid grid-cols-2 gap-2 p-1 rounded-2xl bg-slate-100 border border-slate-200">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTipoContaAba('comercio');
-                    setModo('cadastro');
-                    setErro('');
-                    setLoginSucessoNome('');
-                  }}
-                  className={`min-h-[44px] px-3 rounded-xl text-xs sm:text-sm font-black inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
-                    tipoContaAba === 'comercio'
-                      ? 'bg-amber-400 text-slate-950 shadow-xs'
-                      : 'text-slate-700 hover:text-slate-950'
-                  }`}
-                >
-                  <Store className="w-4 h-4 shrink-0" />
-                  <span>Conta Comércio</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTipoContaAba('monetizador');
-                    setModo('cadastro');
-                    setErro('');
-                    setLoginSucessoNome('');
-                  }}
-                  className={`min-h-[44px] px-3 rounded-xl text-xs sm:text-sm font-black inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
-                    tipoContaAba === 'monetizador'
-                      ? 'bg-emerald-800 text-white shadow-xs'
-                      : 'text-slate-700 hover:text-slate-950'
-                  }`}
-                >
-                  <Coins className="w-4 h-4 shrink-0" />
-                  <span>Monetizador</span>
-                </button>
-              </div>
-            </div>
 
           {sucesso && (
             <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-950 text-base font-bold flex items-center gap-2">
@@ -2577,6 +2636,8 @@ export const TelaCadastro: React.FC<{
             </div>
           )}
         </form>
+            )}
+          </div>
         )}
       </div>
     </div>

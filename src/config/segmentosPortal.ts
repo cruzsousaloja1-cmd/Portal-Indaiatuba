@@ -1,6 +1,7 @@
 import type React from 'react';
 import {
   Briefcase,
+  Building2,
   CalendarDays,
   ClipboardList,
   Compass,
@@ -24,6 +25,7 @@ export type SegmentoPortalId =
   | 'turismo'
   | 'orcamentos'
   | 'servicos'
+  | 'imoveis'
   | 'voz_do_povo';
 
 export interface ConfigSegmentoPortal {
@@ -203,6 +205,22 @@ export const SEGMENTOS_PORTAL: ConfigSegmentoPortal[] = [
     badgeTexto: 'text-blue-800',
     iconeBg: 'bg-blue-600',
     placeholderBusca: 'Buscar serviços ou profissionais...',
+  },
+  {
+    id: 'imoveis',
+    rotulo: 'Imóveis',
+    frase: 'Financiamento pela Caixa',
+    descricaoPagina:
+      'Guia oficial para financiar seu imóvel pela Caixa, Minha Casa Minha Vida, documentos e notícias do Governo Federal.',
+    icone: Building2,
+    corHex: '#005CA9',
+    gradienteBotao: 'from-[#005CA9] via-[#004A8F] to-[#00366E]',
+    gradienteSplash: 'from-[#005CA9] via-[#004788] to-[#003063]',
+    anelAtivo: 'ring-white',
+    badgeBg: 'bg-sky-50',
+    badgeTexto: 'text-[#004A8F]',
+    iconeBg: 'bg-[#005CA9]',
+    placeholderBusca: 'Buscar imobiliárias ou orientações...',
   },
   {
     id: 'voz_do_povo',

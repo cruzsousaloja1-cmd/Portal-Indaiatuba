@@ -1638,41 +1638,67 @@ export async function listarCuponsSupabase(): Promise<CupomEmpresa[] | null> {
     const { data, error } = await supabaseAdmin
       .from('cupons')
       .select('*')
-      .or('tipo_registro.is.null,tipo_registro.eq.cupom,tipo_registro.eq.cupom_empresa');
+      .order('criado_em', { ascending: false });
     if (error) {
       registrarAvisoSupabase('listarCuponsSupabase', error.message);
       return null;
     }
     if (!Array.isArray(data)) return [];
     return data
-      .filter((row: any) => row.id && row.comercio_id && row.id !== 'cupom-config-atual')
-      .map((row: any) => ({
-        id: String(row.id),
-        comercioId: String(row.comercio_id || ''),
-        comercioNome: String(row.comercio_nome || ''),
-        comercioFoto: row.comercio_foto ? String(row.comercio_foto) : undefined,
-        comercioCategoria: row.comercio_categoria ? String(row.comercio_categoria) : undefined,
-        comercioWhatsapp: row.comercio_whatsapp ? String(row.comercio_whatsapp) : undefined,
-        comercioBairro: row.comercio_bairro ? String(row.comercio_bairro) : undefined,
-        planoComercio: (row.plano_comercio === 'rubi' ? 'rubi' : 'ouro') as ('ouro' | 'rubi'),
-        titulo: String(row.titulo || ''),
-        desconto: String(row.desconto || ''),
-        codigo: String(row.codigo || ''),
-        validade: normalizarDataValidade(String(row.validade || '')),
-        regras: row.regras ? String(row.regras) : undefined,
-        linkUrl: row.link_url || row.link ? String(row.link_url || row.link) : undefined,
-        statusAprovacao: (row.status_aprovacao === 'pendente' || row.status_aprovacao === 'pausado' || row.status_aprovacao === 'vencido' ? row.status_aprovacao : 'aprovado'),
-        pausado: Boolean(row.pausado),
-        criadoEm: String(row.criado_em || new Date().toISOString()),
-      }));
-  } catch {
+      .filter((row: any) => {
+        if (!row?.id || !row?.comercio_id) return false;
+        if (row.id === 'cupom-config-atual') return false;
+        const tipo = String(row.tipo_registro || '').toLowerCase();
+        if (tipo === 'config' || tipo === 'resgate') return false;
+        return true;
+      })
+      .map((row: any) => {
+        const codigo = String(row.codigo || '').trim();
+        const linkBruto = row.link_url || row.link ? String(row.link_url || row.link).trim() : '';
+        const linkFinal =
+          linkBruto || (codigo.toUpperCase() === 'RACE20' ? 'https://raceindaiatuba.com.br' : '');
+        const statusBruto = String(row.status_aprovacao || '').toLowerCase();
+        const pausado = Boolean(row.pausado) || statusBruto === 'pausado';
+        const statusAprovacao: 'pendente' | 'aprovado' | 'pausado' | 'vencido' = pausado
+          ? 'pausado'
+          : statusBruto === 'pendente' || statusBruto === 'vencido' || statusBruto === 'aprovado'
+            ? (statusBruto as 'pendente' | 'aprovado' | 'vencido')
+            : 'aprovado';
+        return {
+          id: String(row.id),
+          comercioId: String(row.comercio_id || ''),
+          comercioNome: String(row.comercio_nome || ''),
+          comercioFoto: row.comercio_foto ? String(row.comercio_foto) : undefined,
+          comercioCategoria: row.comercio_categoria ? String(row.comercio_categoria) : undefined,
+          comercioWhatsapp: row.comercio_whatsapp ? String(row.comercio_whatsapp) : undefined,
+          comercioBairro: row.comercio_bairro ? String(row.comercio_bairro) : undefined,
+          planoComercio: (row.plano_comercio === 'rubi' ? 'rubi' : 'ouro') as ('ouro' | 'rubi'),
+          titulo: String(row.titulo || ''),
+          desconto: String(row.desconto || ''),
+          codigo,
+          validade: normalizarDataValidade(String(row.validade || row.data_cupom || '')),
+          regras: row.regras ? String(row.regras) : undefined,
+          ...(linkFinal ? { linkUrl: linkFinal } : {}),
+          statusAprovacao,
+          pausado,
+          criadoEm: String(row.criado_em || new Date().toISOString()),
+        };
+      });
+  } catch (err) {
+    registrarAvisoSupabase('listarCuponsSupabase', err instanceof Error ? err.message : '');
     return null;
   }
 }
 
-export async function salvarCupomSupabase(cupom: CupomEmpresa): Promise<boolean> {
-  if (!supabaseAdmin) return false;
+export async function salvarCupomSupabase(
+  cupom: CupomEmpresa
+): Promise<{ ok: boolean; erro?: string }> {
+  if (!supabaseAdmin) {
+    return { ok: false, erro: 'Banco de dados Supabase não configurado no servidor.' };
+  }
   try {
+    const validadeNorm = normalizarDataValidade(cupom.validade);
+    const dataCupom = validadeNorm || new Date().toISOString().slice(0, 10);
     const { error } = await supabaseAdmin.from('cupons').upsert(
       {
         id: cupom.id,
@@ -1682,159 +1708,163 @@ export async function salvarCupomSupabase(cupom: CupomEmpresa): Promise<boolean>
         comercio_categoria: cupom.comercioCategoria || null,
         comercio_whatsapp: cupom.comercioWhatsapp || null,
         comercio_bairro: cupom.comercioBairro || null,
-        plano_comercio: cupom.planoComercio,
+        plano_comercio: cupom.planoComercio || 'ouro',
+        data_cupom: dataCupom,
         titulo: cupom.titulo,
         desconto: cupom.desconto,
         codigo: cupom.codigo,
-        validade: cupom.validade,
+        validade: validadeNorm,
         regras: cupom.regras || null,
         link_url: cupom.linkUrl || null,
-        status_aprovacao: cupom.statusAprovacao || 'aprovado',
+        status_aprovacao: cupom.pausado ? 'pausado' : cupom.statusAprovacao || 'pendente',
         pausado: Boolean(cupom.pausado),
-        criado_em: cupom.criadoEm,
+        criado_em: cupom.criadoEm || new Date().toISOString(),
         tipo_registro: 'cupom',
       },
       { onConflict: 'id' }
     );
-    if (error) registrarAvisoSupabase('salvarCupomSupabase', error.message);
-    return !error;
-  } catch {
-    return false;
+    if (error) {
+      registrarAvisoSupabase('salvarCupomSupabase', error.message);
+      return { ok: false, erro: traduzirErroSupabase(error.message) };
+    }
+    return { ok: true };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Erro ao salvar cupom no banco.';
+    registrarAvisoSupabase('salvarCupomSupabase', msg);
+    return { ok: false, erro: traduzirErroSupabase(msg) };
   }
 }
 
-export async function excluirCupomSupabase(id: string): Promise<boolean> {
-  if (!supabaseAdmin) return false;
+export async function excluirCupomSupabase(
+  id: string
+): Promise<{ ok: boolean; erro?: string }> {
+  if (!supabaseAdmin) {
+    return { ok: false, erro: 'Banco de dados Supabase não configurado no servidor.' };
+  }
   try {
     const { error } = await supabaseAdmin.from('cupons').delete().eq('id', id);
-    if (error) registrarAvisoSupabase('excluirCupomSupabase', error.message);
-    return !error;
-  } catch {
-    return false;
+    if (error) {
+      registrarAvisoSupabase('excluirCupomSupabase', error.message);
+      return { ok: false, erro: traduzirErroSupabase(error.message) };
+    }
+    return { ok: true };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Erro ao excluir cupom no banco.';
+    registrarAvisoSupabase('excluirCupomSupabase', msg);
+    return { ok: false, erro: traduzirErroSupabase(msg) };
   }
 }
 
 export async function listarAchadosSupabase(): Promise<AchadoIndaiatuba[] | null> {
   if (!supabaseAdmin) return null;
   try {
-    const { data, error } = await supabaseAdmin.from('achados').select('*').order('criado_em', { ascending: false });
-    if (!error && Array.isArray(data)) {
-      return data.map((row: any) => ({
-        id: String(row.id),
-        comercioId: String(row.comercio_id || row.usuario_id || ''),
-        comercioNome: String(row.comercio_nome || row.autor_nome || ''),
-        comercioFoto: row.comercio_foto ? String(row.comercio_foto) : row.autor_foto ? String(row.autor_foto) : undefined,
-        comercioBairro: row.comercio_bairro ? String(row.comercio_bairro) : row.bairro ? String(row.bairro) : undefined,
-        comercioCategoria: row.comercio_categoria ? String(row.comercio_categoria) : row.categoria ? String(row.categoria) : undefined,
-        comercioWhatsapp: row.comercio_whatsapp ? String(row.comercio_whatsapp) : row.whatsapp ? String(row.whatsapp) : undefined,
-        planoComercio: (row.plano_comercio === 'rubi' ? 'rubi' : 'ouro') as ('ouro' | 'rubi'),
-        titulo: String(row.titulo || ''),
-        foto: String(row.foto || row.midia_url || ''),
-        precoAntigo: Number(row.preco_antigo || 0),
-        precoNovo: Number(row.preco_novo || 0),
-        descontoPercentual: Number(row.desconto_percentual || 0),
-        validade: normalizarDataValidade(String(row.validade || '')),
-        linkUrl: row.link_url || row.link ? String(row.link_url || row.link) : undefined,
-        statusAprovacao: (row.status_aprovacao === 'pendente' || row.status_aprovacao === 'pausado' || row.status_aprovacao === 'vencido' ? row.status_aprovacao : 'aprovado'),
-        criadoEm: String(row.criado_em || new Date().toISOString()),
-      }));
-    }
-
-    const { data: pubs, error: errPubs } = await supabaseAdmin
-      .from('publicacoes')
+    const { data, error } = await supabaseAdmin
+      .from('achados')
       .select('*')
-      .eq('tipo', 'achado')
       .order('criado_em', { ascending: false });
-    if (!errPubs && Array.isArray(pubs)) {
-      return pubs.map((row: any) => ({
-        id: String(row.id),
-        comercioId: String(row.usuario_id || ''),
-        comercioNome: String(row.autor_nome || ''),
-        comercioFoto: row.autor_foto ? String(row.autor_foto) : undefined,
-        comercioBairro: row.bairro ? String(row.bairro) : undefined,
-        comercioCategoria: row.categoria ? String(row.categoria) : undefined,
-        comercioWhatsapp: row.whatsapp ? String(row.whatsapp) : undefined,
-        planoComercio: 'ouro' as const,
-        titulo: String(row.titulo || ''),
-        foto: String(row.midia_url || ''),
-        precoAntigo: Number(row.preco_antigo || 0),
-        precoNovo: Number(row.preco_novo || 0),
-        descontoPercentual: Number(row.desconto_percentual || 0),
-        validade: normalizarDataValidade(String(row.validade || '')),
-        linkUrl: row.link_url || row.link ? String(row.link_url || row.link) : undefined,
-        statusAprovacao: (row.status_aprovacao || 'aprovado') as any,
-        criadoEm: String(row.criado_em || new Date().toISOString()),
-      }));
+    if (error) {
+      registrarAvisoSupabase('listarAchadosSupabase', error.message);
+      return null;
     }
-
-    return null;
-  } catch {
+    if (!Array.isArray(data)) return [];
+    return data
+      .filter((row: any) => row?.id && row?.comercio_id)
+      .map((row: any) => {
+        const titulo = String(row.titulo || '');
+        const linkBruto = row.link_url || row.link ? String(row.link_url || row.link).trim() : '';
+        const linkFinal =
+          linkBruto ||
+          (/race|corrida/i.test(titulo) ? 'https://raceindaiatuba.com.br' : '');
+        const statusBruto = String(row.status_aprovacao || '').toLowerCase();
+        const statusAprovacao: 'pendente' | 'aprovado' | 'pausado' | 'vencido' =
+          statusBruto === 'pendente' || statusBruto === 'pausado' || statusBruto === 'vencido'
+            ? (statusBruto as 'pendente' | 'pausado' | 'vencido')
+            : 'aprovado';
+        return {
+          id: String(row.id),
+          comercioId: String(row.comercio_id || ''),
+          comercioNome: String(row.comercio_nome || ''),
+          comercioFoto: row.comercio_foto ? String(row.comercio_foto) : undefined,
+          comercioBairro: row.comercio_bairro ? String(row.comercio_bairro) : undefined,
+          comercioCategoria: row.comercio_categoria ? String(row.comercio_categoria) : undefined,
+          comercioWhatsapp: row.comercio_whatsapp ? String(row.comercio_whatsapp) : undefined,
+          planoComercio: (row.plano_comercio === 'rubi' ? 'rubi' : 'ouro') as ('ouro' | 'rubi'),
+          titulo,
+          foto: String(row.foto || ''),
+          precoAntigo: Number(row.preco_antigo || 0),
+          precoNovo: Number(row.preco_novo || 0),
+          descontoPercentual: Number(row.desconto_percentual || 0),
+          validade: normalizarDataValidade(String(row.validade || '')),
+          ...(linkFinal ? { linkUrl: linkFinal } : {}),
+          statusAprovacao,
+          criadoEm: String(row.criado_em || new Date().toISOString()),
+        };
+      });
+  } catch (err) {
+    registrarAvisoSupabase('listarAchadosSupabase', err instanceof Error ? err.message : '');
     return null;
   }
 }
 
-export async function salvarAchadoSupabase(achado: AchadoIndaiatuba): Promise<boolean> {
-  if (!supabaseAdmin) return false;
+export async function salvarAchadoSupabase(
+  achado: AchadoIndaiatuba
+): Promise<{ ok: boolean; erro?: string }> {
+  if (!supabaseAdmin) {
+    return { ok: false, erro: 'Banco de dados Supabase não configurado no servidor.' };
+  }
   try {
-    const payload = {
-      id: achado.id,
-      comercio_id: achado.comercioId,
-      usuario_id: achado.comercioId,
-      comercio_nome: achado.comercioNome,
-      autor_nome: achado.comercioNome,
-      comercio_foto: achado.comercioFoto || null,
-      autor_foto: achado.comercioFoto || null,
-      comercio_bairro: achado.comercioBairro || null,
-      bairro: achado.comercioBairro || null,
-      comercio_categoria: achado.comercioCategoria || null,
-      categoria: achado.comercioCategoria || null,
-      comercio_whatsapp: achado.comercioWhatsapp || null,
-      whatsapp: achado.comercioWhatsapp || null,
-      plano_comercio: achado.planoComercio,
-      titulo: achado.titulo,
-      foto: achado.foto,
-      midia_url: achado.foto,
-      preco_antigo: achado.precoAntigo,
-      preco_novo: achado.precoNovo,
-      desconto_percentual: achado.descontoPercentual,
-      validade: achado.validade,
-      link_url: achado.linkUrl || null,
-      status_aprovacao: achado.statusAprovacao || 'aprovado',
-      tipo: 'achado',
-      criado_em: achado.criadoEm,
-    };
-    try {
-      await supabaseAdmin.from('achados').upsert(payload, { onConflict: 'id' });
-    } catch {
-      // ignore
+    const validadeNorm = normalizarDataValidade(achado.validade);
+    const { error } = await supabaseAdmin.from('achados').upsert(
+      {
+        id: achado.id,
+        comercio_id: achado.comercioId,
+        comercio_nome: achado.comercioNome,
+        comercio_foto: achado.comercioFoto || null,
+        comercio_bairro: achado.comercioBairro || null,
+        comercio_categoria: achado.comercioCategoria || null,
+        comercio_whatsapp: achado.comercioWhatsapp || null,
+        plano_comercio: achado.planoComercio || 'ouro',
+        titulo: achado.titulo,
+        foto: achado.foto,
+        preco_antigo: achado.precoAntigo,
+        preco_novo: achado.precoNovo,
+        desconto_percentual: achado.descontoPercentual,
+        validade: validadeNorm,
+        link_url: achado.linkUrl || null,
+        status_aprovacao: achado.statusAprovacao || 'pendente',
+        criado_em: achado.criadoEm || new Date().toISOString(),
+      },
+      { onConflict: 'id' }
+    );
+    if (error) {
+      registrarAvisoSupabase('salvarAchadoSupabase', error.message);
+      return { ok: false, erro: traduzirErroSupabase(error.message) };
     }
-    try {
-      await supabaseAdmin.from('publicacoes').upsert(payload, { onConflict: 'id' });
-    } catch {
-      // ignore
-    }
-    return true;
-  } catch {
-    return false;
+    return { ok: true };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Erro ao salvar achado no banco.';
+    registrarAvisoSupabase('salvarAchadoSupabase', msg);
+    return { ok: false, erro: traduzirErroSupabase(msg) };
   }
 }
 
-export async function excluirAchadoSupabase(id: string): Promise<boolean> {
-  if (!supabaseAdmin) return false;
+export async function excluirAchadoSupabase(
+  id: string
+): Promise<{ ok: boolean; erro?: string }> {
+  if (!supabaseAdmin) {
+    return { ok: false, erro: 'Banco de dados Supabase não configurado no servidor.' };
+  }
   try {
-    try {
-      await supabaseAdmin.from('achados').delete().eq('id', id);
-    } catch {
-      // ignore
+    const { error } = await supabaseAdmin.from('achados').delete().eq('id', id);
+    if (error) {
+      registrarAvisoSupabase('excluirAchadoSupabase', error.message);
+      return { ok: false, erro: traduzirErroSupabase(error.message) };
     }
-    try {
-      await supabaseAdmin.from('publicacoes').delete().eq('id', id);
-    } catch {
-      // ignore
-    }
-    return true;
-  } catch {
-    return false;
+    return { ok: true };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Erro ao excluir achado no banco.';
+    registrarAvisoSupabase('excluirAchadoSupabase', msg);
+    return { ok: false, erro: traduzirErroSupabase(msg) };
   }
 }
 

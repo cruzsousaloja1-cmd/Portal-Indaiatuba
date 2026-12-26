@@ -567,10 +567,6 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
       setSalvandoMidiaServico(false);
     }
   };
-  const [cupomComercioId, setCupomComercioId] = useState('');
-  const [cupomTitulo, setCupomTitulo] = useState('');
-  const [cupomPrecoAntigo, setCupomPrecoAntigo] = useState('');
-  const [cupomPrecoNovo, setCupomPrecoNovo] = useState('');
   const [sorteioPremio, setSorteioPremio] = useState('');
   const [sorteioHorario, setSorteioHorario] = useState('');
   const [receitaFundoMes, setReceitaFundoMes] = useState<string>('');
@@ -615,10 +611,6 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
 
   const sincronizarCamposConfig = useCallback((dados: ResumoAdm) => {
     setPlanosEdit(dados.planosConfig || []);
-    setCupomComercioId(dados.cupomConfig?.comercioId || dados.comercios[0]?.id || '');
-    setCupomTitulo(dados.cupomConfig?.titulo || '');
-    setCupomPrecoAntigo(dados.cupomConfig?.precoAntigo || '');
-    setCupomPrecoNovo(dados.cupomConfig?.precoNovo || '');
     setSorteioPremio(dados.sorteioRelampago?.premio || '');
     setSorteioHorario(dados.sorteioRelampago?.horario || '21h00');
     setReceitaFundoMes(
@@ -2025,9 +2017,9 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                     </p>
                   </div>
                   <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-1">
-                    <p className="text-sm font-bold text-slate-600">Cupons e Sorteio hoje</p>
+                    <p className="text-sm font-bold text-slate-600">Cupons e Achados</p>
                     <p className="text-xl font-black text-slate-950 tabular-nums">
-                      {resumo.cupomResgates.length} cupons · {resumo.sorteioRelampago?.totalParticipantes || 0} no sorteio
+                      {(resumo.cupons || []).length} cupons · {(resumo.achados || []).length} achados
                     </p>
                   </div>
                 </div>

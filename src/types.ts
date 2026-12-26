@@ -217,6 +217,7 @@ export type SecaoAtiva =
   | 'classificados'
   | 'turismo'
   | 'orcamentos'
+  | 'imoveis'
   | 'adm';
 
 export type StatusRepresentante = 'pendente' | 'aprovado' | 'rejeitado';
@@ -799,7 +800,7 @@ export interface CupomEmpresa {
   validade: string; // YYYY-MM-DD
   regras?: string;
   linkUrl?: string;
-  statusAprovacao?: 'pendente' | 'aprovado' | 'pausado';
+  statusAprovacao?: 'pendente' | 'aprovado' | 'pausado' | 'vencido';
   pausado?: boolean;
   criadoEm: string;
 }
@@ -825,7 +826,7 @@ export interface AchadoIndaiatuba {
   descontoPercentual: number;
   validade: string; // YYYY-MM-DD
   linkUrl?: string;
-  statusAprovacao: 'pendente' | 'aprovado' | 'pausado';
+  statusAprovacao: 'pendente' | 'aprovado' | 'pausado' | 'vencido';
   criadoEm: string;
 }
 

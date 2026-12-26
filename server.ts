@@ -3763,16 +3763,23 @@ async function startServer() {
         listarCuponsSupabase(),
         listarAchadosSupabase(),
       ]);
-      if (Array.isArray(remoteCupons) && remoteCupons.length > 0) {
-        dbCache.cupons = remoteCupons.map(c => c.codigo === 'RACE20' && !c.linkUrl ? { ...c, linkUrl: 'https://raceindaiatuba.com.br' } : c);
+      if (Array.isArray(remoteCupons)) {
+        dbCache.cupons = remoteCupons.map((c) =>
+          c.codigo.toUpperCase() === 'RACE20' && !c.linkUrl
+            ? { ...c, linkUrl: 'https://raceindaiatuba.com.br' }
+            : c
+        );
       }
       const reg = dbCache as PortalData & { achados?: AchadoIndaiatuba[] };
-      if (Array.isArray(remoteAchados) && remoteAchados.length > 0) {
-        reg.achados = remoteAchados.map(a => (a.titulo.toLowerCase().includes('race') || a.titulo.toLowerCase().includes('corrida')) && !a.linkUrl ? { ...a, linkUrl: 'https://raceindaiatuba.com.br' } : a);
+      if (Array.isArray(remoteAchados)) {
+        reg.achados = remoteAchados.map((a) =>
+          /race|corrida/i.test(a.titulo) && !a.linkUrl
+            ? { ...a, linkUrl: 'https://raceindaiatuba.com.br' }
+            : a
+        );
       }
-      saveDb(dbCache);
     } catch {
-      // ignore
+      // mantém estado em memória apenas se houver falha de rede
     }
   };
 
@@ -3790,9 +3797,9 @@ async function startServer() {
           return false;
         }
         const valNorm = normalizarDataValidade(cupom.validade);
-        if (valNorm && valNorm < hoje) return false;
+        if (!valNorm || valNorm < hoje) return false;
         const st = (cupom.statusAprovacao || 'aprovado').toLowerCase();
-        if (cupom.pausado || st === 'pausado' || st === 'pendente') {
+        if (cupom.pausado || st !== 'aprovado') {
           return false;
         }
         if (!mapaComercios.has(cupom.comercioId)) return false;
@@ -4107,14 +4114,21 @@ async function startServer() {
       criadoEm: existente ? existente.criadoEm : new Date().toISOString(),
     };
 
+    const salvoSupa = await salvarCupomSupabase(cupomFinal);
+    if (!salvoSupa.ok) {
+      return res.status(502).json({
+        erro:
+          salvoSupa.erro ||
+          'Não foi possível salvar o cupom no banco Supabase. Tente novamente.',
+      });
+    }
+
     if (!Array.isArray(dbCache.cupons)) dbCache.cupons = [];
     if (existente) {
       dbCache.cupons = dbCache.cupons.map((c) => (c.id === cupomFinal.id ? cupomFinal : c));
     } else {
       dbCache.cupons = [cupomFinal, ...dbCache.cupons].slice(0, 120);
     }
-    saveDb(dbCache);
-    await salvarCupomSupabase(cupomFinal);
 
     const cuponsAtivos = obterCuponsAtivosPublico(comerciosAprovados, planosConfirmados);
     return res.status(201).json({
@@ -4130,6 +4144,7 @@ async function startServer() {
     if (!sessao?.usuarioId && !ehAdm) {
       return res.status(401).json({ erro: 'Faça login para excluir o cupom.' });
     }
+    await sincronizarCuponsEAchadosComSupabase();
     const { id } = req.params;
     const lista = Array.isArray(dbCache.cupons) ? dbCache.cupons : [];
     const alvo = lista.find((c) => c.id === id);
@@ -4139,9 +4154,13 @@ async function startServer() {
     if (!ehAdm && alvo.comercioId !== sessao?.usuarioId) {
       return res.status(403).json({ erro: 'Você só pode excluir cupons da sua empresa.' });
     }
+    const delSupa = await excluirCupomSupabase(id);
+    if (!delSupa.ok) {
+      return res.status(502).json({
+        erro: delSupa.erro || 'Não foi possível excluir o cupom no banco Supabase.',
+      });
+    }
     dbCache.cupons = lista.filter((c) => c.id !== id);
-    saveDb(dbCache);
-    await excluirCupomSupabase(id);
 
     const [comerciosAprovados, pedidosTodosPlanos] = await Promise.all([
       listarComerciosAprovadosSupabase(),
@@ -4293,14 +4312,21 @@ async function startServer() {
       criadoEm: existenteAchado ? existenteAchado.criadoEm : new Date().toISOString(),
     };
 
+    const salvoAchado = await salvarAchadoSupabase(achadoFinal);
+    if (!salvoAchado.ok) {
+      return res.status(502).json({
+        erro:
+          salvoAchado.erro ||
+          'Não foi possível salvar o achado no banco Supabase. Tente novamente.',
+      });
+    }
+
     if (!Array.isArray(reg.achados)) reg.achados = [];
     if (existenteAchado) {
       reg.achados = reg.achados.map((a) => (a.id === achadoFinal.id ? achadoFinal : a));
     } else {
       reg.achados = [achadoFinal, ...reg.achados].slice(0, 150);
     }
-    saveDb(dbCache);
-    await salvarAchadoSupabase(achadoFinal);
 
     return res.status(201).json({
       achado: achadoFinal,
@@ -4314,6 +4340,7 @@ async function startServer() {
     if (!sessao?.usuarioId && !ehAdm) {
       return res.status(401).json({ erro: 'Faça login para excluir o achado.' });
     }
+    await sincronizarCuponsEAchadosComSupabase();
     const { id } = req.params;
     const reg = dbCache as PortalData & { achados?: AchadoIndaiatuba[] };
     const lista = Array.isArray(reg.achados) ? reg.achados : [];
@@ -4324,9 +4351,13 @@ async function startServer() {
     if (!ehAdm && alvo.comercioId !== sessao?.usuarioId) {
       return res.status(403).json({ erro: 'Você só pode excluir achados da sua empresa.' });
     }
+    const delAchado = await excluirAchadoSupabase(id);
+    if (!delAchado.ok) {
+      return res.status(502).json({
+        erro: delAchado.erro || 'Não foi possível excluir o achado no banco Supabase.',
+      });
+    }
     reg.achados = lista.filter((a) => a.id !== id);
-    saveDb(dbCache);
-    await excluirAchadoSupabase(id);
 
     const [comerciosAprovados, pedidosTodosPlanos] = await Promise.all([
       listarComerciosAprovadosSupabase(),
@@ -14923,6 +14954,119 @@ Regras obrigatórias:
     return res.json(construirEstadoPublicoNoticiasLimpo(estado));
   });
 
+  type NoticiaImovelOficial = {
+    titulo: string;
+    link: string;
+    fonte: string;
+    dataIso: string;
+    dataFormatada: string;
+  };
+  let cacheNoticiasImoveis: { atualizadoEm: number; itens: NoticiaImovelOficial[] } = {
+    atualizadoEm: 0,
+    itens: [],
+  };
+
+  app.get('/api/imoveis/noticias', async (_req, res) => {
+    const agora = Date.now();
+    if (cacheNoticiasImoveis.atualizadoEm > 0 && agora - cacheNoticiasImoveis.atualizadoEm < 30 * 60 * 1000) {
+      return res.json({
+        noticias: cacheNoticiasImoveis.itens,
+        atualizadoEm: new Date(cacheNoticiasImoveis.atualizadoEm).toISOString(),
+      });
+    }
+
+    const decodificarXml = (txt: string) =>
+      txt
+        .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+        .replace(/&amp;/g, '&')
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>')
+        .replace(/&quot;/g, '"')
+        .replace(/&#39;/g, "'")
+        .replace(/<[^>]+>/g, '')
+        .trim();
+
+    const extrairItensRss = (xml: string, fontePadrao: string): NoticiaImovelOficial[] => {
+      const saida: NoticiaImovelOficial[] = [];
+      const regexItem = /<item[\s\S]*?<\/item>/gi;
+      let match: RegExpExecArray | null;
+      while ((match = regexItem.exec(xml)) !== null) {
+        const bloco = match[0];
+        const tituloRaw = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(bloco)?.[1] || '';
+        const linkRaw = /<link[^>]*>([\s\S]*?)<\/link>/i.exec(bloco)?.[1] || '';
+        const pubDateRaw = /<pubDate[^>]*>([\s\S]*?)<\/pubDate>/i.exec(bloco)?.[1] || '';
+        const sourceRaw = /<source[^>]*>([\s\S]*?)<\/source>/i.exec(bloco)?.[1] || '';
+        const titulo = decodificarXml(tituloRaw).replace(/\s+-\s+[^-]+$/, '').trim();
+        const link = decodificarXml(linkRaw).trim();
+        const fonte = decodificarXml(sourceRaw).trim() || fontePadrao;
+        if (!titulo || !/^https?:\/\//i.test(link)) continue;
+        const ts = Date.parse(decodificarXml(pubDateRaw));
+        const dataIso = Number.isFinite(ts) ? new Date(ts).toISOString() : '';
+        const dataFormatada = Number.isFinite(ts)
+          ? new Intl.DateTimeFormat('pt-BR', {
+              day: '2-digit',
+              month: '2-digit',
+              year: 'numeric',
+              timeZone: 'America/Sao_Paulo',
+            }).format(new Date(ts))
+          : '';
+        saida.push({ titulo, link, fonte, dataIso, dataFormatada });
+      }
+      return saida;
+    };
+
+    const queries = [
+      {
+        url: 'https://news.google.com/rss/search?q=(site:caixa.gov.br+OR+site:gov.br+OR+site:agenciagov.ebc.com.br)+(%22Minha+Casa%22+OR+%22financiamento+habitacional%22+OR+%22credito+imobiliario%22)&hl=pt-BR&gl=BR&ceid=BR:pt-419',
+        fontePadrao: 'Governo Federal / Caixa',
+      },
+      {
+        url: 'https://agenciagov.ebc.com.br/noticias/ultimas-noticias/RSS',
+        fontePadrao: 'Agência Gov (Governo Federal)',
+      },
+    ];
+
+    const regexTema = /(minha casa|financiamento|habitacional|im[oó]ve[il]|habita[cç][aã]o|caixa|fgts|mcmv|moradia|sbpe)/i;
+    const regexOficial = /(caixa|gov\.br|ag[eê]ncia gov|minist[eé]rio das cidades|governo federal|ebc)/i;
+    const coletados: NoticiaImovelOficial[] = [];
+    const vistos = new Set<string>();
+
+    await Promise.all(
+      queries.map(async ({ url, fontePadrao }) => {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 7000);
+        try {
+          const resp = await fetch(url, {
+            signal: ctrl.signal,
+            headers: { 'User-Agent': 'INDAIÁ-NEWS-Portal/1.0' },
+          });
+          if (!resp.ok) return;
+          const xml = await resp.text();
+          for (const item of extrairItensRss(xml, fontePadrao)) {
+            if (!regexTema.test(item.titulo)) continue;
+            if (!regexOficial.test(`${item.fonte} ${item.link} ${item.titulo}`)) continue;
+            const chave = item.titulo.toLowerCase().slice(0, 70);
+            if (vistos.has(chave)) continue;
+            vistos.add(chave);
+            coletados.push(item);
+          }
+        } catch {
+          // fonte temporariamente indisponível; nunca inventa notícia
+        } finally {
+          clearTimeout(timer);
+        }
+      })
+    );
+
+    coletados.sort((a, b) => (Date.parse(b.dataIso) || 0) - (Date.parse(a.dataIso) || 0));
+    const finais = coletados.slice(0, 12);
+    cacheNoticiasImoveis = { atualizadoEm: agora, itens: finais };
+    return res.json({
+      noticias: finais,
+      atualizadoEm: new Date(agora).toISOString(),
+    });
+  });
+
   app.get('/api/capa-inicio', async (_req, res) => {
     return res.json({ capa: await obterCapaInicioAtual() });
   });
@@ -18203,6 +18347,7 @@ Regras obrigatórias:
   });
 
   app.post('/api/adm/cupons/:id/status', exigirAdmin, async (req, res) => {
+    await sincronizarCuponsEAchadosComSupabase();
     const id = String(req.params.id || '').trim();
     const { statusAprovacao } = req.body ?? {};
     const statusValido: 'aprovado' | 'pausado' | 'pendente' =
@@ -18216,26 +18361,40 @@ Regras obrigatórias:
     if (!alvo) {
       return res.status(404).json({ erro: 'Cupom não encontrado.' });
     }
-    alvo.statusAprovacao = statusValido;
-    alvo.pausado = statusValido === 'pausado';
-    saveDb(dbCache);
-    await salvarCupomSupabase(alvo);
+    const atualizado: CupomEmpresa = {
+      ...alvo,
+      statusAprovacao: statusValido,
+      pausado: statusValido === 'pausado',
+    };
+    const salvo = await salvarCupomSupabase(atualizado);
+    if (!salvo.ok) {
+      return res.status(502).json({
+        erro: salvo.erro || 'Não foi possível atualizar o cupom no Supabase.',
+      });
+    }
+    dbCache.cupons = lista.map((c) => (c.id === id ? atualizado : c));
     return res.json(await montarResumoAdm());
   });
 
   app.delete('/api/adm/cupons/:id', exigirAdmin, async (req, res) => {
+    await sincronizarCuponsEAchadosComSupabase();
     const id = String(req.params.id || '').trim();
     const lista = Array.isArray(dbCache.cupons) ? dbCache.cupons : [];
     if (!lista.some((c) => c.id === id)) {
       return res.status(404).json({ erro: 'Cupom não encontrado.' });
     }
+    const del = await excluirCupomSupabase(id);
+    if (!del.ok) {
+      return res.status(502).json({
+        erro: del.erro || 'Não foi possível excluir o cupom no Supabase.',
+      });
+    }
     dbCache.cupons = lista.filter((c) => c.id !== id);
-    saveDb(dbCache);
-    await excluirCupomSupabase(id);
     return res.json(await montarResumoAdm());
   });
 
   app.post('/api/adm/achados/:id/status', exigirAdmin, async (req, res) => {
+    await sincronizarCuponsEAchadosComSupabase();
     const id = String(req.params.id || '').trim();
     const { statusAprovacao } = req.body ?? {};
     const statusValido: 'aprovado' | 'pausado' | 'pendente' =
@@ -18250,22 +18409,35 @@ Regras obrigatórias:
     if (!alvo) {
       return res.status(404).json({ erro: 'Achado não encontrado.' });
     }
-    alvo.statusAprovacao = statusValido;
-    saveDb(dbCache);
-    await salvarAchadoSupabase(alvo);
+    const atualizado: AchadoIndaiatuba = {
+      ...alvo,
+      statusAprovacao: statusValido,
+    };
+    const salvo = await salvarAchadoSupabase(atualizado);
+    if (!salvo.ok) {
+      return res.status(502).json({
+        erro: salvo.erro || 'Não foi possível atualizar o achado no Supabase.',
+      });
+    }
+    reg.achados = lista.map((a) => (a.id === id ? atualizado : a));
     return res.json(await montarResumoAdm());
   });
 
   app.delete('/api/adm/achados/:id', exigirAdmin, async (req, res) => {
+    await sincronizarCuponsEAchadosComSupabase();
     const id = String(req.params.id || '').trim();
     const reg = dbCache as PortalData & { achados?: AchadoIndaiatuba[] };
     const lista = Array.isArray(reg.achados) ? reg.achados : [];
     if (!lista.some((a) => a.id === id)) {
       return res.status(404).json({ erro: 'Achado não encontrado.' });
     }
+    const del = await excluirAchadoSupabase(id);
+    if (!del.ok) {
+      return res.status(502).json({
+        erro: del.erro || 'Não foi possível excluir o achado no Supabase.',
+      });
+    }
     reg.achados = lista.filter((a) => a.id !== id);
-    saveDb(dbCache);
-    await excluirAchadoSupabase(id);
     return res.json(await montarResumoAdm());
   });
 
