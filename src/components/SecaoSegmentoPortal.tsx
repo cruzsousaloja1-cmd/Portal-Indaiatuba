@@ -2712,95 +2712,136 @@ export const SecaoSegmentoServicosPublicos: React.FC = () => {
   );
 };
 
-interface EscolaParticularItem {
+interface EscolaPublicaItem {
   id: string;
   nome: string;
+  bairro: string;
   endereco: string;
-  telefone: string;
-  siteRotulo?: string;
-  siteUrl?: string;
+  telefone?: string;
+  tipo: 'municipal' | 'estadual';
 }
 
-const ESCOLAS_PARTICULARES_INDAIATUBA: EscolaParticularItem[] = [
+const ESCOLAS_MUNICIPAIS_INDAIATUBA: EscolaPublicaItem[] = [
   {
-    id: 'objetivo-indaiatuba',
-    nome: 'Colégio Objetivo Indaiatuba',
-    endereco: 'Av. Eng. Fábio Roberto Barnabé, 1400',
-    telefone: '(19) 3825-8801',
-    siteRotulo: 'objetivoindaiatuba.com.br',
-    siteUrl: 'https://objetivoindaiatuba.com.br',
+    id: 'emeb-aurea-fernandes',
+    nome: 'EMEB Prof.ª Áurea Fernandes Corrêa',
+    bairro: 'Cidade Nova',
+    endereco: 'Rua Regente Feijó, 6 – Cidade Nova, Indaiatuba - SP',
+    telefone: '(19) 97106-4115',
+    tipo: 'municipal',
   },
   {
-    id: 'meta-unidade-1',
-    nome: 'Colégio Meta Unidade I',
-    endereco: 'Rua Hermínio Steffen, 96',
-    telefone: '(19) 3875-2381',
-    siteRotulo: 'colegiometa.com',
-    siteUrl: 'https://colegiometa.com',
+    id: 'emeb-elvira-maffei',
+    nome: 'EMEB Prof.ª Elvira Maria Maffei',
+    bairro: 'Jardim Rêmulo Zoppi',
+    endereco: 'Rua Helena Tomasi, 107 – Jardim Rêmulo Zoppi, Indaiatuba - SP',
+    telefone: '(19) 3835-4888',
+    tipo: 'municipal',
   },
   {
-    id: 'meta-unidade-2',
-    nome: 'Colégio Meta Unidade II',
-    endereco: 'Av. Cel. Antônio Estanislau do Amaral, 1541',
-    telefone: '(19) 3816-8457',
-    siteRotulo: 'colegiometa.com',
-    siteUrl: 'https://colegiometa.com',
+    id: 'emeb-joao-emilio',
+    nome: 'EMEB Prof. João Emílio Angelieri',
+    bairro: 'Jardim Califórnia / Centro',
+    endereco: 'Rua Teotônio Vilela, 136, Indaiatuba - SP',
+    telefone: '(19) 3835-6300',
+    tipo: 'municipal',
   },
   {
-    id: 'sesi-indaiatuba',
-    nome: 'SESI Indaiatuba',
-    endereco: 'Av. Francisco de Paula Leite, 2701',
-    telefone: '(19) 3825-4650',
-    siteRotulo: 'indaiatuba.sesisp.org.br',
-    siteUrl: 'https://indaiatuba.sesisp.org.br',
+    id: 'emeb-maria-conceicao',
+    nome: 'EMEB Prof.ª Maria Conceição Giacomini Bega',
+    bairro: 'Cidade Nova I',
+    endereco: 'Av. Conceição, s/nº – Cidade Nova I, Indaiatuba - SP',
+    telefone: '(19) 3875-9510',
+    tipo: 'municipal',
   },
   {
-    id: 'colegio-integral',
-    nome: 'Colégio Integral',
-    endereco: 'Rua Rêmulo Zoppi, 434',
-    telefone: '(19) 3825-0263',
-    siteRotulo: 'integral.br',
-    siteUrl: 'https://integral.br',
+    id: 'emeb-maria-helena',
+    nome: 'EMEB Prof.ª Maria Helena da Costa e Silva',
+    bairro: 'Parque Campo Bonito',
+    endereco: 'Rua Sapucaia, 240 – Parque Campo Bonito, Indaiatuba - SP',
+    telefone: '(19) 3816-1470',
+    tipo: 'municipal',
   },
   {
-    id: 'colegio-candelaria',
-    nome: 'Colégio Candelária',
-    endereco: 'Rua Candelária, 527',
-    telefone: '(19) 3312-1457',
-    siteRotulo: 'colegiocandelaria.com.br',
-    siteUrl: 'https://colegiocandelaria.com.br',
+    id: 'emeb-miyoji-takahara',
+    nome: 'EMEB Miyoji Takahara',
+    bairro: 'Jardim Moacyr Arruda',
+    endereco: 'Rua Colômbia, 600 – Jardim Moacyr Arruda, Indaiatuba - SP',
+    telefone: '(19) 3875-7476',
+    tipo: 'municipal',
   },
   {
-    id: 'colegio-rodin',
-    nome: 'Colégio Rodin',
-    endereco: 'Rua Padre José de Anchieta, 484',
-    telefone: '(19) 3885-9800',
-    siteRotulo: 'colegiorodin.com.br',
-    siteUrl: 'https://colegiorodin.com.br',
+    id: 'emeb-yolanda-steffen',
+    nome: 'EMEB Prof.ª Yolanda Steffen',
+    bairro: 'Jardim Tropical',
+    endereco: 'Rua Alzira Barnabé, 118 – Jardim Tropical, Indaiatuba - SP',
+    telefone: '(19) 3825-0293',
+    tipo: 'municipal',
+  },
+];
+
+const ESCOLAS_ESTADUAIS_INDAIATUBA: EscolaPublicaItem[] = [
+  {
+    id: 'ee-geraldo-eneas',
+    nome: 'EE Professor Geraldo Enéas de Campos',
+    bairro: 'Jardim Pau Preto',
+    endereco: 'Rua Voluntário João dos Santos, 555 – Jardim Pau Preto, Indaiatuba - SP',
+    telefone: '(19) 3875-3753',
+    tipo: 'estadual',
   },
   {
-    id: 'colegio-escala',
-    nome: 'Colégio Escala',
-    endereco: 'Rua Hércules Mazzoni, 1696',
-    telefone: '(19) 3885-1625',
-    siteRotulo: 'colegioescala.com.br',
-    siteUrl: 'https://colegioescala.com.br',
+    id: 'ee-joaquim-pedroso',
+    nome: 'EE Professor Joaquim Pedroso de Alvarenga',
+    bairro: 'Itaici',
+    endereco: 'Rodovia José Boldrini, S/N – Itaici, Indaiatuba - SP',
+    telefone: '(19) 3894-7615',
+    tipo: 'estadual',
   },
   {
-    id: 'colegio-montreal',
-    nome: 'Colégio Montreal',
-    endereco: 'Av. Eng. Fábio Roberto Barnabé, 287',
-    telefone: '(19) 3835-5605',
-    siteRotulo: 'colegiomontreal.com.br',
-    siteUrl: 'https://colegiomontreal.com.br',
+    id: 'ee-aurea-moreira',
+    nome: 'EE Professora Áurea Moreira da Costa',
+    bairro: 'Centro',
+    endereco: 'Rua Cinco de Julho, 1555 – Centro, Indaiatuba - SP',
+    telefone: '(19) 3875-3691',
+    tipo: 'estadual',
   },
   {
-    id: 'estacao-ser-saber',
-    nome: 'Colégio Estação Ser Saber',
-    endereco: 'Rua Siqueira Campos, 55',
-    telefone: '(19) 99116-4935',
-    siteRotulo: 'estacaosaber.com.br',
-    siteUrl: 'https://estacaosaber.com.br',
+    id: 'ee-helena-camargo',
+    nome: 'EE Professora Helena de Campos Camargo',
+    bairro: 'Cidade Nova I',
+    endereco: 'Rua Tuiuti, S/N – Cidade Nova I, Indaiatuba - SP',
+    telefone: '(19) 3875-3468',
+    tipo: 'estadual',
+  },
+  {
+    id: 'ee-jose-campos',
+    nome: 'EE Professor José de Campos',
+    bairro: 'Jardim Morada do Sol',
+    endereco: 'Rua João Batista Nunes Beccari, 166 – Jardim Morada do Sol, Indaiatuba - SP',
+    telefone: '(19) 3935-6125',
+    tipo: 'estadual',
+  },
+  {
+    id: 'ee-campo-bonito',
+    nome: 'EE Parque Campo Bonito',
+    bairro: 'Parque Campo Bonito',
+    endereco: 'Rua Sapucaia, 170 – Parque Campo Bonito, Indaiatuba - SP',
+    tipo: 'estadual',
+  },
+  {
+    id: 'ee-fernando-sabino',
+    nome: 'EE Fernando Sabino',
+    bairro: 'Jardim Morada do Sol',
+    endereco: 'Rua Seraphin G. Candelo, 1139 – Jardim Morada do Sol, Indaiatuba - SP',
+    tipo: 'estadual',
+  },
+  {
+    id: 'ee-deolinda-maneira',
+    nome: 'EE Professora Deolinda Maneira Severo',
+    bairro: 'Jardim Amargo',
+    endereco: 'Rua Yoriko Gonçalves, 190 – Jardim Amargo, Indaiatuba - SP',
+    telefone: '(19) 3894-2476',
+    tipo: 'estadual',
   },
 ];
 
@@ -2810,215 +2851,174 @@ interface SecaoSegmentoEscolasProps {
   onCadastrarEscola: () => void;
 }
 
-export const SecaoSegmentoEscolas: React.FC<SecaoSegmentoEscolasProps> = ({
-  comercios,
-  onVerComercio,
-  onCadastrarEscola,
-}) => {
+export const SecaoSegmentoEscolas: React.FC<SecaoSegmentoEscolasProps> = () => {
   const seg = MAPA_SEGMENTOS_PORTAL.escolas;
+  const [tipoRede, setTipoRede] = useState<'municipal' | 'estadual'>('municipal');
   const [busca, setBusca] = useState('');
 
-  const escolasPagantes = useMemo(() => {
+  const listaFiltrada = useMemo(() => {
     const q = busca.trim().toLowerCase();
-    const regexEscola =
-      /escola|col[eé]gio|ensino|ber[cç][aá]rio|creche|educa[cç][aã]o infantil|ensino fundamental|ensino m[eé]dio/i;
-
-    const filtradas = comercios.filter((c) => {
-      if (c.statusAprovacao === 'pendente' || c.statusAprovacao === 'rejeitado') return false;
-      const ehPagante = c.planoDestaque === 'rubi' || c.planoDestaque === 'ouro';
-      if (!ehPagante) return false;
-      const txt = `${c.nome || ''} ${c.categoria || ''} ${c.descricao || ''} ${c.anuncioTitulo || ''}`;
-      if (!regexEscola.test(txt)) return false;
-      if (!q) return true;
-      return `${c.nome || ''} ${c.endereco || ''} ${c.bairro || ''} ${c.descricao || ''}`
+    const base = tipoRede === 'municipal' ? ESCOLAS_MUNICIPAIS_INDAIATUBA : ESCOLAS_ESTADUAIS_INDAIATUBA;
+    if (!q) return base;
+    return base.filter((item) =>
+      `${item.nome} ${item.bairro} ${item.endereco} ${item.telefone || ''}`
         .toLowerCase()
-        .includes(q);
-    });
+        .includes(q)
+    );
+  }, [tipoRede, busca]);
 
-    return [...filtradas].sort((a, b) => {
-      const pa = a.planoDestaque === 'rubi' ? 0 : 1;
-      const pb = b.planoDestaque === 'rubi' ? 0 : 1;
-      if (pa !== pb) return pa - pb;
-      return (a.nome || '').localeCompare(b.nome || '', 'pt-BR');
-    });
-  }, [comercios, busca]);
-
-  const escolasLista = useMemo(() => {
-    const q = busca.trim().toLowerCase();
-    const nomesPagantes = escolasPagantes.map((c) => (c.nome || '').toLowerCase());
-    return ESCOLAS_PARTICULARES_INDAIATUBA.filter((escola) => {
-      const jaDestacada = nomesPagantes.some(
-        (n) => n.includes(escola.nome.toLowerCase()) || escola.nome.toLowerCase().includes(n)
-      );
-      if (jaDestacada) return false;
-      if (!q) return true;
-      return `${escola.nome} ${escola.endereco} ${escola.telefone} ${escola.siteRotulo || ''}`
-        .toLowerCase()
-        .includes(q);
-    });
-  }, [busca, escolasPagantes]);
+  const urlListaOficial =
+    tipoRede === 'municipal'
+      ? 'https://www.indaiatuba.sp.gov.br/educacao/'
+      : 'https://www.educacao.sp.gov.br/';
 
   return (
     <div className="space-y-4 pb-28">
-      <CabecalhoSegmentoPortal segmentoId="escolas" onAnunciar={onCadastrarEscola} />
+      <CabecalhoSegmentoPortal segmentoId="escolas" />
 
       <div className="max-w-6xl mx-auto px-3.5 sm:px-6 space-y-5">
-        <div className="relative flex items-center">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3.5" />
-          <input
-            type="search"
-            value={busca}
-            onChange={(e) => setBusca(e.target.value)}
-            placeholder={seg.placeholderBusca}
-            className="w-full h-11 pl-10 pr-10 rounded-xl bg-white border border-slate-200 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-600 shadow-xs"
-          />
-          {busca && (
-            <button
-              type="button"
-              onClick={() => setBusca('')}
-              aria-label="Limpar busca"
-              className="absolute right-2.5 p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+        {/* Duas opções grandes para escolher */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <button
+            type="button"
+            onClick={() => {
+              setTipoRede('municipal');
+              setBusca('');
+            }}
+            className={`min-h-[70px] p-4 rounded-2xl flex items-center gap-3.5 transition-all cursor-pointer border-2 text-left shadow-xs ${
+              tipoRede === 'municipal'
+                ? 'bg-indigo-600 border-indigo-700 text-white shadow-md'
+                : 'bg-white border-slate-200 text-slate-900 hover:bg-indigo-50/50'
+            }`}
+          >
+            <div
+              className={`w-12 h-12 rounded-xl flex items-center justify-center shrink-0 ${
+                tipoRede === 'municipal' ? 'bg-white/20 text-white' : 'bg-indigo-50 text-indigo-700'
+              }`}
             >
-              <X className="w-4 h-4" />
-            </button>
-          )}
+              <GraduationCap className="w-6 h-6" />
+            </div>
+            <div>
+              <p className="text-base sm:text-lg font-black leading-tight">Escolas Municipais</p>
+              <p
+                className={`text-xs font-semibold ${
+                  tipoRede === 'municipal' ? 'text-indigo-100' : 'text-slate-600'
+                }`}
+              >
+                EMEB e Creches de Indaiatuba
+              </p>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setTipoRede('estadual');
+              setBusca('');
+            }}
+            className={`min-h-[70px] p-4 rounded-2xl flex items-center gap-3.5 transition-all cursor-pointer border-2 text-left shadow-xs ${
+              tipoRede === 'estadual'
+                ? 'bg-indigo-600 border-indigo-700 text-white shadow-md'
+                : 'bg-white border-slate-200 text-slate-900 hover:bg-indigo-50/50'
+            }`}
+          >
+            <div
+              className={`w-12 h-12 rounded-xl flex items-center justify-center shrink-0 ${
+                tipoRede === 'estadual' ? 'bg-white/20 text-white' : 'bg-indigo-50 text-indigo-700'
+              }`}
+            >
+              <Landmark className="w-6 h-6" />
+            </div>
+            <div>
+              <p className="text-base sm:text-lg font-black leading-tight">Escolas Estaduais</p>
+              <p
+                className={`text-xs font-semibold ${
+                  tipoRede === 'estadual' ? 'text-indigo-100' : 'text-slate-600'
+                }`}
+              >
+                Rede Estadual em Indaiatuba
+              </p>
+            </div>
+          </button>
         </div>
 
-        {escolasPagantes.length > 0 && (
-          <div className="space-y-2.5">
-            <h2 className="text-base sm:text-lg font-black text-slate-950">
-              Escolas em destaque no Portal
-            </h2>
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {escolasPagantes.map((c) => {
-                const ehRubi = c.planoDestaque === 'rubi';
-                const enderecoCompleto = c.endereco
-                  ? `${c.endereco}${c.bairro ? ` – ${c.bairro}` : ''}, Indaiatuba - SP`
-                  : '';
-                const urlMapa = enderecoCompleto
-                  ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(enderecoCompleto)}`
-                  : '';
-                return (
-                  <article
-                    key={`esc-pag-${c.id}`}
-                    className={`bg-white rounded-2xl overflow-hidden shadow-sm flex flex-col border-2 ${
-                      ehRubi ? 'border-rose-500' : 'border-amber-400'
-                    }`}
-                  >
-                    {c.foto && (
-                      <div className="w-full h-40 overflow-hidden bg-slate-100 relative">
-                        <EmpresaFotoOuIniciais foto={c.foto} nome={c.nome} modo="card" />
-                        <span
-                          className={`absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-md text-[11px] font-black uppercase shadow-xs ${
-                            ehRubi ? 'bg-rose-600 text-white' : 'bg-amber-400 text-slate-950'
-                          }`}
-                        >
-                          {ehRubi ? 'Plano Rubi · Destaque' : 'Plano Ouro · Destaque'}
-                        </span>
-                      </div>
-                    )}
-                    <div className="p-4 flex flex-col gap-2.5 flex-1">
-                      {!c.foto && (
-                        <span
-                          className={`self-start px-2.5 py-0.5 rounded-md text-[11px] font-black uppercase ${
-                            ehRubi ? 'bg-rose-600 text-white' : 'bg-amber-400 text-slate-950'
-                          }`}
-                        >
-                          {ehRubi ? 'Plano Rubi · Destaque' : 'Plano Ouro · Destaque'}
-                        </span>
-                      )}
-                      <h3 className="text-base sm:text-lg font-black text-slate-950 leading-snug">
-                        {corrigirMarcaIndaiaNews(c.nome)}
-                      </h3>
-                      <div className="space-y-1 text-xs sm:text-sm text-slate-700 flex-1">
-                        {c.endereco && (
-                          <p className="flex items-start gap-1.5">
-                            <MapPin className="w-4 h-4 text-indigo-700 shrink-0 mt-0.5" />
-                            <span>
-                              {c.endereco}
-                              {c.bairro ? ` – ${c.bairro}` : ''}
-                            </span>
-                          </p>
-                        )}
-                        {c.whatsapp && (
-                          <p className="flex items-center gap-1.5 font-bold text-slate-900">
-                            <Phone className="w-4 h-4 text-emerald-700 shrink-0" />
-                            <span>{c.whatsapp}</span>
-                          </p>
-                        )}
-                      </div>
-                      <div className="flex flex-wrap items-center gap-2 pt-1 mt-auto">
-                        <button
-                          type="button"
-                          onClick={() => onVerComercio(c)}
-                          className="min-h-[40px] px-3.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-900 text-xs sm:text-sm font-bold cursor-pointer"
-                        >
-                          Ver
-                        </button>
-                        {urlMapa && (
-                          <a
-                            href={urlMapa}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="min-h-[40px] px-3.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-black inline-flex items-center gap-1.5"
-                          >
-                            <MapPin className="w-4 h-4 shrink-0" />
-                            <span>Como chegar</span>
-                          </a>
-                        )}
-                        {c.whatsapp && (
-                          <a
-                            href={formatarWhatsappLink(
-                              c.whatsapp,
-                              `Olá ${c.nome}! Vi sua escola no INDAIÁ NEWS — Portal de Indaiatuba.`
-                            )}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="min-h-[40px] px-3.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-black inline-flex items-center gap-1.5"
-                          >
-                            <Phone className="w-4 h-4 shrink-0" />
-                            <span>WhatsApp</span>
-                          </a>
-                        )}
-                      </div>
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
+        {/* Barra de busca e Botão Ver lista oficial */}
+        <div className="flex flex-col sm:flex-row items-center gap-3">
+          <div className="relative flex-1 w-full">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="search"
+              value={busca}
+              onChange={(e) => setBusca(e.target.value)}
+              placeholder={
+                tipoRede === 'municipal'
+                  ? 'Buscar EMEB por nome ou bairro...'
+                  : 'Buscar EE por nome ou bairro...'
+              }
+              className="w-full h-11 pl-10 pr-10 rounded-xl bg-white border border-slate-200 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-600 shadow-xs"
+            />
+            {busca && (
+              <button
+                type="button"
+                onClick={() => setBusca('')}
+                aria-label="Limpar busca"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
           </div>
-        )}
 
-        {escolasLista.length > 0 && (
-          <div className="space-y-2.5">
-            <h2 className="text-base sm:text-lg font-black text-slate-950">
-              Escolas particulares de Indaiatuba
-            </h2>
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {escolasLista.map((escola) => {
-                const urlMapa = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
-                  `${escola.endereco}, Indaiatuba - SP`
-                )}`;
-                return (
-                  <article
-                    key={escola.id}
-                    className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs flex flex-col gap-2.5"
-                  >
-                    <div className="flex items-start gap-2.5">
-                      <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-700 flex items-center justify-center shrink-0">
-                        <GraduationCap className="w-5 h-5" />
-                      </div>
-                      <h3 className="text-base font-black text-slate-950 leading-snug pt-0.5">
+          <a
+            href={urlListaOficial}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="w-full sm:w-auto min-h-[44px] px-5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-black inline-flex items-center justify-center gap-2 shrink-0 transition-colors shadow-xs"
+          >
+            <ExternalLink className="w-4 h-4" />
+            <span>Ver lista oficial</span>
+          </a>
+        </div>
+
+        {/* Lista de escolas */}
+        {listaFiltrada.length === 0 ? (
+          <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center space-y-2">
+            <p className="text-base font-black text-slate-900">
+              Nenhuma escola encontrada para esta busca.
+            </p>
+          </div>
+        ) : (
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {listaFiltrada.map((escola) => {
+              const urlMapa = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+                escola.endereco
+              )}`;
+              return (
+                <article
+                  key={escola.id}
+                  className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs flex flex-col gap-2.5"
+                >
+                  <div className="flex items-start gap-2.5">
+                    <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-700 flex items-center justify-center shrink-0">
+                      <GraduationCap className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0 space-y-0.5">
+                      <span className="inline-block px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-800 text-[10px] font-black uppercase">
+                        {escola.bairro}
+                      </span>
+                      <h3 className="text-base font-black text-slate-950 leading-snug">
                         {escola.nome}
                       </h3>
                     </div>
+                  </div>
 
-                    <div className="space-y-1.5 text-xs sm:text-sm text-slate-700 flex-1">
-                      <p className="flex items-start gap-1.5">
-                        <MapPin className="w-4 h-4 text-indigo-700 shrink-0 mt-0.5" />
-                        <span>{escola.endereco}</span>
-                      </p>
-                      <p className="flex items-center gap-1.5 font-bold text-slate-900">
+                  <div className="space-y-1.5 text-xs sm:text-sm text-slate-700 flex-1">
+                    <p className="flex items-start gap-1.5">
+                      <MapPin className="w-4 h-4 text-indigo-700 shrink-0 mt-0.5" />
+                      <span>{escola.endereco}</span>
+                    </p>
+                    {escola.telefone && (
+                      <p className="flex items-center gap-1.5 font-bold text-slate-950">
                         <Phone className="w-4 h-4 text-emerald-700 shrink-0" />
                         <a
                           href={`tel:${escola.telefone.replace(/\D/g, '')}`}
@@ -3027,63 +3027,25 @@ export const SecaoSegmentoEscolas: React.FC<SecaoSegmentoEscolasProps> = ({
                           {escola.telefone}
                         </a>
                       </p>
-                    </div>
+                    )}
+                  </div>
 
-                    <div className="flex flex-wrap items-center gap-2 pt-1 mt-auto">
-                      <a
-                        href={urlMapa}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="flex-1 min-h-[42px] px-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-black inline-flex items-center justify-center gap-1.5 transition-colors"
-                      >
-                        <MapPin className="w-4 h-4 shrink-0" />
-                        <span>Como chegar</span>
-                      </a>
-                      {escola.siteUrl && (
-                        <a
-                          href={escola.siteUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="flex-1 min-h-[42px] px-3 rounded-xl bg-white hover:bg-indigo-50 border border-indigo-600 text-indigo-800 text-xs sm:text-sm font-black inline-flex items-center justify-center gap-1.5 transition-colors"
-                        >
-                          <Globe className="w-4 h-4 shrink-0" />
-                          <span>Site</span>
-                        </a>
-                      )}
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
+                  <div className="pt-1 mt-auto">
+                    <a
+                      href={urlMapa}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="w-full min-h-[42px] px-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-black inline-flex items-center justify-center gap-1.5 transition-colors shadow-xs"
+                    >
+                      <MapPin className="w-4 h-4 shrink-0" />
+                      <span>Como chegar</span>
+                    </a>
+                  </div>
+                </article>
+              );
+            })}
           </div>
         )}
-
-        {escolasPagantes.length === 0 && escolasLista.length === 0 && (
-          <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center">
-            <p className="text-base font-black text-slate-900">
-              Nenhuma escola encontrada para essa busca.
-            </p>
-          </div>
-        )}
-
-        {/* Convite no final da lista */}
-        <div className="bg-indigo-50 border-2 border-indigo-200 rounded-2xl p-6 text-center space-y-3">
-          <GraduationCap className="w-8 h-8 text-indigo-700 mx-auto" />
-          <p className="text-base sm:text-lg font-black text-slate-950">
-            Sua escola ainda não está aqui? Cadastre no INDAIÁ NEWS
-          </p>
-          <p className="text-xs sm:text-sm text-slate-700 max-w-md mx-auto">
-            Escolas cadastradas no Portal com plano ativo aparecem em destaque no topo da lista.
-          </p>
-          <button
-            type="button"
-            onClick={onCadastrarEscola}
-            className="min-h-[48px] px-6 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm sm:text-base font-black inline-flex items-center gap-2 cursor-pointer shadow-sm transition-colors"
-          >
-            <Plus className="w-5 h-5" />
-            <span>Cadastrar minha escola</span>
-          </button>
-        </div>
       </div>
     </div>
   );
