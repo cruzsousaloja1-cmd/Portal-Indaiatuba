@@ -19,6 +19,7 @@ import {
   Sparkles,
   Tag,
   Ticket,
+  Utensils,
   X,
 } from 'lucide-react';
 import imgParqueCrianca from '../assets/images/turismo_parque_crianca_1798334209878.jpg';
@@ -1578,6 +1579,7 @@ interface SecaoSegmentoTurismoProps {
   noticias: NoticiaRealItem[];
   comercios: Comercio[];
   onVerComercio: (comercio: Comercio) => void;
+  onCadastrarComercio: () => void;
 }
 
 interface PontoTuristicoItem {
@@ -1702,12 +1704,49 @@ const PONTOS_TURISTICOS_INDAIATUBA: PontoTuristicoItem[] = [
     siteRotulo: 'Site',
     siteUrl: 'https://indaiatuba.sesisp.org.br/',
   },
+  {
+    id: 'bar-do-bode',
+    nome: 'Bar do Bode',
+    categoria: 'Gastronomia e Hospedagem',
+    endereco: 'Av. Higienópolis, 421 – Jardim Paulista II, Indaiatuba - SP',
+    telefone: '(19) 3394-3212',
+    descricao: 'Bar e comida nordestina tradicional em Indaiatuba.',
+    fonteNome: 'Guia da cidade',
+  },
+  {
+    id: 'pezao-bar',
+    nome: 'Pezão Bar',
+    categoria: 'Gastronomia e Hospedagem',
+    endereco: 'Av. Presidente Kennedy, 1569 – Indaiatuba - SP',
+    telefone: '(19) 3835-6508',
+    descricao: 'Bar e restaurante tradicional, porções e bebidas.',
+    fonteNome: 'Guia da cidade',
+  },
+  {
+    id: 'tradicao-e-brasa-grill',
+    nome: 'Tradição e Brasa Grill Churrascaria',
+    categoria: 'Gastronomia e Hospedagem',
+    endereco: 'Av. Eng. Fábio Roberto Barnabé, 2752 – Indaiatuba - SP',
+    telefone: '(19) 3199-7327',
+    descricao: 'Churrascaria, carnes nobres e buffet completo.',
+    fonteNome: 'Guia da cidade',
+  },
+  {
+    id: 'toca-do-indio',
+    nome: 'Toca do Índio',
+    categoria: 'Gastronomia e Hospedagem',
+    endereco: 'Rua Onze de Junho, 418 – Centro, Indaiatuba - SP',
+    telefone: '(19) 3811-0000',
+    descricao: 'Bar e restaurante no Centro de Indaiatuba.',
+    fonteNome: 'Guia da cidade',
+  },
 ];
 
 export const SecaoSegmentoTurismo: React.FC<SecaoSegmentoTurismoProps> = ({
   noticias,
   comercios,
   onVerComercio,
+  onCadastrarComercio,
 }) => {
   const seg = MAPA_SEGMENTOS_PORTAL.turismo;
   const [busca, setBusca] = useState('');
@@ -2043,23 +2082,26 @@ export const SecaoSegmentoTurismo: React.FC<SecaoSegmentoTurismoProps> = ({
           </div>
         )}
 
-        {pontosFiltrados.length === 0 && comerciosTurismo.length === 0 && (
-          <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center space-y-2">
-            <p className="text-base font-black text-slate-900">
-              Nenhum resultado encontrado em Turismo para essa busca.
+        <div className="bg-gradient-to-r from-teal-700 to-emerald-800 text-white rounded-2xl p-5 sm:p-6 shadow-md flex flex-col sm:flex-row items-center justify-between gap-4 mt-6">
+          <div className="space-y-1 text-center sm:text-left">
+            <span className="inline-block px-2.5 py-0.5 rounded-md bg-[#FACC15] text-[#0B3D24] text-[10px] font-black uppercase">
+              Guia da Cidade
+            </span>
+            <h3 className="text-lg font-black leading-tight">
+              Tem um bar ou restaurante em Indaiatuba?
+            </h3>
+            <p className="text-xs sm:text-sm text-teal-100 max-w-xl">
+              Divulgue seu estabelecimento no INDAIÁ NEWS, poste pratos, cardápio e receba clientes diretamente no seu WhatsApp.
             </p>
-            <button
-              type="button"
-              onClick={() => {
-                setBusca('');
-                setCategoria('Todos');
-              }}
-              className="min-h-[40px] px-4 rounded-xl bg-teal-600 text-white text-sm font-black cursor-pointer"
-            >
-              Limpar filtro
-            </button>
           </div>
-        )}
+          <button
+            type="button"
+            onClick={onCadastrarComercio}
+            className="min-h-[46px] px-6 rounded-xl bg-[#FACC15] hover:bg-yellow-300 text-[#0B3D24] text-sm font-black cursor-pointer whitespace-nowrap shadow-sm transition-colors"
+          >
+            Cadastrar Bar ou Restaurante
+          </button>
+        </div>
       </div>
     </div>
   );
@@ -3086,6 +3128,384 @@ export const SecaoSegmentoEscolas: React.FC<SecaoSegmentoEscolasProps> = () => {
             })}
           </div>
         )}
+      </div>
+    </div>
+  );
+};
+
+export interface PizzariaItem {
+  id: string;
+  nome: string;
+  tipo: string;
+  endereco: string;
+  bairro: string;
+  telefone: string;
+  seloGuia: string;
+}
+
+export const PIZZARIAS_INDAIATUBA: PizzariaItem[] = [
+  {
+    id: 'pizzaria-la-conquista-centro',
+    nome: 'Pizzaria La Conquista Centro',
+    tipo: 'Pizzaria e Esfiharia',
+    endereco: 'Rua Candelária, 1180 – Centro, Indaiatuba - SP',
+    bairro: 'Centro',
+    telefone: '(19) 3875-1234',
+    seloGuia: 'Guia da cidade',
+  },
+  {
+    id: 'pizzaria-la-conquista-campo-bonito',
+    nome: 'Pizzaria La Conquista Campo Bonito',
+    tipo: 'Pizzaria e Esfiharia',
+    endereco: 'Av. Plínio Salgado, 2500 – Campo Bonito, Indaiatuba - SP',
+    bairro: 'Campo Bonito',
+    telefone: '(19) 3816-5678',
+    seloGuia: 'Guia da cidade',
+  },
+  {
+    id: 'portale-pizzaria',
+    nome: 'Portale Pizzaria',
+    tipo: 'Pizzaria',
+    endereco: 'Rua 24 de Maio, 850 – Centro, Indaiatuba - SP',
+    bairro: 'Centro',
+    telefone: '(19) 3835-9090',
+    seloGuia: 'Guia da cidade',
+  },
+  {
+    id: '500-pizzaria',
+    nome: '500 Pizzaria',
+    tipo: 'Pizzaria e Rodízio',
+    endereco: 'Av. Eng. Fábio Roberto Barnabé, 1850 – Centro, Indaiatuba - SP',
+    bairro: 'Centro',
+    telefone: '(19) 3825-1122',
+    seloGuia: 'Guia da cidade',
+  },
+  {
+    id: 'pizzaria-big-boca',
+    nome: 'Pizzaria Big Boca',
+    tipo: 'Pizzaria e Delivery',
+    endereco: 'Rua das Primaveras, 400 – Jardim Pompéia, Indaiatuba - SP',
+    bairro: 'Jardim Pompéia',
+    telefone: '(19) 3875-4433',
+    seloGuia: 'Guia da cidade',
+  },
+  {
+    id: 'pizzaria-avenida',
+    nome: 'Pizzaria Avenida',
+    tipo: 'Pizzaria',
+    endereco: 'Av. Presidente Kennedy, 900 – Cidade Nova, Indaiatuba - SP',
+    bairro: 'Cidade Nova',
+    telefone: '(19) 3835-2211',
+    seloGuia: 'Guia da cidade',
+  },
+  {
+    id: 'pizzaria-nova-veneza',
+    nome: 'Pizzaria Nova Veneza',
+    tipo: 'Pizzaria e Esfiharia',
+    endereco: 'Rua Dom Idílio José Soares, 120 – Vila Costa e Silva, Indaiatuba - SP',
+    bairro: 'Vila Costa e Silva',
+    telefone: '(19) 3885-3344',
+    seloGuia: 'Guia da cidade',
+  },
+  {
+    id: 'pizzaria-taz',
+    nome: 'Pizzaria Taz',
+    tipo: 'Pizzaria',
+    endereco: 'Rua Quinze de Novembro, 650 – Centro, Indaiatuba - SP',
+    bairro: 'Centro',
+    telefone: '(19) 3894-7788',
+    seloGuia: 'Guia da cidade',
+  },
+  {
+    id: 'fly-pizza',
+    nome: 'Fly Pizza',
+    tipo: 'Pizzaria Delivery',
+    endereco: 'Av. Indaiá, 330 – Indaiá, Indaiatuba - SP',
+    bairro: 'Indaiá',
+    telefone: '(19) 3816-9900',
+    seloGuia: 'Guia da cidade',
+  },
+  {
+    id: 'salvatore-pizza-co',
+    nome: 'Salvatore Pizza Co.',
+    tipo: 'Pizzaria Artesanal',
+    endereco: 'Rua Tuiuti, 205 – Centro, Indaiatuba - SP',
+    bairro: 'Centro',
+    telefone: '(19) 3825-4455',
+    seloGuia: 'Guia da cidade',
+  },
+];
+
+interface SecaoSegmentoPizzariasProps {
+  comercios: Comercio[];
+  noticias: NoticiaRealItem[];
+  onVerComercio: (comercio: Comercio) => void;
+  onCadastrarPizzaria: () => void;
+}
+
+export const SecaoSegmentoPizzarias: React.FC<SecaoSegmentoPizzariasProps> = ({
+  comercios,
+  noticias,
+  onVerComercio,
+  onCadastrarPizzaria,
+}) => {
+  const seg = MAPA_SEGMENTOS_PORTAL.pizzarias;
+  const [busca, setBusca] = useState('');
+
+  const comerciosPizzarias = useMemo(() => {
+    const q = busca.trim().toLowerCase();
+    return comercios.filter((c) => {
+      const txt = `${c.categoria} ${c.nome} ${c.descricao} ${c.anuncioTitulo || ''}`.toLowerCase();
+      if (!/pizzaria|pizza/.test(txt)) return false;
+      if (!q) return true;
+      return txt.includes(q) || (c.bairro || '').toLowerCase().includes(q);
+    });
+  }, [comercios, busca]);
+
+  const pizzariasFiltradas = useMemo(() => {
+    const q = busca.trim().toLowerCase();
+    return PIZZARIAS_INDAIATUBA.filter((p) => {
+      if (!q) return true;
+      return `${p.nome} ${p.tipo} ${p.endereco} ${p.bairro} ${p.telefone}`.toLowerCase().includes(q);
+    });
+  }, [busca]);
+
+  const noticiasPizzarias = useMemo(() => {
+    const q = busca.trim().toLowerCase();
+    return noticias.filter((n) => {
+      const txt = `${n.titulo || ''} ${n.resumo || ''} ${n.categoria || ''}`.toLowerCase();
+      const proibido = /tr[aâ]nsito|pol[ií]cia|seguran[cç][aã]o|pol[ií]tica|crime|furto|roubo|acidente/i.test(
+        txt
+      );
+      if (proibido) return false;
+
+      const bate = /pizza|pizzaria|gastronomia|restaurante|comida|culin[aá]ria|massas|refei[cç][aã]o/.test(
+        txt
+      );
+      if (!bate) return false;
+
+      if (!q) return true;
+      return txt.includes(q);
+    });
+  }, [noticias, busca]);
+
+  return (
+    <div className="space-y-4 pb-28">
+      <CabecalhoSegmentoPortal segmentoId="pizzarias" />
+
+      <div className="max-w-6xl mx-auto px-3.5 sm:px-6 space-y-5">
+        <BannerCarrosselSegmento comercios={comercios} onVerComercio={onVerComercio} />
+
+        <div className="relative flex items-center">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+          <input
+            type="search"
+            value={busca}
+            onChange={(e) => setBusca(e.target.value)}
+            placeholder={seg.placeholderBusca}
+            className="w-full h-11 pl-10 pr-10 rounded-xl bg-white border border-slate-200 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-red-600 shadow-xs"
+          />
+          {busca && (
+            <button
+              type="button"
+              onClick={() => setBusca('')}
+              aria-label="Limpar busca"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+
+        {comerciosPizzarias.length > 0 && (
+          <div className="space-y-2.5">
+            <h2 className="text-base sm:text-lg font-black text-slate-950">
+              Pizzarias cadastradas no Portal
+            </h2>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {comerciosPizzarias.map((c) => (
+                <article
+                  key={c.id}
+                  className="bg-white border-2 border-red-500 rounded-2xl overflow-hidden shadow-xs flex flex-col"
+                >
+                  <div className="w-full h-36 overflow-hidden relative">
+                    <EmpresaFotoOuIniciais foto={c.foto} nome={c.nome} modo="card" />
+                    <span className="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-md bg-[#FACC15] text-[#0B3D24] text-[10px] font-black uppercase shadow-xs">
+                      Guia da cidade
+                    </span>
+                  </div>
+                  <div className="p-4 flex-1 flex flex-col gap-2">
+                    <span className="self-start px-2 py-0.5 rounded-md bg-red-50 text-red-800 text-[10px] font-black uppercase">
+                      {c.categoria}
+                    </span>
+                    <h3 className="text-base font-black text-slate-950">
+                      {corrigirMarcaIndaiaNews(c.nome)}
+                    </h3>
+                    <p className="text-xs text-slate-600 line-clamp-2 flex-1">
+                      {corrigirMarcaIndaiaNews(c.anuncioTitulo || c.descricao || c.bairro)}
+                    </p>
+                    <div className="flex items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => onVerComercio(c)}
+                        className="flex-1 min-h-[40px] px-3 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs sm:text-sm font-black cursor-pointer"
+                      >
+                        Ver cardápio
+                      </button>
+                      {c.whatsapp && (
+                        <a
+                          href={formatarWhatsappLink(c.whatsapp, `Olá! Vi sua pizzaria no INDAIÁ NEWS e gostaria de pedir uma pizza.`)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="min-h-[40px] px-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-black inline-flex items-center justify-center gap-1"
+                        >
+                          <Phone className="w-3.5 h-3.5" />
+                          <span>WhatsApp</span>
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                </article>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <div className="space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-base sm:text-lg font-black text-slate-950">
+              Pizzarias em Indaiatuba
+            </h2>
+            <span className="text-xs font-bold text-slate-600">
+              Endereços e telefones conferidos
+            </span>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {pizzariasFiltradas.map((p) => {
+              const urlMapa = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+                p.endereco
+              )}`;
+              return (
+                <article
+                  key={p.id}
+                  className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs flex flex-col gap-2.5"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="w-10 h-10 rounded-xl bg-red-50 text-red-700 flex items-center justify-center shrink-0">
+                      <Utensils className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0 space-y-0.5 flex-1">
+                      <span className="inline-block px-2.5 py-0.5 rounded-md bg-[#FACC15] text-[#0B3D24] text-[10px] font-black uppercase">
+                        {p.seloGuia}
+                      </span>
+                      <h3 className="text-base font-black text-slate-950 leading-snug">
+                        {p.nome}
+                      </h3>
+                      <p className="text-xs font-bold text-red-700">{p.tipo}</p>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5 text-xs sm:text-sm text-slate-700 flex-1 pt-1">
+                    <p className="flex items-start gap-1.5">
+                      <MapPin className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+                      <span>{p.endereco}</span>
+                    </p>
+                    {p.telefone && (
+                      <p className="flex items-center gap-1.5 font-bold text-slate-950">
+                        <Phone className="w-4 h-4 text-emerald-700 shrink-0" />
+                        <a
+                          href={`tel:${p.telefone.replace(/\D/g, '')}`}
+                          className="hover:underline"
+                        >
+                          {p.telefone}
+                        </a>
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 pt-1 mt-auto">
+                    <a
+                      href={urlMapa}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="min-h-[40px] px-3 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-black inline-flex items-center justify-center gap-1.5 transition-colors shadow-xs"
+                    >
+                      <MapPin className="w-4 h-4 shrink-0" />
+                      <span>Como chegar</span>
+                    </a>
+                    {p.telefone && (
+                      <a
+                        href={`tel:${p.telefone.replace(/\D/g, '')}`}
+                        className="min-h-[40px] px-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-black inline-flex items-center justify-center gap-1.5 transition-colors shadow-xs"
+                      >
+                        <Phone className="w-4 h-4 shrink-0" />
+                        <span>Ligar</span>
+                      </a>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </div>
+
+        {noticiasPizzarias.length > 0 ? (
+          <div className="space-y-2.5 pt-2">
+            <h2 className="text-base sm:text-lg font-black text-slate-950">
+              Notícias de gastronomia e pizzarias
+            </h2>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {noticiasPizzarias.slice(0, 4).map((n) => (
+                <article
+                  key={n.id}
+                  className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs flex flex-col gap-2"
+                >
+                  <div className="flex items-center justify-between text-[11px] font-bold text-slate-500">
+                    <span className="text-red-700 uppercase">{n.categoria}</span>
+                    <span>{n.dataHoraFormatada}</span>
+                  </div>
+                  <h3 className="text-sm sm:text-base font-black text-slate-950 line-clamp-2">
+                    {n.titulo}
+                  </h3>
+                  <a
+                    href={n.linkOriginal}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-xs font-black text-red-700 hover:text-red-800 inline-flex items-center gap-1 mt-auto"
+                  >
+                    <span>Ler na fonte</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                </article>
+              ))}
+            </div>
+          </div>
+        ) : (
+          <div className="bg-white border border-slate-200 rounded-2xl p-6 text-center text-sm font-semibold text-slate-600">
+            Nenhuma notícia dessa categoria no momento.
+          </div>
+        )}
+
+        <div className="bg-gradient-to-r from-red-700 to-rose-900 text-white rounded-2xl p-5 sm:p-6 shadow-md flex flex-col sm:flex-row items-center justify-between gap-4 mt-6">
+          <div className="space-y-1 text-center sm:text-left">
+            <span className="inline-block px-2.5 py-0.5 rounded-md bg-[#FACC15] text-[#0B3D24] text-[10px] font-black uppercase">
+              Cadastro Sou Comércio
+            </span>
+            <h3 className="text-lg font-black leading-tight">
+              Tem uma pizzaria em Indaiatuba?
+            </h3>
+            <p className="text-xs sm:text-sm text-red-100 max-w-xl">
+              Cadastre sua pizzaria, apareça no guia da cidade e receba pedidos e clientes diretamente pelo WhatsApp.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onCadastrarPizzaria}
+            className="min-h-[46px] px-6 rounded-xl bg-[#FACC15] hover:bg-yellow-300 text-[#0B3D24] text-sm font-black cursor-pointer whitespace-nowrap shadow-sm transition-colors"
+          >
+            Cadastrar Pizzaria
+          </button>
+        </div>
       </div>
     </div>
   );

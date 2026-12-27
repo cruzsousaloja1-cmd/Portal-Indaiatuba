@@ -221,6 +221,7 @@ export type SecaoAtiva =
   | 'academia'
   | 'servicos_publicos'
   | 'escolas'
+  | 'pizzarias'
   | 'adm';
 
 export type StatusRepresentante = 'pendente' | 'aprovado' | 'rejeitado';

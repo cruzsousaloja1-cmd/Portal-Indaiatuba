@@ -103,6 +103,7 @@ import {
   SecaoSegmentoOrcamentos,
   SecaoSegmentoServicosPublicos,
   SecaoSegmentoTurismo,
+  SecaoSegmentoPizzarias,
 } from './components/SecaoSegmentoPortal';
 import { TelaTransicaoSegmento } from './components/TelaTransicaoSegmento';
 import {
@@ -3463,6 +3464,24 @@ export default function App() {
             noticias={noticiasReais?.noticias || []}
             comercios={dados.comercios}
             onVerComercio={(comercio) => setComercioModal(comercio)}
+            onCadastrarComercio={() => {
+              setAbaInicialCadastro('comercio');
+              setAbaCadastroNonce(Date.now());
+              abrirSecao('cadastro');
+            }}
+          />
+        )}
+
+        {secaoAtiva === 'pizzarias' && (
+          <SecaoSegmentoPizzarias
+            comercios={dados.comercios}
+            noticias={noticiasReais?.noticias || []}
+            onVerComercio={(comercio) => setComercioModal(comercio)}
+            onCadastrarPizzaria={() => {
+              setAbaInicialCadastro('comercio');
+              setAbaCadastroNonce(Date.now());
+              abrirSecao('cadastro');
+            }}
           />
         )}
 

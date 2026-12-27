@@ -14,6 +14,7 @@ import {
   Store,
   Tag,
   Ticket,
+  Utensils,
   Wrench,
 } from 'lucide-react';
 
@@ -29,6 +30,7 @@ export type SegmentoPortalId =
   | 'academia'
   | 'servicos_publicos'
   | 'escolas'
+  | 'pizzarias'
   | 'orcamentos'
   | 'servicos'
   | 'imoveis'
@@ -213,20 +215,20 @@ export const SEGMENTOS_PORTAL: ConfigSegmentoPortal[] = [
     placeholderBusca: 'Buscar Poupatempo, Prefeitura ou Detran...',
   },
   {
-    id: 'escolas',
-    rotulo: 'Escolas',
-    frase: 'Colégios e escolas em Indaiatuba',
+    id: 'pizzarias',
+    rotulo: 'Pizzaria',
+    frase: 'Pizzarias em Indaiatuba',
     descricaoPagina:
-      'Escolas particulares de Indaiatuba com endereço, telefone, mapa e site oficial.',
-    icone: GraduationCap,
-    corHex: '#4F46E5',
-    gradienteBotao: 'from-indigo-500 via-indigo-600 to-blue-800',
-    gradienteSplash: 'from-indigo-600 via-indigo-700 to-blue-900',
+      'As melhores pizzarias de Indaiatuba com endereço, telefone, Como chegar e ligar direto.',
+    icone: Utensils,
+    corHex: '#B91C1C',
+    gradienteBotao: 'from-red-600 via-rose-600 to-amber-700',
+    gradienteSplash: 'from-red-700 via-rose-700 to-amber-900',
     anelAtivo: 'ring-white',
-    badgeBg: 'bg-indigo-50',
-    badgeTexto: 'text-indigo-900',
-    iconeBg: 'bg-indigo-600',
-    placeholderBusca: 'Buscar escola ou endereço...',
+    badgeBg: 'bg-red-50',
+    badgeTexto: 'text-red-900',
+    iconeBg: 'bg-red-700',
+    placeholderBusca: 'Buscar pizzaria ou bairro...',
   },
   {
     id: 'orcamentos',
