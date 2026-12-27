@@ -1755,16 +1755,56 @@ export const SecaoSegmentoTurismo: React.FC<SecaoSegmentoTurismoProps> = ({
   const noticiasTurismo = useMemo(() => {
     const q = busca.trim().toLowerCase();
     return noticias.filter((n) => {
-      const txt = `${n.titulo} ${n.resumo} ${n.categoria}`.toLowerCase();
-      const bate =
-        n.categoria === 'Cultura' ||
-        n.categoria === 'Meio Ambiente' ||
-        /parque|turismo|passeio|lazer|museu|cultura|feira|mirim/.test(txt);
-      if (!bate) return false;
+      const cat = (n.categoria || '').toLowerCase();
+      const txt = `${n.titulo || ''} ${n.resumo || ''} ${n.categoria || ''}`.toLowerCase();
+      
+      // Proibir Trânsito, Meio Ambiente, Segurança, Polícia, Política, Cidade geral
+      const proibido = /tr[aâ]nsito|pol[ií]cia|seguran[cç][aã]o|pol[ií]tica|crime|furto|roubo|acidente/i.test(
+        txt
+      );
+      if (proibido) return false;
+
+      // Filtrar estritamente conforme a aba ativa
+      if (categoria === 'Gastronomia e Hospedagem') {
+        const bateGastron = /gastronomia|restaurante|comida|culin[aá]ria|hotel|pousada|caf[eé]|festival gastron[oô]mico|refei[cç][aã]o/.test(
+          txt
+        );
+        if (!bateGastron) return false;
+      } else if (categoria === 'Esportes') {
+        const bateEsporte = /esporte|futebol|corrida|campeonato|copa|atletismo|gin[aá]stica|luta|nata[cç][aã]o|basquete|v[oó]lei|gin[aá]sio/.test(
+          txt
+        );
+        if (!bateEsporte) return false;
+      } else if (categoria === 'Parques e Natureza') {
+        const bateParque = /parque ecol[oó]gico|natureza|represa|mirim|trilha|verde|bosque/.test(txt);
+        if (!bateParque) return false;
+      } else if (categoria === 'Cultura e História') {
+        const bateCultura = /cultura|museu|hist[oó]ria|casar[aã]o|exposi[cç][aã]o|ferrovi[aá]rio|patrim[oô]nio/.test(txt);
+        if (!bateCultura) return false;
+      } else if (categoria === 'Lazer em Família') {
+        const bateFamilia = /crian[cç]a|fam[ií]lia|parque|lazer|passeio|pique-nique|tirolesa/.test(txt);
+        if (!bateFamilia) return false;
+      } else {
+        // 'Todos': aceitar cultura, esporte, turismo ou lazer geral (sem trânsito/polícia)
+        const permitido = /parque|turismo|passeio|lazer|museu|cultura|feira|mirim|esporte|futebol|gastronomia|hotel/.test(
+          txt
+        );
+        if (!permitido) return false;
+      }
+
       if (!q) return true;
       return txt.includes(q);
     });
-  }, [noticias, busca]);
+  }, [noticias, busca, categoria]);
+
+  const tituloNoticiasTurismo = useMemo(() => {
+    if (categoria === 'Gastronomia e Hospedagem') return 'Notícias de gastronomia e hospedagem';
+    if (categoria === 'Esportes') return 'Notícias de esporte';
+    if (categoria === 'Parques e Natureza') return 'Notícias de parques e natureza';
+    if (categoria === 'Cultura e História') return 'Notícias de cultura e história';
+    if (categoria === 'Lazer em Família') return 'Notícias de lazer em família';
+    return 'Notícias de cultura e passeios';
+  }, [categoria]);
 
   return (
     <div className="space-y-4 pb-28">
@@ -1969,7 +2009,7 @@ export const SecaoSegmentoTurismo: React.FC<SecaoSegmentoTurismoProps> = ({
         {noticiasTurismo.length > 0 ? (
           <div className="space-y-2.5">
             <h2 className="text-base sm:text-lg font-black text-slate-950">
-              Notícias de cultura e passeios
+              {tituloNoticiasTurismo}
             </h2>
             <div className="grid gap-3 sm:grid-cols-2">
               {noticiasTurismo.slice(0, 4).map((n) => (
@@ -1999,7 +2039,7 @@ export const SecaoSegmentoTurismo: React.FC<SecaoSegmentoTurismoProps> = ({
           </div>
         ) : (
           <div className="bg-white border border-slate-200 rounded-2xl p-6 text-center text-sm font-semibold text-slate-600">
-            Nenhuma notícia de cultura e passeios no momento.
+            Nenhuma notícia dessa categoria no momento.
           </div>
         )}
 
