@@ -5,6 +5,7 @@ import {
   CalendarDays,
   ClipboardList,
   Compass,
+  Dumbbell,
   Megaphone,
   Newspaper,
   Stethoscope,
@@ -23,6 +24,7 @@ export type SegmentoPortalId =
   | 'especialistas'
   | 'classificados'
   | 'turismo'
+  | 'academia'
   | 'orcamentos'
   | 'servicos'
   | 'imoveis'
@@ -160,10 +162,10 @@ export const SEGMENTOS_PORTAL: ConfigSegmentoPortal[] = [
   },
   {
     id: 'turismo',
-    rotulo: 'Turismo',
+    rotulo: 'Lazer e Turismo',
     frase: 'Passeios e lazer em Indaiatuba',
     descricaoPagina:
-      'Parques, museus, pontos turísticos, gastronomia e programação ao ar livre em Indaiatuba.',
+      'Parques, museus, praças e pontos de lazer em Indaiatuba com endereço, horário e mapa.',
     icone: Compass,
     corHex: '#0D9488',
     gradienteBotao: 'from-teal-500 via-emerald-600 to-teal-700',
@@ -172,7 +174,23 @@ export const SEGMENTOS_PORTAL: ConfigSegmentoPortal[] = [
     badgeBg: 'bg-teal-50',
     badgeTexto: 'text-teal-800',
     iconeBg: 'bg-teal-600',
-    placeholderBusca: 'Buscar parques, lazer ou passeios...',
+    placeholderBusca: 'Buscar parques, praças, museus ou lazer...',
+  },
+  {
+    id: 'academia',
+    rotulo: 'Academia',
+    frase: 'Academias e treinos em Indaiatuba',
+    descricaoPagina:
+      'Encontre academias cadastradas em Indaiatuba com foto, bairro, horário, valor do plano e contato direto no WhatsApp.',
+    icone: Dumbbell,
+    corHex: '#15803D',
+    gradienteBotao: 'from-lime-600 via-green-600 to-emerald-800',
+    gradienteSplash: 'from-green-600 via-emerald-700 to-green-900',
+    anelAtivo: 'ring-white',
+    badgeBg: 'bg-lime-50',
+    badgeTexto: 'text-green-900',
+    iconeBg: 'bg-green-700',
+    placeholderBusca: 'Buscar academia ou bairro...',
   },
   {
     id: 'orcamentos',

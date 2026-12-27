@@ -11,6 +11,7 @@ import {
   RefreshCw,
   Send,
   Sparkles,
+  Trash2,
   User,
   XCircle,
 } from 'lucide-react';
@@ -19,7 +20,7 @@ import {
   type AreaEspecialista,
   type EspecialistaPerfil,
 } from '../types';
-import { lerImagemComprimida } from '../utils/midiaHelper';
+import { lerImagemComprimida, lerVideoComoDataUrl } from '../utils/midiaHelper';
 
 const CHAVE_TOKEN_ESPECIALISTA = 'portal_especialista_token_v1';
 
@@ -54,6 +55,10 @@ export const SecaoEspecialistaCadastro: React.FC<SecaoEspecialistaCadastroProps>
   const [whatsapp, setWhatsapp] = useState('');
   const [email, setEmail] = useState('');
   const [foto, setFoto] = useState('');
+  const [fotosTrabalhos, setFotosTrabalhos] = useState<string[]>([]);
+  const [videoApresentacaoUrl, setVideoApresentacaoUrl] = useState('');
+  const [querVideoIa, setQuerVideoIa] = useState(false);
+  const [lendoVideo, setLendoVideo] = useState(false);
   const [descricao, setDescricao] = useState('');
   const [senha, setSenha] = useState('');
   const [confirmarSenha, setConfirmarSenha] = useState('');
@@ -84,6 +89,9 @@ export const SecaoEspecialistaCadastro: React.FC<SecaoEspecialistaCadastroProps>
 
   // Editar foto e descrição (liberado apenas após aprovação)
   const [editFoto, setEditFoto] = useState('');
+  const [editFotosTrabalhos, setEditFotosTrabalhos] = useState<string[]>([]);
+  const [editVideoApresentacaoUrl, setEditVideoApresentacaoUrl] = useState('');
+  const [editQuerVideoIa, setEditQuerVideoIa] = useState(false);
   const [editDescricao, setEditDescricao] = useState('');
   const [salvandoEdicao, setSalvandoEdicao] = useState(false);
   const [msgEdicao, setMsgEdicao] = useState('');
@@ -125,6 +133,9 @@ export const SecaoEspecialistaCadastro: React.FC<SecaoEspecialistaCadastroProps>
       if (data.especialista) {
         setPerfil(data.especialista);
         setEditFoto(data.especialista.foto || '');
+        setEditFotosTrabalhos(data.especialista.fotosTrabalhos || []);
+        setEditVideoApresentacaoUrl(data.especialista.videoApresentacaoUrl || '');
+        setEditQuerVideoIa(Boolean(data.especialista.querVideoIa));
         setEditDescricao(data.especialista.descricao || '');
       }
     } catch {
@@ -182,6 +193,71 @@ export const SecaoEspecialistaCadastro: React.FC<SecaoEspecialistaCadastroProps>
     }
   };
 
+  const selecionarFotosTrabalhos = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+    destino: 'cadastro' | 'editar'
+  ) => {
+    const arqs = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (arqs.length === 0) return;
+    const atuais = destino === 'cadastro' ? fotosTrabalhos : editFotosTrabalhos;
+    const vagas = Math.max(0, 6 - atuais.length);
+    if (vagas === 0) {
+      const msg = 'Você pode enviar no máximo 6 fotos dos trabalhos.';
+      if (destino === 'cadastro') setErro(msg);
+      else setErroEdicao(msg);
+      return;
+    }
+    try {
+      const novas: string[] = [];
+      for (const arq of arqs.slice(0, vagas)) {
+        novas.push(await lerImagemComprimida(arq));
+      }
+      if (destino === 'cadastro') {
+        setFotosTrabalhos((prev) => [...prev, ...novas].slice(0, 6));
+        setErro('');
+      } else {
+        setEditFotosTrabalhos((prev) => [...prev, ...novas].slice(0, 6));
+        setErroEdicao('');
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Não foi possível ler as fotos.';
+      if (destino === 'cadastro') setErro(msg);
+      else setErroEdicao(msg);
+    }
+  };
+
+  const selecionarVideoApresentacao = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+    destino: 'cadastro' | 'editar'
+  ) => {
+    const arq = e.target.files?.[0];
+    e.target.value = '';
+    if (!arq) return;
+    setLendoVideo(true);
+    try {
+      if (arq.size > 15 * 1024 * 1024) {
+        throw new Error('Escolha um vídeo leve de até 15 MB ou marque para a IA criar.');
+      }
+      const dataUrl = await lerVideoComoDataUrl(arq, 60);
+      if (destino === 'cadastro') {
+        setVideoApresentacaoUrl(dataUrl);
+        setQuerVideoIa(false);
+        setErro('');
+      } else {
+        setEditVideoApresentacaoUrl(dataUrl);
+        setEditQuerVideoIa(false);
+        setErroEdicao('');
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Não foi possível carregar o vídeo.';
+      if (destino === 'cadastro') setErro(msg);
+      else setErroEdicao(msg);
+    } finally {
+      setLendoVideo(false);
+    }
+  };
+
   const senhasDivergem = confirmarSenha.length > 0 && senha !== confirmarSenha;
 
   const enviarCadastro = async (e: React.FormEvent) => {
@@ -226,6 +302,9 @@ export const SecaoEspecialistaCadastro: React.FC<SecaoEspecialistaCadastroProps>
           whatsapp: whatsapp.trim(),
           email: email.trim(),
           foto: foto || '',
+          fotosTrabalhos,
+          videoApresentacaoUrl: querVideoIa ? '' : videoApresentacaoUrl,
+          querVideoIa,
           descricao: descricao.trim(),
           senha,
           confirmarSenha,
@@ -242,6 +321,9 @@ export const SecaoEspecialistaCadastro: React.FC<SecaoEspecialistaCadastroProps>
       setToken(payload.tokenEspecialista);
       setPerfil(payload.especialista);
       setEditFoto(payload.especialista.foto || '');
+      setEditFotosTrabalhos(payload.especialista.fotosTrabalhos || []);
+      setEditVideoApresentacaoUrl(payload.especialista.videoApresentacaoUrl || '');
+      setEditQuerVideoIa(Boolean(payload.especialista.querVideoIa));
       setEditDescricao(payload.especialista.descricao || '');
       try {
         window.localStorage.setItem(CHAVE_TOKEN_ESPECIALISTA, payload.tokenEspecialista);
@@ -252,6 +334,9 @@ export const SecaoEspecialistaCadastro: React.FC<SecaoEspecialistaCadastroProps>
       setWhatsapp('');
       setEmail('');
       setFoto('');
+      setFotosTrabalhos([]);
+      setVideoApresentacaoUrl('');
+      setQuerVideoIa(false);
       setDescricao('');
       setSenha('');
       setConfirmarSenha('');
@@ -294,6 +379,9 @@ export const SecaoEspecialistaCadastro: React.FC<SecaoEspecialistaCadastroProps>
       setToken(payload.tokenEspecialista);
       setPerfil(payload.especialista);
       setEditFoto(payload.especialista.foto || '');
+      setEditFotosTrabalhos(payload.especialista.fotosTrabalhos || []);
+      setEditVideoApresentacaoUrl(payload.especialista.videoApresentacaoUrl || '');
+      setEditQuerVideoIa(Boolean(payload.especialista.querVideoIa));
       setEditDescricao(payload.especialista.descricao || '');
       setAbaPainel('perfil');
       setLoginSenha('');
@@ -398,6 +486,9 @@ export const SecaoEspecialistaCadastro: React.FC<SecaoEspecialistaCadastroProps>
         },
         body: JSON.stringify({
           foto: editFoto || '',
+          fotosTrabalhos: editFotosTrabalhos,
+          videoApresentacaoUrl: editQuerVideoIa ? '' : editVideoApresentacaoUrl,
+          querVideoIa: editQuerVideoIa,
           descricao: editDescricao.trim(),
         }),
       });
@@ -582,6 +673,36 @@ export const SecaoEspecialistaCadastro: React.FC<SecaoEspecialistaCadastroProps>
               <p className="pt-1 leading-relaxed">
                 <span className="font-bold">Descrição:</span> {perfil.descricao}
               </p>
+              {perfil.fotosTrabalhos && perfil.fotosTrabalhos.length > 0 && (
+                <div className="pt-2 space-y-1.5">
+                  <p className="font-bold">Fotos dos trabalhos:</p>
+                  <div className="grid grid-cols-3 gap-2">
+                    {perfil.fotosTrabalhos.map((url, idx) => (
+                      <img
+                        key={`meu-trab-${idx}`}
+                        src={url}
+                        alt={`Trabalho ${idx + 1}`}
+                        className="w-full h-24 rounded-xl object-cover border border-slate-200"
+                      />
+                    ))}
+                  </div>
+                </div>
+              )}
+              {perfil.videoApresentacaoUrl ? (
+                <div className="pt-2 space-y-1.5">
+                  <p className="font-bold">Vídeo de apresentação:</p>
+                  <video
+                    src={perfil.videoApresentacaoUrl}
+                    controls
+                    preload="metadata"
+                    className="w-full max-h-60 rounded-xl bg-black border border-slate-200"
+                  />
+                </div>
+              ) : perfil.querVideoIa ? (
+                <p className="pt-1 text-xs font-bold text-purple-800">
+                  Você marcou para a IA criar seu vídeo de apresentação (acesse a aba &quot;Meu Vídeo&quot;).
+                </p>
+              ) : null}
             </div>
           </div>
         )}
@@ -726,11 +847,13 @@ export const SecaoEspecialistaCadastro: React.FC<SecaoEspecialistaCadastroProps>
             )}
 
             <div>
-              <label className="block text-sm font-bold text-slate-800 mb-1.5">Foto</label>
+              <label className="block text-sm font-bold text-slate-800 mb-1.5">
+                Foto de perfil
+              </label>
               <div className="flex flex-wrap items-center gap-3">
                 <label className="min-h-[44px] px-4 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-900 text-sm font-bold inline-flex items-center gap-2 cursor-pointer">
                   <Camera className="w-4 h-4" />
-                  <span>{editFoto ? 'Trocar foto' : 'Escolher foto'}</span>
+                  <span>{editFoto ? 'Trocar foto de perfil' : 'Escolher foto de perfil'}</span>
                   <input
                     type="file"
                     accept="image/*"
@@ -741,11 +864,109 @@ export const SecaoEspecialistaCadastro: React.FC<SecaoEspecialistaCadastroProps>
                 {editFoto && (
                   <img
                     src={editFoto}
-                    alt="Foto do perfil"
+                    alt="Foto de perfil"
                     className="w-14 h-14 rounded-full object-cover border-2 border-purple-400"
                   />
                 )}
               </div>
+            </div>
+
+            <div>
+              <label className="block text-sm font-bold text-slate-800 mb-1.5">
+                Fotos dos trabalhos (até 6 fotos)
+              </label>
+              <label className="min-h-[44px] px-4 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-900 text-sm font-bold inline-flex items-center gap-2 cursor-pointer">
+                <Camera className="w-4 h-4" />
+                <span>Adicionar fotos dos trabalhos</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  className="hidden"
+                  onChange={(e) => void selecionarFotosTrabalhos(e, 'editar')}
+                />
+              </label>
+              {editFotosTrabalhos.length > 0 && (
+                <div className="grid grid-cols-3 gap-2 pt-2">
+                  {editFotosTrabalhos.map((url, idx) => (
+                    <div key={`edit-trab-${idx}`} className="relative">
+                      <img
+                        src={url}
+                        alt={`Trabalho ${idx + 1}`}
+                        className="w-full h-24 rounded-xl object-cover border border-slate-300"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setEditFotosTrabalhos((prev) => prev.filter((_, i) => i !== idx))
+                        }
+                        aria-label="Remover foto"
+                        className="absolute top-1 right-1 w-7 h-7 rounded-full bg-red-600 text-white flex items-center justify-center shadow-xs cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="space-y-2">
+              <label className="block text-sm font-bold text-slate-800">
+                Vídeo de apresentação
+              </label>
+              <label className="flex items-start gap-2.5 p-3 rounded-xl bg-purple-50 border border-purple-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={editQuerVideoIa}
+                  onChange={(e) => {
+                    setEditQuerVideoIa(e.target.checked);
+                    if (e.target.checked) setEditVideoApresentacaoUrl('');
+                  }}
+                  className="mt-0.5 w-4 h-4 accent-purple-700"
+                />
+                <span className="text-sm font-bold text-purple-950">
+                  Quero que a IA crie meu vídeo depois da aprovação
+                </span>
+              </label>
+              {!editQuerVideoIa && (
+                <div className="space-y-2">
+                  <label className="min-h-[44px] px-4 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-900 text-sm font-bold inline-flex items-center gap-2 cursor-pointer">
+                    <Film className="w-4 h-4" />
+                    <span>
+                      {lendoVideo
+                        ? 'Carregando vídeo...'
+                        : editVideoApresentacaoUrl
+                          ? 'Trocar vídeo do celular'
+                          : 'Enviar vídeo do celular (até 60s)'}
+                    </span>
+                    <input
+                      type="file"
+                      accept="video/*"
+                      className="hidden"
+                      disabled={lendoVideo}
+                      onChange={(e) => void selecionarVideoApresentacao(e, 'editar')}
+                    />
+                  </label>
+                  {editVideoApresentacaoUrl && (
+                    <div className="space-y-1.5">
+                      <video
+                        src={editVideoApresentacaoUrl}
+                        controls
+                        preload="metadata"
+                        className="w-full max-h-52 rounded-xl bg-black border border-slate-300"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setEditVideoApresentacaoUrl('')}
+                        className="text-xs font-bold text-red-700 hover:underline cursor-pointer"
+                      >
+                        Remover vídeo
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             <div>
@@ -970,11 +1191,11 @@ export const SecaoEspecialistaCadastro: React.FC<SecaoEspecialistaCadastroProps>
         </div>
 
         <div>
-          <label className="block text-sm font-bold text-slate-800 mb-1.5">Foto</label>
+          <label className="block text-sm font-bold text-slate-800 mb-1.5">Foto de perfil</label>
           <div className="flex flex-wrap items-center gap-3">
             <label className="min-h-[46px] px-4 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-900 text-sm font-bold inline-flex items-center gap-2 cursor-pointer">
               <Camera className="w-4 h-4" />
-              <span>{foto ? 'Trocar foto' : 'Escolher foto'}</span>
+              <span>{foto ? 'Trocar foto de perfil' : 'Escolher foto de perfil'}</span>
               <input
                 type="file"
                 accept="image/*"
@@ -985,11 +1206,109 @@ export const SecaoEspecialistaCadastro: React.FC<SecaoEspecialistaCadastroProps>
             {foto && (
               <img
                 src={foto}
-                alt="Prévia da foto"
+                alt="Prévia da foto de perfil"
                 className="w-14 h-14 rounded-full object-cover border-2 border-purple-400"
               />
             )}
           </div>
+        </div>
+
+        <div>
+          <label className="block text-sm font-bold text-slate-800 mb-1.5">
+            Fotos dos trabalhos (opcional — até 6 fotos)
+          </label>
+          <label className="min-h-[46px] px-4 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-900 text-sm font-bold inline-flex items-center gap-2 cursor-pointer">
+            <Camera className="w-4 h-4" />
+            <span>Adicionar fotos dos trabalhos</span>
+            <input
+              type="file"
+              accept="image/*"
+              multiple
+              className="hidden"
+              onChange={(e) => void selecionarFotosTrabalhos(e, 'cadastro')}
+            />
+          </label>
+          {fotosTrabalhos.length > 0 && (
+            <div className="grid grid-cols-3 gap-2 pt-2">
+              {fotosTrabalhos.map((url, idx) => (
+                <div key={`cad-trab-${idx}`} className="relative">
+                  <img
+                    src={url}
+                    alt={`Trabalho ${idx + 1}`}
+                    className="w-full h-24 rounded-xl object-cover border border-slate-300"
+                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setFotosTrabalhos((prev) => prev.filter((_, i) => i !== idx))
+                    }
+                    aria-label="Remover foto"
+                    className="absolute top-1 right-1 w-7 h-7 rounded-full bg-red-600 text-white flex items-center justify-center shadow-xs cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="space-y-2">
+          <label className="block text-sm font-bold text-slate-800">
+            Vídeo de apresentação (opcional)
+          </label>
+          <label className="flex items-start gap-2.5 p-3 rounded-xl bg-purple-50 border border-purple-200 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={querVideoIa}
+              onChange={(e) => {
+                setQuerVideoIa(e.target.checked);
+                if (e.target.checked) setVideoApresentacaoUrl('');
+              }}
+              className="mt-0.5 w-4 h-4 accent-purple-700"
+            />
+            <span className="text-sm font-bold text-purple-950">
+              Quero que a IA crie meu vídeo depois da aprovação
+            </span>
+          </label>
+          {!querVideoIa && (
+            <div className="space-y-2">
+              <label className="min-h-[46px] px-4 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-900 text-sm font-bold inline-flex items-center gap-2 cursor-pointer">
+                <Film className="w-4 h-4" />
+                <span>
+                  {lendoVideo
+                    ? 'Carregando vídeo...'
+                    : videoApresentacaoUrl
+                      ? 'Trocar vídeo do celular'
+                      : 'Enviar vídeo do celular (até 60s)'}
+                </span>
+                <input
+                  type="file"
+                  accept="video/*"
+                  className="hidden"
+                  disabled={lendoVideo}
+                  onChange={(e) => void selecionarVideoApresentacao(e, 'cadastro')}
+                />
+              </label>
+              {videoApresentacaoUrl && (
+                <div className="space-y-1.5">
+                  <video
+                    src={videoApresentacaoUrl}
+                    controls
+                    preload="metadata"
+                    className="w-full max-h-52 rounded-xl bg-black border border-slate-300"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setVideoApresentacaoUrl('')}
+                    className="text-xs font-bold text-red-700 hover:underline cursor-pointer"
+                  >
+                    Remover vídeo
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         <div>

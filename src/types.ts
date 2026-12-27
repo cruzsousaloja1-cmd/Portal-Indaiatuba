@@ -218,6 +218,7 @@ export type SecaoAtiva =
   | 'turismo'
   | 'orcamentos'
   | 'imoveis'
+  | 'academia'
   | 'adm';
 
 export type StatusRepresentante = 'pendente' | 'aprovado' | 'rejeitado';
@@ -911,6 +912,9 @@ export interface EspecialistaPerfil {
   email: string;
   foto?: string;
   descricao: string;
+  fotosTrabalhos?: string[];
+  videoApresentacaoUrl?: string;
+  querVideoIa?: boolean;
   statusAprovacao: 'pendente' | 'aprovado' | 'rejeitado';
   pagamentoConfirmado: boolean;
   videoIaCriado?: boolean;

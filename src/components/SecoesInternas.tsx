@@ -1453,7 +1453,11 @@ export const TelaCadastro: React.FC<{
               ? 'Cadastro de Especialista'
               : tipoContaAba === 'monetizador'
                 ? 'Cadastro de Monetizador'
-                : 'Cadastro de Comércio'
+                : tipoContaAba === 'servicos'
+                  ? 'Cadastro de Serviços'
+                  : tipoContaAba === 'representante'
+                    ? 'Cadastro de Representante'
+                    : 'Cadastro de Comércio'
         }
         subtitulo={
           comercioLogado
@@ -1462,7 +1466,11 @@ export const TelaCadastro: React.FC<{
               ? 'Plano Especialista no INDAIÁ NEWS — Portal de Indaiatuba'
               : tipoContaAba === 'monetizador'
                 ? 'Cadastro gratuito no INDAIÁ NEWS — Portal de Indaiatuba'
-                : 'Escolha seu plano para anunciar no INDAIÁ NEWS — Portal de Indaiatuba'
+                : tipoContaAba === 'servicos'
+                  ? 'Cadastre seu trabalho e receba contatos pelo WhatsApp'
+                  : tipoContaAba === 'representante'
+                    ? 'Seja representante comercial do INDAIÁ NEWS em Indaiatuba'
+                    : 'Escolha seu plano para anunciar no INDAIÁ NEWS — Portal de Indaiatuba'
         }
         onVoltar={onVoltar}
       />
@@ -2093,7 +2101,7 @@ export const TelaCadastro: React.FC<{
                 }`}
               >
                 <Sparkles className="w-4 h-4 shrink-0" />
-                <span>Especialista</span>
+                <span>Sou Especialista</span>
               </button>
             </div>
 

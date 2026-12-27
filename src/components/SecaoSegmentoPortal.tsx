@@ -6,6 +6,7 @@ import {
   ChevronRight,
   Clock,
   Copy,
+  Dumbbell,
   ExternalLink,
   MapPin,
   Megaphone,
@@ -17,6 +18,12 @@ import {
   Ticket,
   X,
 } from 'lucide-react';
+import imgParqueCrianca from '../assets/images/turismo_parque_crianca_1798334209878.jpg';
+import imgParqueEcologico from '../assets/images/turismo_parque_ecologico_1798334210306.jpg';
+import imgParqueMirim from '../assets/images/turismo_parque_mirim_1798334210565.jpg';
+import imgCasaraoPauPreto from '../assets/images/turismo_casarao_pau_preto_1798334211013.jpg';
+import imgMuseuFerroviario from '../assets/images/turismo_museu_ferroviario_1798334211132.jpg';
+import imgPracaPrudente from '../assets/images/turismo_praca_prudente_1798334211927.jpg';
 import {
   MAPA_SEGMENTOS_PORTAL,
   type SegmentoPortalId,
@@ -1161,6 +1168,8 @@ export const SecaoSegmentoEspecialistas: React.FC<SecaoSegmentoEspecialistasProp
       categoria: string;
       foto?: string;
       fotoCover?: boolean;
+      fotosTrabalhos?: string[];
+      videoApresentacaoUrl?: string;
       origemComercio?: Comercio;
     }> = [];
 
@@ -1175,6 +1184,8 @@ export const SecaoSegmentoEspecialistas: React.FC<SecaoSegmentoEspecialistasProp
         categoria: esp.area || 'Outros',
         foto: esp.foto,
         fotoCover: true,
+        fotosTrabalhos: esp.fotosTrabalhos,
+        videoApresentacaoUrl: esp.videoApresentacaoUrl,
       });
     }
 
@@ -1333,6 +1344,26 @@ export const SecaoSegmentoEspecialistas: React.FC<SecaoSegmentoEspecialistasProp
                 <p className="text-xs sm:text-sm text-slate-600 line-clamp-2 flex-1">
                   {corrigirMarcaIndaiaNews(it.descricao)}
                 </p>
+                {it.fotosTrabalhos && it.fotosTrabalhos.length > 0 && (
+                  <div className="grid grid-cols-3 gap-1.5 pt-1">
+                    {it.fotosTrabalhos.slice(0, 3).map((fotoTrab, idx) => (
+                      <img
+                        key={`${it.id}-trab-${idx}`}
+                        src={fotoTrab}
+                        alt={`Trabalho de ${it.nome}`}
+                        className="w-full h-16 rounded-lg object-cover border border-slate-200"
+                      />
+                    ))}
+                  </div>
+                )}
+                {it.videoApresentacaoUrl && (
+                  <video
+                    src={it.videoApresentacaoUrl}
+                    controls
+                    preload="metadata"
+                    className="w-full max-h-44 rounded-xl bg-black border border-slate-200"
+                  />
+                )}
                 <div className="flex items-center gap-2 pt-1">
                   {it.origemComercio && (
                     <button
@@ -1548,44 +1579,79 @@ interface SecaoSegmentoTurismoProps {
 
 const PONTOS_TURISTICOS_INDAIATUBA = [
   {
+    id: 'parque-da-crianca',
+    nome: 'Parque da Criança',
+    categoria: 'Lazer em Família',
+    foto: imgParqueCrianca,
+    endereco: 'Av. Eng. Fábio Roberto Barnabé, altura do nº 3379 – Jardim do Vale, Indaiatuba - SP',
+    horario:
+      'Área seca: quarta a domingo, das 8h às 18h. Parque aquático (gratuito com agendamento prévio): 9h às 12h e 13h30 às 16h30.',
+    descricao:
+      'Playground, labirinto verde, tirolesa, quiosques para piquenique e parque aquático infantil com piscinas e toboágua.',
+    fonteNome: 'Prefeitura de Indaiatuba',
+    fonteUrl: 'https://www.indaiatuba.sp.gov.br/parque-da-crianca/',
+  },
+  {
     id: 'parque-ecologico',
     nome: 'Parque Ecológico de Indaiatuba',
     categoria: 'Parques e Natureza',
-    regiao: 'Av. Eng. Fábio Roberto Barnabé',
+    foto: imgParqueEcologico,
+    endereco: 'Av. Eng. Fábio Roberto Barnabé, s/nº – Indaiatuba - SP',
+    horario:
+      'Áreas livres abertas ao público (espaços internos como o Parque da Criança têm horário próprio).',
     descricao:
-      'Cartão-postal de Indaiatuba com pistas de caminhada, ciclovia, lagos, quadras esportivas e áreas de lazer ao ar livre.',
+      'Mais de 15 km de pistas de caminhada e ciclovia, quadras esportivas, pista de skate, bicicross, lagos com pedalinhos, Parque PET, bosques, praça de eventos e ginástica ao ar livre.',
+    fonteNome: 'Prefeitura de Indaiatuba',
+    fonteUrl: 'https://www.indaiatuba.sp.gov.br/',
   },
   {
     id: 'parque-do-mirim',
     nome: 'Parque do Mirim',
     categoria: 'Parques e Natureza',
-    regiao: 'Barragem do Rio Capivari-Mirim',
+    foto: imgParqueMirim,
+    endereco: 'Estrada Dr. Rafael Elias José Aun, s/nº – Jardim Reserva Bom Viver, Indaiatuba - SP',
+    horario: 'Diariamente, das 6h às 20h (permanência permitida até as 21h).',
     descricao:
-      'Mirante panorâmico, deck sobre a represa, trilhas, playground infantil e espaço para contemplar o pôr do sol.',
+      'Represa do rio Capivari-Mirim, pista de caminhada, mirante, deques para pesca, pedalinhos, parquinho infantil, quadras esportivas e academia ao ar livre.',
+    fonteNome: 'Prefeitura de Indaiatuba',
+    fonteUrl: 'https://www.indaiatuba.sp.gov.br/',
   },
   {
     id: 'casarao-pau-preto',
-    nome: 'Casarão Pau Preto (Museu e Bosque)',
+    nome: 'Casarão Pau Preto (Museu Municipal Antônio Reginaldo Geiss)',
     categoria: 'Cultura e História',
-    regiao: 'Jardim Pau Preto · Centro',
+    foto: imgCasaraoPauPreto,
+    endereco: 'Rua Pedro Gonçalves, 477 – Jardim Pau Preto / Centro, Indaiatuba - SP',
+    horario: 'Terça a sábado, das 9h às 17h; domingos e feriados, das 9h às 12h. Entrada gratuita.',
     descricao:
-      'Patrimônio histórico com museu municipal, biblioteca, exposições culturais e bosque preservado.',
+      'Patrimônio histórico com acervo e exposições culturais sobre a história de Indaiatuba.',
+    fonteNome: 'Prefeitura de Indaiatuba / Cadastro Nacional de Museus',
+    fonteUrl: 'https://www.indaiatuba.sp.gov.br/',
   },
   {
     id: 'museu-ferroviario',
     nome: 'Museu Ferroviário de Indaiatuba',
     categoria: 'Cultura e História',
-    regiao: 'Praça Newton Prado · Estação Ferroviária',
+    foto: imgMuseuFerroviario,
+    endereco: 'Praça Newton Prado, s/nº – Centro / Jardim Pompéia, Indaiatuba - SP',
+    horario:
+      'Segunda a sexta, das 8h às 12h e das 13h30 às 17h; sábados, domingos e feriados, das 9h às 12h. Entrada gratuita.',
     descricao:
-      'Antiga estação preservada com locomotiva a vapor histórica, vagão de madeira e acervo ferroviário da cidade.',
+      'Antiga Estação Ferroviária de 1880, Locomotiva nº 10 (1874), peças e documentos históricos e Ponto de Informações Turísticas (PIT).',
+    fonteNome: 'Prefeitura de Indaiatuba',
+    fonteUrl: 'https://www.indaiatuba.sp.gov.br/',
   },
   {
-    id: 'parque-da-crianca',
-    nome: 'Parque da Criança',
-    categoria: 'Lazer em Família',
-    regiao: 'Av. Eng. Fábio Roberto Barnabé',
+    id: 'praca-prudente-de-moraes',
+    nome: 'Praça Prudente de Moraes',
+    categoria: 'Cultura e História',
+    foto: imgPracaPrudente,
+    endereco: 'Praça Prudente de Moraes, s/nº – Centro, Indaiatuba - SP',
+    horario: 'Aberta 24 horas (espaço público livre).',
     descricao:
-      'Parque aquático gratuito para crianças, tirolesa, pista de skate, parede de escalada e áreas para piquenique.',
+      'Coreto tradicional, área histórica central ("Praça dos Bancos"), bancos e espaço de convivência.',
+    fonteNome: 'Prefeitura de Indaiatuba',
+    fonteUrl: 'https://www.indaiatuba.sp.gov.br/',
   },
 ];
 
@@ -1605,7 +1671,7 @@ export const SecaoSegmentoTurismo: React.FC<SecaoSegmentoTurismoProps> = ({
     return PONTOS_TURISTICOS_INDAIATUBA.filter((p) => {
       if (categoria !== 'Todos' && p.categoria !== categoria) return false;
       if (!q) return true;
-      return `${p.nome} ${p.categoria} ${p.regiao} ${p.descricao}`.toLowerCase().includes(q);
+      return `${p.nome} ${p.categoria} ${p.endereco} ${p.descricao}`.toLowerCase().includes(q);
     });
   }, [busca, categoria]);
 
@@ -1694,25 +1760,75 @@ export const SecaoSegmentoTurismo: React.FC<SecaoSegmentoTurismoProps> = ({
 
         {pontosFiltrados.length > 0 && (
           <div className="space-y-2.5">
-            <h2 className="text-base sm:text-lg font-black text-slate-950">
-              Pontos turísticos e lazer em Indaiatuba
-            </h2>
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {pontosFiltrados.map((p) => (
-                <article
-                  key={p.id}
-                  className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs flex flex-col gap-2"
-                >
-                  <span className="self-start px-2.5 py-0.5 rounded-md bg-teal-50 text-teal-800 text-[11px] font-black uppercase">
-                    {p.categoria}
-                  </span>
-                  <h3 className="text-base font-black text-slate-950">{p.nome}</h3>
-                  <p className="text-xs font-bold text-teal-700">{p.regiao}</p>
-                  <p className="text-xs sm:text-sm text-slate-600 leading-relaxed flex-1">
-                    {p.descricao}
-                  </p>
-                </article>
-              ))}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-base sm:text-lg font-black text-slate-950">
+                Parques, praças, museus e lazer em Indaiatuba
+              </h2>
+              <span className="text-xs font-bold text-slate-600">
+                Endereços e horários conferidos em fontes oficiais
+              </span>
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {pontosFiltrados.map((p) => {
+                const urlMapa = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+                  p.endereco
+                )}`;
+                return (
+                  <article
+                    key={p.id}
+                    className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs flex flex-col"
+                  >
+                    <div className="w-full h-44 sm:h-48 overflow-hidden bg-slate-100 relative">
+                      <img
+                        src={p.foto}
+                        alt={p.nome}
+                        className="w-full h-full object-cover object-center"
+                      />
+                      <span className="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-md bg-white/95 text-teal-800 text-[11px] font-black uppercase shadow-xs">
+                        {p.categoria}
+                      </span>
+                    </div>
+                    <div className="p-4 flex flex-col gap-2.5 flex-1">
+                      <h3 className="text-base font-black text-slate-950 leading-snug">
+                        {p.nome}
+                      </h3>
+                      <p className="text-xs sm:text-sm text-slate-700 leading-relaxed">
+                        {p.descricao}
+                      </p>
+                      <div className="space-y-1.5 text-xs text-slate-700 pt-1 border-t border-slate-100 flex-1">
+                        <p className="flex items-start gap-1.5">
+                          <MapPin className="w-4 h-4 text-teal-700 shrink-0 mt-0.5" />
+                          <span>{p.endereco}</span>
+                        </p>
+                        <p className="flex items-start gap-1.5">
+                          <Clock className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                          <span>{p.horario}</span>
+                        </p>
+                        <p className="text-[11px] text-slate-500 pl-5">
+                          Fonte:{' '}
+                          <a
+                            href={p.fonteUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="font-bold text-teal-700 hover:underline"
+                          >
+                            {p.fonteNome}
+                          </a>
+                        </p>
+                      </div>
+                      <a
+                        href={urlMapa}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="min-h-[42px] px-3.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs sm:text-sm font-black inline-flex items-center justify-center gap-1.5 transition-colors mt-auto"
+                      >
+                        <MapPin className="w-4 h-4 shrink-0" />
+                        <span>Como chegar</span>
+                      </a>
+                    </div>
+                  </article>
+                );
+              })}
             </div>
           </div>
         )}
@@ -2065,3 +2181,176 @@ export const SecaoSegmentoOrcamentos: React.FC<SecaoSegmentoOrcamentosProps> = (
     </div>
   );
 };
+
+interface SecaoSegmentoAcademiaProps {
+  comercios: Comercio[];
+  onVerComercio: (comercio: Comercio) => void;
+  onCadastrarAcademia: () => void;
+}
+
+export const SecaoSegmentoAcademia: React.FC<SecaoSegmentoAcademiaProps> = ({
+  comercios,
+  onVerComercio,
+  onCadastrarAcademia,
+}) => {
+  const seg = MAPA_SEGMENTOS_PORTAL.academia;
+  const [busca, setBusca] = useState('');
+
+  const academias = useMemo(() => {
+    const q = busca.trim().toLowerCase();
+    const regexAcademia =
+      /academia|fitness|crossfit|pilates|muscula[cç][aã]o|treino|gin[aá]stica|funcional|lutas|jiu|muay|boxe|nata[cç][aã]o/i;
+
+    const filtradas = comercios.filter((c) => {
+      if (c.statusAprovacao === 'pendente' || c.statusAprovacao === 'rejeitado') return false;
+      const texto = `${c.nome || ''} ${c.categoria || ''} ${c.descricao || ''} ${c.anuncioTitulo || ''} ${c.anuncioTexto || ''}`;
+      if (!regexAcademia.test(texto)) return false;
+      if (!q) return true;
+      return `${c.nome || ''} ${c.bairro || ''} ${c.descricao || ''} ${c.endereco || ''}`
+        .toLowerCase()
+        .includes(q);
+    });
+
+    const pesoPlano = (c: Comercio) => {
+      if (c.planoDestaque === 'rubi') return 0;
+      if (c.planoDestaque === 'ouro') return 1;
+      return 2;
+    };
+
+    return [...filtradas].sort((a, b) => {
+      const diff = pesoPlano(a) - pesoPlano(b);
+      if (diff !== 0) return diff;
+      return (a.nome || '').localeCompare(b.nome || '', 'pt-BR');
+    });
+  }, [comercios, busca]);
+
+  return (
+    <div className="space-y-4 pb-28">
+      <CabecalhoSegmentoPortal segmentoId="academia" onAnunciar={onCadastrarAcademia} />
+
+      <div className="max-w-6xl mx-auto px-3.5 sm:px-6 space-y-4">
+        <div className="relative flex items-center">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3.5" />
+          <input
+            type="search"
+            value={busca}
+            onChange={(e) => setBusca(e.target.value)}
+            placeholder={seg.placeholderBusca}
+            className="w-full h-11 pl-10 pr-10 rounded-xl bg-white border border-slate-200 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-green-600 shadow-xs"
+          />
+          {busca && (
+            <button
+              type="button"
+              onClick={() => setBusca('')}
+              aria-label="Limpar busca"
+              className="absolute right-2.5 p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+
+        {academias.length === 0 ? (
+          <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center space-y-4 shadow-xs">
+            <div className="w-14 h-14 rounded-2xl bg-green-100 text-green-800 flex items-center justify-center mx-auto">
+              <Dumbbell className="w-8 h-8" />
+            </div>
+            <p className="text-base sm:text-lg font-black text-slate-950">
+              Ainda não há academias cadastradas no Portal.
+            </p>
+            <p className="text-sm sm:text-base text-slate-600 max-w-md mx-auto">
+              Tem academia, estúdio de pilates, funcional ou crossfit em Indaiatuba? Cadastre sua
+              academia e apareça para quem procura treinar na cidade.
+            </p>
+            <button
+              type="button"
+              onClick={onCadastrarAcademia}
+              className="min-h-[50px] px-7 rounded-2xl bg-green-700 hover:bg-green-800 text-white text-sm sm:text-base font-black inline-flex items-center gap-2 cursor-pointer shadow-sm transition-colors"
+            >
+              <Plus className="w-5 h-5" />
+              <span>Cadastrar minha academia</span>
+            </button>
+          </div>
+        ) : (
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {academias.map((c) => {
+              const ehRubi = c.planoDestaque === 'rubi';
+              const ehOuro = c.planoDestaque === 'ouro';
+              const precoPlano = (c.anuncioPreco || '').trim();
+              const horario = (c.horarioFuncionamento || '').trim();
+              return (
+                <article
+                  key={c.id}
+                  className={`bg-white rounded-2xl overflow-hidden shadow-xs flex flex-col border-2 ${
+                    ehRubi
+                      ? 'border-rose-500'
+                      : ehOuro
+                        ? 'border-amber-400'
+                        : 'border-slate-200'
+                  }`}
+                >
+                  <div className="w-full h-44 relative overflow-hidden bg-slate-100">
+                    <EmpresaFotoOuIniciais foto={c.foto} nome={c.nome} modo="card" />
+                    {(ehRubi || ehOuro) && (
+                      <span
+                        className={`absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-md text-[11px] font-black uppercase shadow-xs ${
+                          ehRubi ? 'bg-rose-600 text-white' : 'bg-amber-400 text-slate-950'
+                        }`}
+                      >
+                        {ehRubi ? 'Plano Rubi' : 'Plano Ouro'}
+                      </span>
+                    )}
+                  </div>
+                  <div className="p-4 flex flex-col gap-2.5 flex-1">
+                    <h2 className="text-base sm:text-lg font-black text-slate-950 leading-snug">
+                      {corrigirMarcaIndaiaNews(c.nome)}
+                    </h2>
+                    <div className="space-y-1 text-xs sm:text-sm text-slate-700 flex-1">
+                      {c.bairro && (
+                        <p className="flex items-center gap-1.5 font-semibold">
+                          <MapPin className="w-4 h-4 text-green-700 shrink-0" />
+                          <span>{c.bairro}</span>
+                        </p>
+                      )}
+                      <p className="flex items-center gap-1.5">
+                        <Clock className="w-4 h-4 text-amber-700 shrink-0" />
+                        <span>{horario || 'Consulte o horário no WhatsApp'}</span>
+                      </p>
+                      <p className="text-sm font-black text-green-800 pt-0.5">
+                        {precoPlano || 'Consulte o valor do plano'}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 pt-1 mt-auto">
+                      <button
+                        type="button"
+                        onClick={() => onVerComercio(c)}
+                        className="min-h-[42px] px-3.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-900 text-xs sm:text-sm font-bold cursor-pointer"
+                      >
+                        Ver
+                      </button>
+                      {c.whatsapp && (
+                        <a
+                          href={formatarWhatsappLink(
+                            c.whatsapp,
+                            `Olá ${c.nome}! Vi sua academia no INDAIÁ NEWS — Portal de Indaiatuba.`
+                          )}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="flex-1 min-h-[42px] px-3.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-black inline-flex items-center justify-center gap-1.5"
+                        >
+                          <Phone className="w-4 h-4" />
+                          <span>WhatsApp</span>
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+

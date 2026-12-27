@@ -4078,6 +4078,13 @@ async function startServer() {
       const senha = String(body.senha || '');
       const confirmarSenha =
         body.confirmarSenha !== undefined ? String(body.confirmarSenha || '') : senha;
+      const fotosTrabalhosRaw = Array.isArray(body.fotosTrabalhos) ? body.fotosTrabalhos : [];
+      const fotosTrabalhos = fotosTrabalhosRaw
+        .map((item) => String(item || '').trim())
+        .filter((url) => url.startsWith('data:image/') || /^https?:\/\//i.test(url))
+        .slice(0, 6);
+      const videoApresentacaoUrl = String(body.videoApresentacaoUrl || '').trim();
+      const querVideoIa = Boolean(body.querVideoIa);
 
       if (nome.length < 2) {
         return res.status(400).json({ erro: 'Informe seu nome completo.' });
@@ -4106,6 +4113,13 @@ async function startServer() {
       if (foto && !foto.startsWith('data:image/') && !/^https?:\/\//i.test(foto)) {
         return res.status(400).json({ erro: 'Formato de foto inválido.' });
       }
+      if (
+        videoApresentacaoUrl &&
+        !videoApresentacaoUrl.startsWith('data:video/') &&
+        !/^https?:\/\//i.test(videoApresentacaoUrl)
+      ) {
+        return res.status(400).json({ erro: 'Formato de vídeo inválido.' });
+      }
 
       const existentes = await listarTodosEspecialistas();
       const duplicado = existentes.some((item) => {
@@ -4133,6 +4147,9 @@ async function startServer() {
         email: email.slice(0, 160),
         foto: foto || '',
         descricao: descricao.slice(0, 1000),
+        fotosTrabalhos: fotosTrabalhos.length > 0 ? fotosTrabalhos : undefined,
+        videoApresentacaoUrl: querVideoIa ? undefined : videoApresentacaoUrl || undefined,
+        querVideoIa,
         statusAprovacao: 'pendente',
         pagamentoConfirmado: false,
         videoIaCriado: false,
@@ -4239,6 +4256,19 @@ async function startServer() {
       const foto = body.foto !== undefined ? String(body.foto || '').trim() : esp.foto || '';
       const descricao =
         body.descricao !== undefined ? String(body.descricao || '').trim() : esp.descricao;
+      const fotosTrabalhos =
+        body.fotosTrabalhos !== undefined
+          ? (Array.isArray(body.fotosTrabalhos) ? body.fotosTrabalhos : [])
+              .map((item) => String(item || '').trim())
+              .filter((url) => url.startsWith('data:image/') || /^https?:\/\//i.test(url))
+              .slice(0, 6)
+          : esp.fotosTrabalhos;
+      const querVideoIa =
+        body.querVideoIa !== undefined ? Boolean(body.querVideoIa) : Boolean(esp.querVideoIa);
+      const videoApresentacaoUrl =
+        body.videoApresentacaoUrl !== undefined
+          ? String(body.videoApresentacaoUrl || '').trim()
+          : esp.videoApresentacaoUrl || '';
 
       if (descricao.length < 10) {
         return res
@@ -4248,11 +4278,21 @@ async function startServer() {
       if (foto && !foto.startsWith('data:image/') && !/^https?:\/\//i.test(foto)) {
         return res.status(400).json({ erro: 'Formato de foto inválido.' });
       }
+      if (
+        videoApresentacaoUrl &&
+        !videoApresentacaoUrl.startsWith('data:video/') &&
+        !/^https?:\/\//i.test(videoApresentacaoUrl)
+      ) {
+        return res.status(400).json({ erro: 'Formato de vídeo inválido.' });
+      }
 
       const atualizado: EspecialistaSupabaseRecord = {
         ...esp,
         foto,
         descricao: descricao.slice(0, 1000),
+        fotosTrabalhos: fotosTrabalhos && fotosTrabalhos.length > 0 ? fotosTrabalhos : undefined,
+        querVideoIa,
+        videoApresentacaoUrl: querVideoIa ? undefined : videoApresentacaoUrl || undefined,
       };
       const salvo = await persistirEspecialista(atualizado);
       if (!salvo.ok) {

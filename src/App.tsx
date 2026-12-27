@@ -94,6 +94,7 @@ import { RelogioClimaTopo } from './components/ClimaIndaiatubaCompacto';
 import { SecaoImoveis } from './components/SecaoImoveis';
 import {
   CabecalhoSegmentoPortal,
+  SecaoSegmentoAcademia,
   SecaoSegmentoClassificados,
   SecaoSegmentoCupons,
   SecaoSegmentoEspecialistas,
@@ -2411,6 +2412,7 @@ export default function App() {
     if (secaoAtiva === 'especialistas') return 'especialistas';
     if (secaoAtiva === 'classificados') return 'classificados';
     if (secaoAtiva === 'turismo') return 'turismo';
+    if (secaoAtiva === 'academia') return 'academia';
     if (secaoAtiva === 'orcamentos') return 'orcamentos';
     if (secaoAtiva === 'imoveis') return 'imoveis';
     if (secaoAtiva === 'voz_do_povo') return 'voz_do_povo';
@@ -2478,6 +2480,10 @@ export default function App() {
         case 'turismo':
           setBuscaPortal('');
           abrirSecao('turismo');
+          break;
+        case 'academia':
+          setBuscaPortal('');
+          abrirSecao('academia');
           break;
         case 'orcamentos':
           setBuscaPortal('');
@@ -3445,6 +3451,14 @@ export default function App() {
             noticias={noticiasReais?.noticias || []}
             comercios={dados.comercios}
             onVerComercio={(comercio) => setComercioModal(comercio)}
+          />
+        )}
+
+        {secaoAtiva === 'academia' && (
+          <SecaoSegmentoAcademia
+            comercios={dados.comercios}
+            onVerComercio={(comercio) => setComercioModal(comercio)}
+            onCadastrarAcademia={() => abrirSecao('cadastro')}
           />
         )}
 

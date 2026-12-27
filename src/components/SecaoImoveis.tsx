@@ -8,8 +8,10 @@ import {
   Home,
   Info,
   Landmark,
+  MapPin,
   Newspaper,
   Percent,
+  Phone,
   RefreshCw,
   ShieldCheck,
   Store,
@@ -127,6 +129,45 @@ const DOCUMENTOS_COMPRADOR = [
   {
     titulo: 'Carteira de trabalho e FGTS',
     detalhe: 'CTPS (física ou digital) e extratos atualizados do FGTS caso utilize o saldo na compra.',
+  },
+];
+
+const CARTORIOS_INDAIATUBA = [
+  {
+    id: 'registro-imoveis',
+    nome: 'Cartório de Registro de Imóveis de Indaiatuba',
+    subtitulo: 'Oficial de Registro de Imóveis, Títulos e Documentos e Civil de Pessoa Jurídica',
+    endereco:
+      'Rua das Primaveras, nº 1050, Loja 42 (Shopping Parque Mall) – Jardim Pompéia, Indaiatuba - SP, CEP 13345-020',
+    horario: 'Segunda a sexta-feira, das 09h00 às 16h00',
+    telefone: '(19) 3834-3710',
+    telefoneLink: '1938343710',
+    fonteNome: 'cartorioindaiatuba.com.br',
+    fonteUrl: 'https://www.cartorioindaiatuba.com.br/',
+  },
+  {
+    id: 'cartorio-notas',
+    nome: 'Cartório de Notas (1º Tabelião de Notas)',
+    subtitulo: 'Tabelionato Mesquita',
+    endereco:
+      'Rua das Primaveras, nº 1050, Loja 31 (Shopping Parque Mall) – Jardim Pompéia, Indaiatuba - SP, CEP 13345-020',
+    horario: 'Segunda a sexta-feira, das 09h00 às 17h00',
+    telefone: '(19) 3885-8833',
+    telefoneLink: '1938858833',
+    fonteNome: 'mesquita.not.br',
+    fonteUrl: 'https://www.mesquita.not.br/',
+  },
+  {
+    id: 'cartorio-protesto',
+    nome: 'Cartório de Protesto de Indaiatuba',
+    subtitulo: 'Tabelionato de Protesto de Letras e Títulos (acumulado ao 1º Tabelião — Tabelionato Mesquita)',
+    endereco:
+      'Rua das Primaveras, nº 1050, Loja 31 (Shopping Parque Mall) – Jardim Pompéia, Indaiatuba - SP, CEP 13345-020',
+    horario: 'Segunda a sexta-feira, das 09h00 às 17h00',
+    telefone: '(19) 3885-8833',
+    telefoneLink: '1938858833',
+    fonteNome: 'mesquita.not.br',
+    fonteUrl: 'https://www.mesquita.not.br/',
   },
 ];
 
@@ -550,6 +591,87 @@ export const SecaoImoveis: React.FC<SecaoImoveisProps> = ({
             ))}
           </div>
         )}
+      </section>
+
+      {/* 7. Cartórios de Indaiatuba */}
+      <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4 shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5">
+            <Landmark className="w-6 h-6 text-[#005CA9] shrink-0" />
+            <h2 className="text-xl font-black text-slate-950">Cartórios de Indaiatuba</h2>
+          </div>
+          <span className="text-xs font-bold text-slate-600">
+            Dados conferidos em fontes oficiais
+          </span>
+        </div>
+
+        <p className="text-xs sm:text-sm text-slate-700 leading-relaxed">
+          Após assinar o contrato de financiamento com a Caixa, o registro do imóvel e certidões são
+          feitos nos cartórios da cidade. Confirme sempre possíveis alterações de horário por telefone.
+        </p>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          {CARTORIOS_INDAIATUBA.map((cartorio) => {
+            const urlMapa = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+              cartorio.endereco
+            )}`;
+            return (
+              <article
+                key={cartorio.id}
+                className="p-4 rounded-xl bg-slate-50 border border-slate-200 flex flex-col gap-2.5"
+              >
+                <div className="space-y-0.5">
+                  <h3 className="text-base font-black text-slate-950 leading-snug">
+                    {cartorio.nome}
+                  </h3>
+                  <p className="text-[11px] font-semibold text-slate-600 leading-snug">
+                    {cartorio.subtitulo}
+                  </p>
+                </div>
+
+                <div className="space-y-1.5 text-xs text-slate-800 flex-1">
+                  <p className="flex items-start gap-1.5">
+                    <MapPin className="w-4 h-4 text-[#005CA9] shrink-0 mt-0.5" />
+                    <span>{cartorio.endereco}</span>
+                  </p>
+                  <p className="text-xs font-semibold text-slate-700 pl-5">
+                    Horário: {cartorio.horario}
+                  </p>
+                  <p className="flex items-center gap-1.5 font-bold text-slate-900">
+                    <Phone className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                    <a
+                      href={`tel:${cartorio.telefoneLink}`}
+                      className="hover:underline"
+                    >
+                      {cartorio.telefone}
+                    </a>
+                  </p>
+                  <p className="text-[11px] text-slate-600 pl-5">
+                    Fonte:{' '}
+                    <a
+                      href={cartorio.fonteUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-bold text-[#005CA9] hover:underline"
+                    >
+                      {cartorio.fonteNome}
+                    </a>
+                  </p>
+                </div>
+
+                <a
+                  href={urlMapa}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="min-h-[42px] px-3.5 rounded-xl bg-[#005CA9] hover:bg-[#004A8F] text-white text-xs sm:text-sm font-black inline-flex items-center justify-center gap-1.5 transition-colors mt-auto"
+                >
+                  <MapPin className="w-4 h-4 shrink-0" />
+                  <span>Como chegar</span>
+                </a>
+              </article>
+            );
+          })}
+        </div>
       </section>
 
       {/* Botão final Simular */}

@@ -3923,6 +3923,16 @@ function rowPublicacaoParaEspecialista(
       email: String(meta.email || '').trim().toLowerCase(),
       foto,
       descricao: String(meta.descricao || row.texto || '').trim(),
+      fotosTrabalhos: Array.isArray(meta.fotosTrabalhos)
+        ? meta.fotosTrabalhos
+            .filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
+            .slice(0, 6)
+        : undefined,
+      videoApresentacaoUrl:
+        typeof meta.videoApresentacaoUrl === 'string' && meta.videoApresentacaoUrl.trim()
+          ? meta.videoApresentacaoUrl.trim()
+          : undefined,
+      querVideoIa: Boolean(meta.querVideoIa),
       statusAprovacao,
       pagamentoConfirmado,
       videoIaCriado: Boolean(meta.videoIaCriado),

@@ -512,7 +512,7 @@ const AchadoFotoCard: React.FC<{
   return (
     <div
       style={{ backgroundColor: corFundo }}
-      className="w-full h-44 sm:h-48 relative overflow-hidden flex items-center justify-center transition-colors duration-200"
+      className="w-full h-52 sm:h-56 relative overflow-hidden flex items-center justify-center transition-colors duration-200"
     >
       {foto && !erro ? (
         <img
@@ -522,7 +522,7 @@ const AchadoFotoCard: React.FC<{
           crossOrigin="anonymous"
           onError={() => setErro(true)}
           onLoad={aoCarregar}
-          className="w-full h-full object-contain relative z-10 select-none"
+          className="w-full h-full object-cover object-center relative z-10 select-none"
         />
       ) : (
         <div className="w-full h-full flex items-center justify-center bg-[#0B3D24] text-white">
