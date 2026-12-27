@@ -2416,6 +2416,7 @@ export default function App() {
     if (secaoAtiva === 'classificados') return 'classificados';
     if (secaoAtiva === 'turismo') return 'turismo';
     if (secaoAtiva === 'academia') return 'academia';
+    if (secaoAtiva === 'pizzarias') return 'pizzarias';
     if (secaoAtiva === 'servicos_publicos') return 'servicos_publicos';
     if (secaoAtiva === 'escolas') return 'escolas';
     if (secaoAtiva === 'orcamentos') return 'orcamentos';
@@ -2489,6 +2490,10 @@ export default function App() {
         case 'academia':
           setBuscaPortal('');
           abrirSecao('academia');
+          break;
+        case 'pizzarias':
+          setBuscaPortal('');
+          abrirSecao('pizzarias');
           break;
         case 'servicos_publicos':
           setBuscaPortal('');
