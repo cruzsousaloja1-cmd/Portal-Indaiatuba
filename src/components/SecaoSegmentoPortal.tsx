@@ -1580,7 +1580,22 @@ interface SecaoSegmentoTurismoProps {
   onVerComercio: (comercio: Comercio) => void;
 }
 
-const PONTOS_TURISTICOS_INDAIATUBA = [
+interface PontoTuristicoItem {
+  id: string;
+  nome: string;
+  categoria: string;
+  foto?: string;
+  endereco: string;
+  horario?: string;
+  telefone?: string;
+  descricao: string;
+  fonteNome?: string;
+  fonteUrl?: string;
+  siteRotulo?: string;
+  siteUrl?: string;
+}
+
+const PONTOS_TURISTICOS_INDAIATUBA: PontoTuristicoItem[] = [
   {
     id: 'parque-da-crianca',
     nome: 'Parque da Criança',
@@ -1656,6 +1671,37 @@ const PONTOS_TURISTICOS_INDAIATUBA = [
     fonteNome: 'Prefeitura de Indaiatuba',
     fonteUrl: 'https://www.indaiatuba.sp.gov.br/',
   },
+  {
+    id: 'centro-esportivo-rei-pele',
+    nome: 'Centro Esportivo Rei Pelé / Ginásio Rei Pelé',
+    categoria: 'Esportes',
+    endereco: 'Rua Martinho Lutero, 242, Indaiatuba - SP',
+    descricao:
+      'Complexo esportivo municipal com ginásio e espaço para práticas esportivas e lazer em Indaiatuba.',
+  },
+  {
+    id: 'centro-esportivo-jose-pedro',
+    nome: 'Centro Esportivo Dr. José Pedro C. da Silva',
+    categoria: 'Esportes',
+    endereco: 'Av. Conceição, 146, Indaiatuba - SP',
+    descricao:
+      'Centro esportivo municipal voltado a atividades esportivas, lazer e convivência da comunidade.',
+  },
+  {
+    id: 'sesi-indaiatuba-lazer',
+    nome: 'SESI Indaiatuba',
+    categoria: 'Esportes',
+    endereco: 'Av. Francisco de Paula Leite, 2701 – Jardim Califórnia, Indaiatuba - SP',
+    horario:
+      'Centro de Atividades (Lazer e Clube): seg a sex, das 16h30 às 21h; sáb, dom e feriados, das 8h às 18h. Secretaria: seg a qui 7h15 às 19h; sex 7h15 às 13h e 14h às 17h.',
+    telefone: '(19) 3825-4650',
+    descricao:
+      'Unidade do SESI-SP com escola, centro de atividades esportivas, lazer e piscinas em Indaiatuba.',
+    fonteNome: 'sesisp.org.br',
+    fonteUrl: 'https://indaiatuba.sesisp.org.br/',
+    siteRotulo: 'Site',
+    siteUrl: 'https://indaiatuba.sesisp.org.br/',
+  },
 ];
 
 export const SecaoSegmentoTurismo: React.FC<SecaoSegmentoTurismoProps> = ({
@@ -1667,7 +1713,14 @@ export const SecaoSegmentoTurismo: React.FC<SecaoSegmentoTurismoProps> = ({
   const [busca, setBusca] = useState('');
   const [categoria, setCategoria] = useState('Todos');
 
-  const categorias = ['Todos', 'Parques e Natureza', 'Cultura e História', 'Lazer em Família', 'Gastronomia e Hospedagem'];
+  const categorias = [
+    'Todos',
+    'Parques e Natureza',
+    'Cultura e História',
+    'Lazer em Família',
+    'Esportes',
+    'Gastronomia e Hospedagem',
+  ];
 
   const pontosFiltrados = useMemo(() => {
     const q = busca.trim().toLowerCase();
@@ -1781,16 +1834,27 @@ export const SecaoSegmentoTurismo: React.FC<SecaoSegmentoTurismoProps> = ({
                     key={p.id}
                     className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs flex flex-col"
                   >
-                    <div className="w-full h-44 sm:h-48 overflow-hidden bg-slate-100 relative">
-                      <img
-                        src={p.foto}
-                        alt={p.nome}
-                        className="w-full h-full object-cover object-center"
-                      />
-                      <span className="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-md bg-white/95 text-teal-800 text-[11px] font-black uppercase shadow-xs">
-                        {p.categoria}
-                      </span>
-                    </div>
+                    {p.foto ? (
+                      <div className="w-full h-44 sm:h-48 overflow-hidden bg-slate-100 relative">
+                        <img
+                          src={p.foto}
+                          alt={p.nome}
+                          className="w-full h-full object-cover object-center"
+                        />
+                        <span className="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-md bg-white/95 text-teal-800 text-[11px] font-black uppercase shadow-xs">
+                          {p.categoria}
+                        </span>
+                      </div>
+                    ) : (
+                      <div className="w-full px-4 pt-4 flex items-center justify-between gap-2">
+                        <span className="px-2.5 py-0.5 rounded-md bg-teal-50 text-teal-800 text-[11px] font-black uppercase">
+                          {p.categoria}
+                        </span>
+                        <div className="w-9 h-9 rounded-xl bg-teal-50 text-teal-700 flex items-center justify-center shrink-0">
+                          <Dumbbell className="w-5 h-5" />
+                        </div>
+                      </div>
+                    )}
                     <div className="p-4 flex flex-col gap-2.5 flex-1">
                       <h3 className="text-base font-black text-slate-950 leading-snug">
                         {p.nome}
@@ -1803,31 +1867,59 @@ export const SecaoSegmentoTurismo: React.FC<SecaoSegmentoTurismoProps> = ({
                           <MapPin className="w-4 h-4 text-teal-700 shrink-0 mt-0.5" />
                           <span>{p.endereco}</span>
                         </p>
-                        <p className="flex items-start gap-1.5">
-                          <Clock className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
-                          <span>{p.horario}</span>
-                        </p>
-                        <p className="text-[11px] text-slate-500 pl-5">
-                          Fonte:{' '}
+                        {p.horario && (
+                          <p className="flex items-start gap-1.5">
+                            <Clock className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                            <span>{p.horario}</span>
+                          </p>
+                        )}
+                        {p.telefone && (
+                          <p className="flex items-center gap-1.5 font-bold text-slate-900">
+                            <Phone className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                            <a
+                              href={`tel:${p.telefone.replace(/\D/g, '')}`}
+                              className="hover:underline"
+                            >
+                              {p.telefone}
+                            </a>
+                          </p>
+                        )}
+                        {p.fonteNome && p.fonteUrl && (
+                          <p className="text-[11px] text-slate-500 pl-5">
+                            Fonte:{' '}
+                            <a
+                              href={p.fonteUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="font-bold text-teal-700 hover:underline"
+                            >
+                              {p.fonteNome}
+                            </a>
+                          </p>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 mt-auto">
+                        <a
+                          href={urlMapa}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="flex-1 min-h-[42px] px-3.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs sm:text-sm font-black inline-flex items-center justify-center gap-1.5 transition-colors"
+                        >
+                          <MapPin className="w-4 h-4 shrink-0" />
+                          <span>Como chegar</span>
+                        </a>
+                        {p.siteUrl && (
                           <a
-                            href={p.fonteUrl}
+                            href={p.siteUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="font-bold text-teal-700 hover:underline"
+                            className="min-h-[42px] px-3.5 rounded-xl bg-white hover:bg-teal-50 border border-teal-600 text-teal-800 text-xs sm:text-sm font-black inline-flex items-center justify-center gap-1.5 transition-colors"
                           >
-                            {p.fonteNome}
+                            <Globe className="w-4 h-4 shrink-0" />
+                            <span>{p.siteRotulo || 'Site'}</span>
                           </a>
-                        </p>
+                        )}
                       </div>
-                      <a
-                        href={urlMapa}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="min-h-[42px] px-3.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs sm:text-sm font-black inline-flex items-center justify-center gap-1.5 transition-colors mt-auto"
-                      >
-                        <MapPin className="w-4 h-4 shrink-0" />
-                        <span>Como chegar</span>
-                      </a>
                     </div>
                   </article>
                 );
@@ -2417,6 +2509,20 @@ const SERVICOS_PUBLICOS_INDAIATUBA: ServicoPublicoItem[] = [
     linkSecundarioRotulo: 'Site Detran-SP',
     linkSecundarioUrl: 'https://www.detran.sp.gov.br/',
   },
+  {
+    id: 'delegacia-policia',
+    nome: 'Delegacia de Polícia de Indaiatuba',
+    subtitulo: 'Polícia Civil do Estado de São Paulo',
+    endereco: 'Rua Bernardino de Campos, 848, Indaiatuba - SP',
+    telefone: '(19) 3875-2011',
+    observacao: 'Para ocorrências selecionadas, também é possível registrar Boletim de Ocorrência online sem sair de casa.',
+    fonteNome: 'policiacivil.sp.gov.br',
+    fonteUrl: 'https://www.policiacivil.sp.gov.br/',
+    linkPrincipalRotulo: 'Site oficial',
+    linkPrincipalUrl: 'https://www.policiacivil.sp.gov.br/',
+    linkSecundarioRotulo: 'Boletim de Ocorrência online',
+    linkSecundarioUrl: 'https://www.delegaciaeletronica.policiacivil.sp.gov.br/',
+  },
 ];
 
 export const SecaoSegmentoServicosPublicos: React.FC = () => {
@@ -2635,6 +2741,14 @@ const ESCOLAS_PARTICULARES_INDAIATUBA: EscolaParticularItem[] = [
     telefone: '(19) 3816-8457',
     siteRotulo: 'colegiometa.com',
     siteUrl: 'https://colegiometa.com',
+  },
+  {
+    id: 'sesi-indaiatuba',
+    nome: 'SESI Indaiatuba',
+    endereco: 'Av. Francisco de Paula Leite, 2701',
+    telefone: '(19) 3825-4650',
+    siteRotulo: 'indaiatuba.sesisp.org.br',
+    siteUrl: 'https://indaiatuba.sesisp.org.br',
   },
   {
     id: 'colegio-integral',
