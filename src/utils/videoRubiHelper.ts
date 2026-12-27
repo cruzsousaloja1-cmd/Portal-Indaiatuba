@@ -4,9 +4,33 @@ import type {
   Comercio,
   EventoTempoReal,
   Publicacao,
+  TipoVideoPortal,
   TrilhaVideoRubi,
   VideoRubiGerado,
+  VozVideoPortal,
 } from '../types';
+
+async function fetchComTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs: number
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, {
+      ...init,
+      signal: controller.signal,
+    });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new Error('Tempo limite excedido ao comunicar com o servidor. Tente novamente.');
+    }
+    throw err;
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
 
 function desenharRetanguloArredondado(
   ctx: CanvasRenderingContext2D,
@@ -86,7 +110,7 @@ function carregarImagemSegura(src?: string): Promise<HTMLImageElement | null> {
 
 export async function lerImagemComprimidaRubi(
   arquivo: File,
-  maxDim = 720
+  maxDim = 840
 ): Promise<string> {
   if (!arquivo.type.startsWith('image/')) {
     throw new Error('Selecione apenas arquivos de imagem (JPG, PNG ou WebP).');
@@ -97,7 +121,7 @@ export async function lerImagemComprimidaRubi(
     leitor.onload = () => {
       const bruto = String(leitor.result || '');
       const img = new Image();
-      img.onerror = () => resolve(bruto);
+      img.onerror = () => reject(new Error('Não foi possível processar a imagem enviada. Tente JPG ou PNG.'));
       img.onload = () => {
         const escala = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
         const w = Math.max(1, Math.round(img.width * escala));
@@ -110,10 +134,18 @@ export async function lerImagemComprimidaRubi(
           resolve(bruto);
           return;
         }
+        ctx.clearRect(0, 0, w, h);
+        ctx.drawImage(img, 0, 0, w, h);
+        // Usa PNG para preservar transparência de logos e garantir decodificação limpa no servidor
+        const pngData = canvas.toDataURL('image/png');
+        if (pngData.length <= 1_800_000) {
+          resolve(pngData);
+          return;
+        }
+        ctx.globalCompositeOperation = 'destination-over';
         ctx.fillStyle = '#ffffff';
         ctx.fillRect(0, 0, w, h);
-        ctx.drawImage(img, 0, 0, w, h);
-        resolve(canvas.toDataURL('image/jpeg', 0.84));
+        resolve(canvas.toDataURL('image/jpeg', 0.86));
       };
       img.src = bruto;
     };
@@ -341,16 +373,16 @@ export async function baixarVideoRubi(
     }
   }
 
-  // 5) Fallback abrir em nova aba para salvar manualmente
-  const urlAba = links.streamUrl || links.downloadUrl || video.streamUrl || '';
+  // 5) Fallback: força download ou link público sem usar window.open
+  const urlAba = links.downloadUrl || links.streamUrl || video.streamUrl || '';
   if (urlAba) {
-    window.open(urlAba, '_blank', 'noopener,noreferrer');
+    dispararLinkDownload(urlAba, links.nomeArquivo);
     return {
       nomeArquivo: links.nomeArquivo,
-      metodo: 'nova_aba',
-      mensagem: 'Abrimos o vídeo em nova aba. Toque no menu (⋮) do vídeo para salvar na galeria.',
+      metodo: 'http',
+      mensagem: 'Vídeo baixado! Confira na pasta Downloads ou Galeria do seu aparelho.',
       downloadUrl: links.downloadUrl,
-      streamUrl: urlAba,
+      streamUrl: links.streamUrl || urlAba,
     };
   }
 
@@ -366,6 +398,16 @@ export interface ResultadoShareVideoRubi {
   downloadUrl?: string;
 }
 
+export function resolverUrlPublicaVideo(url?: string): string {
+  const bruto = (url || '').trim();
+  if (!bruto || bruto.startsWith('data:')) return '';
+  if (/^https?:\/\//i.test(bruto)) return bruto;
+  if (bruto.startsWith('/') && typeof window !== 'undefined') {
+    return `${window.location.origin}${bruto}`;
+  }
+  return '';
+}
+
 export async function compartilharArquivoVideoRubi(
   video: VideoRubiGerado,
   tokenUsuario?: string
@@ -375,7 +417,7 @@ export async function compartilharArquivoVideoRubi(
 
   if (!file && (video.streamUrl || video.downloadUrl)) {
     try {
-      const resp = await fetch(video.streamUrl || video.downloadUrl!);
+      const resp = await fetchComTimeout(video.streamUrl || video.downloadUrl!, {}, 15_000);
       if (resp.ok) {
         const blob = await resp.blob();
         const ext = video.extensao === 'webm' ? 'webm' : 'mp4';
@@ -388,9 +430,12 @@ export async function compartilharArquivoVideoRubi(
     }
   }
 
+  const linkPublico = resolverUrlPublicaVideo(video.streamUrl || video.videoUrl);
   const textoLegenda = `${video.comercioNome}: ${video.titulo}${
     video.preco ? ` (${video.preco})` : ''
-  }${video.whatsapp ? `\nWhatsApp: ${video.whatsapp}` : ''}`;
+  }${video.whatsapp ? `\nWhatsApp: ${video.whatsapp}` : ''}${
+    linkPublico ? `\nAssista: ${linkPublico}` : ''
+  }`;
 
   if (
     file &&
@@ -409,7 +454,7 @@ export async function compartilharArquivoVideoRubi(
         nomeArquivo,
         streamUrl: video.streamUrl,
         downloadUrl: video.downloadUrl,
-        mensagem: 'Arquivo de vídeo compartilhado com sucesso!',
+        mensagem: 'Arquivo de vídeo compartilhado no WhatsApp / aparelho!',
       };
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') {
@@ -423,14 +468,39 @@ export async function compartilharArquivoVideoRubi(
     }
   }
 
-  const resDownload = await baixarVideoRubi(video, tokenUsuario);
-  return {
-    enviadoComArquivo: false,
-    nomeArquivo: resDownload.nomeArquivo,
-    streamUrl: resDownload.streamUrl,
-    downloadUrl: resDownload.downloadUrl,
-    mensagem: `Este navegador não permite anexar o vídeo direto no WhatsApp por aqui. Baixamos o arquivo (${resDownload.nomeArquivo}) — anexe-o no WhatsApp ou abra em nova aba para compartilhar.`,
-  };
+  // Fallback direto para WhatsApp quando o navegador não suporta anexar arquivo via navigator.share
+  try {
+    const resDownload = await baixarVideoRubi(video, tokenUsuario).catch(() => null);
+    const linkFinal = resolverUrlPublicaVideo(
+      resDownload?.streamUrl || video.streamUrl || video.videoUrl
+    );
+    const textoWa = `${video.comercioNome} — ${video.titulo}${
+      video.texto ? `\n${video.texto.slice(0, 140)}` : ''
+    }${video.whatsapp ? `\nWhatsApp: ${video.whatsapp}` : ''}${
+      linkFinal ? `\nVeja o vídeo: ${linkFinal}` : ''
+    }`;
+    const waUrl = `https://wa.me/?text=${encodeURIComponent(textoWa)}`;
+    const a = document.createElement('a');
+    a.href = waUrl;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    window.setTimeout(() => {
+      if (a.parentNode) a.parentNode.removeChild(a);
+    }, 1000);
+    return {
+      enviadoComArquivo: false,
+      nomeArquivo: resDownload?.nomeArquivo || nomeArquivo,
+      streamUrl: resDownload?.streamUrl || video.streamUrl,
+      downloadUrl: resDownload?.downloadUrl || video.downloadUrl,
+      mensagem:
+        'WhatsApp aberto para compartilhar e arquivo baixado para você anexar se preferir.',
+    };
+  } catch {
+    throw new Error('Não foi possível abrir o compartilhamento no WhatsApp.');
+  }
 }
 
 export interface ResultadoGeracaoVideoRubiServidor {
@@ -454,21 +524,26 @@ export async function gerarVideoRubiServidorApi(params: {
   texto: string;
   whatsapp: string;
   mostrarWhatsapp?: boolean;
+  tipoVideo?: TipoVideoPortal;
+  voz?: VozVideoPortal;
   trilhaAudio: TrilhaVideoRubi;
   lerTextoComVoz: boolean;
   comercioId?: string;
   pedidoPlanoId?: string;
   tokenUsuario?: string;
+  modoAdm?: boolean;
+  tokenAdm?: string;
   onEtapa?: (etapa: string) => void;
   onProgresso?: (pct: number) => void;
   onFilaStatus?: (info: { status: 'na_fila' | 'gerando'; posicaoFila: number; totalFila: number }) => void;
 }): Promise<ResultadoGeracaoVideoRubiServidor> {
+  const tokenBearer = params.modoAdm ? params.tokenAdm : params.tokenUsuario;
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     'X-Requested-With': 'XMLHttpRequest',
   };
-  if (params.tokenUsuario) {
-    headers.Authorization = `Bearer ${params.tokenUsuario}`;
+  if (tokenBearer) {
+    headers.Authorization = `Bearer ${tokenBearer}`;
   }
 
   const finalizarComPayload = (payload: {
@@ -483,8 +558,8 @@ export async function gerarVideoRubiServidorApi(params: {
     limiteMensal?: number;
     dataLiberacao?: string;
   }): ResultadoGeracaoVideoRubiServidor => {
-    if (!payload.videoGerado) {
-      throw new Error('Não foi possível gerar o vídeo MP4 no servidor.');
+    if (!payload.videoGerado || !payload.videoGerado.videoUrl) {
+      throw new Error('O servidor finalizou sem retornar o arquivo de vídeo válido.');
     }
     params.onFilaStatus?.({ status: 'gerando', posicaoFila: 0, totalFila: 0 });
     params.onEtapa?.('Vídeo MP4 pronto!');
@@ -504,28 +579,39 @@ export async function gerarVideoRubiServidorApi(params: {
   };
 
   try {
-    params.onEtapa?.('Enviando pedido ao servidor...');
+    params.onEtapa?.('Gerando seu vídeo, aguarde...');
     params.onProgresso?.(8);
 
-    const resp = await fetch('/api/planos/gerar-video-rubi', {
-      method: 'POST',
-      credentials: 'include',
-      headers,
-      body: JSON.stringify({
-        modoFila: true,
-        comercioNome: params.comercioNome,
-        logoFoto: params.logoFoto || undefined,
-        titulo: params.titulo,
-        preco: params.preco,
-        texto: params.texto,
-        whatsapp: params.whatsapp,
-        mostrarWhatsapp: Boolean(params.mostrarWhatsapp),
-        trilhaAudio: params.trilhaAudio,
-        lerTextoComVoz: params.lerTextoComVoz,
-        comercioId: params.comercioId || undefined,
-        pedidoPlanoId: params.pedidoPlanoId || undefined,
-      }),
-    });
+    const endpoint = params.modoAdm
+      ? '/api/adm/gerar-video'
+      : '/api/planos/gerar-video-rubi';
+
+    const resp = await fetchComTimeout(
+      endpoint,
+      {
+        method: 'POST',
+        credentials: 'include',
+        headers,
+        body: JSON.stringify({
+          modoFila: true,
+          comercioNome: params.comercioNome,
+          logoFoto: params.logoFoto || undefined,
+          titulo: params.titulo,
+          preco: params.preco,
+          texto: params.texto,
+          whatsapp: params.whatsapp,
+          mostrarWhatsapp: Boolean(params.mostrarWhatsapp),
+          tipoVideo: params.tipoVideo || 'animado',
+          voz: params.voz || (params.lerTextoComVoz ? 'Kore' : 'sem_voz'),
+          trilhaAudio: params.trilhaAudio,
+          lerTextoComVoz:
+            params.voz === 'sem_voz' ? false : Boolean(params.lerTextoComVoz),
+          comercioId: params.comercioId || undefined,
+          pedidoPlanoId: params.pedidoPlanoId || undefined,
+        }),
+      },
+      25_000
+    );
 
     const payload = (await resp.json().catch(() => ({}))) as {
       ok?: boolean;
@@ -548,7 +634,7 @@ export async function gerarVideoRubiServidorApi(params: {
 
     if (!resp.ok) {
       throw new Error(
-        payload.erro || 'Não foi possível gerar o vídeo MP4 no servidor.'
+        payload.erro || `Não foi possível gerar o vídeo no servidor (HTTP ${resp.status}).`
       );
     }
 
@@ -561,8 +647,9 @@ export async function gerarVideoRubiServidorApi(params: {
     }
 
     const inicioEspera = Date.now();
-    const limiteEsperaMs = 10 * 60 * 1000;
+    const limiteEsperaMs = 118_000;
     let progressoGerando = 18;
+    let falhasConsecutivasRede = 0;
 
     if (payload.status === 'na_fila' && (payload.posicaoFila || 0) > 0) {
       const pos = payload.posicaoFila || 1;
@@ -579,22 +666,36 @@ export async function gerarVideoRubiServidorApi(params: {
         posicaoFila: 0,
         totalFila: payload.totalFila || 1,
       });
-      params.onEtapa?.('Iniciando geração do vídeo...');
+      params.onEtapa?.('Gerando seu vídeo, aguarde...');
       params.onProgresso?.(18);
     }
 
     while (Date.now() - inicioEspera < limiteEsperaMs) {
       await new Promise((r) => window.setTimeout(r, 1500));
 
-      const respStatus = await fetch(
-        `/api/planos/gerar-video-rubi/status/${encodeURIComponent(payload.jobId)}`,
-        {
-          credentials: 'include',
-          headers: params.tokenUsuario
-            ? { Authorization: `Bearer ${params.tokenUsuario}` }
-            : undefined,
+      let respStatus: Response;
+      try {
+        respStatus = await fetchComTimeout(
+          `/api/planos/gerar-video-rubi/status/${encodeURIComponent(payload.jobId)}`,
+          {
+            credentials: 'include',
+            cache: 'no-store',
+            headers: tokenBearer
+              ? { Authorization: `Bearer ${tokenBearer}` }
+              : undefined,
+          },
+          12_000
+        );
+        falhasConsecutivasRede = 0;
+      } catch (err) {
+        falhasConsecutivasRede += 1;
+        if (falhasConsecutivasRede >= 3) {
+          throw err instanceof Error
+            ? err
+            : new Error('Conexão perdida ao acompanhar a geração do vídeo.');
         }
-      );
+        continue;
+      }
 
       const st = (await respStatus.json().catch(() => ({}))) as {
         ok?: boolean;
@@ -606,9 +707,9 @@ export async function gerarVideoRubiServidorApi(params: {
         resultado?: Parameters<typeof finalizarComPayload>[0];
       };
 
-      if (!respStatus.ok && respStatus.status !== 200) {
+      if (!respStatus.ok) {
         throw new Error(
-          st.erro || 'Erro ao acompanhar seu pedido na fila de vídeo.'
+          st.erro || `Erro ao acompanhar a geração do vídeo (HTTP ${respStatus.status}).`
         );
       }
 
@@ -625,18 +726,21 @@ export async function gerarVideoRubiServidorApi(params: {
       }
 
       if (st.status === 'gerando') {
-        progressoGerando = Math.min(93, progressoGerando + 8);
+        progressoGerando = Math.min(93, progressoGerando + 7);
         params.onFilaStatus?.({
           status: 'gerando',
           posicaoFila: 0,
           totalFila: st.totalFila || 1,
         });
-        params.onEtapa?.(st.etapa || 'Montando vídeo MP4 com áudio...');
+        params.onEtapa?.(st.etapa || 'Gerando seu vídeo, aguarde...');
         params.onProgresso?.(progressoGerando);
         continue;
       }
 
-      if (st.status === 'concluido' && st.resultado) {
+      if (st.status === 'concluido') {
+        if (!st.resultado) {
+          throw new Error('O servidor concluiu sem devolver o vídeo gerado.');
+        }
         return finalizarComPayload(st.resultado);
       }
 
@@ -645,10 +749,12 @@ export async function gerarVideoRubiServidorApi(params: {
           st.erro || 'Não foi possível gerar o vídeo MP4 no servidor.'
         );
       }
+
+      throw new Error('Resposta inesperada do servidor ao acompanhar a geração do vídeo.');
     }
 
     throw new Error(
-      'A espera na fila excedeu o tempo máximo. Tente novamente em instantes.'
+      'A geração do vídeo demorou mais que o esperado. Tente novamente com um texto mais curto.'
     );
   } catch (err) {
     throw err instanceof Error
@@ -664,32 +770,41 @@ export async function excluirVideoRubiServidorApi(params: {
   comercioId?: string;
   comercioNome?: string;
   whatsapp?: string;
+  urlVideo?: string;
   tokenUsuario?: string;
+  modoAdm?: boolean;
+  tokenAdm?: string;
 }): Promise<{
   ok: boolean;
   comercios?: Comercio[];
   publicacoesRemovidas?: string[];
 }> {
+  const tokenBearer = params.modoAdm ? params.tokenAdm : params.tokenUsuario;
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     'X-Requested-With': 'XMLHttpRequest',
   };
-  if (params.tokenUsuario) {
-    headers.Authorization = `Bearer ${params.tokenUsuario}`;
+  if (tokenBearer) {
+    headers.Authorization = `Bearer ${tokenBearer}`;
   }
-  const resp = await fetch('/api/planos/excluir-video-rubi', {
-    method: 'POST',
-    credentials: 'include',
-    headers,
-    body: JSON.stringify({
-      videoId: params.videoId,
-      publicacaoId: params.publicacaoId,
-      pedidoPlanoId: params.pedidoPlanoId,
-      comercioId: params.comercioId,
-      comercioNome: params.comercioNome,
-      whatsapp: params.whatsapp,
-    }),
-  });
+  const resp = await fetchComTimeout(
+    params.modoAdm ? '/api/adm/videos-rubi' : '/api/planos/excluir-video-rubi',
+    {
+      method: params.modoAdm ? 'DELETE' : 'POST',
+      credentials: 'include',
+      headers,
+      body: JSON.stringify({
+        videoId: params.videoId,
+        publicacaoId: params.publicacaoId,
+        pedidoPlanoId: params.pedidoPlanoId,
+        comercioId: params.comercioId,
+        comercioNome: params.comercioNome,
+        whatsapp: params.whatsapp,
+        urlVideo: params.urlVideo,
+      }),
+    },
+    18_000
+  );
   const payload = (await resp.json().catch(() => ({}))) as {
     ok?: boolean;
     erro?: string;
@@ -711,6 +826,8 @@ export async function publicarVideoRubiServidorApi(params: {
   comercioId?: string;
   pedidoPlanoId?: string;
   tokenUsuario?: string;
+  modoAdm?: boolean;
+  tokenAdm?: string;
 }): Promise<{
   publicacao: Publicacao;
   videoGerado: VideoRubiGerado;
@@ -718,23 +835,28 @@ export async function publicarVideoRubiServidorApi(params: {
   tempoReal?: EventoTempoReal[];
   tempoRealIA?: AtualizacaoTempoRealIA[];
 }> {
+  const tokenBearer = params.modoAdm ? params.tokenAdm : params.tokenUsuario;
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     'X-Requested-With': 'XMLHttpRequest',
   };
-  if (params.tokenUsuario) {
-    headers.Authorization = `Bearer ${params.tokenUsuario}`;
+  if (tokenBearer) {
+    headers.Authorization = `Bearer ${tokenBearer}`;
   }
-  const resp = await fetch('/api/planos/publicar-video-rubi', {
-    method: 'POST',
-    credentials: 'include',
-    headers,
-    body: JSON.stringify({
-      videoGerado: params.videoGerado,
-      comercioId: params.comercioId,
-      pedidoPlanoId: params.pedidoPlanoId || params.videoGerado.pedidoPlanoId,
-    }),
-  });
+  const resp = await fetchComTimeout(
+    params.modoAdm ? '/api/adm/publicar-video' : '/api/planos/publicar-video-rubi',
+    {
+      method: 'POST',
+      credentials: 'include',
+      headers,
+      body: JSON.stringify({
+        videoGerado: params.videoGerado,
+        comercioId: params.comercioId,
+        pedidoPlanoId: params.pedidoPlanoId || params.videoGerado.pedidoPlanoId,
+      }),
+    },
+    35_000
+  );
   const payload = (await resp.json().catch(() => ({}))) as {
     ok?: boolean;
     erro?: string;

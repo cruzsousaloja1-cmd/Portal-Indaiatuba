@@ -69,7 +69,8 @@ import { SecaoAdmDinho } from './SecaoAdmDinho';
 import { SecaoAdmDestaques } from './SecaoAdmDestaques';
 import { IndaNewsLogo } from './IndaNewsLogo';
 import { SecaoAdmEmpregos } from './SecaoAdmEmpregos';
-import { SecaoAdmCapaInicio, SecaoAdmNoticias } from './SecaoAdmNoticias';
+import { SecaoAdmNoticias, SecaoAdmCapaInicio } from './SecaoAdmNoticias';
+import { CriadorVideoPortal } from './CriadorVideoPortal';
 import { SecaoAdmVideosRubi } from './SecaoAdmVideosRubi';
 import { BarraVoltar } from './SecoesInternas';
 import {
@@ -150,7 +151,8 @@ type AbaAdm =
   | 'pagamentos'
   | 'indicacoes'
   | 'planos'
-  | 'videos_rubi'
+  | 'criar_video'
+  | 'meus_videos'
   | 'cupom_sorteio'
   | 'comentarios_bloqueados'
   | 'dinho'
@@ -164,6 +166,7 @@ interface SecaoAdmProps {
   onSairAdm?: () => void;
   onPortalAtualizado: () => void;
   onCadastrosZerados?: () => void;
+  abaInicial?: { aba: AbaAdm; nonce: number };
 }
 
 function rotuloStatusAprovacao(status?: 'pendente' | 'aprovado' | 'rejeitado'): string {
@@ -435,12 +438,18 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
   onSairAdm,
   onPortalAtualizado,
   onCadastrosZerados,
+  abaInicial,
 }) => {
   const [codigo, setCodigo] = useState('');
   const [entrando, setEntrando] = useState(false);
   const [erroLogin, setErroLogin] = useState('');
 
-  const [abaAtiva, setAbaAtiva] = useState<AbaAdm>('visitas');
+  const [abaAtiva, setAbaAtiva] = useState<AbaAdm>(abaInicial?.aba || 'visitas');
+  useEffect(() => {
+    if (abaInicial?.aba && abaInicial.nonce > 0) {
+      setAbaAtiva(abaInicial.aba);
+    }
+  }, [abaInicial]);
   const [resumo, setResumo] = useState<ResumoAdm | null>(null);
   const [carregando, setCarregando] = useState(false);
   const [mensagemAcao, setMensagemAcao] = useState('');
@@ -1930,7 +1939,8 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
           : ''
       }`,
     },
-    { id: 'videos_rubi', rotulo: 'Vídeos Rubi' },
+    { id: 'criar_video', rotulo: 'Criar Vídeo' },
+    { id: 'meus_videos', rotulo: 'Meus Vídeos' },
     {
       id: 'cupom_sorteio',
       rotulo: `Cupons, Achados e Top 5${
@@ -4793,11 +4803,31 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
               />
             )}
 
-            {abaAtiva === 'videos_rubi' && (
+            {abaAtiva === 'criar_video' && (
+              <CriadorVideoPortal
+                modo="adm"
+                tokenAdm={tokenAdm}
+                nomeInicial="INDAIÁ NEWS"
+                onTokenAdmInvalido={() => onTokenChange('')}
+                onAbrirMeusVideos={() => setAbaAtiva('meus_videos')}
+                onVideoGerado={() => {
+                  onPortalAtualizado();
+                }}
+                onVideoPublicado={() => {
+                  onPortalAtualizado();
+                }}
+                onVideoExcluido={() => {
+                  onPortalAtualizado();
+                }}
+              />
+            )}
+
+            {abaAtiva === 'meus_videos' && (
               <SecaoAdmVideosRubi
                 tokenAdm={tokenAdm}
                 onTokenInvalido={() => onTokenChange('')}
                 onPortalAtualizado={onPortalAtualizado}
+                onAbrirCriarVideo={() => setAbaAtiva('criar_video')}
               />
             )}
 

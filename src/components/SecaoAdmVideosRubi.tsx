@@ -2,15 +2,35 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
+  Download,
   Film,
+  Loader2,
+  Megaphone,
   Music,
   Play,
+  Plus,
   RefreshCw,
+  Share2,
   Trash2,
   Volume2,
   X,
 } from 'lucide-react';
-import type { TrilhaVideoRubi } from '../types';
+import type {
+  TipoVideoPortal,
+  TrilhaVideoRubi,
+  VideoRubiGerado,
+  VozVideoPortal,
+} from '../types';
+import {
+  rotuloTipoVideoPortal,
+  rotuloTrilhaVideoRubi,
+  rotuloVozVideoPortal,
+} from '../utils/audioVideoRubi';
+import {
+  baixarVideoRubi,
+  compartilharArquivoVideoRubi,
+  publicarVideoRubiServidorApi,
+} from '../utils/videoRubiHelper';
 
 export interface VideoRubiAdmItem {
   id: string;
@@ -21,11 +41,22 @@ export interface VideoRubiAdmItem {
   comercioNome: string;
   whatsapp: string;
   titulo: string;
+  texto?: string;
+  preco?: string;
+  tipoVideo?: TipoVideoPortal;
+  voz?: VozVideoPortal;
   trilhaAudio?: TrilhaVideoRubi;
   comVoz: boolean;
+  posterUrl?: string;
+  logoFoto?: string;
+  origemAdm?: boolean;
   dataIso: string;
   publicado: boolean;
   urlVideo: string;
+  downloadUrl?: string;
+  streamUrl?: string;
+  extensao?: 'mp4' | 'webm';
+  duracaoSegundos?: number;
   temLinkPermanente: boolean;
   statusLink: 'permanente' | 'legado_base64' | 'invalido';
   invalido: boolean;
@@ -57,14 +88,11 @@ interface SecaoAdmVideosRubiProps {
   tokenAdm: string;
   onTokenInvalido: () => void;
   onPortalAtualizado: () => void;
+  onAbrirCriarVideo?: () => void;
 }
 
 function rotuloTrilha(trilha?: TrilhaVideoRubi): string {
-  if (trilha === 'animada') return 'Animada';
-  if (trilha === 'calma') return 'Calma';
-  if (trilha === 'loja_promocao') return 'Loja/Promoção';
-  if (trilha === 'sem_audio') return 'Sem áudio';
-  return 'Não informada';
+  return trilha ? rotuloTrilhaVideoRubi(trilha) : 'Não informada';
 }
 
 function formatarDataHora(iso?: string): string {
@@ -91,6 +119,7 @@ export const SecaoAdmVideosRubi: React.FC<SecaoAdmVideosRubiProps> = ({
   tokenAdm,
   onTokenInvalido,
   onPortalAtualizado,
+  onAbrirCriarVideo,
 }) => {
   const [videos, setVideos] = useState<VideoRubiAdmItem[]>([]);
   const [resumo, setResumo] = useState<ResumoVideosAdm | null>(null);
@@ -104,9 +133,85 @@ export const SecaoAdmVideosRubi: React.FC<SecaoAdmVideosRubiProps> = ({
 
   const [videoConfirmar, setVideoConfirmar] = useState<VideoRubiAdmItem | null>(null);
   const [excluindoId, setExcluindoId] = useState<string | null>(null);
+  const [baixandoId, setBaixandoId] = useState<string | null>(null);
+  const [publicandoId, setPublicandoId] = useState<string | null>(null);
 
   const [confirmandoLote, setConfirmandoLote] = useState(false);
   const [excluindoLote, setExcluindoLote] = useState(false);
+
+  const converterParaVideoGerado = (vid: VideoRubiAdmItem): VideoRubiGerado => ({
+    id: vid.videoId || vid.id,
+    comercioNome: vid.comercioNome,
+    titulo: vid.titulo,
+    preco: vid.preco || '',
+    texto: vid.texto || vid.titulo,
+    whatsapp: vid.whatsapp || '',
+    tipoVideo: vid.tipoVideo,
+    voz: vid.voz,
+    trilhaAudio: vid.trilhaAudio || 'animada',
+    comVoz: vid.comVoz,
+    videoUrl: vid.streamUrl || vid.urlVideo,
+    streamUrl: vid.streamUrl || vid.urlVideo,
+    downloadUrl: vid.downloadUrl,
+    posterUrl: vid.posterUrl,
+    logoFoto: vid.logoFoto,
+    duracaoSegundos: vid.duracaoSegundos || 10,
+    mimeType: vid.extensao === 'webm' ? 'video/webm' : 'video/mp4',
+    extensao: vid.extensao || 'mp4',
+    criadoEm: vid.dataIso || new Date().toISOString(),
+    pedidoPlanoId: vid.pedidoPlanoId,
+    publicacaoId: vid.publicacaoId,
+    origemAdm: vid.origemAdm,
+  });
+
+  const acaoBaixarVideo = async (vid: VideoRubiAdmItem) => {
+    setBaixandoId(vid.id);
+    setErro('');
+    setMensagem('');
+    try {
+      const res = await baixarVideoRubi(converterParaVideoGerado(vid), tokenAdm);
+      setMensagem(`${res.mensagem}${res.nomeArquivo ? ` (${res.nomeArquivo})` : ''}`);
+    } catch (err) {
+      setErro(err instanceof Error ? err.message : 'Não foi possível baixar o vídeo.');
+    } finally {
+      setBaixandoId(null);
+    }
+  };
+
+  const acaoCompartilharVideo = async (vid: VideoRubiAdmItem) => {
+    setErro('');
+    setMensagem('');
+    try {
+      const res = await compartilharArquivoVideoRubi(converterParaVideoGerado(vid), tokenAdm);
+      if (!res.cancelado) {
+        setMensagem(res.mensagem);
+      }
+    } catch (err) {
+      setErro(err instanceof Error ? err.message : 'Não foi possível compartilhar o vídeo.');
+    }
+  };
+
+  const acaoPublicarVideoAdm = async (vid: VideoRubiAdmItem) => {
+    setPublicandoId(vid.id);
+    setErro('');
+    setMensagem('');
+    try {
+      await publicarVideoRubiServidorApi({
+        videoGerado: converterParaVideoGerado(vid),
+        modoAdm: true,
+        tokenAdm,
+      });
+      setMensagem(`Vídeo "${vid.titulo}" publicado nos Destaques e na página inicial do Portal!`);
+      await carregarVideos();
+      onPortalAtualizado();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Não foi possível publicar o vídeo.';
+      if (/sessão|autorizad|401/i.test(msg)) onTokenInvalido();
+      setErro(msg);
+    } finally {
+      setPublicandoId(null);
+    }
+  };
 
   const carregarVideos = useCallback(async () => {
     if (!tokenAdm) return;
@@ -271,21 +376,33 @@ export const SecaoAdmVideosRubi: React.FC<SecaoAdmVideosRubiProps> = ({
         <div className="space-y-0.5">
           <h3 className="text-lg sm:text-xl font-black text-slate-950 flex items-center gap-2">
             <Film className="w-5 h-5 text-rose-700 shrink-0" />
-            <span>Vídeos Rubi</span>
+            <span>Meus Vídeos</span>
           </h3>
           <p className="text-sm text-slate-600">
-            Confira e remova vídeos antigos, mudos, pretos ou sem link permanente. Excluir um vídeo nunca cancela o Plano Rubi do cliente.
+            Assista, baixe, compartilhe, publique ou exclua vídeos criados pelo ADM e pelo Plano Rubi. Vídeos antigos mudos, pretos ou com logo errada podem ser excluídos aqui sem afetar os planos.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => void carregarVideos()}
-          disabled={carregando}
-          className="min-h-[42px] px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-900 text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
-        >
-          <RefreshCw className={`w-4 h-4 ${carregando ? 'animate-spin' : ''}`} />
-          <span>Atualizar lista</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {onAbrirCriarVideo && (
+            <button
+              type="button"
+              onClick={onAbrirCriarVideo}
+              className="min-h-[42px] px-4 rounded-xl bg-rose-700 hover:bg-rose-800 text-white text-sm font-black inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Criar Vídeo</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => void carregarVideos()}
+            disabled={carregando}
+            className="min-h-[42px] px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-900 text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+          >
+            <RefreshCw className={`w-4 h-4 ${carregando ? 'animate-spin' : ''}`} />
+            <span>Atualizar lista</span>
+          </button>
+        </div>
       </div>
 
       {mensagem && (
@@ -515,78 +632,128 @@ export const SecaoAdmVideosRubi: React.FC<SecaoAdmVideosRubiProps> = ({
           {videosFiltrados.map((vid) => (
             <div
               key={vid.id}
-              className={`bg-white border rounded-2xl p-4 flex flex-col md:flex-row md:items-center justify-between gap-4 ${
+              className={`bg-white border rounded-2xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4 ${
                 vid.invalido || !vid.temLinkPermanente
                   ? 'border-amber-300 bg-amber-50/20'
                   : 'border-slate-200'
               }`}
             >
-              <div className="space-y-1.5 min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-sm font-black text-slate-950">{vid.comercioNome}</span>
-                  <span
-                    className={`px-2 py-0.5 rounded-md text-xs font-extrabold ${
-                      vid.publicado
-                        ? 'bg-emerald-100 text-emerald-900'
-                        : 'bg-slate-200 text-slate-800'
-                    }`}
-                  >
-                    {vid.publicado ? 'Publicado no Portal' : 'Não publicado'}
-                  </span>
-                  {vid.temLinkPermanente ? (
-                    <span className="px-2 py-0.5 rounded-md text-xs font-extrabold bg-sky-100 text-sky-900">
-                      Link permanente
-                    </span>
-                  ) : (
-                    <span className="px-2 py-0.5 rounded-md text-xs font-extrabold bg-amber-200 text-amber-950 inline-flex items-center gap-1">
-                      <AlertTriangle className="w-3 h-3" />
-                      <span>
-                        {vid.statusLink === 'legado_base64'
-                          ? 'Antigo (sem Storage)'
-                          : 'Inválido'}
+              <div className="flex items-start gap-3 min-w-0">
+                {vid.posterUrl && (
+                  <img
+                    src={vid.posterUrl}
+                    alt={vid.comercioNome}
+                    className="w-14 h-14 rounded-xl object-contain border border-slate-200 bg-white p-0.5 shrink-0"
+                  />
+                )}
+                <div className="space-y-1.5 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm font-black text-slate-950">{vid.comercioNome}</span>
+                    {vid.origemAdm && (
+                      <span className="px-2 py-0.5 rounded-md text-xs font-black bg-rose-100 text-rose-900">
+                        Vídeo Portal (ADM)
                       </span>
+                    )}
+                    <span
+                      className={`px-2 py-0.5 rounded-md text-xs font-extrabold ${
+                        vid.publicado
+                          ? 'bg-emerald-100 text-emerald-900'
+                          : 'bg-slate-200 text-slate-800'
+                      }`}
+                    >
+                      {vid.publicado ? 'Publicado no Portal' : 'Rascunho'}
                     </span>
-                  )}
-                </div>
+                    {vid.temLinkPermanente ? (
+                      <span className="px-2 py-0.5 rounded-md text-xs font-extrabold bg-sky-100 text-sky-900">
+                        Link permanente
+                      </span>
+                    ) : (
+                      <span className="px-2 py-0.5 rounded-md text-xs font-extrabold bg-amber-200 text-amber-950 inline-flex items-center gap-1">
+                        <AlertTriangle className="w-3 h-3" />
+                        <span>
+                          {vid.statusLink === 'legado_base64'
+                            ? 'Antigo (sem Storage)'
+                            : 'Inválido'}
+                        </span>
+                      </span>
+                    )}
+                  </div>
 
-                <p className="text-base font-bold text-slate-900 break-words">{vid.titulo}</p>
+                  <p className="text-base font-bold text-slate-900 break-words">{vid.titulo}</p>
 
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-semibold text-slate-600">
-                  <span>Data: {formatarDataHora(vid.dataIso)}</span>
-                  <span className="inline-flex items-center gap-1">
-                    <Music className="w-3.5 h-3.5 text-slate-500" />
-                    <span>Trilha: {rotuloTrilha(vid.trilhaAudio)}</span>
-                  </span>
-                  {vid.comVoz && (
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-semibold text-slate-600">
+                    <span>Data: {formatarDataHora(vid.dataIso)}</span>
+                    <span>{rotuloTipoVideoPortal(vid.tipoVideo)}</span>
+                    <span className="inline-flex items-center gap-1">
+                      <Music className="w-3.5 h-3.5 text-slate-500" />
+                      <span>Música: {rotuloTrilha(vid.trilhaAudio)}</span>
+                    </span>
                     <span className="inline-flex items-center gap-1 text-rose-700">
                       <Volume2 className="w-3.5 h-3.5" />
-                      <span>Com voz</span>
+                      <span>{rotuloVozVideoPortal(vid.voz)}</span>
                     </span>
-                  )}
-                  {vid.whatsapp && <span className="tabular-nums">WhatsApp: {vid.whatsapp}</span>}
-                </div>
+                    {vid.whatsapp && <span className="tabular-nums">WhatsApp: {vid.whatsapp}</span>}
+                  </div>
 
-                {vid.motivoInvalido && (
-                  <p className="text-xs font-bold text-amber-800">{vid.motivoInvalido}</p>
-                )}
+                  {vid.motivoInvalido && (
+                    <p className="text-xs font-bold text-amber-800">{vid.motivoInvalido}</p>
+                  )}
+                </div>
               </div>
 
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
                 <button
                   type="button"
                   onClick={() => {
                     setErroPreview(false);
                     setVideoTocando(vid);
                   }}
-                  className="min-h-[42px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  className="min-h-[40px] px-3.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <Play className="w-4 h-4" />
-                  <span>Tocar</span>
+                  <span>Assistir</span>
                 </button>
                 <button
                   type="button"
+                  disabled={baixandoId === vid.id || !vid.urlVideo}
+                  onClick={() => void acaoBaixarVideo(vid)}
+                  className="min-h-[40px] px-3.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-900 text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  {baixandoId === vid.id ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Download className="w-4 h-4" />
+                  )}
+                  <span>Baixar</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={!vid.urlVideo}
+                  onClick={() => void acaoCompartilharVideo(vid)}
+                  className="min-h-[40px] px-3.5 rounded-xl bg-green-600 hover:bg-green-700 text-white text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <Share2 className="w-4 h-4" />
+                  <span>Compartilhar</span>
+                </button>
+                {!vid.publicado && !vid.invalido && vid.urlVideo && (
+                  <button
+                    type="button"
+                    disabled={publicandoId === vid.id}
+                    onClick={() => void acaoPublicarVideoAdm(vid)}
+                    className="min-h-[40px] px-3.5 rounded-xl bg-rose-700 hover:bg-rose-800 text-white text-xs sm:text-sm font-black inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                  >
+                    {publicandoId === vid.id ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Megaphone className="w-4 h-4" />
+                    )}
+                    <span>{publicandoId === vid.id ? 'Publicando...' : 'Publicar'}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
                   onClick={() => setVideoConfirmar(vid)}
-                  className="min-h-[42px] px-4 rounded-xl bg-red-600 hover:bg-red-700 text-white text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  className="min-h-[40px] px-3.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <Trash2 className="w-4 h-4" />
                   <span>Excluir</span>

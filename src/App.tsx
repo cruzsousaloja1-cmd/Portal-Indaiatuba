@@ -435,6 +435,9 @@ export default function App() {
   const [topGanhadores, setTopGanhadores] = useState<TopGanhadorItem[]>([]);
   const [tokenUsuario, setTokenUsuario] = useState<string>('');
   const [tokenAdm, setTokenAdm] = useState<string>('');
+  const [abaInicialAdm, setAbaInicialAdm] = useState<
+    { aba: 'visitas' | 'criar_video' | 'meus_videos'; nonce: number } | undefined
+  >(undefined);
   const [tokenProfissional, setTokenProfissional] = useState<string>('');
   const [temSessaoRepresentante, setTemSessaoRepresentante] = useState<boolean>(() => {
     try {
@@ -2754,7 +2757,18 @@ export default function App() {
         }}
         onIrPlanos={() => abrirSecao('planos')}
         onIrRepresentante={() => abrirSecao('painel_representante')}
-        onIrAdm={() => abrirSecao('adm')}
+        onIrAdm={() => {
+          setAbaInicialAdm({ aba: 'visitas', nonce: Date.now() });
+          abrirSecao('adm');
+        }}
+        onIrAdmCriarVideo={() => {
+          setAbaInicialAdm({ aba: 'criar_video', nonce: Date.now() });
+          abrirSecao('adm');
+        }}
+        onIrAdmMeusVideos={() => {
+          setAbaInicialAdm({ aba: 'meus_videos', nonce: Date.now() });
+          abrirSecao('adm');
+        }}
         onSairConta={sairContaVoltarInicio}
         onSairRepresentante={sairRepresentante}
         onSairAdm={sairAdm}
@@ -4124,6 +4138,7 @@ export default function App() {
             onTokenChange={setTokenAdm}
             onVoltar={() => abrirSecao('inicio')}
             onSairAdm={sairAdm}
+            abaInicial={abaInicialAdm}
             onPortalAtualizado={() => {
               void carregarDadosPortal();
               void carregarMeuPlano();

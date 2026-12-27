@@ -1042,6 +1042,7 @@ export function ehUrlVideoPublicaPermanente(url?: string | null): boolean {
   if (!limpo) return false;
   if (ehUrlVideoTemporaria(limpo)) return false;
   if (limpo.startsWith('data:')) return false;
+  if (/^\/api\/videos-portal\/[a-zA-Z0-9._-]+\.(mp4|webm)$/i.test(limpo)) return true;
   return /^https?:\/\/[^/\s]+\/.+/i.test(limpo);
 }
 

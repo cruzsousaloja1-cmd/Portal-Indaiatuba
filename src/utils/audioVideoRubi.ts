@@ -1,4 +1,37 @@
-import type { TrilhaVideoRubi } from '../types';
+import type { TipoVideoPortal, TrilhaVideoRubi, VozVideoPortal } from '../types';
+
+export const TIPOS_VIDEO_PORTAL: Array<{
+  id: TipoVideoPortal;
+  rotulo: string;
+  descricao: string;
+}> = [
+  { id: 'animado', rotulo: 'Animado', descricao: 'Cores vibrantes e movimento' },
+  { id: 'promocao', rotulo: 'Promoção', descricao: 'Destaque vermelho e oferta' },
+  { id: 'institucional', rotulo: 'Institucional', descricao: 'Sóbrio e profissional' },
+  { id: 'produto', rotulo: 'Produto', descricao: 'Foco na foto e detalhes' },
+];
+
+export const VOZES_VIDEO_PORTAL: Array<{
+  id: VozVideoPortal;
+  rotulo: string;
+  descricao: string;
+}> = [
+  { id: 'Kore', rotulo: 'Feminina Clara', descricao: 'Locução firme e natural' },
+  { id: 'Aoede', rotulo: 'Feminina Suave', descricao: 'Tom acolhedor e elegante' },
+  { id: 'Puck', rotulo: 'Masculina Dinâmica', descricao: 'Ritmo animado para oferta' },
+  { id: 'Charon', rotulo: 'Masculina Grave', descricao: 'Voz forte e institucional' },
+  { id: 'sem_voz', rotulo: 'Sem voz', descricao: 'Apenas música de fundo' },
+];
+
+export function rotuloTipoVideoPortal(tipo?: TipoVideoPortal): string {
+  const encontrado = TIPOS_VIDEO_PORTAL.find((t) => t.id === tipo);
+  return encontrado ? encontrado.rotulo : 'Animado';
+}
+
+export function rotuloVozVideoPortal(voz?: VozVideoPortal): string {
+  const encontrada = VOZES_VIDEO_PORTAL.find((v) => v.id === voz);
+  return encontrada ? encontrada.rotulo : 'Feminina Clara';
+}
 
 export const TRILHAS_VIDEO_RUBI: Array<{
   id: TrilhaVideoRubi;

@@ -599,6 +599,10 @@ export interface AnuncioPlanoGerado {
 
 export type TrilhaVideoRubi = 'animada' | 'calma' | 'loja_promocao' | 'sem_audio';
 
+export type TipoVideoPortal = 'animado' | 'promocao' | 'institucional' | 'produto';
+
+export type VozVideoPortal = 'Kore' | 'Aoede' | 'Puck' | 'Charon' | 'sem_voz';
+
 export interface VideoRubiGerado {
   id: string;
   comercioNome: string;
@@ -614,6 +618,9 @@ export interface VideoRubiGerado {
   duracaoSegundos: number;
   largura?: number;
   altura?: number;
+  tipoVideo?: TipoVideoPortal;
+  voz?: VozVideoPortal;
+  origemAdm?: boolean;
   trilhaAudio?: TrilhaVideoRubi;
   comVoz?: boolean;
   imagemConfirmada?: boolean;

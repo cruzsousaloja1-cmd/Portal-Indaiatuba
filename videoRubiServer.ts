@@ -5,7 +5,7 @@ import path from 'path';
 import { execFile, spawn } from 'child_process';
 import { promisify } from 'util';
 import { createCanvas, GlobalFonts, loadImage, type Image, type SKRSContext2D } from '@napi-rs/canvas';
-import type { TrilhaVideoRubi } from './src/types';
+import type { TipoVideoPortal, TrilhaVideoRubi } from './src/types';
 
 const execFileAsync = promisify(execFile);
 
@@ -42,6 +42,7 @@ export interface ParamsRenderVideoRubiServidor {
   whatsapp: string;
   mostrarWhatsapp?: boolean;
   trilhaAudio: TrilhaVideoRubi;
+  tipoVideo?: TipoVideoPortal;
   vozAudioBuffer?: Buffer | null;
   vozExtensao?: 'wav' | 'mp3' | 'ogg';
   duracaoSegundos?: number;
@@ -215,17 +216,17 @@ async function carregarLogoSegura(logoFoto?: string): Promise<Image | null> {
       const idx = bruto.indexOf(';base64,');
       if (idx === -1) return null;
       const buf = Buffer.from(bruto.slice(idx + 8), 'base64');
-      if (buf.length < 64 || buf.length > 2_500_000) return null;
+      if (buf.length < 64 || buf.length > 4_500_000) return null;
       return await loadImage(buf);
     }
     if (/^https?:\/\//i.test(bruto)) {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 4000);
+      const timer = setTimeout(() => controller.abort(), 5000);
       try {
         const resp = await fetch(bruto, { signal: controller.signal });
         if (!resp.ok) return null;
         const arr = await resp.arrayBuffer();
-        if (arr.byteLength < 64 || arr.byteLength > 2_500_000) return null;
+        if (arr.byteLength < 64 || arr.byteLength > 4_500_000) return null;
         return await loadImage(Buffer.from(arr));
       } finally {
         clearTimeout(timer);
@@ -768,6 +769,7 @@ function criarDesenhadorCenaRubi(params: {
   texto: string;
   whatsapp: string;
   exibirWhatsapp: boolean;
+  tipoVideo: TipoVideoPortal;
 }) {
   const {
     ctx,
@@ -781,6 +783,7 @@ function criarDesenhadorCenaRubi(params: {
     texto,
     whatsapp,
     exibirWhatsapp,
+    tipoVideo,
   } = params;
 
   const ehIndaNews = ehNomeIndaNewsVideo(comercioNome);
@@ -1049,7 +1052,49 @@ function criarDesenhadorCenaRubi(params: {
     const shift = Math.sin(t * Math.PI * 2) * 35;
 
     const bg = ctx.createLinearGradient(0, 0, W, H);
-    if (elapsedMs < 1500) {
+    if (tipoVideo === 'promocao') {
+      if (elapsedMs < 1500) {
+        bg.addColorStop(0, '#7F1D1D');
+        bg.addColorStop(0.55, '#B91C1C');
+        bg.addColorStop(1, '#78350F');
+      } else if (elapsedMs < 8200) {
+        bg.addColorStop(0, '#450A0A');
+        bg.addColorStop(0.5, '#991B1B');
+        bg.addColorStop(1, '#B45309');
+      } else {
+        bg.addColorStop(0, '#7F1D1D');
+        bg.addColorStop(0.5, '#0B3D24');
+        bg.addColorStop(1, '#047857');
+      }
+    } else if (tipoVideo === 'institucional') {
+      if (elapsedMs < 1500) {
+        bg.addColorStop(0, '#0F172A');
+        bg.addColorStop(0.55, '#123366');
+        bg.addColorStop(1, '#0B3D24');
+      } else if (elapsedMs < 8200) {
+        bg.addColorStop(0, '#09111E');
+        bg.addColorStop(0.5, '#1E3A8A');
+        bg.addColorStop(1, '#064E3B');
+      } else {
+        bg.addColorStop(0, '#0F172A');
+        bg.addColorStop(0.5, '#0B3D24');
+        bg.addColorStop(1, '#065F46');
+      }
+    } else if (tipoVideo === 'produto') {
+      if (elapsedMs < 1500) {
+        bg.addColorStop(0, '#064E3B');
+        bg.addColorStop(0.5, '#0F172A');
+        bg.addColorStop(1, '#14532D');
+      } else if (elapsedMs < 8200) {
+        bg.addColorStop(0, '#111827');
+        bg.addColorStop(0.5, '#0B3D24');
+        bg.addColorStop(1, '#1E293B');
+      } else {
+        bg.addColorStop(0, '#052E16');
+        bg.addColorStop(0.5, '#0B3D24');
+        bg.addColorStop(1, '#047857');
+      }
+    } else if (elapsedMs < 1500) {
       bg.addColorStop(0, '#052E16');
       bg.addColorStop(0.55, '#0B3D24');
       bg.addColorStop(1, ehEmprego ? '#0F2D5C' : '#14532D');
@@ -1094,10 +1139,22 @@ function criarDesenhadorCenaRubi(params: {
     ctx.arc(70, 820 - shift, 150, 0, Math.PI * 2);
     ctx.fill();
 
-    // Selo superior limpo
+    // Selo superior limpo (respeitando tipoVideo e quem criou)
+    const tagTipo =
+      tipoVideo === 'promocao'
+        ? 'PROMOÇÃO ESPECIAL'
+        : tipoVideo === 'institucional'
+          ? 'INSTITUCIONAL'
+          : tipoVideo === 'produto'
+            ? 'DESTAQUE DO PRODUTO'
+            : '';
     const textoTopo = ehIndaNews
-      ? 'INDAIÁ NEWS - PORTAL DE INDAIATUBA'
-      : `${comercioNome.toUpperCase()} - INDAIATUBA`;
+      ? tagTipo
+        ? `INDAIÁ NEWS · ${tagTipo}`
+        : 'INDAIÁ NEWS - PORTAL DE INDAIATUBA'
+      : tagTipo
+        ? `${comercioNome.toUpperCase()} · ${tagTipo}`
+        : `${comercioNome.toUpperCase()} - INDAIATUBA`;
     const ajusteTopo = ajustarTextoEmCaixa(ctx, {
       texto: textoTopo,
       larguraMax: W - 92,
@@ -1644,6 +1701,13 @@ export async function gerarVideoRubiNoServidor(
 
     const canvas = createCanvas(W, H);
     const ctx = canvas.getContext('2d');
+    const tipoVideoEfetivo: TipoVideoPortal =
+      params.tipoVideo === 'promocao' ||
+      params.tipoVideo === 'institucional' ||
+      params.tipoVideo === 'produto'
+        ? params.tipoVideo
+        : 'animado';
+
     const desenharFrame = criarDesenhadorCenaRubi({
       ctx,
       W,
@@ -1656,6 +1720,7 @@ export async function gerarVideoRubiNoServidor(
       texto,
       whatsapp,
       exibirWhatsapp,
+      tipoVideo: tipoVideoEfetivo,
     });
 
     // Gera poster colorido garantido a partir de t = 1.2s
@@ -1733,7 +1798,7 @@ export async function gerarVideoRubiNoServidor(
         '-i',
         vozPath,
         '-filter_complex',
-        `[1:a]aresample=44100,volume=0.48[m];[2:a]aresample=44100${filtroTempoVoz},adelay=200|200,volume=1.65[v];[m][v]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,alimiter=limit=0.95,afade=t=out:st=${Math.max(
+        `[1:a]aresample=44100,volume=0.36[m];[2:a]aresample=44100${filtroTempoVoz},adelay=200|200,volume=1.85[v];[m][v]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,alimiter=limit=0.95,afade=t=out:st=${Math.max(
           0.5,
           DURACAO_S - 0.45
         ).toFixed(2)}:d=0.40[aout]`,

@@ -47,11 +47,15 @@ import {
   type MeuPlanoStatus,
   type PlanoConfigItem,
   type Publicacao,
+  type TipoVideoPortal,
   type TrilhaVideoRubi,
   type VideoRubiGerado,
+  type VozVideoPortal,
 } from '../types';
 import {
+  TIPOS_VIDEO_PORTAL,
   TRILHAS_VIDEO_RUBI,
+  VOZES_VIDEO_PORTAL,
   rotuloTrilhaVideoRubi,
 } from '../utils/audioVideoRubi';
 import {
@@ -312,6 +316,8 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
   const [vidTexto, setVidTexto] = useState('');
   const [vidWhatsapp, setVidWhatsapp] = useState(() => whatsappComercioLogado);
   const [vidMostrarWhatsapp, setVidMostrarWhatsapp] = useState(false);
+  const [vidTipoVideo, setVidTipoVideo] = useState<TipoVideoPortal>('animado');
+  const [vidVoz, setVidVoz] = useState<VozVideoPortal>('Kore');
   const [vidTrilhaAudio, setVidTrilhaAudio] = useState<TrilhaVideoRubi>('animada');
   const [vidLerVoz, setVidLerVoz] = useState(true);
   const [vidPreviewMudo, setVidPreviewMudo] = useState(false);
@@ -1119,7 +1125,7 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
         tipo: 'exclusivo_rubi',
         titulo: 'Bloqueado — exclusivo Rubi',
         mensagem:
-          'Seu Plano Ouro ativo libera Criar Anúncio. Criar Vídeo, Criar Catálogo e Meus Vídeos são exclusivos do Plano Rubi ativo.',
+          'Criar vídeo é benefício do Plano Rubi. Seu Plano Ouro ativo libera Criar Anúncio; Criar Vídeo, Catálogo e Meus Vídeos são exclusivos do Plano Rubi.',
         planoAtivoAtual: 'ouro',
       });
       return;
@@ -1521,8 +1527,10 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
         texto,
         whatsapp,
         mostrarWhatsapp: vidMostrarWhatsapp,
+        tipoVideo: vidTipoVideo,
+        voz: vidVoz,
         trilhaAudio: vidTrilhaAudio,
-        lerTextoComVoz: vidLerVoz,
+        lerTextoComVoz: vidVoz === 'sem_voz' ? false : vidLerVoz,
         comercioId: meuPlano?.pedidoAtual?.comercioId || contaAtiva?.id,
         pedidoPlanoId: meuPlano?.pedidoAtual?.id,
         tokenUsuario,
@@ -3555,11 +3563,84 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                       </div>
                     </label>
 
+                    <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3.5 space-y-2.5">
+                      <div className="flex items-center gap-1.5 text-sm font-extrabold text-slate-900">
+                        <Sparkles className="w-4 h-4 text-rose-700 shrink-0" />
+                        <span>Tipo do vídeo</span>
+                      </div>
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                        {TIPOS_VIDEO_PORTAL.map((item) => {
+                          const ativo = vidTipoVideo === item.id;
+                          return (
+                            <button
+                              key={item.id}
+                              type="button"
+                              onClick={() => setVidTipoVideo(item.id)}
+                              className={`min-h-[44px] px-2.5 py-2 rounded-xl border text-left transition-colors cursor-pointer ${
+                                ativo
+                                  ? 'bg-slate-900 border-slate-900 text-white shadow-xs'
+                                  : 'bg-white border-slate-300 text-slate-800 hover:bg-slate-100'
+                              }`}
+                            >
+                              <p className="text-xs sm:text-sm font-black leading-tight">
+                                {item.rotulo}
+                              </p>
+                              <p
+                                className={`text-[10px] leading-tight mt-0.5 ${
+                                  ativo ? 'text-slate-300' : 'text-slate-500'
+                                }`}
+                              >
+                                {item.descricao}
+                              </p>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3.5 space-y-2.5">
+                      <div className="flex items-center gap-1.5 text-sm font-extrabold text-slate-900">
+                        <Mic className="w-4 h-4 text-rose-700 shrink-0" />
+                        <span>Escolher voz (português)</span>
+                      </div>
+                      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                        {VOZES_VIDEO_PORTAL.map((item) => {
+                          const ativo = vidVoz === item.id;
+                          return (
+                            <button
+                              key={item.id}
+                              type="button"
+                              onClick={() => {
+                                setVidVoz(item.id);
+                                setVidLerVoz(item.id !== 'sem_voz');
+                              }}
+                              className={`min-h-[44px] px-2.5 py-2 rounded-xl border text-left transition-colors cursor-pointer ${
+                                ativo
+                                  ? 'bg-rose-700 border-rose-700 text-white shadow-xs'
+                                  : 'bg-white border-slate-300 text-slate-800 hover:bg-rose-50'
+                              }`}
+                            >
+                              <p className="text-xs font-black leading-tight">
+                                {item.rotulo}
+                              </p>
+                              <p
+                                className={`text-[10px] leading-tight mt-0.5 ${
+                                  ativo ? 'text-rose-100' : 'text-slate-500'
+                                }`}
+                              >
+                                {item.descricao}
+                              </p>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
                     <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3.5 space-y-3">
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-sm font-extrabold text-slate-900 inline-flex items-center gap-1.5">
                           <Music className="w-4 h-4 text-rose-700 shrink-0" />
-                          <span>Trilha sonora do vídeo (10s + efeitos)</span>
+                          <span>Música de fundo (baixa atrás da voz)</span>
                         </span>
                         <span className="text-[11px] font-bold text-slate-500">
                           Embutida no arquivo
@@ -3594,24 +3675,6 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                           );
                         })}
                       </div>
-
-                      <label className="flex items-start gap-2.5 p-2.5 rounded-xl bg-white border border-slate-200 cursor-pointer hover:border-rose-300">
-                        <input
-                          type="checkbox"
-                          checked={vidLerVoz}
-                          onChange={(e) => setVidLerVoz(e.target.checked)}
-                          className="mt-0.5 w-4 h-4 accent-rose-700 shrink-0"
-                        />
-                        <div className="min-w-0">
-                          <span className="text-xs sm:text-sm font-extrabold text-slate-900 inline-flex items-center gap-1.5">
-                            <Mic className="w-3.5 h-3.5 text-rose-700 shrink-0" />
-                            <span>Ler Texto do vídeo com voz em português</span>
-                          </span>
-                          <p className="text-[11px] text-slate-600 leading-snug mt-0.5">
-                            Voz em português lendo exatamente o Texto do vídeo por cima da música baixa.
-                          </p>
-                        </div>
-                      </label>
                     </div>
 
                     <div
@@ -3639,15 +3702,22 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                       )}
                     </div>
 
-                    {vidGerando && vidPosicaoFila > 0 && (
+                    {vidGerando && (
                       <div
                         role="status"
                         className="rounded-xl bg-amber-50 border-2 border-amber-400 p-3.5 flex items-center gap-2.5 text-amber-950"
                       >
                         <Loader2 className="w-5 h-5 animate-spin text-amber-700 shrink-0" />
-                        <p className="text-sm font-black">
-                          Você é o {vidPosicaoFila}º da fila, aguarde, seu vídeo começa sozinho.
-                        </p>
+                        <div className="min-w-0">
+                          <p className="text-sm font-black">
+                            Gerando seu vídeo, aguarde
+                          </p>
+                          <p className="text-xs font-bold text-amber-900">
+                            {vidPosicaoFila > 0
+                              ? `Você é o ${vidPosicaoFila}º da fila, aguarde, seu vídeo começa sozinho.`
+                              : `${vidEtapa} (${vidProgresso}%)`}
+                          </p>
+                        </div>
                       </div>
                     )}
 
@@ -3667,10 +3737,8 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                               dataLiberacaoVideos ? ` (libera em ${dataLiberacaoVideos})` : ''
                             }`
                           : vidGerando
-                            ? vidPosicaoFila > 0
-                              ? `Você é o ${vidPosicaoFila}º da fila, aguarde...`
-                              : `${vidEtapa} (${vidProgresso}%)`
-                            : 'Gerar Vídeo Vertical 10s'}
+                            ? 'Gerando seu vídeo, aguarde...'
+                            : 'Gerar Vídeo'}
                       </span>
                     </button>
                   </form>

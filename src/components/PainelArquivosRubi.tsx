@@ -24,7 +24,11 @@ import {
   type Publicacao,
   type VideoRubiGerado,
 } from '../types';
-import { rotuloTrilhaVideoRubi } from '../utils/audioVideoRubi';
+import {
+  rotuloTipoVideoPortal,
+  rotuloTrilhaVideoRubi,
+  rotuloVozVideoPortal,
+} from '../utils/audioVideoRubi';
 import { baixarDataUrlImagem } from '../utils/bannerAnuncioHelper';
 import {
   EVENTO_RASCUNHOS_VIDEO_ATUALIZADO,
@@ -68,6 +72,7 @@ interface PainelArquivosRubiProps {
     comercios?: Comercio[];
   }) => void;
   fallbackVazio?: React.ReactNode;
+  mostrarSeVazio?: boolean;
 }
 
 interface CardVideoSalvoProps {
@@ -498,16 +503,25 @@ const CardVideoSalvo: React.FC<CardVideoSalvoProps> = ({
         </div>
       )}
 
-      <div className="space-y-0.5">
-        <p className="text-sm font-black text-slate-950 line-clamp-1">{video.titulo || nomeExibicao}</p>
-        {video.texto && (
-          <p className="text-xs text-slate-600 line-clamp-2">{video.texto}</p>
+      <div className="flex items-start gap-2.5">
+        {video.posterUrl && (
+          <img
+            src={video.posterUrl}
+            alt={nomeExibicao}
+            className="w-12 h-12 rounded-xl object-contain border border-slate-200 bg-white p-0.5 shrink-0"
+          />
         )}
-        <p className="text-[11px] font-bold text-slate-500">
-          {video.trilhaAudio
-            ? `${rotuloTrilhaVideoRubi(video.trilhaAudio)}${video.comVoz ? ' + Voz' : ''}`
-            : 'Vídeo vertical 10s'}
-        </p>
+        <div className="space-y-0.5 min-w-0">
+          <p className="text-sm font-black text-slate-950 line-clamp-1">{video.titulo || nomeExibicao}</p>
+          {video.texto && (
+            <p className="text-xs text-slate-600 line-clamp-2">{video.texto}</p>
+          )}
+          <p className="text-[11px] font-bold text-slate-500">
+            {rotuloTipoVideoPortal(video.tipoVideo)} ·{' '}
+            {video.trilhaAudio ? rotuloTrilhaVideoRubi(video.trilhaAudio) : 'Música'} ·{' '}
+            {rotuloVozVideoPortal(video.voz)}
+          </p>
+        </div>
       </div>
 
       <button
@@ -518,12 +532,12 @@ const CardVideoSalvo: React.FC<CardVideoSalvoProps> = ({
         {tocandoVideo && !mudoVideo ? (
           <>
             <Pause className="w-3.5 h-3.5 shrink-0" />
-            <span>Pausar prévia</span>
+            <span>Pausar</span>
           </>
         ) : (
           <>
             <Play className="w-3.5 h-3.5 shrink-0" />
-            <span>Tocar prévia com som</span>
+            <span>Assistir</span>
           </>
         )}
       </button>
@@ -555,7 +569,7 @@ const CardVideoSalvo: React.FC<CardVideoSalvoProps> = ({
             className="min-h-[42px] px-3 rounded-xl bg-green-600 hover:bg-green-700 text-white text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer"
           >
             <Share2 className="w-4 h-4 shrink-0" />
-            <span>WhatsApp</span>
+            <span>Compartilhar</span>
           </button>
         </div>
 
@@ -652,6 +666,7 @@ export const PainelArquivosRubi: React.FC<PainelArquivosRubiProps> = ({
   onVideoRubiPublicado,
   onVideoRubiExcluido,
   fallbackVazio = null,
+  mostrarSeVazio = false,
 }) => {
   const [baixandoCat, setBaixandoCat] = useState(false);
   const [erroCat, setErroCat] = useState('');
@@ -717,7 +732,7 @@ export const PainelArquivosRubi: React.FC<PainelArquivosRubiProps> = ({
   const temVideos = todosVideos.length > 0;
   const temCatalogo = Array.isArray(catalogo) && catalogo.length > 0;
 
-  if (!temVideos && !temCatalogo) {
+  if (!temVideos && !temCatalogo && !mostrarSeVazio) {
     return <>{fallbackVazio}</>;
   }
 
@@ -758,7 +773,7 @@ export const PainelArquivosRubi: React.FC<PainelArquivosRubiProps> = ({
   };
 
   return (
-    <div className="rounded-2xl bg-gradient-to-br from-rose-50 via-amber-50 to-white border-2 border-rose-500 p-4 space-y-4">
+    <div id="meus-videos-rubi-conta" className="rounded-2xl bg-gradient-to-br from-rose-50 via-amber-50 to-white border-2 border-rose-500 p-4 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <Gem className="w-5 h-5 text-rose-600 shrink-0" />
@@ -772,11 +787,26 @@ export const PainelArquivosRubi: React.FC<PainelArquivosRubiProps> = ({
               ) : null}
             </p>
             <p className="text-xs text-slate-700 font-medium">
-              Todo vídeo gerado fica salvo aqui como Rascunho para publicar, baixar ou excluir depois.
+              Vídeos criados para assistir, baixar, compartilhar no WhatsApp, publicar ou excluir.
             </p>
           </div>
         </div>
+        {onIrCriarRubi && (
+          <button
+            type="button"
+            onClick={() => onIrCriarRubi('video')}
+            className="min-h-[36px] px-3 rounded-xl bg-rose-700 hover:bg-rose-800 text-white text-xs font-black cursor-pointer"
+          >
+            + Criar Vídeo
+          </button>
+        )}
       </div>
+
+      {!temVideos && (
+        <div className="rounded-xl bg-white border border-dashed border-rose-300 p-4 text-center text-xs sm:text-sm font-bold text-slate-700">
+          Nenhum vídeo criado ainda. Toque em <strong>Criar Vídeo</strong> para gerar seu primeiro vídeo com voz e música.
+        </div>
+      )}
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
         {todosVideos.map((vid) => (

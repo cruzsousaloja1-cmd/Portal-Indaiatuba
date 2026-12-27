@@ -64,6 +64,7 @@ import {
   validarCodigosManualmenteAntesDeEnviar,
 } from './CamposCodigosIndicacaoRep';
 import { MinhasPublicacoes } from './MinhasPublicacoes';
+import { CriadorVideoPortal } from './CriadorVideoPortal';
 import { PainelArquivosRubi } from './PainelArquivosRubi';
 import { PainelCuponsEAchadosComercio } from './PainelCuponsEAchadosComercio';
 import { PlanoCriativoStudio } from './PlanoCriativoStudio';
@@ -1256,6 +1257,8 @@ export const TelaCadastro: React.FC<{
   const [erro, setErro] = useState('');
   const [sucesso, setSucesso] = useState(false);
   const [loginSucessoNome, setLoginSucessoNome] = useState('');
+  const [mostrarCriadorVideoConta, setMostrarCriadorVideoConta] = useState(false);
+  const [avisoBloqueioVideoConta, setAvisoBloqueioVideoConta] = useState(false);
 
   useEffect(() => {
     if (codigoIndicacaoTravado) {
@@ -1698,61 +1701,85 @@ export const TelaCadastro: React.FC<{
                   </div>
 
                   {ehRubiAtivo ? (
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                      {onAbrirRubiAba ? (
-                        <button
-                          type="button"
-                          onClick={() => onAbrirRubiAba('anuncio')}
-                          className="min-h-[46px] px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 text-sm font-black inline-flex items-center justify-center gap-1.5 shadow-xs cursor-pointer"
-                        >
-                          <Megaphone className="w-4 h-4 shrink-0" />
-                          <span>Criar Anúncio</span>
-                        </button>
-                      ) : (
-                        onIrCriarAnuncio && (
+                    <div className="space-y-2.5">
+                      <button
+                        type="button"
+                        onClick={() => setMostrarCriadorVideoConta((v) => !v)}
+                        className="w-full min-h-[52px] px-4 py-2.5 rounded-xl bg-rose-700 hover:bg-rose-800 text-white text-base font-black inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer"
+                      >
+                        <Film className="w-5 h-5 shrink-0 text-amber-300" />
+                        <span>
+                          {mostrarCriadorVideoConta
+                            ? 'Fechar Criar Vídeo'
+                            : 'Criar Vídeo'}
+                        </span>
+                      </button>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        {onAbrirRubiAba ? (
                           <button
                             type="button"
-                            onClick={onIrCriarAnuncio}
+                            onClick={() => onAbrirRubiAba('anuncio')}
                             className="min-h-[46px] px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 text-sm font-black inline-flex items-center justify-center gap-1.5 shadow-xs cursor-pointer"
                           >
                             <Megaphone className="w-4 h-4 shrink-0" />
                             <span>Criar Anúncio</span>
                           </button>
-                        )
-                      )}
-                      {onAbrirRubiAba && (
-                        <button
-                          type="button"
-                          onClick={() => onAbrirRubiAba('video')}
-                          className="min-h-[46px] px-4 py-2 rounded-xl bg-rose-700 hover:bg-rose-800 text-white text-sm font-black inline-flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
-                        >
-                          <Film className="w-4 h-4 shrink-0 text-amber-300" />
-                          <span>Criar Vídeo</span>
-                        </button>
-                      )}
-                      {onAbrirRubiAba && (
-                        <button
-                          type="button"
-                          onClick={() => onAbrirRubiAba('catalogo')}
-                          className="min-h-[46px] px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-black inline-flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
-                        >
-                          <BookOpen className="w-4 h-4 shrink-0 text-amber-300" />
-                          <span>Criar Catálogo</span>
-                        </button>
-                      )}
+                        ) : (
+                          onIrCriarAnuncio && (
+                            <button
+                              type="button"
+                              onClick={onIrCriarAnuncio}
+                              className="min-h-[46px] px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 text-sm font-black inline-flex items-center justify-center gap-1.5 shadow-xs cursor-pointer"
+                            >
+                              <Megaphone className="w-4 h-4 shrink-0" />
+                              <span>Criar Anúncio</span>
+                            </button>
+                          )
+                        )}
+                        {onAbrirRubiAba && (
+                          <button
+                            type="button"
+                            onClick={() => onAbrirRubiAba('catalogo')}
+                            className="min-h-[46px] px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-black inline-flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
+                          >
+                            <BookOpen className="w-4 h-4 shrink-0 text-amber-300" />
+                            <span>Criar Catálogo</span>
+                          </button>
+                        )}
+                      </div>
                     </div>
                   ) : (
-                    <div className="flex flex-wrap gap-2.5">
-                      {onIrCriarAnuncio && (
+                    <div className="space-y-2.5">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        {onIrCriarAnuncio && (
+                          <button
+                            type="button"
+                            onClick={onIrCriarAnuncio}
+                            className="min-h-[46px] px-5 py-2 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 text-sm font-black inline-flex items-center justify-center gap-1.5 shadow-xs cursor-pointer"
+                          >
+                            <Megaphone className="w-4 h-4 shrink-0" />
+                            <span>Criar Anúncio</span>
+                          </button>
+                        )}
                         <button
                           type="button"
-                          onClick={onIrCriarAnuncio}
-                          className="min-h-[46px] px-5 py-2 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 text-sm font-black inline-flex items-center justify-center gap-1.5 shadow-xs cursor-pointer"
+                          onClick={() => setAvisoBloqueioVideoConta(true)}
+                          className="min-h-[46px] px-5 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 border border-slate-300 text-slate-700 text-sm font-black inline-flex items-center justify-center gap-1.5 cursor-pointer"
                         >
-                          <Megaphone className="w-4 h-4 shrink-0" />
-                          <span>Criar Anúncio</span>
+                          <Lock className="w-4 h-4 shrink-0 text-rose-700" />
+                          <span>Criar Vídeo</span>
                         </button>
-                      )}
+                      </div>
+                      <div
+                        className={`rounded-xl border px-3 py-2 text-xs font-extrabold ${
+                          avisoBloqueioVideoConta
+                            ? 'bg-rose-50 border-rose-400 text-rose-950'
+                            : 'bg-slate-50 border-slate-300 text-slate-700'
+                        }`}
+                      >
+                        Criar vídeo é benefício do Plano Rubi.
+                      </div>
                     </div>
                   )}
                 </div>
@@ -1906,6 +1933,9 @@ export const TelaCadastro: React.FC<{
                       </div>
                     ))}
                   </div>
+                  <p className="text-xs font-extrabold text-rose-900 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2">
+                    Criar vídeo é benefício do Plano Rubi.
+                  </p>
                 </div>
               );
             })() : meuPlano?.pedidoAtual &&
@@ -1957,9 +1987,45 @@ export const TelaCadastro: React.FC<{
                     </div>
                   ))}
                 </div>
+                <p className="text-xs font-extrabold text-rose-900 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2">
+                  Criar vídeo é benefício do Plano Rubi.
+                </p>
               </div>
             )}
           </div>
+        )}
+
+        {comercioLogado && meuPlano?.planoAtivo === 'rubi' && mostrarCriadorVideoConta && (
+          <CriadorVideoPortal
+            modo="comercio"
+            tokenUsuario={tokenUsuario}
+            comercioId={
+              meuPlano?.pedidoAtual?.comercioId ||
+              meuPlano?.pedidoAtual?.id ||
+              comercioLogado.id
+            }
+            pedidoPlanoId={meuPlano?.pedidoAtual?.id}
+            nomeInicial={
+              meuPlano?.pedidoAtual?.nomeComercio || comercioLogado.nome
+            }
+            whatsappInicial={
+              meuPlano?.pedidoAtual?.whatsapp || comercioLogado.whatsapp || ''
+            }
+            logoInicial={comercioLogado.foto || ''}
+            videosNoMes={Number(meuPlano?.videosNoMes ?? 0)}
+            limiteMensal={Number(meuPlano?.limiteVideosMes ?? 30)}
+            dataLiberacao={meuPlano?.dataLiberacaoVideos || ''}
+            onAbrirMeusVideos={() => {
+              setMostrarCriadorVideoConta(false);
+              const el = document.getElementById('meus-videos-rubi-conta');
+              el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }}
+            onVideoGerado={() => {
+              onPedidoCriado?.();
+            }}
+            onVideoPublicado={onVideoRubiPublicado}
+            onVideoExcluido={onVideoRubiExcluido}
+          />
         )}
 
         {comercioLogado && meuPlano?.planoAtivo === 'rubi' && (
@@ -1979,6 +2045,7 @@ export const TelaCadastro: React.FC<{
             videoGerado={meuPlano?.videoGerado}
             rascunhosServidor={meuPlano?.rascunhosVideos || []}
             catalogo={meuPlano?.catalogo || []}
+            mostrarSeVazio
             onAbrirCatalogo={
               onAbrirCatalogo
                 ? () =>
@@ -1990,7 +2057,13 @@ export const TelaCadastro: React.FC<{
                     )
                 : undefined
             }
-            onIrCriarRubi={onAbrirRubiAba}
+            onIrCriarRubi={(aba) => {
+              if (aba === 'video') {
+                setMostrarCriadorVideoConta(true);
+              } else {
+                onAbrirRubiAba?.(aba);
+              }
+            }}
             onVideoRubiPublicado={onVideoRubiPublicado}
             onVideoRubiExcluido={onVideoRubiExcluido}
           />

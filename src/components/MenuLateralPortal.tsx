@@ -8,6 +8,7 @@ import {
   ClipboardList,
   Dumbbell,
   FileText,
+  Film,
   Flower2,
   GraduationCap,
   Handshake,
@@ -33,6 +34,7 @@ import {
   Ticket,
   User,
   Utensils,
+  Video,
   Wine,
   Wrench,
   X,
@@ -407,6 +409,8 @@ interface MenuLateralPortalProps {
   onIrPlanos: () => void;
   onIrRepresentante: () => void;
   onIrAdm: () => void;
+  onIrAdmCriarVideo?: () => void;
+  onIrAdmMeusVideos?: () => void;
   onSairConta: () => void;
   onSairRepresentante: () => void;
   onSairAdm: () => void;
@@ -436,6 +440,8 @@ export const MenuLateralPortal: React.FC<MenuLateralPortalProps> = ({
   onIrPlanos,
   onIrRepresentante,
   onIrAdm,
+  onIrAdmCriarVideo,
+  onIrAdmMeusVideos,
   onSairConta,
   onSairRepresentante,
   onSairAdm,
@@ -806,6 +812,41 @@ export const MenuLateralPortal: React.FC<MenuLateralPortalProps> = ({
               <Handshake className="w-4 h-4 text-[#123366] shrink-0" />
               <span>Painel do Representante</span>
             </button>
+
+            {temSessaoAdm && (
+              <div className="border-t border-rose-200 bg-rose-50/70 py-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (onIrAdmCriarVideo) {
+                      onIrAdmCriarVideo();
+                    } else {
+                      onIrAdm();
+                    }
+                    onFechar();
+                  }}
+                  className="w-full min-h-[44px] px-4 py-2 text-left text-sm font-black text-rose-900 hover:bg-rose-100 flex items-center gap-3 cursor-pointer"
+                >
+                  <Film className="w-4 h-4 text-rose-700 shrink-0" />
+                  <span>Criar Vídeo</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (onIrAdmMeusVideos) {
+                      onIrAdmMeusVideos();
+                    } else {
+                      onIrAdm();
+                    }
+                    onFechar();
+                  }}
+                  className="w-full min-h-[44px] px-4 py-2 text-left text-sm font-black text-slate-900 hover:bg-rose-100 flex items-center gap-3 cursor-pointer"
+                >
+                  <Video className="w-4 h-4 text-rose-700 shrink-0" />
+                  <span>Meus Vídeos</span>
+                </button>
+              </div>
+            )}
 
             <button
               type="button"

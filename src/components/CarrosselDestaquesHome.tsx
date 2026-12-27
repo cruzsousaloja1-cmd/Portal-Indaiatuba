@@ -593,6 +593,9 @@ export const CarrosselDestaquesHome: React.FC<CarrosselDestaquesHomeProps> = ({
     }
 
     const acharComercioDaPub = (pub: Publicacao): Comercio | undefined => {
+      if (pub.usuarioId === 'adm-portal' || pub.id.startsWith('pub-adm-')) {
+        return undefined;
+      }
       if (pub.comercioId && comercioPorId.has(pub.comercioId)) {
         return comercioPorId.get(pub.comercioId);
       }
@@ -603,9 +606,11 @@ export const CarrosselDestaquesHome: React.FC<CarrosselDestaquesHomeProps> = ({
       if (dig.length >= 8 && comercioPorWhats.has(dig)) {
         return comercioPorWhats.get(dig);
       }
-      const nomeL = (pub.autorNome || '').trim().toLowerCase();
-      if (nomeL && comercioPorNome.has(nomeL)) {
-        return comercioPorNome.get(nomeL);
+      if (!pub.destaqueAdm) {
+        const nomeL = (pub.autorNome || '').trim().toLowerCase();
+        if (nomeL && comercioPorNome.has(nomeL)) {
+          return comercioPorNome.get(nomeL);
+        }
       }
       return undefined;
     };
@@ -716,8 +721,18 @@ export const CarrosselDestaquesHome: React.FC<CarrosselDestaquesHomeProps> = ({
           comercio.videoRubi.duracaoSegundos > 0
             ? comercio.videoRubi.duracaoSegundos
             : undefined,
-        posterUrl: ehUrlImagemValida(pub.autorFoto) ? pub.autorFoto : comercio?.foto,
-        imagemUrl: urlFoto || (ehUrlImagemValida(comercio?.foto) ? comercio?.foto : undefined),
+        posterUrl: ehUrlImagemValida(pub.autorFoto)
+          ? pub.autorFoto
+          : pub.usuarioId === 'adm-portal'
+            ? undefined
+            : comercio?.foto,
+        imagemUrl:
+          urlFoto ||
+          (ehUrlImagemValida(pub.autorFoto)
+            ? pub.autorFoto
+            : ehUrlImagemValida(comercio?.foto)
+              ? comercio?.foto
+              : undefined),
         dataIso: pub.criadoEm || '',
         timestamp: Date.parse(pub.criadoEm || '') || 0,
         comercio,
