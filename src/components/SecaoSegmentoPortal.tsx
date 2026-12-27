@@ -1121,6 +1121,7 @@ interface SecaoSegmentoEspecialistasProps {
   comercios: Comercio[];
   especialistas?: EspecialistaPerfil[];
   onQueroSerEspecialista: () => void;
+  onEntrarEspecialista: () => void;
   onVerComercio: (comercio: Comercio) => void;
 }
 
@@ -1129,6 +1130,7 @@ export const SecaoSegmentoEspecialistas: React.FC<SecaoSegmentoEspecialistasProp
   comercios,
   especialistas = [],
   onQueroSerEspecialista,
+  onEntrarEspecialista,
   onVerComercio,
 }) => {
   const seg = MAPA_SEGMENTOS_PORTAL.especialistas;
@@ -1276,13 +1278,22 @@ export const SecaoSegmentoEspecialistas: React.FC<SecaoSegmentoEspecialistasProp
             <p className="text-sm sm:text-base text-slate-600 max-w-md mx-auto">
               É especialista em Indaiatuba? Divulgue seu trabalho, poste conteúdos e receba clientes pelo WhatsApp.
             </p>
-            <button
-              type="button"
-              onClick={onQueroSerEspecialista}
-              className="min-h-[52px] px-8 rounded-2xl bg-purple-700 hover:bg-purple-800 text-white text-base font-black cursor-pointer shadow-sm transition-colors"
-            >
-              Quero ser Especialista
-            </button>
+            <div className="flex flex-col items-center gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={onQueroSerEspecialista}
+                className="min-h-[52px] px-8 rounded-2xl bg-purple-700 hover:bg-purple-800 text-white text-base font-black cursor-pointer shadow-sm transition-colors"
+              >
+                Quero ser Especialista
+              </button>
+              <button
+                type="button"
+                onClick={onEntrarEspecialista}
+                className="min-h-[48px] px-7 rounded-2xl bg-white hover:bg-purple-50 border-2 border-purple-700 text-purple-800 text-sm sm:text-base font-black cursor-pointer transition-colors"
+              >
+                Já sou Especialista - Entrar
+              </button>
+            </div>
           </div>
         ) : (
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">

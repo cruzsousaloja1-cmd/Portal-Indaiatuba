@@ -429,6 +429,7 @@ export default function App() {
     'comercio' | 'monetizador' | 'servicos' | 'representante' | 'especialista'
   >('comercio');
   const [abaCadastroNonce, setAbaCadastroNonce] = useState(0);
+  const [modoEspecialistaInicial, setModoEspecialistaInicial] = useState<'cadastro' | 'login'>('cadastro');
   const [participandoSorteio, setParticipandoSorteio] = useState<boolean>(() => {
     try {
       const raw = localStorage.getItem(CHAVE_SORTEIO_PARTICIPACAO);
@@ -3401,6 +3402,13 @@ export default function App() {
             especialistas={dados.especialistas || []}
             onQueroSerEspecialista={() => {
               setAbaInicialCadastro('especialista');
+              setModoEspecialistaInicial('cadastro');
+              setAbaCadastroNonce(Date.now());
+              abrirSecao('cadastro');
+            }}
+            onEntrarEspecialista={() => {
+              setAbaInicialCadastro('especialista');
+              setModoEspecialistaInicial('login');
               setAbaCadastroNonce(Date.now());
               abrirSecao('cadastro');
             }}
@@ -3949,6 +3957,7 @@ export default function App() {
             abaInicialCuponsAchados={abaInicialCuponsAchados}
             abaInicialCadastro={abaInicialCadastro}
             abaCadastroNonce={abaCadastroNonce}
+            modoEspecialistaInicial={modoEspecialistaInicial}
             onIrCriarAnuncio={() => abrirSecao('anuncio')}
             onPedidoCriado={() => {
               void carregarMeuPlano();

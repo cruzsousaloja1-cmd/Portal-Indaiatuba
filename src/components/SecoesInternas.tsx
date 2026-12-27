@@ -1173,6 +1173,7 @@ export const TelaCadastro: React.FC<{
   abaInicialCuponsAchados?: 'cupons' | 'achados';
   abaInicialCadastro?: 'comercio' | 'monetizador' | 'servicos' | 'representante' | 'especialista';
   abaCadastroNonce?: number;
+  modoEspecialistaInicial?: 'cadastro' | 'login';
 }> = ({
   onVoltar,
   onSalvarComercio,
@@ -1208,6 +1209,7 @@ export const TelaCadastro: React.FC<{
   abaInicialCuponsAchados = 'cupons',
   abaInicialCadastro = 'comercio',
   abaCadastroNonce = 0,
+  modoEspecialistaInicial = 'cadastro',
 }) => {
   const [tipoContaAba, setTipoContaAba] = useState<
     'comercio' | 'monetizador' | 'servicos' | 'representante' | 'especialista'
@@ -2096,7 +2098,11 @@ export const TelaCadastro: React.FC<{
             </div>
 
             {tipoContaAba === 'especialista' ? (
-              <SecaoEspecialistaCadastro onPortalAtualizado={onPortalAtualizado} />
+              <SecaoEspecialistaCadastro
+                modoInicial={modoEspecialistaInicial}
+                modoNonce={abaCadastroNonce}
+                onPortalAtualizado={onPortalAtualizado}
+              />
             ) : tipoContaAba === 'servicos' ? (
               <div className="bg-white border border-slate-200 rounded-2xl p-2 sm:p-4">
                 <SecaoOferecerServico

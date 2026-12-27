@@ -3885,16 +3885,20 @@ const TIPOS_INTERNOS_PUBLICACOES = new Set([
   'especialista_perfil',
 ]);
 
+export interface EspecialistaSupabaseRecord extends EspecialistaPerfil {
+  senhaHash?: string;
+}
+
 function rowPublicacaoParaEspecialista(
   row: Record<string, unknown>
-): EspecialistaPerfil | null {
+): EspecialistaSupabaseRecord | null {
   try {
     const id = typeof row.id === 'string' ? row.id.trim() : '';
     if (!id) return null;
     const vr = row.video_roteiro;
     const meta =
       Array.isArray(vr) && typeof vr[0] === 'string'
-        ? (JSON.parse(vr[0]) as Partial<EspecialistaPerfil>)
+        ? (JSON.parse(vr[0]) as Partial<EspecialistaSupabaseRecord>)
         : null;
     if (!meta || typeof meta !== 'object') return null;
     const statusRaw = String(meta.statusAprovacao || 'pendente').toLowerCase();
@@ -3928,6 +3932,10 @@ function rowPublicacaoParaEspecialista(
         : undefined,
       videoIaCriadoEm:
         typeof meta.videoIaCriadoEm === 'string' ? meta.videoIaCriadoEm : undefined,
+      senhaHash:
+        typeof meta.senhaHash === 'string' && meta.senhaHash.trim()
+          ? meta.senhaHash.trim()
+          : undefined,
       criadoEm: String(meta.criadoEm || row.criado_em || new Date().toISOString()),
       aprovadoEm: typeof meta.aprovadoEm === 'string' ? meta.aprovadoEm : undefined,
       recusadoEm: typeof meta.recusadoEm === 'string' ? meta.recusadoEm : undefined,
@@ -3937,7 +3945,7 @@ function rowPublicacaoParaEspecialista(
   }
 }
 
-export async function listarEspecialistasSupabase(): Promise<EspecialistaPerfil[] | null> {
+export async function listarEspecialistasSupabase(): Promise<EspecialistaSupabaseRecord[] | null> {
   if (!supabaseAdmin) return null;
   try {
     const { data, error } = await supabaseAdmin
@@ -3949,7 +3957,7 @@ export async function listarEspecialistasSupabase(): Promise<EspecialistaPerfil[
       if (error) registrarAvisoSupabase('listarEspecialistas', error.message);
       return null;
     }
-    const lista: EspecialistaPerfil[] = [];
+    const lista: EspecialistaSupabaseRecord[] = [];
     for (const r of data) {
       const esp = rowPublicacaoParaEspecialista(r as Record<string, unknown>);
       if (esp) lista.push(esp);
@@ -3966,7 +3974,7 @@ export async function listarEspecialistasSupabase(): Promise<EspecialistaPerfil[
 
 export async function buscarEspecialistaPorIdSupabase(
   id: string
-): Promise<EspecialistaPerfil | null> {
+): Promise<EspecialistaSupabaseRecord | null> {
   if (!supabaseAdmin || !id) return null;
   try {
     const { data, error } = await supabaseAdmin
@@ -3983,7 +3991,7 @@ export async function buscarEspecialistaPorIdSupabase(
 }
 
 export async function salvarEspecialistaSupabase(
-  esp: EspecialistaPerfil
+  esp: EspecialistaSupabaseRecord
 ): Promise<{ ok: boolean; erro?: string }> {
   if (!supabaseAdmin) {
     return { ok: false, erro: 'Supabase sem chave de administração.' };

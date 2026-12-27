@@ -3988,8 +3988,8 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                                     Área: {esp.area} · WhatsApp: {esp.whatsapp}
                                   </p>
                                   {esp.email && (
-                                    <p className="text-xs font-medium text-slate-600 truncate">
-                                      {esp.email}
+                                    <p className="text-xs font-semibold text-slate-700 truncate">
+                                      E-mail de login: {esp.email}
                                     </p>
                                   )}
                                   {esp.descricao && (
