@@ -1,19 +1,21 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import type {
-  AchadoIndaiatuba,
-  CapaInicioConfig,
-  CategoriaComercio,
-  CategoriaNoticiaReal,
-  Comercio,
-  CupomDoDiaConfig,
-  CupomEmpresa,
-  CupomResgate,
-  EspecialistaPerfil,
-  MonetizadorPerfil,
-  NoticiaRealItem,
-  Publicacao,
-  SorteioRelampagoEstado,
-  StatusFonteNoticia,
+import {
+  sanitizarTextoPortuguesComAcento,
+  type AchadoIndaiatuba,
+  type CapaInicioConfig,
+  type CategoriaComercio,
+  type CategoriaNoticiaReal,
+  type Comercio,
+  type CupomDoDiaConfig,
+  type CupomEmpresa,
+  type CupomResgate,
+  type EspecialistaPerfil,
+  type MonetizadorPerfil,
+  type NoticiaRealItem,
+  type Publicacao,
+  type SorteioRelampagoEstado,
+  type StatusFonteNoticia,
+  type VideoRubiGerado,
 } from '../src/types.ts';
 
 export const SUPABASE_URL_PADRAO = 'https://pwcrjeypfiskpuywazpr.supabase.co';
@@ -837,7 +839,7 @@ export async function listarIndicacoesSupabase(): Promise<IndicacaoSupabaseRow[]
 
 export async function salvarPublicacaoSupabaseResultado(
   pub: Publicacao,
-  usuarioId?: string
+  usuarioId?: string | null
 ): Promise<{ ok: boolean; erro?: string }> {
   if (!supabaseAdmin) {
     return {
@@ -846,35 +848,62 @@ export async function salvarPublicacaoSupabaseResultado(
     };
   }
   try {
-    const { error } = await supabaseAdmin.from('publicacoes').upsert(
-      {
-        id: pub.id,
-        usuario_id: usuarioId || pub.usuarioId || null,
-        tipo: pub.tipo,
-        comercio_id: pub.comercioId || null,
-        autor_nome: pub.autorNome,
-        categoria: pub.categoria || null,
-        profissao: pub.profissao || null,
-        bairro: pub.bairro || null,
-        subtipo_voz: pub.subtipoVoz || null,
-        whatsapp: pub.whatsapp || null,
-        endereco: pub.endereco || null,
-        titulo: pub.titulo || null,
-        texto: pub.texto,
-        preco_promocao: pub.precoPromocao || null,
-        midia_tipo: pub.midiaTipo,
-        midia_url: pub.midiaUrl || null,
-        video_url: pub.videoUrl || null,
-        video_roteiro: pub.videoRoteiro || null,
-        curtidas: pub.curtidas,
-        amei: pub.amei,
-        apoiar: pub.apoiar,
-        visualizacoes: pub.visualizacoes,
-        comentarios: pub.comentarios || [],
-        criado_em: pub.criadoEm,
-      },
+    const rawUserId = usuarioId !== undefined ? usuarioId : pub.usuarioId;
+    const usuarioIdValido =
+      rawUserId && rawUserId !== 'adm-portal' && !rawUserId.startsWith('adm-')
+        ? rawUserId
+        : null;
+
+    const tituloSanitizado = sanitizarTextoPortuguesComAcento(pub.titulo || '') || null;
+    const textoSanitizado = sanitizarTextoPortuguesComAcento(pub.texto || '');
+    const autorSanitizado = sanitizarTextoPortuguesComAcento(pub.autorNome || 'INDAIÁ NEWS');
+
+    const payloadBase: Record<string, unknown> = {
+      id: pub.id,
+      usuario_id: usuarioIdValido,
+      tipo: pub.tipo,
+      comercio_id: pub.comercioId || null,
+      autor_nome: autorSanitizado,
+      categoria: pub.categoria || null,
+      profissao: pub.profissao || null,
+      bairro: pub.bairro || null,
+      subtipo_voz: pub.subtipoVoz || null,
+      whatsapp: pub.whatsapp || null,
+      endereco: pub.endereco || null,
+      titulo: tituloSanitizado,
+      texto: textoSanitizado,
+      preco_promocao: pub.precoPromocao || null,
+      midia_tipo: pub.midiaTipo,
+      midia_url: pub.midiaUrl || null,
+      video_url: pub.videoUrl || null,
+      video_roteiro: pub.videoRoteiro || null,
+      curtidas: pub.curtidas || 0,
+      amei: pub.amei || 0,
+      apoiar: pub.apoiar || 0,
+      visualizacoes: pub.visualizacoes || 0,
+      comentarios: pub.comentarios || [],
+      criado_em: pub.criadoEm || new Date().toISOString(),
+    };
+
+    const payloadCompleto = {
+      ...payloadBase,
+      autor_foto: pub.autorFoto || null,
+      destaque_adm: Boolean(pub.destaqueAdm),
+    };
+
+    let { error } = await supabaseAdmin.from('publicacoes').upsert(
+      payloadCompleto,
       { onConflict: 'id' }
     );
+
+    if (error && /column\s+["']?(autor_foto|destaque_adm)["']?\s+does\s+not\s+exist/i.test(error.message)) {
+      const retry = await supabaseAdmin.from('publicacoes').upsert(
+        payloadBase,
+        { onConflict: 'id' }
+      );
+      error = retry.error;
+    }
+
     if (error) {
       registrarAvisoSupabase('salvarPublicacao', error.message);
       return { ok: false, erro: traduzirErroSupabase(error.message) };
@@ -4766,7 +4795,8 @@ export async function salvarCandidaturaSupabase(
 
 export function corrigirTextoNeuws(valor: string): string {
   if (!valor) return valor;
-  return valor
+  const base = sanitizarTextoPortuguesComAcento(valor);
+  return base
     .replace(/INDAI[AÁ]\s*[-_]?\s*N+E+U+W+S+/gi, 'INDAIÁ NEWS')
     .replace(/INDAIA\s*[-_]?\s*NEWS/gi, 'INDAIÁ NEWS')
     .replace(/IND[AÁ]IA\s*[-_]?\s*NEUWS/gi, 'INDAIÁ NEWS')
@@ -4997,4 +5027,76 @@ export async function corrigirMarcaIndaiaNeuwsSupabase(): Promise<{
   }
 
   return resultado;
+}
+
+export const ID_CONFIG_VIDEOS_ADM = 'sistema-videos-adm-config';
+
+export async function carregarVideosAdmSupabase(): Promise<VideoRubiGerado[] | null> {
+  if (!supabaseAdmin && !supabaseServer) return null;
+  const client = supabaseAdmin || supabaseServer;
+  if (!client) return null;
+  try {
+    const { data, error } = await client
+      .from('publicacoes')
+      .select('texto, criado_em')
+      .eq('id', ID_CONFIG_VIDEOS_ADM)
+      .maybeSingle();
+    if (error || !data?.texto) return null;
+    try {
+      const parsed = JSON.parse(data.texto);
+      if (Array.isArray(parsed)) return parsed as VideoRubiGerado[];
+      if (parsed && Array.isArray(parsed.videos)) return parsed.videos as VideoRubiGerado[];
+    } catch {
+      return null;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export async function salvarVideosAdmSupabase(
+  videos: VideoRubiGerado[]
+): Promise<{ ok: boolean; erro?: string }> {
+  if (!supabaseAdmin) return { ok: false, erro: 'Supabase não configurado.' };
+  try {
+    const limpos = (videos || []).slice(0, 80).map((v) => ({
+      ...v,
+      titulo: sanitizarTextoPortuguesComAcento(v.titulo),
+      texto: sanitizarTextoPortuguesComAcento(v.texto),
+      comercioNome: sanitizarTextoPortuguesComAcento(v.comercioNome),
+    }));
+    const { error } = await supabaseAdmin.from('publicacoes').upsert(
+      {
+        id: ID_CONFIG_VIDEOS_ADM,
+        usuario_id: null,
+        tipo: 'video',
+        autor_nome: 'Sistema Vídeos ADM',
+        categoria: 'Comércios',
+        titulo: 'Configuração de Vídeos do ADM',
+        texto: JSON.stringify({
+          videos: limpos,
+          atualizadoEm: new Date().toISOString(),
+        }),
+        midia_tipo: 'video',
+        midia_url: null,
+        video_url: null,
+        curtidas: 0,
+        amei: 0,
+        apoiar: 0,
+        visualizacoes: 0,
+        comentarios: [],
+        criado_em: new Date().toISOString(),
+      },
+      { onConflict: 'id' }
+    );
+    if (error) {
+      registrarAvisoSupabase('salvarVideosAdm', error.message);
+      return { ok: false, erro: traduzirErroSupabase(error.message) };
+    }
+    return { ok: true };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Erro desconhecido';
+    return { ok: false, erro: traduzirErroSupabase(msg) };
+  }
 }

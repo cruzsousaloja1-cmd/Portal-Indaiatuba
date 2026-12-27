@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   Download,
+  EyeOff,
   Film,
   Loader2,
   Megaphone,
@@ -29,6 +30,7 @@ import {
 import {
   baixarVideoRubi,
   compartilharArquivoVideoRubi,
+  despublicarVideoRubiServidorApi,
   publicarVideoRubiServidorApi,
 } from '../utils/videoRubiHelper';
 
@@ -135,6 +137,7 @@ export const SecaoAdmVideosRubi: React.FC<SecaoAdmVideosRubiProps> = ({
   const [excluindoId, setExcluindoId] = useState<string | null>(null);
   const [baixandoId, setBaixandoId] = useState<string | null>(null);
   const [publicandoId, setPublicandoId] = useState<string | null>(null);
+  const [despublicandoId, setDespublicandoId] = useState<string | null>(null);
 
   const [confirmandoLote, setConfirmandoLote] = useState(false);
   const [excluindoLote, setExcluindoLote] = useState(false);
@@ -196,13 +199,24 @@ export const SecaoAdmVideosRubi: React.FC<SecaoAdmVideosRubiProps> = ({
     setErro('');
     setMensagem('');
     try {
-      await publicarVideoRubiServidorApi({
+      const res = await publicarVideoRubiServidorApi({
         videoGerado: converterParaVideoGerado(vid),
         modoAdm: true,
         tokenAdm,
       });
-      setMensagem(`Vídeo "${vid.titulo}" publicado nos Destaques e na página inicial do Portal!`);
-      await carregarVideos();
+      // Atualiza o status no estado local imediatamente sem precisar atualizar a página
+      setVideos((anteriores) =>
+        anteriores.map((v) =>
+          v.id === vid.id || (vid.videoId && v.videoId === vid.videoId)
+            ? {
+                ...v,
+                publicado: true,
+                publicacaoId: res.publicacao?.id || v.publicacaoId,
+              }
+            : v
+        )
+      );
+      setMensagem('Vídeo publicado no Portal');
       onPortalAtualizado();
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Não foi possível publicar o vídeo.';
@@ -210,6 +224,42 @@ export const SecaoAdmVideosRubi: React.FC<SecaoAdmVideosRubiProps> = ({
       setErro(msg);
     } finally {
       setPublicandoId(null);
+    }
+  };
+
+  const acaoDespublicarVideoAdm = async (vid: VideoRubiAdmItem) => {
+    setDespublicandoId(vid.id);
+    setErro('');
+    setMensagem('');
+    try {
+      await despublicarVideoRubiServidorApi({
+        videoId: vid.videoId || vid.id,
+        publicacaoId: vid.publicacaoId,
+        pedidoPlanoId: vid.pedidoPlanoId,
+        comercioId: vid.comercioId,
+        modoAdm: true,
+        tokenAdm,
+      });
+      // Atualiza o status no estado local imediatamente, voltando para Rascunho
+      setVideos((anteriores) =>
+        anteriores.map((v) =>
+          v.id === vid.id || (vid.videoId && v.videoId === vid.videoId)
+            ? {
+                ...v,
+                publicado: false,
+                publicacaoId: undefined,
+              }
+            : v
+        )
+      );
+      setMensagem(`Vídeo "${vid.titulo}" despublicado e retornado para Rascunho.`);
+      onPortalAtualizado();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Não foi possível despublicar o vídeo.';
+      if (/sessão|autorizad|401/i.test(msg)) onTokenInvalido();
+      setErro(msg);
+    } finally {
+      setDespublicandoId(null);
     }
   };
 
@@ -748,6 +798,21 @@ export const SecaoAdmVideosRubi: React.FC<SecaoAdmVideosRubiProps> = ({
                       <Megaphone className="w-4 h-4" />
                     )}
                     <span>{publicandoId === vid.id ? 'Publicando...' : 'Publicar'}</span>
+                  </button>
+                )}
+                {vid.publicado && (
+                  <button
+                    type="button"
+                    disabled={despublicandoId === vid.id}
+                    onClick={() => void acaoDespublicarVideoAdm(vid)}
+                    className="min-h-[40px] px-3.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs sm:text-sm font-black inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                  >
+                    {despublicandoId === vid.id ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <EyeOff className="w-4 h-4" />
+                    )}
+                    <span>{despublicandoId === vid.id ? 'Despublicando...' : 'Despublicar'}</span>
                   </button>
                 )}
                 <button

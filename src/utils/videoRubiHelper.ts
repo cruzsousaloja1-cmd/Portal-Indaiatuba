@@ -880,6 +880,67 @@ export async function publicarVideoRubiServidorApi(params: {
   };
 }
 
+export async function despublicarVideoRubiServidorApi(params: {
+  videoId?: string;
+  publicacaoId?: string;
+  pedidoPlanoId?: string;
+  comercioId?: string;
+  tokenUsuario?: string;
+  modoAdm?: boolean;
+  tokenAdm?: string;
+}): Promise<{
+  ok: boolean;
+  videoId?: string;
+  publicacaoId?: string;
+  status: string;
+  videoGerado?: VideoRubiGerado;
+}> {
+  const tokenBearer = params.modoAdm ? params.tokenAdm : params.tokenUsuario;
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    'X-Requested-With': 'XMLHttpRequest',
+  };
+  if (tokenBearer) {
+    headers.Authorization = `Bearer ${tokenBearer}`;
+  }
+  const rota = params.modoAdm
+    ? '/api/adm/despublicar-video'
+    : '/api/planos/despublicar-video-rubi';
+  const resp = await fetchComTimeout(
+    rota,
+    {
+      method: 'POST',
+      credentials: 'include',
+      headers,
+      body: JSON.stringify({
+        videoId: params.videoId,
+        publicacaoId: params.publicacaoId,
+        pedidoPlanoId: params.pedidoPlanoId,
+        comercioId: params.comercioId,
+      }),
+    },
+    20_000
+  );
+  const payload = (await resp.json().catch(() => ({}))) as {
+    ok?: boolean;
+    erro?: string;
+    videoId?: string;
+    publicacaoId?: string;
+    status?: string;
+    videoGerado?: VideoRubiGerado;
+  };
+  if (!resp.ok || !payload.ok) {
+    throw new Error(payload.erro || 'Não foi possível despublicar o vídeo.');
+  }
+  return {
+    ok: true,
+    videoId: payload.videoId || params.videoId,
+    publicacaoId: payload.publicacaoId,
+    status: payload.status || 'rascunho',
+    videoGerado: payload.videoGerado,
+  };
+}
+
 export async function gerarImagemCatalogoRubi(params: {
   comercioNome: string;
   whatsapp?: string;

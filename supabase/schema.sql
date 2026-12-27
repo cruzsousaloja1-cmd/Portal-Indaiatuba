@@ -78,6 +78,12 @@ create table if not exists public.publicacoes (
 create index if not exists idx_publicacoes_tipo on public.publicacoes (tipo);
 create index if not exists idx_publicacoes_criado_em on public.publicacoes (criado_em desc);
 
+-- Colunas complementares de publicações de vídeo e destaques
+alter table if exists public.publicacoes add column if not exists autor_foto text;
+alter table if exists public.publicacoes add column if not exists destaque_adm boolean default false;
+alter table if exists public.publicacoes add column if not exists status_video text default 'publicado';
+grant all on table public.publicacoes to service_role;
+
 -- 3. Tabela única de cupons (cupons de empresas, configuração e resgates)
 create table if not exists public.cupons (
   id text primary key,

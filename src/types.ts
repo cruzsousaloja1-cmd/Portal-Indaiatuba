@@ -950,9 +950,55 @@ export function calcularPontosPublicacao(visualizacoes: number): number {
   return blocos * 20;
 }
 
+export function corrigirMojibakeUtf8(str?: string | null): string {
+  if (!str || typeof str !== 'string') return '';
+  return str
+    .replace(/Ã¡/g, 'á')
+    .replace(/Ã /g, 'à')
+    .replace(/Ã¢/g, 'â')
+    .replace(/Ã£/g, 'ã')
+    .replace(/Ã©/g, 'é')
+    .replace(/Ãª/g, 'ê')
+    .replace(/Ã­/g, 'í')
+    .replace(/Ã³/g, 'ó')
+    .replace(/Ã´/g, 'ô')
+    .replace(/Ãµ/g, 'õ')
+    .replace(/Ãº/g, 'ú')
+    .replace(/Ã§/g, 'ç')
+    .replace(/Ã/g, 'Á')
+    .replace(/Ã€/g, 'À')
+    .replace(/Ã‚/g, 'Â')
+    .replace(/Ãƒ/g, 'Ã')
+    .replace(/Ã‰/g, 'É')
+    .replace(/ÃŠ/g, 'Ê')
+    .replace(/Ã/g, 'Í')
+    .replace(/Ã“/g, 'Ó')
+    .replace(/Ã”/g, 'Ô')
+    .replace(/Ã•/g, 'Õ')
+    .replace(/Ãš/g, 'Ú')
+    .replace(/Ã‡/g, 'Ç');
+}
+
+export function sanitizarTextoPortuguesComAcento(valor?: string | null): string {
+  if (!valor || typeof valor !== 'string') return '';
+  let res = corrigirMojibakeUtf8(valor).normalize('NFC');
+  // Remove dígitos espúrios colados a palavras acentuadas (ex.: só4 -> só, promoção4 -> promoção, vídeo2 -> vídeo)
+  res = res.replace(
+    /([a-zA-Z\u00C0-\u017F]*[\u00C0-\u017F][a-zA-Z\u00C0-\u017F]*)[0-9]+(?=[\s.,;:!?\-_/()"'“”«»]|$)/gu,
+    '$1'
+  );
+  // Remove dígitos espúrios colados imediatamente após vogal ou caractere acentuado
+  res = res.replace(
+    /(?<=[áàâãäéèêëíìîïóòôõöúùûüçÁÀÂÃÄÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇ])[0-9]+(?=[\s.,;:!?\-_/()"'“”«»]|$)/gu,
+    ''
+  );
+  return res;
+}
+
 export function corrigirMarcaIndaiaNews(valor: string): string {
   if (!valor) return valor;
-  return valor
+  const base = sanitizarTextoPortuguesComAcento(valor);
+  return base
     .replace(/INDAI[AÁ]\s*[-_]?\s*N+E+U+W+S+/gi, 'INDAIÁ NEWS')
     .replace(/INDAIA\s*[-_]?\s*NEWS/gi, 'INDAIÁ NEWS')
     .replace(/IND[AÁ]IA\s*[-_]?\s*NEUWS/gi, 'INDAIÁ NEWS')

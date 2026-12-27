@@ -774,6 +774,16 @@ export const CarrosselDestaquesHome: React.FC<CarrosselDestaquesHomeProps> = ({
 
     return lista
       .sort((a, b) => {
+        const aEhVideo = a.tipo === 'Vídeo';
+        const bEhVideo = b.tipo === 'Vídeo';
+        // Vídeos publicados aparecem sempre com prioridade nos Destaques
+        if (aEhVideo && !bEhVideo) return -1;
+        if (!aEhVideo && bEhVideo) return 1;
+        if (aEhVideo && bEhVideo) {
+          // Entre vídeos, o mais novo vem primeiro
+          return b.timestamp - a.timestamp;
+        }
+        // Para banners e anúncios: prioridade do plano (Rubi > Ouro) e recência
         const pa = pesoPlano(a.plano);
         const pb = pesoPlano(b.plano);
         if (pa !== pb) return pb - pa;

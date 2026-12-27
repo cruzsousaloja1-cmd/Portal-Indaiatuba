@@ -5,7 +5,12 @@ import path from 'path';
 import { execFile, spawn } from 'child_process';
 import { promisify } from 'util';
 import { createCanvas, GlobalFonts, loadImage, type Image, type SKRSContext2D } from '@napi-rs/canvas';
-import type { TipoVideoPortal, TrilhaVideoRubi } from './src/types';
+import {
+  corrigirMarcaIndaiaNews,
+  sanitizarTextoPortuguesComAcento,
+  type TipoVideoPortal,
+  type TrilhaVideoRubi,
+} from './src/types';
 
 const execFileAsync = promisify(execFile);
 
@@ -16,15 +21,16 @@ function registrarFontesServidor() {
   if (fontesRegistradas) return;
   fontesRegistradas = true;
   const caminhos = [
-    { path: '/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf', alias: FONT_FAMILY },
-    { path: '/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf', alias: FONT_FAMILY },
-    { path: '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf', alias: FONT_FAMILY },
     { path: '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf', alias: FONT_FAMILY },
+    { path: '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf', alias: FONT_FAMILY },
+    { path: '/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf', alias: FONT_FAMILY },
+    { path: '/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf', alias: FONT_FAMILY },
   ];
   for (const item of caminhos) {
     try {
       if (fs.existsSync(item.path)) {
         GlobalFonts.registerFromPath(item.path, item.alias);
+        GlobalFonts.registerFromPath(item.path, 'DejaVuSans');
       }
     } catch {
       // ignora caso fonte já exista ou não possa ser carregada
@@ -1668,13 +1674,11 @@ export async function gerarVideoRubiNoServidor(
   const DURACAO_MS = DURACAO_S * 1000;
   const TOTAL_FRAMES = Math.round(DURACAO_S * FPS);
 
-  const limparNeuws = (s: string) =>
-    s
-      .replace(/INDAIA\s+NEUWS/gi, 'INDAIÁ NEWS')
-      .replace(/INDA\s+NEUWS/gi, 'INDAIÁ NEWS')
-      .replace(/INDAIA\s+NEWS/gi, 'INDAIÁ NEWS')
-      .replace(/INDA\s+NEWS/gi, 'INDAIÁ NEWS')
-      .replace(/\bNEUWS\b/gi, 'NEWS');
+  const limparNeuws = (s: string) => {
+    if (!s) return '';
+    const sanitizado = sanitizarTextoPortuguesComAcento(s);
+    return corrigirMarcaIndaiaNews(sanitizado);
+  };
 
   const comercioNome = limparNeuws(String(params.comercioNome || '').trim()) || 'INDAIÁ NEWS';
   const texto = limparNeuws(
