@@ -1966,7 +1966,7 @@ export const SecaoSegmentoTurismo: React.FC<SecaoSegmentoTurismoProps> = ({
           </div>
         )}
 
-        {noticiasTurismo.length > 0 && (
+        {noticiasTurismo.length > 0 ? (
           <div className="space-y-2.5">
             <h2 className="text-base sm:text-lg font-black text-slate-950">
               Notícias de cultura e passeios
@@ -1996,6 +1996,10 @@ export const SecaoSegmentoTurismo: React.FC<SecaoSegmentoTurismoProps> = ({
                 </article>
               ))}
             </div>
+          </div>
+        ) : (
+          <div className="bg-white border border-slate-200 rounded-2xl p-6 text-center text-sm font-semibold text-slate-600">
+            Nenhuma notícia de cultura e passeios no momento.
           </div>
         )}
 
