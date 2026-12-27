@@ -58,6 +58,11 @@ import {
 import { lerImagemComprimida, lerVideoComoDataUrl } from '../utils/midiaHelper';
 import { verificarXingamentoOuOfensaLocal } from '../utils/moderacaoTexto';
 import { AvatarUsuario } from './AvatarUsuario';
+import {
+  CamposCodigosIndicacaoRep,
+  limparCodigoIndicacaoOuRep,
+  validarCodigosManualmenteAntesDeEnviar,
+} from './CamposCodigosIndicacaoRep';
 import { MinhasPublicacoes } from './MinhasPublicacoes';
 import { PainelArquivosRubi } from './PainelArquivosRubi';
 import { PainelCuponsEAchadosComercio } from './PainelCuponsEAchadosComercio';
@@ -1119,6 +1124,7 @@ export const TelaCadastro: React.FC<{
     bairro: string;
     descricao: string;
     foto: string;
+    codigoIndicador?: string;
     representanteCodigo?: string;
     planoEscolhido?: 'ouro' | 'rubi';
   }) => Promise<void>;
@@ -1131,6 +1137,7 @@ export const TelaCadastro: React.FC<{
     senha: string;
     foto?: string;
     codigoIndicador?: string;
+    representanteCodigo?: string;
   }) => Promise<void>;
   codigoIndicadorInicial?: string;
   onIrMonetizar?: () => void;
@@ -1240,21 +1247,27 @@ export const TelaCadastro: React.FC<{
   const [bairro, setBairro] = useState('');
   const [descricao, setDescricao] = useState('');
   const [foto, setFoto] = useState('');
-  const [codigoIndicacao, setCodigoIndicacao] = useState(
-    (codigoIndicadorInicial || '').trim().toUpperCase()
-  );
+  const codigoIndicacaoTravado = limparCodigoIndicacaoOuRep(codigoIndicadorInicial || '');
+  const representanteTravado = limparCodigoIndicacaoOuRep(representanteCodigoInicial || '');
+  const [codigoIndicacao, setCodigoIndicacao] = useState(codigoIndicacaoTravado);
+  const [representanteCodigo, setRepresentanteCodigo] = useState(representanteTravado);
+  const [codigosInvalidos, setCodigosInvalidos] = useState(false);
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState('');
   const [sucesso, setSucesso] = useState(false);
   const [loginSucessoNome, setLoginSucessoNome] = useState('');
-  const representanteTravado = representanteCodigoInicial.trim().toUpperCase();
-  const codigoIndicacaoTravado = (codigoIndicadorInicial || '').trim().toUpperCase();
 
   useEffect(() => {
     if (codigoIndicacaoTravado) {
       setCodigoIndicacao(codigoIndicacaoTravado);
     }
   }, [codigoIndicacaoTravado]);
+
+  useEffect(() => {
+    if (representanteTravado) {
+      setRepresentanteCodigo(representanteTravado);
+    }
+  }, [representanteTravado]);
 
   const confirmarPagamentoPendente = async (
     planoId: 'ouro' | 'rubi',
@@ -1352,9 +1365,22 @@ export const TelaCadastro: React.FC<{
         onIrMonetizar?.();
         return;
       }
+      if (codigosInvalidos) {
+        setErro('Código não encontrado');
+        return;
+      }
       setSalvando(true);
       setErro('');
       try {
+        const validacaoCodigos = await validarCodigosManualmenteAntesDeEnviar({
+          codigoIndicador: codigoIndicacaoTravado || codigoIndicacao,
+          representanteCodigo: representanteTravado || representanteCodigo,
+        });
+        if (!validacaoCodigos.ok) {
+          setErro(validacaoCodigos.erro);
+          setSalvando(false);
+          return;
+        }
         await onCadastrarMonetizador({
           nome: nome.trim(),
           login: loginLimpo,
@@ -1363,8 +1389,8 @@ export const TelaCadastro: React.FC<{
           cidade: 'Indaiatuba',
           senha,
           foto: foto || undefined,
-          codigoIndicador:
-            codigoIndicacaoTravado || codigoIndicacao.trim().toUpperCase() || undefined,
+          codigoIndicador: validacaoCodigos.codigoIndicador,
+          representanteCodigo: validacaoCodigos.representanteCodigo,
         });
         setNome('');
         setLogin('');
@@ -1400,9 +1426,22 @@ export const TelaCadastro: React.FC<{
       );
       return;
     }
+    if (codigosInvalidos) {
+      setErro('Código não encontrado');
+      return;
+    }
     setSalvando(true);
     setErro('');
     try {
+      const validacaoCodigos = await validarCodigosManualmenteAntesDeEnviar({
+        codigoIndicador: codigoIndicacaoTravado || codigoIndicacao,
+        representanteCodigo: representanteTravado || representanteCodigo,
+      });
+      if (!validacaoCodigos.ok) {
+        setErro(validacaoCodigos.erro);
+        setSalvando(false);
+        return;
+      }
       await onSalvarComercio({
         nome: nome.trim(),
         login: loginLimpo,
@@ -1414,7 +1453,8 @@ export const TelaCadastro: React.FC<{
         bairro: bairro.trim() || 'Centro',
         descricao: descricao.trim(),
         foto,
-        representanteCodigo: representanteTravado || undefined,
+        codigoIndicador: validacaoCodigos.codigoIndicador,
+        representanteCodigo: validacaoCodigos.representanteCodigo,
         planoEscolhido: planoSelecionado,
       });
       setSucesso(true);
@@ -2109,6 +2149,8 @@ export const TelaCadastro: React.FC<{
               <SecaoEspecialistaCadastro
                 modoInicial={modoEspecialistaInicial}
                 modoNonce={abaCadastroNonce}
+                codigoIndicadorInicial={codigoIndicacaoTravado}
+                representanteCodigoInicial={representanteTravado}
                 onPortalAtualizado={onPortalAtualizado}
               />
             ) : tipoContaAba === 'servicos' ? (
@@ -2117,6 +2159,8 @@ export const TelaCadastro: React.FC<{
                   tokenUsuario=""
                   nomeInicial=""
                   whatsappInicial=""
+                  codigoIndicadorInicial={codigoIndicacaoTravado}
+                  representanteCodigoInicial={representanteTravado}
                   onVoltar={onVoltar}
                   onVerPlanos={() => onAbrirPlanos?.()}
                   onEntrarConta={() => {
@@ -2127,7 +2171,11 @@ export const TelaCadastro: React.FC<{
               </div>
             ) : tipoContaAba === 'representante' ? (
               <div className="bg-white border border-slate-200 rounded-2xl p-2 sm:p-4">
-                <SecaoPainelRepresentante onVoltar={onVoltar} />
+                <SecaoPainelRepresentante
+                  codigoIndicadorInicial={codigoIndicacaoTravado}
+                  representanteCodigoInicial={representanteTravado}
+                  onVoltar={onVoltar}
+                />
               </div>
             ) : (
         <form
@@ -2264,62 +2312,34 @@ export const TelaCadastro: React.FC<{
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-sm font-bold text-slate-800 mb-1.5">Senha *</label>
-                  <input
-                    type="password"
-                    value={senha}
-                    onChange={(e) => setSenha(e.target.value)}
-                    placeholder="Mínimo 4 caracteres"
-                    className="w-full min-h-[48px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
-                  />
-                </div>
-                <div>
-                  <label className="flex items-center gap-1.5 text-sm font-bold text-slate-800 mb-1.5">
-                    {codigoIndicacaoTravado && <Lock className="w-3.5 h-3.5 text-amber-700" />}
-                    <span>
-                      {codigoIndicacaoTravado
-                        ? 'Código de indicação (travado)'
-                        : 'Código de indicação (opcional)'}
-                    </span>
-                  </label>
-                  <input
-                    type="text"
-                    value={codigoIndicacaoTravado || codigoIndicacao}
-                    readOnly={Boolean(codigoIndicacaoTravado)}
-                    tabIndex={codigoIndicacaoTravado ? -1 : undefined}
-                    onChange={(e) => {
-                      if (!codigoIndicacaoTravado) {
-                        setCodigoIndicacao(e.target.value.toUpperCase());
-                      }
-                    }}
-                    placeholder="Ex: INDA1234"
-                    className={`w-full min-h-[48px] px-3.5 rounded-xl border text-base font-bold ${
-                      codigoIndicacaoTravado
-                        ? 'bg-amber-50 border-amber-400 text-slate-950 select-none'
-                        : 'border-slate-300 text-slate-950'
-                    }`}
-                  />
-                </div>
+              <div>
+                <label className="block text-sm font-bold text-slate-800 mb-1.5">Senha *</label>
+                <input
+                  type="password"
+                  value={senha}
+                  onChange={(e) => setSenha(e.target.value)}
+                  placeholder="Mínimo 4 caracteres"
+                  className="w-full min-h-[48px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
+                />
               </div>
 
-              {representanteTravado && (
-                <div className="p-3.5 rounded-xl bg-amber-50 border-2 border-amber-400 space-y-1.5">
-                  <label className="flex items-center gap-1.5 text-xs font-black text-amber-950 uppercase tracking-wide">
-                    <Lock className="w-3.5 h-3.5 shrink-0" />
-                    <span>Código do representante (travado)</span>
-                  </label>
-                  <input
-                    type="text"
-                    value={representanteTravado}
-                    readOnly
-                    tabIndex={-1}
-                    aria-label="Código do representante travado"
-                    className="w-full min-h-[44px] px-3.5 rounded-xl bg-white border border-amber-300 text-base font-black text-slate-950 tracking-wider select-none"
-                  />
-                </div>
-              )}
+              <CamposCodigosIndicacaoRep
+                codigoIndicadorInicial={codigoIndicacaoTravado}
+                representanteCodigoInicial={representanteTravado}
+                codigoIndicador={codigoIndicacao}
+                representanteCodigo={representanteCodigo}
+                onChangeCodigoIndicador={(v) => {
+                  setCodigoIndicacao(v);
+                  if (erro === 'Código não encontrado') setErro('');
+                }}
+                onChangeRepresentanteCodigo={(v) => {
+                  setRepresentanteCodigo(v);
+                  if (erro === 'Código não encontrado') setErro('');
+                }}
+                onEstadoValidacaoChange={(st) =>
+                  setCodigosInvalidos(st.refInvalido || st.repInvalido)
+                }
+              />
             </>
           ) : !planoSelecionado ? (
             <div className="space-y-4">
@@ -2599,42 +2619,23 @@ export const TelaCadastro: React.FC<{
                 />
               </div>
 
-              {codigoIndicacaoTravado && (
-                <div className="p-3.5 rounded-xl bg-amber-50 border-2 border-amber-400 space-y-1.5">
-                  <label className="flex items-center gap-1.5 text-xs font-black text-amber-950 uppercase tracking-wide">
-                    <Lock className="w-3.5 h-3.5 shrink-0" />
-                    <span>Código de indicação (travado)</span>
-                  </label>
-                  <input
-                    type="text"
-                    value={codigoIndicacaoTravado}
-                    readOnly
-                    tabIndex={-1}
-                    aria-label="Código de indicação travado"
-                    className="w-full min-h-[44px] px-3.5 rounded-xl bg-white border border-amber-300 text-base font-black text-slate-950 tracking-wider select-none"
-                  />
-                </div>
-              )}
-
-              {representanteTravado && (
-                <div className="p-3.5 rounded-xl bg-amber-50 border-2 border-amber-400 space-y-1.5">
-                  <label className="flex items-center gap-1.5 text-xs font-black text-amber-950 uppercase tracking-wide">
-                    <Lock className="w-3.5 h-3.5 shrink-0" />
-                    <span>Código do representante (travado)</span>
-                  </label>
-                  <input
-                    type="text"
-                    value={representanteTravado}
-                    readOnly
-                    tabIndex={-1}
-                    aria-label="Código do representante travado"
-                    className="w-full min-h-[44px] px-3.5 rounded-xl bg-white border border-amber-300 text-base font-black text-slate-950 tracking-wider select-none"
-                  />
-                  <p className="text-xs font-semibold text-amber-900">
-                    Este comércio ficará vinculado ao representante acima após o cadastro. Não pode ser alterado ou apagado.
-                  </p>
-                </div>
-              )}
+              <CamposCodigosIndicacaoRep
+                codigoIndicadorInicial={codigoIndicacaoTravado}
+                representanteCodigoInicial={representanteTravado}
+                codigoIndicador={codigoIndicacao}
+                representanteCodigo={representanteCodigo}
+                onChangeCodigoIndicador={(v) => {
+                  setCodigoIndicacao(v);
+                  if (erro === 'Código não encontrado') setErro('');
+                }}
+                onChangeRepresentanteCodigo={(v) => {
+                  setRepresentanteCodigo(v);
+                  if (erro === 'Código não encontrado') setErro('');
+                }}
+                onEstadoValidacaoChange={(st) =>
+                  setCodigosInvalidos(st.refInvalido || st.repInvalido)
+                }
+              />
             </>
           )}
 

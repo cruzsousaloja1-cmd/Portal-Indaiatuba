@@ -62,6 +62,8 @@ export interface ServicoAutonomo {
   visualizacoes?: number;
   contatosWhatsapp?: number;
   temSenha?: boolean;
+  indicadoPor?: string;
+  representanteCodigo?: string;
   criadoEm: string;
 }
 
@@ -265,6 +267,8 @@ export interface RepresentantePerfil {
   motivoRecusa?: string;
   ativo?: boolean;
   aprovado?: boolean;
+  indicadoPor?: string;
+  representanteCodigo?: string;
 }
 
 export interface ComissaoRepresentante {
@@ -449,6 +453,7 @@ export interface Comercio {
   planoDestaque?: 'ouro' | 'rubi';
   catalogo?: CatalogoItem[];
   videoRubi?: VideoRubiGerado | null;
+  indicadoPor?: string;
   representanteCodigo?: string;
   statusAprovacao?: 'pendente' | 'aprovado' | 'rejeitado';
   temLogin?: boolean;
@@ -638,6 +643,7 @@ export interface PedidoPlano {
   whatsapp: string;
   comercioId?: string;
   usuarioId?: string;
+  indicadoPor?: string;
   representanteCodigo?: string;
   status?: StatusPedidoPlano;
   pago?: boolean;
@@ -770,6 +776,7 @@ export interface MonetizadorPerfil {
   foto?: string;
   codigoIndicacao: string;
   indicadoPor?: string;
+  representanteCodigo?: string;
   indicacaoBonificada?: boolean;
   saldo: number;
   saldoPendente?: number;
@@ -924,6 +931,8 @@ export interface EspecialistaPerfil {
   videoIaTitulo?: string;
   videoIaRoteiro?: string[];
   videoIaCriadoEm?: string;
+  indicadoPor?: string;
+  representanteCodigo?: string;
   criadoEm: string;
   aprovadoEm?: string;
   recusadoEm?: string;

@@ -191,6 +191,39 @@ function formatarDataStatusAdm(iso?: string): string {
   return data.toLocaleDateString('pt-BR');
 }
 
+function formatarOrigemCadastroAdm(
+  indicadoPor?: string,
+  representanteCodigo?: string
+): { texto: string; tipo: 'misto' | 'indicacao' | 'representante' | 'direto' } {
+  const ind = String(indicadoPor || '').trim().toUpperCase();
+  const rep = String(representanteCodigo || '').trim().toUpperCase();
+  if (ind && rep) {
+    return {
+      texto: `Veio por indicação ${ind} · Veio por representante ${rep}`,
+      tipo: 'misto',
+    };
+  }
+  if (ind) {
+    return { texto: `Veio por indicação ${ind}`, tipo: 'indicacao' };
+  }
+  if (rep) {
+    return { texto: `Veio por representante ${rep}`, tipo: 'representante' };
+  }
+  return { texto: 'Entrou direto, sem código', tipo: 'direto' };
+}
+
+function classeBadgeOrigemAdm(
+  tipo: 'misto' | 'indicacao' | 'representante' | 'direto'
+): string {
+  if (tipo === 'representante' || tipo === 'misto') {
+    return 'bg-amber-50 border border-amber-300 text-amber-950';
+  }
+  if (tipo === 'indicacao') {
+    return 'bg-emerald-50 border border-emerald-300 text-emerald-950';
+  }
+  return 'bg-slate-100 border border-slate-300 text-slate-700';
+}
+
 interface ItemPlanoEAcessoAdm {
   chave: string;
   origem: 'pedido' | 'comercio';
@@ -207,6 +240,7 @@ interface ItemPlanoEAcessoAdm {
   status: 'ativo' | 'pendente' | 'cancelado';
   temLogin: boolean;
   loginCriado?: string;
+  indicadoPor?: string;
   representanteCodigo?: string;
 }
 
@@ -1316,6 +1350,7 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
         status: statusNorm,
         temLogin: Boolean(ped.temLogin || comMatch?.temLogin),
         loginCriado: ped.loginCriado || comMatch?.loginCriado,
+        indicadoPor: ped.indicadoPor || comMatch?.indicadoPor || undefined,
         representanteCodigo: ped.representanteCodigo || comMatch?.representanteCodigo || undefined,
       });
     }
@@ -1355,6 +1390,7 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
         status: 'ativo',
         temLogin: Boolean(com.temLogin),
         loginCriado: com.loginCriado,
+        indicadoPor: com.indicadoPor || undefined,
         representanteCodigo: com.representanteCodigo || undefined,
       });
     }
@@ -1397,6 +1433,8 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
       email?: string;
       login?: string;
       codigoRep?: string;
+      indicadoPor?: string;
+      representanteCodigo?: string;
       detalhesContato: string[];
       cidade: string;
       aprovadoEm?: string;
@@ -1442,6 +1480,10 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
         if (!existente.ids.includes(c.id)) existente.ids.push(c.id);
         if (!existente.tipos.includes('Comércio')) existente.tipos.push('Comércio');
         existente.statuses.push(st);
+        if (!existente.indicadoPor && c.indicadoPor) existente.indicadoPor = c.indicadoPor;
+        if (!existente.representanteCodigo && c.representanteCodigo) {
+          existente.representanteCodigo = c.representanteCodigo;
+        }
         if (c.categoria && !existente.detalhesContato.includes(c.categoria)) {
           existente.detalhesContato.push(c.categoria);
         }
@@ -1454,6 +1496,8 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
           nome: c.nome,
           whatsapp: c.whatsapp || '',
           login: c.loginCriado?.trim() || undefined,
+          indicadoPor: c.indicadoPor,
+          representanteCodigo: c.representanteCodigo,
           detalhesContato: [c.whatsapp, c.categoria].filter(Boolean) as string[],
           cidade: c.bairro || 'Indaiatuba',
           saldo: null,
@@ -1477,6 +1521,10 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
         }
         if (!existente.tipos.includes('Representante')) existente.tipos.push('Representante');
         existente.statuses.push(st);
+        if (!existente.indicadoPor && r.indicadoPor) existente.indicadoPor = r.indicadoPor;
+        if (!existente.representanteCodigo && r.representanteCodigo) {
+          existente.representanteCodigo = r.representanteCodigo;
+        }
         if (r.codigo) {
           existente.codigoRep = r.codigo;
           if (!existente.detalhesContato.includes(r.codigo)) {
@@ -1497,6 +1545,8 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
           email: r.email?.trim() || undefined,
           login: r.login?.trim() || undefined,
           codigoRep: r.codigo,
+          indicadoPor: r.indicadoPor,
+          representanteCodigo: r.representanteCodigo,
           detalhesContato: [r.whatsapp, r.codigo, r.email || r.login].filter(Boolean) as string[],
           cidade: r.regiao || 'Indaiatuba',
           aprovadoEm: r.aprovadoEm,
@@ -1520,6 +1570,10 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
       if (ehSombraRep) {
         if (existente) {
           if (!existente.ids.includes(m.id)) existente.ids.push(m.id);
+          if (!existente.indicadoPor && m.indicadoPor) existente.indicadoPor = m.indicadoPor;
+          if (!existente.representanteCodigo && m.representanteCodigo) {
+            existente.representanteCodigo = m.representanteCodigo;
+          }
           if (!existente.email && m.email) {
             existente.email = m.email;
             if (!existente.detalhesContato.includes(m.email)) {
@@ -1536,6 +1590,10 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
         if (!existente.tipos.includes('Monetizador')) existente.tipos.push('Monetizador');
         existente.statuses.push(st);
         existente.saldo = m.saldo;
+        if (!existente.indicadoPor && m.indicadoPor) existente.indicadoPor = m.indicadoPor;
+        if (!existente.representanteCodigo && m.representanteCodigo) {
+          existente.representanteCodigo = m.representanteCodigo;
+        }
         if (!existente.email && m.email) {
           existente.email = m.email;
           if (!existente.detalhesContato.includes(m.email)) {
@@ -1553,6 +1611,8 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
           whatsapp: m.whatsapp || '',
           email: m.email?.trim() || undefined,
           login: m.login?.trim() || undefined,
+          indicadoPor: m.indicadoPor,
+          representanteCodigo: m.representanteCodigo,
           detalhesContato: [m.whatsapp, m.email].filter(Boolean) as string[],
           cidade: m.cidade || 'Indaiatuba',
           saldo: m.saldo,
@@ -1575,6 +1635,7 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
           : p.statuses.includes('aprovado')
             ? 'aprovado'
             : 'rejeitado';
+        const origem = formatarOrigemCadastroAdm(p.indicadoPor, p.representanteCodigo);
         return {
           id: p.chave,
           tipos: tiposOrdenados,
@@ -1586,6 +1647,8 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
           aprovadoEm: p.aprovadoEm,
           saldo: p.saldo,
           criadoEm: p.criadoEm,
+          origemTexto: origem.texto,
+          origemTipo: origem.tipo,
         };
       })
       .sort((a, b) => (Date.parse(b.criadoEm) || 0) - (Date.parse(a.criadoEm) || 0));
@@ -1619,7 +1682,8 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
         u.nome.toLowerCase().includes(termo) ||
         u.contato.toLowerCase().includes(termo) ||
         u.cidade.toLowerCase().includes(termo) ||
-        u.tipoLabel.toLowerCase().includes(termo)
+        u.tipoLabel.toLowerCase().includes(termo) ||
+        u.origemTexto.toLowerCase().includes(termo)
       );
     });
   }, [usuariosUnificados, filtroUsuariosTabela, buscaUsuario]);
@@ -1639,6 +1703,8 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
           status: m.statusAprovacao || 'aprovado',
           codigo: undefined as string | undefined,
           login: m.login || m.email,
+          indicadoPor: m.indicadoPor,
+          representanteCodigo: m.representanteCodigo,
           aprovadoEm: undefined as string | undefined,
           recusadoEm: undefined as string | undefined,
           criadoEm: m.criadoEm,
@@ -1652,6 +1718,8 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
         status: c.statusAprovacao || 'aprovado',
         codigo: undefined as string | undefined,
         login: c.loginCriado,
+        indicadoPor: c.indicadoPor,
+        representanteCodigo: c.representanteCodigo,
         aprovadoEm: undefined as string | undefined,
         recusadoEm: undefined as string | undefined,
         criadoEm: c.criadoEm,
@@ -1665,6 +1733,8 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
         status: s.statusAprovacao || 'pendente',
         codigo: undefined as string | undefined,
         login: undefined as string | undefined,
+        indicadoPor: s.indicadoPor,
+        representanteCodigo: s.representanteCodigo,
         aprovadoEm: undefined as string | undefined,
         recusadoEm: undefined as string | undefined,
         criadoEm: s.criadoEm,
@@ -1678,6 +1748,8 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
         status: r.statusAprovacao || 'pendente',
         codigo: r.codigo,
         login: r.login || r.email,
+        indicadoPor: r.indicadoPor,
+        representanteCodigo: r.representanteCodigo,
         aprovadoEm: r.aprovadoEm,
         recusadoEm: r.recusadoEm,
         criadoEm: r.criadoEm,
@@ -2162,6 +2234,21 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                             </div>
                             <p className="text-base font-extrabold text-slate-950">{item.nome}</p>
                             <p className="text-sm text-slate-700">{item.detalhe}</p>
+                            {(() => {
+                              const origemInfo = formatarOrigemCadastroAdm(
+                                item.indicadoPor,
+                                item.representanteCodigo
+                              );
+                              return (
+                                <p
+                                  className={`inline-flex items-center px-2.5 py-0.5 rounded-lg text-xs font-bold ${classeBadgeOrigemAdm(
+                                    origemInfo.tipo
+                                  )}`}
+                                >
+                                  {origemInfo.texto}
+                                </p>
+                              );
+                            })()}
                           </div>
 
                           <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -2345,7 +2432,16 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                                 : 'bg-amber-400 text-slate-950';
                           return (
                             <tr key={u.id} className="hover:bg-slate-50">
-                              <td className="py-3 px-4 font-bold text-slate-950">{u.nome}</td>
+                              <td className="py-3 px-4">
+                                <p className="font-bold text-slate-950">{u.nome}</p>
+                                <span
+                                  className={`inline-flex items-center mt-1 px-2 py-0.5 rounded-md text-[11px] font-bold ${classeBadgeOrigemAdm(
+                                    u.origemTipo
+                                  )}`}
+                                >
+                                  {u.origemTexto}
+                                </span>
+                              </td>
                               <td className="py-3 px-4 font-semibold text-slate-800">
                                 {u.tipoLabel}
                               </td>
@@ -3011,15 +3107,27 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                                 </span>
                               </p>
 
-                              {item.representanteCodigo && (
-                                <p className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-300 text-xs font-black text-amber-950">
-                                  <Lock className="w-3.5 h-3.5 text-amber-700 shrink-0" />
-                                  <span>
-                                    Representante: <span className="font-mono">{item.representanteCodigo}</span>
-                                    {repMatch?.nome ? ` (${repMatch.nome})` : ''}
-                                  </span>
-                                </p>
-                              )}
+                              {(() => {
+                                const origemInfo = formatarOrigemCadastroAdm(
+                                  item.indicadoPor,
+                                  item.representanteCodigo
+                                );
+                                return (
+                                  <p
+                                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-black ${classeBadgeOrigemAdm(
+                                      origemInfo.tipo
+                                    )}`}
+                                  >
+                                    {item.representanteCodigo && (
+                                      <Lock className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                                    )}
+                                    <span>
+                                      {origemInfo.texto}
+                                      {repMatch?.nome ? ` (${repMatch.nome})` : ''}
+                                    </span>
+                                  </p>
+                                );
+                              })()}
 
                               <div className="pt-1 flex flex-wrap items-center gap-2">
                                 {item.temLogin ? (
@@ -3709,6 +3817,21 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                                 {srv.precoAPartir ? ` · A partir de ${srv.precoAPartir}` : ''}
                               </p>
                               <p className="text-sm text-slate-800">{srv.descricao}</p>
+                              {(() => {
+                                const origemInfo = formatarOrigemCadastroAdm(
+                                  srv.indicadoPor,
+                                  srv.representanteCodigo
+                                );
+                                return (
+                                  <p
+                                    className={`inline-flex items-center px-2.5 py-0.5 rounded-lg text-xs font-bold ${classeBadgeOrigemAdm(
+                                      origemInfo.tipo
+                                    )}`}
+                                  >
+                                    {origemInfo.texto}
+                                  </p>
+                                );
+                              })()}
                               <div className="flex flex-wrap items-center gap-2 pt-1 text-xs font-bold text-slate-700">
                                 <span className="inline-flex items-center gap-1">
                                   <Camera className="w-3.5 h-3.5 text-[#123366]" />
@@ -3997,6 +4120,21 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                                       {esp.descricao}
                                     </p>
                                   )}
+                                  {(() => {
+                                    const origemInfo = formatarOrigemCadastroAdm(
+                                      esp.indicadoPor,
+                                      esp.representanteCodigo
+                                    );
+                                    return (
+                                      <p
+                                        className={`inline-flex items-center px-2.5 py-0.5 rounded-lg text-xs font-bold ${classeBadgeOrigemAdm(
+                                          origemInfo.tipo
+                                        )}`}
+                                      >
+                                        {origemInfo.texto}
+                                      </p>
+                                    );
+                                  })()}
                                 </div>
                               </div>
 
@@ -4199,6 +4337,21 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                                     <span>WhatsApp: <strong className="text-slate-950">{rep?.whatsapp || '-'}</strong></span>
                                     <span>Região: <strong className="text-slate-950">{rep?.regiao || 'Indaiatuba'}</strong></span>
                                   </div>
+                                  {(() => {
+                                    const origemInfo = formatarOrigemCadastroAdm(
+                                      rep?.indicadoPor,
+                                      rep?.representanteCodigo
+                                    );
+                                    return (
+                                      <p
+                                        className={`inline-flex items-center px-2.5 py-0.5 rounded-lg text-xs font-bold ${classeBadgeOrigemAdm(
+                                          origemInfo.tipo
+                                        )}`}
+                                      >
+                                        {origemInfo.texto}
+                                      </p>
+                                    );
+                                  })()}
 
                                   <div className="flex flex-wrap items-center gap-2 pt-0.5">
                                     <span className="text-xs font-bold text-slate-800 bg-white/80 px-2.5 py-1 rounded-lg border border-slate-200">

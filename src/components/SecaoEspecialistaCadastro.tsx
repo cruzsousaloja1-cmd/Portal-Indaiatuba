@@ -21,12 +21,19 @@ import {
   type EspecialistaPerfil,
 } from '../types';
 import { lerImagemComprimida, lerVideoComoDataUrl } from '../utils/midiaHelper';
+import {
+  CamposCodigosIndicacaoRep,
+  limparCodigoIndicacaoOuRep,
+  validarCodigosManualmenteAntesDeEnviar,
+} from './CamposCodigosIndicacaoRep';
 
 const CHAVE_TOKEN_ESPECIALISTA = 'portal_especialista_token_v1';
 
 interface SecaoEspecialistaCadastroProps {
   modoInicial?: 'cadastro' | 'login';
   modoNonce?: number;
+  codigoIndicadorInicial?: string;
+  representanteCodigoInicial?: string;
   onPortalAtualizado?: () => void;
 }
 
@@ -35,6 +42,8 @@ type AbaPainelAprovado = 'perfil' | 'postar' | 'video' | 'editar';
 export const SecaoEspecialistaCadastro: React.FC<SecaoEspecialistaCadastroProps> = ({
   modoInicial = 'cadastro',
   modoNonce = 0,
+  codigoIndicadorInicial = '',
+  representanteCodigoInicial = '',
   onPortalAtualizado,
 }) => {
   const [modoTela, setModoTela] = useState<'cadastro' | 'login'>(modoInicial);
@@ -64,8 +73,21 @@ export const SecaoEspecialistaCadastro: React.FC<SecaoEspecialistaCadastroProps>
   const [confirmarSenha, setConfirmarSenha] = useState('');
   const [mostrarSenha, setMostrarSenha] = useState(false);
   const [mostrarConfirmarSenha, setMostrarConfirmarSenha] = useState(false);
+  const codigoIndicadorTravado = limparCodigoIndicacaoOuRep(codigoIndicadorInicial || '');
+  const representanteTravado = limparCodigoIndicacaoOuRep(representanteCodigoInicial || '');
+  const [codigoIndicador, setCodigoIndicador] = useState(codigoIndicadorTravado);
+  const [representanteCodigo, setRepresentanteCodigo] = useState(representanteTravado);
+  const [codigosInvalidos, setCodigosInvalidos] = useState(false);
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState('');
+
+  useEffect(() => {
+    if (codigoIndicadorTravado) setCodigoIndicador(codigoIndicadorTravado);
+  }, [codigoIndicadorTravado]);
+
+  useEffect(() => {
+    if (representanteTravado) setRepresentanteCodigo(representanteTravado);
+  }, [representanteTravado]);
 
   // Campos de login
   const [loginIdentificador, setLoginIdentificador] = useState('');
@@ -287,9 +309,22 @@ export const SecaoEspecialistaCadastro: React.FC<SecaoEspecialistaCadastroProps>
       setErro('As senhas não conferem. Digite a mesma senha nos dois campos.');
       return;
     }
+    if (codigosInvalidos) {
+      setErro('Código não encontrado');
+      return;
+    }
 
     setEnviando(true);
     try {
+      const validacaoCodigos = await validarCodigosManualmenteAntesDeEnviar({
+        codigoIndicador: codigoIndicadorTravado || codigoIndicador,
+        representanteCodigo: representanteTravado || representanteCodigo,
+      });
+      if (!validacaoCodigos.ok) {
+        setErro(validacaoCodigos.erro);
+        setEnviando(false);
+        return;
+      }
       const resp = await fetch('/api/especialistas/cadastrar', {
         method: 'POST',
         headers: {
@@ -308,6 +343,8 @@ export const SecaoEspecialistaCadastro: React.FC<SecaoEspecialistaCadastroProps>
           descricao: descricao.trim(),
           senha,
           confirmarSenha,
+          codigoIndicador: validacaoCodigos.codigoIndicador,
+          representanteCodigo: validacaoCodigos.representanteCodigo,
         }),
       });
       const payload = (await resp.json().catch(() => ({}))) as {
@@ -1381,6 +1418,24 @@ export const SecaoEspecialistaCadastro: React.FC<SecaoEspecialistaCadastroProps>
             As senhas estão diferentes. Digite a mesma senha nos dois campos.
           </p>
         )}
+
+        <CamposCodigosIndicacaoRep
+          codigoIndicadorInicial={codigoIndicadorTravado}
+          representanteCodigoInicial={representanteTravado}
+          codigoIndicador={codigoIndicador}
+          representanteCodigo={representanteCodigo}
+          onChangeCodigoIndicador={(v) => {
+            setCodigoIndicador(v);
+            if (erro === 'Código não encontrado') setErro('');
+          }}
+          onChangeRepresentanteCodigo={(v) => {
+            setRepresentanteCodigo(v);
+            if (erro === 'Código não encontrado') setErro('');
+          }}
+          onEstadoValidacaoChange={(st) =>
+            setCodigosInvalidos(st.refInvalido || st.repInvalido)
+          }
+        />
 
         <button
           type="submit"

@@ -3330,6 +3330,10 @@ async function startServer() {
         (typeof row.senha_hash === 'string' && row.senha_hash.trim()) ||
           obterMapaSenhasProfissionaisLocal()[String(row.id)]
       ),
+      indicadoPor: row.indicado_por ? String(row.indicado_por).trim().toUpperCase() : undefined,
+      representanteCodigo: row.representante_codigo
+        ? String(row.representante_codigo).trim().toUpperCase()
+        : undefined,
       criadoEm: String(row.criado_em || new Date().toISOString()),
     };
   };
@@ -3368,7 +3372,16 @@ async function startServer() {
     if (!supabaseAtivo()) return locais;
     const remotosRows = await listarServicosSupabase();
     if (!Array.isArray(remotosRows)) return locais;
-    const remotos = remotosRows.map(converterRowParaServico);
+    const locaisMap = new Map(locais.map((l) => [l.id, l]));
+    const remotos = remotosRows.map((row) => {
+      const conv = converterRowParaServico(row);
+      const loc = locaisMap.get(conv.id);
+      return {
+        ...conv,
+        indicadoPor: conv.indicadoPor || loc?.indicadoPor,
+        representanteCodigo: conv.representanteCodigo || loc?.representanteCodigo,
+      };
+    });
     (dbCache as unknown as { servicos?: ServicoAutonomo[] }).servicos = remotos;
     return remotos;
   };
@@ -3981,6 +3994,121 @@ async function startServer() {
     }
   };
 
+  const validarCodigosIndicacaoERep = async (params: {
+    codigoIndicadorRaw?: unknown;
+    representanteCodigoRaw?: unknown;
+    autoCodigoProibido?: string;
+  }): Promise<
+    | {
+        ok: true;
+        codigoIndicador?: string;
+        indicadorId?: string;
+        representanteCodigo?: string;
+      }
+    | { ok: false; erro: string; campo: 'codigoIndicador' | 'representanteCodigo' }
+  > => {
+    const refLimpa =
+      typeof params.codigoIndicadorRaw === 'string'
+        ? params.codigoIndicadorRaw.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 30)
+        : '';
+    const repLimpa =
+      typeof params.representanteCodigoRaw === 'string'
+        ? params.representanteCodigoRaw.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 30)
+        : '';
+
+    let codigoIndicadorFinal: string | undefined;
+    let indicadorIdFinal: string | undefined;
+    if (refLimpa) {
+      if (
+        !/^[A-Z0-9_-]{4,30}$/.test(refLimpa) ||
+        (params.autoCodigoProibido && refLimpa === params.autoCodigoProibido.toUpperCase())
+      ) {
+        return { ok: false, erro: 'Código não encontrado', campo: 'codigoIndicador' };
+      }
+      const listaMon = obterListaMonetizadores();
+      const listaCom = obterListaComerciosAuth();
+      const indicadorSupa = supabaseAtivo()
+        ? await buscarUsuarioPorCodigoIndicacaoSupabase(refLimpa)
+        : null;
+      const indicadorLocal =
+        listaMon.find((m) => (m.codigoIndicacao || '').toUpperCase() === refLimpa) ||
+        listaCom.find((c) => (c.codigoIndicacao || '').toUpperCase() === refLimpa);
+      codigoIndicadorFinal =
+        indicadorSupa?.codigo_indicacao?.toUpperCase() ||
+        indicadorLocal?.codigoIndicacao?.toUpperCase();
+      indicadorIdFinal = indicadorSupa?.id || indicadorLocal?.id;
+      if (!codigoIndicadorFinal || !indicadorIdFinal) {
+        return { ok: false, erro: 'Código não encontrado', campo: 'codigoIndicador' };
+      }
+    }
+
+    let representanteCodigoFinal: string | undefined;
+    if (repLimpa) {
+      if (!/^[A-Z0-9_-]{4,30}$/.test(repLimpa) || !repLimpa.startsWith('REP-')) {
+        return { ok: false, erro: 'Código não encontrado', campo: 'representanteCodigo' };
+      }
+      let statusRep: string | undefined;
+      let codigoEncontrado: string | undefined;
+      const repsLocais = Array.isArray(
+        (dbCache as unknown as { representantes?: RepresentantePerfil[] }).representantes
+      )
+        ? ((dbCache as unknown as { representantes?: RepresentantePerfil[] })
+            .representantes as RepresentantePerfil[])
+        : [];
+      const repLocal = repsLocais.find((r) => (r.codigo || '').toUpperCase() === repLimpa);
+      if (supabaseAtivo()) {
+        const rowSupa = await buscarRepresentanteFlexivelSupabase({ codigo: repLimpa });
+        if (rowSupa) {
+          codigoEncontrado = String(rowSupa.codigo || repLimpa).trim().toUpperCase();
+          statusRep = String(
+            rowSupa.status_aprovacao || rowSupa.status || (rowSupa.aprovado ? 'aprovado' : 'pendente')
+          )
+            .trim()
+            .toLowerCase();
+        } else {
+          const resLista = await listarRepresentantesSupabaseResultado();
+          if (Array.isArray(resLista.rows)) {
+            const achado = resLista.rows.find(
+              (r) => String(r.codigo || '').trim().toUpperCase() === repLimpa
+            );
+            if (achado) {
+              codigoEncontrado = String(achado.codigo || repLimpa).trim().toUpperCase();
+              statusRep = String(
+                achado.status_aprovacao ||
+                  achado.status ||
+                  (achado.aprovado ? 'aprovado' : 'pendente')
+              )
+                .trim()
+                .toLowerCase();
+            }
+          }
+        }
+      }
+      if (!codigoEncontrado && repLocal) {
+        codigoEncontrado = repLocal.codigo.toUpperCase();
+        statusRep = repLocal.statusAprovacao;
+      }
+      if (!codigoEncontrado) {
+        return { ok: false, erro: 'Código não encontrado', campo: 'representanteCodigo' };
+      }
+      if (statusRep !== 'aprovado') {
+        return {
+          ok: false,
+          erro: 'Representante com cadastro pendente de aprovação do ADM.',
+          campo: 'representanteCodigo',
+        };
+      }
+      representanteCodigoFinal = codigoEncontrado;
+    }
+
+    return {
+      ok: true,
+      codigoIndicador: codigoIndicadorFinal,
+      indicadorId: indicadorIdFinal,
+      representanteCodigo: representanteCodigoFinal,
+    };
+  };
+
   const sanitizarEspecialista = (
     esp: EspecialistaSupabaseRecord
   ): EspecialistaPerfil => {
@@ -4138,6 +4266,14 @@ async function startServer() {
         });
       }
 
+      const codigosRes = await validarCodigosIndicacaoERep({
+        codigoIndicadorRaw: body.codigoIndicador ?? body.indicadoPor,
+        representanteCodigoRaw: body.representanteCodigo,
+      });
+      if (!codigosRes.ok) {
+        return res.status(400).json({ erro: codigosRes.erro, campo: codigosRes.campo });
+      }
+
       const agora = new Date().toISOString();
       const novo: EspecialistaSupabaseRecord = {
         id: `esp-${crypto.randomUUID()}`,
@@ -4153,6 +4289,8 @@ async function startServer() {
         statusAprovacao: 'pendente',
         pagamentoConfirmado: false,
         videoIaCriado: false,
+        indicadoPor: codigosRes.codigoIndicador,
+        representanteCodigo: codigosRes.representanteCodigo,
         senhaHash: hashSenha(senha),
         criadoEm: agora,
       };
@@ -5073,6 +5211,9 @@ async function startServer() {
       senha,
       confirmarSenha,
       semVinculoConta,
+      codigoIndicador,
+      indicadoPor,
+      representanteCodigo,
     } = req.body ?? {};
     const sessao = semVinculoConta === true ? null : extrairSessaoUsuario(req);
     const nomeLimpo = typeof nome === 'string' ? nome.trim().slice(0, 100) : '';
@@ -5116,6 +5257,14 @@ async function startServer() {
     }
     if (senhaStr !== confirmarStr) {
       return res.status(400).json({ erro: 'A confirmação de senha não confere.' });
+    }
+
+    const codigosRes = await validarCodigosIndicacaoERep({
+      codigoIndicadorRaw: codigoIndicador ?? indicadoPor,
+      representanteCodigoRaw: representanteCodigo,
+    });
+    if (!codigosRes.ok) {
+      return res.status(400).json({ erro: codigosRes.erro, campo: codigosRes.campo });
     }
 
     // Evita dois profissionais com o mesmo WhatsApp de login
@@ -5162,6 +5311,8 @@ async function startServer() {
       visualizacoes: 0,
       contatosWhatsapp: 0,
       temSenha: true,
+      indicadoPor: codigosRes.codigoIndicador,
+      representanteCodigo: codigosRes.representanteCodigo,
       criadoEm: new Date().toISOString(),
     };
 
@@ -5185,6 +5336,8 @@ async function startServer() {
         pausado: false,
         visualizacoes: 0,
         contatos_whatsapp: 0,
+        indicado_por: novo.indicadoPor || null,
+        representante_codigo: novo.representanteCodigo || null,
         senha_hash: senhaHash,
         criado_em: novo.criadoEm,
       });
@@ -6078,6 +6231,8 @@ async function startServer() {
       bairro,
       descricao,
       foto,
+      codigoIndicador,
+      indicadoPor,
       representanteCodigo,
       planoEscolhido,
       formaPagamento,
@@ -6154,30 +6309,16 @@ async function startServer() {
 
     const fotoLimpa = validacaoFoto.valor || '';
 
-    // Vincula código de representante de forma travada (apenas se aprovado)
-    const repCodigoBruto =
-      typeof representanteCodigo === 'string'
-        ? representanteCodigo.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 30)
-        : '';
-    let repCodigoConfirmado: string | undefined;
-    if (repCodigoBruto) {
-      const repLocal = (
-        Array.isArray((dbCache as unknown as { representantes?: RepresentantePerfil[] }).representantes)
-          ? ((dbCache as unknown as { representantes?: RepresentantePerfil[] }).representantes as RepresentantePerfil[])
-          : []
-      ).find(
-        (r) => r.codigo.toUpperCase() === repCodigoBruto && r.statusAprovacao === 'aprovado'
-      );
-      const repSupa = supabaseAtivo()
-        ? await buscarRepresentantePorCodigoSupabase(repCodigoBruto)
-        : null;
-      if (
-        (repSupa && repSupa.status_aprovacao === 'aprovado') ||
-        repLocal
-      ) {
-        repCodigoConfirmado = (repSupa?.codigo || repLocal?.codigo || repCodigoBruto).toUpperCase();
-      }
+    const codigosRes = await validarCodigosIndicacaoERep({
+      codigoIndicadorRaw: codigoIndicador ?? indicadoPor,
+      representanteCodigoRaw: representanteCodigo,
+      autoCodigoProibido: codigoIndicacao,
+    });
+    if (!codigosRes.ok) {
+      return res.status(400).json({ erro: codigosRes.erro, campo: codigosRes.campo });
     }
+    const repCodigoConfirmado = codigosRes.representanteCodigo;
+    const indicadoPorConfirmado = codigosRes.codigoIndicador;
 
     const novoComercio: Comercio = {
       id: comercioId,
@@ -6190,6 +6331,7 @@ async function startServer() {
       foto: fotoLimpa,
       lat: -23.0905 + offsetLat,
       lng: -47.213 + offsetLng,
+      indicadoPor: indicadoPorConfirmado,
       representanteCodigo: repCodigoConfirmado,
       statusAprovacao: 'pendente',
       criadoEm,
@@ -6227,7 +6369,7 @@ async function startServer() {
       email: emailLimpo,
       senha: senhaHashComercio,
       codigo_indicacao: codigoIndicacao,
-      indicado_por: null,
+      indicado_por: indicadoPorConfirmado || null,
       representante_codigo: repCodigoConfirmado || null,
       saldo: 0,
       tipo: 'Comercio',
@@ -6258,6 +6400,7 @@ async function startServer() {
       senhaHash: senhaHashComercio,
       foto: fotoLimpa || undefined,
       codigoIndicacao,
+      indicadoPor: indicadoPorConfirmado,
       saldo: 0,
       saldoPendente: 0,
       pontosMes: 0,
@@ -6294,6 +6437,7 @@ async function startServer() {
         whatsapp: novoComercio.whatsapp,
         comercioId: novoComercio.id,
         usuarioId: novoComercio.id,
+        indicadoPor: indicadoPorConfirmado,
         representanteCodigo: repCodigoConfirmado,
         status: 'aguardando_pagamento',
         pago: false,
@@ -6314,6 +6458,7 @@ async function startServer() {
           plano_tipo: planoEscolhaNorm,
           valor: pedidoPlanoCriado.valor,
           forma_pagamento: pedidoPlanoCriado.formaPagamento,
+          indicado_por: pedidoPlanoCriado.indicadoPor || null,
           representante_codigo: pedidoPlanoCriado.representanteCodigo || null,
           status: 'aguardando_pagamento',
           pago: false,
@@ -8659,7 +8804,10 @@ Regras obrigatórias:
       whatsapp: row.whatsapp,
       comercioId: row.comercio_id || undefined,
       usuarioId: row.usuario_id || undefined,
-      representanteCodigo: row.representante_codigo || undefined,
+      indicadoPor: row.indicado_por ? String(row.indicado_por).trim().toUpperCase() : undefined,
+      representanteCodigo: row.representante_codigo
+        ? String(row.representante_codigo).trim().toUpperCase()
+        : undefined,
       status: statusNorm,
       pago: row.pago === true || statusNorm === 'ativo',
       catalogo: Array.isArray(row.catalogo) ? (row.catalogo as CatalogoItem[]) : [],
@@ -9038,10 +9186,10 @@ Regras obrigatórias:
       alterado = true;
 
       if (precisaAtivar) {
-        const repCodigo = pedLocal.representanteCodigo || uSupa?.representante_codigo || undefined;
-        const indicadoPor = uSupa?.indicado_por || undefined;
+        const repCodigo = (pedLocal.representanteCodigo || uSupa?.representante_codigo || '').trim().toUpperCase();
+        const indicadoPor = uSupa?.indicado_por || pedLocal.indicadoPor || undefined;
         let comissaoRepGerada = false;
-        if (repCodigo) {
+        if (repCodigo && repCodigo.startsWith('REP-')) {
           const comissoesExistentes = await listarTodasComissoesSincronizadas();
           const jaTemComissao = comissoesExistentes.some((c) => c.pedidoPlanoId === pedLocal.id);
           if (jaTemComissao) {
@@ -12767,6 +12915,8 @@ Regras obrigatórias:
         planoId,
         formaPagamento,
         valor,
+        codigoIndicador,
+        indicadoPor,
         representanteCodigo,
       } = req.body ?? {};
 
@@ -12796,6 +12946,24 @@ Regras obrigatórias:
         return res.status(400).json({ erro: 'A confirmação de senha não confere com a senha.' });
       }
 
+      const prefixo = nomeLimpo
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^A-Za-z]/g, '')
+        .slice(0, 3)
+        .toUpperCase()
+        .padEnd(3, 'C');
+      const codigoIndicacao = `IND-${prefixo}${Math.floor(100 + Math.random() * 900)}`;
+
+      const codigosRes = await validarCodigosIndicacaoERep({
+        codigoIndicadorRaw: codigoIndicador ?? indicadoPor,
+        representanteCodigoRaw: representanteCodigo,
+        autoCodigoProibido: codigoIndicacao,
+      });
+      if (!codigosRes.ok) {
+        return res.status(400).json({ erro: codigosRes.erro, campo: codigosRes.campo });
+      }
+
       const dupErro = await verificarLoginOuEmailDuplicadoComercio(parsedLogin);
       if (dupErro) {
         return res.status(409).json({ erro: dupErro });
@@ -12823,50 +12991,12 @@ Regras obrigatórias:
         .trim()
         .slice(0, 40);
 
-      let repCodPedido: string | undefined;
-      if (typeof representanteCodigo === 'string' && representanteCodigo.trim()) {
-        const limpo = representanteCodigo
-          .trim()
-          .toUpperCase()
-          .replace(/[^A-Z0-9_-]/g, '')
-          .slice(0, 30);
-        if (limpo) {
-          let repValido: RepresentantePerfil | null = null;
-          if (supabaseAtivo()) {
-            const rowSupa = await buscarRepresentanteFlexivelSupabase({ codigo: limpo });
-            if (rowSupa) {
-              repValido = converterRowParaRepresentante(rowSupa);
-            } else {
-              const resLista = await listarRepresentantesSupabaseResultado();
-              if (Array.isArray(resLista.rows)) {
-                const achado = resLista.rows.find(
-                  (r) => String(r.codigo || '').trim().toUpperCase() === limpo
-                );
-                if (achado) repValido = converterRowParaRepresentante(achado);
-              }
-            }
-          }
-          if (!repValido) {
-            repValido =
-              obterRepresentantesLocal().find((r) => r.codigo.toUpperCase() === limpo) || null;
-          }
-          if (repValido && repValido.statusAprovacao === 'aprovado') {
-            repCodPedido = repValido.codigo;
-          }
-        }
-      }
+      const repCodPedido = codigosRes.representanteCodigo;
+      const indicadoPorPedido = codigosRes.codigoIndicador;
 
       const agoraIso = new Date().toISOString();
       const comercioId = `com-${Date.now()}`;
       const senhaHash = hashSenha(senhaStr);
-      const prefixo = nomeLimpo
-        .normalize('NFD')
-        .replace(/[\u0300-\u036f]/g, '')
-        .replace(/[^A-Za-z]/g, '')
-        .slice(0, 3)
-        .toUpperCase()
-        .padEnd(3, 'C');
-      const codigoIndicacao = `IND-${prefixo}${Math.floor(100 + Math.random() * 900)}`;
 
       const usuarioRow: UsuarioSupabaseRow = {
         id: comercioId,
@@ -12876,7 +13006,7 @@ Regras obrigatórias:
         email: parsedLogin.email,
         senha: senhaHash,
         codigo_indicacao: codigoIndicacao,
-        indicado_por: null,
+        indicado_por: indicadoPorPedido || null,
         representante_codigo: repCodPedido || null,
         saldo: 0,
         tipo: 'Comercio',
@@ -12909,6 +13039,7 @@ Regras obrigatórias:
         whatsapp: whatsappLimpo,
         comercioId,
         usuarioId: comercioId,
+        indicadoPor: indicadoPorPedido,
         representanteCodigo: repCodPedido,
         status: 'aguardando_pagamento',
         pago: false,
@@ -12927,6 +13058,7 @@ Regras obrigatórias:
           plano_tipo: planoTipo,
           valor: pedido.valor,
           forma_pagamento: pedido.formaPagamento,
+          indicado_por: indicadoPorPedido || null,
           representante_codigo: pedido.representanteCodigo || null,
           status: 'aguardando_pagamento',
           pago: false,
@@ -12957,6 +13089,7 @@ Regras obrigatórias:
         foto: '',
         lat: -23.0905,
         lng: -47.213,
+        indicadoPor: indicadoPorPedido,
         representanteCodigo: repCodPedido,
         statusAprovacao: 'pendente',
         criadoEm: agoraIso,
@@ -12971,6 +13104,7 @@ Regras obrigatórias:
         email: parsedLogin.email,
         senhaHash,
         codigoIndicacao,
+        indicadoPor: indicadoPorPedido,
         saldo: 0,
         saldoPendente: 0,
         pontosMes: 0,
@@ -13001,24 +13135,34 @@ Regras obrigatórias:
 
   app.post('/api/planos/pedido', async (req, res) => {
     try {
-      const { plano, formaPagamento, valor, nomeComercio, whatsapp, representanteCodigo } =
-        req.body ?? {};
+      const {
+        plano,
+        formaPagamento,
+        valor,
+        nomeComercio,
+        whatsapp,
+        codigoIndicador,
+        indicadoPor,
+        representanteCodigo,
+      } = req.body ?? {};
       if (!nomeComercio || !whatsapp) {
         return res.status(400).json({ erro: 'Informe o nome do comércio e o WhatsApp.' });
       }
       const sessao = extrairSessaoUsuario(req);
       let repCodPedido: string | undefined;
+      let indicadoPorPedido: string | undefined;
       let comercioIdPedido: string | undefined;
       const usuarioIdPedido: string | undefined = sessao?.usuarioId;
 
       if (sessao?.usuarioId) {
         comercioIdPedido = sessao.usuarioId;
         const comLocal = dbCache.comercios.find((c) => c.id === sessao.usuarioId);
-        if (comLocal?.representanteCodigo) {
-          repCodPedido = comLocal.representanteCodigo;
-        } else if (supabaseAtivo()) {
+        if (comLocal?.representanteCodigo) repCodPedido = comLocal.representanteCodigo;
+        if (comLocal?.indicadoPor) indicadoPorPedido = comLocal.indicadoPor;
+        if ((!repCodPedido || !indicadoPorPedido) && supabaseAtivo()) {
           const uSupa = await buscarUsuarioPorIdSupabase(sessao.usuarioId);
-          if (uSupa?.representante_codigo) repCodPedido = uSupa.representante_codigo;
+          if (!repCodPedido && uSupa?.representante_codigo) repCodPedido = uSupa.representante_codigo;
+          if (!indicadoPorPedido && uSupa?.indicado_por) indicadoPorPedido = uSupa.indicado_por;
         }
       }
       if (!comercioIdPedido) {
@@ -13030,26 +13174,30 @@ Regras obrigatórias:
           if (comMatch) {
             comercioIdPedido = comMatch.id;
             repCodPedido = repCodPedido || comMatch.representanteCodigo || undefined;
+            indicadoPorPedido = indicadoPorPedido || comMatch.indicadoPor || undefined;
           }
         }
       }
-      if (!repCodPedido && typeof representanteCodigo === 'string' && representanteCodigo.trim()) {
-        const limpo = representanteCodigo.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 30);
-        if (limpo) repCodPedido = limpo;
+
+      const codigosBody = await validarCodigosIndicacaoERep({
+        codigoIndicadorRaw: codigoIndicador ?? indicadoPor,
+        representanteCodigoRaw: representanteCodigo,
+      });
+      if (!codigosBody.ok) {
+        return res.status(400).json({ erro: codigosBody.erro, campo: codigosBody.campo });
       }
+      if (!repCodPedido && codigosBody.representanteCodigo) {
+        repCodPedido = codigosBody.representanteCodigo;
+      }
+      if (!indicadoPorPedido && codigosBody.codigoIndicador) {
+        indicadoPorPedido = codigosBody.codigoIndicador;
+      }
+
       if (repCodPedido) {
-        let repValido: RepresentantePerfil | null = null;
-        if (supabaseAtivo()) {
-          const rowSupa = await buscarRepresentanteFlexivelSupabase({ codigo: repCodPedido });
-          if (rowSupa) repValido = converterRowParaRepresentante(rowSupa);
-        }
-        if (!repValido) {
-          repValido =
-            obterRepresentantesLocal().find((r) => r.codigo.toUpperCase() === repCodPedido) || null;
-        }
-        if (!repValido || repValido.statusAprovacao !== 'aprovado') {
-          repCodPedido = undefined;
-        }
+        const validacaoExistente = await validarCodigosIndicacaoERep({
+          representanteCodigoRaw: repCodPedido,
+        });
+        repCodPedido = validacaoExistente.ok ? validacaoExistente.representanteCodigo : undefined;
       }
 
       const planoNome = String(plano || 'PLANO OURO').trim().slice(0, 40);
@@ -13107,6 +13255,7 @@ Regras obrigatórias:
         whatsapp: String(whatsapp).trim().slice(0, 30),
         comercioId: comercioIdPedido,
         usuarioId: usuarioIdPedido,
+        indicadoPor: indicadoPorPedido || pedidoPendenteExistente?.indicadoPor,
         representanteCodigo: repCodPedido || pedidoPendenteExistente?.representanteCodigo,
         status: 'aguardando_pagamento',
         pago: false,
@@ -13127,6 +13276,7 @@ Regras obrigatórias:
           plano_tipo: pedido.planoTipo || planoTipo,
           valor: pedido.valor,
           forma_pagamento: pedido.formaPagamento,
+          indicado_por: pedido.indicadoPor || null,
           representante_codigo: pedido.representanteCodigo || null,
           status: 'aguardando_pagamento',
           pago: false,
@@ -13826,7 +13976,7 @@ Regras obrigatórias:
     if (!codigoBruto || !/^[A-Z0-9_-]{4,30}$/.test(codigoBruto)) {
       return res.status(404).json({
         valido: false,
-        erro: 'Código de indicação inválido',
+        erro: 'Código não encontrado',
       });
     }
     const listaMon = obterListaMonetizadores();
@@ -13839,7 +13989,7 @@ Regras obrigatórias:
     if (!encontrado) {
       return res.status(404).json({
         valido: false,
-        erro: 'Código de indicação inválido',
+        erro: 'Código não encontrado',
       });
     }
     return res.json({
@@ -13849,7 +13999,18 @@ Regras obrigatórias:
   });
 
   app.post('/api/monetizadores/cadastrar', async (req, res) => {
-    const { nome, login, whatsapp, email, cidade, senha, foto, codigoIndicador } = req.body ?? {};
+    const {
+      nome,
+      login,
+      whatsapp,
+      email,
+      cidade,
+      senha,
+      foto,
+      codigoIndicador,
+      indicadoPor,
+      representanteCodigo,
+    } = req.body ?? {};
     const nomeLimpo = String(nome || '').trim().slice(0, 100);
     const loginLimpo = String(login || '')
       .trim()
@@ -13913,31 +14074,21 @@ Regras obrigatórias:
     const sufixo = Math.floor(100 + Math.random() * 900);
     const codigoIndicacao = `IND-${prefixo}${sufixo}`;
     const listaCom = obterListaComerciosAuth();
-    const refLimpa = String(codigoIndicador || '').trim().toUpperCase();
-    let codigoIndicadorFinal: string | undefined;
-    let indicadorIdFinal: string | undefined;
-    if (refLimpa) {
-      if (!/^[A-Z0-9_-]{4,30}$/.test(refLimpa) || refLimpa === codigoIndicacao) {
-        return res.status(400).json({
-          erro: 'Código de indicação inválido',
-          campo: 'codigoIndicador',
-        });
-      }
-      const indicadorSupa = await buscarUsuarioPorCodigoIndicacaoSupabase(refLimpa);
-      const indicadorLocal =
-        lista.find((m) => (m.codigoIndicacao || '').toUpperCase() === refLimpa) ||
-        listaCom.find((c) => (c.codigoIndicacao || '').toUpperCase() === refLimpa);
-      codigoIndicadorFinal =
-        indicadorSupa?.codigo_indicacao?.toUpperCase() ||
-        indicadorLocal?.codigoIndicacao?.toUpperCase();
-      indicadorIdFinal = indicadorSupa?.id || indicadorLocal?.id;
-      if (!codigoIndicadorFinal || !indicadorIdFinal) {
-        return res.status(400).json({
-          erro: 'Código de indicação inválido',
-          campo: 'codigoIndicador',
-        });
-      }
+
+    const codigosRes = await validarCodigosIndicacaoERep({
+      codigoIndicadorRaw: codigoIndicador ?? indicadoPor,
+      representanteCodigoRaw: representanteCodigo,
+      autoCodigoProibido: codigoIndicacao,
+    });
+    if (!codigosRes.ok) {
+      return res.status(400).json({
+        erro: codigosRes.erro,
+        campo: codigosRes.campo,
+      });
     }
+    const codigoIndicadorFinal = codigosRes.codigoIndicador;
+    const indicadorIdFinal = codigosRes.indicadorId;
+    const repCodigoFinal = codigosRes.representanteCodigo;
 
     const senhaHash = hashSenha(senhaStr);
     const fotoLimpa = validacaoFoto.valor || undefined;
@@ -13952,6 +14103,7 @@ Regras obrigatórias:
       foto: fotoLimpa,
       codigoIndicacao,
       indicadoPor: codigoIndicadorFinal,
+      representanteCodigo: repCodigoFinal,
       indicacaoBonificada: false,
       saldo: 0,
       saldoPendente: 0,
@@ -13974,6 +14126,7 @@ Regras obrigatórias:
       senha: novo.senhaHash,
       codigo_indicacao: novo.codigoIndicacao,
       indicado_por: novo.indicadoPor || null,
+      representante_codigo: novo.representanteCodigo || null,
       saldo: novo.saldo,
       tipo: 'Monetizador',
       cidade: novo.cidade,
@@ -14663,8 +14816,33 @@ Regras obrigatórias:
         whatsapp: ped.whatsapp,
         nome: ped.nomeComercio,
       });
+      const digPed = normalizarDigitsWhatsapp(ped.whatsapp);
+      const nomePedL = (ped.nomeComercio || '').trim().toLowerCase();
+      const comMatchAdm = comerciosAdm.find(
+        (c) =>
+          (ped.comercioId && c.id === ped.comercioId) ||
+          (ped.usuarioId && c.id === ped.usuarioId) ||
+          (digPed.length >= 8 && normalizarDigitsWhatsapp(c.whatsapp) === digPed) ||
+          (nomePedL && c.nome.trim().toLowerCase() === nomePedL)
+      );
+      const usrMatchAdm = usuariosSupaLista.find(
+        (u) =>
+          (ped.comercioId && u.id === ped.comercioId) ||
+          (ped.usuarioId && u.id === ped.usuarioId) ||
+          (digPed.length >= 8 && normalizarDigitsWhatsapp(u.whatsapp) === digPed)
+      );
       return {
         ...ped,
+        indicadoPor:
+          ped.indicadoPor ||
+          comMatchAdm?.indicadoPor ||
+          (usrMatchAdm?.indicado_por ? String(usrMatchAdm.indicado_por).trim().toUpperCase() : undefined),
+        representanteCodigo:
+          ped.representanteCodigo ||
+          comMatchAdm?.representanteCodigo ||
+          (usrMatchAdm?.representante_codigo
+            ? String(usrMatchAdm.representante_codigo).trim().toUpperCase()
+            : undefined),
         temLogin: cred.temLogin,
         ...(cred.loginCriado ? { loginCriado: cred.loginCriado } : {}),
       };
@@ -17771,13 +17949,14 @@ Regras obrigatórias:
         );
 
         let comissaoRepGerada = false;
-        if (repCodigo) {
+        const repCodigoNorm = String(repCodigo || '').trim().toUpperCase();
+        if (repCodigoNorm && repCodigoNorm.startsWith('REP-')) {
           const todasComExist = await listarTodasComissoesSincronizadas();
           if (todasComExist.some((c) => c.pedidoPlanoId === pedidoLocal.id)) {
             comissaoRepGerada = true;
           } else {
             const comissaoRep = await gerarComissaoParaVendaPlano({
-              representanteCodigo: repCodigo,
+              representanteCodigo: repCodigoNorm,
               comercioId: comId || pedidoLocal.id,
               comercioNome: pedidoLocal.nomeComercio,
               pedidoPlanoId: pedidoLocal.id,
@@ -19349,6 +19528,10 @@ Regras obrigatórias:
       motivoRecusa: row.motivo_recusa ? String(row.motivo_recusa) : undefined,
       ativo: typeof row.ativo === 'boolean' ? row.ativo : statusNorm === 'aprovado',
       aprovado: typeof row.aprovado === 'boolean' ? row.aprovado : statusNorm === 'aprovado',
+      indicadoPor: row.indicado_por ? String(row.indicado_por).trim().toUpperCase() : undefined,
+      representanteCodigo: row.representante_codigo
+        ? String(row.representante_codigo).trim().toUpperCase()
+        : undefined,
     };
   };
 
@@ -19621,15 +19804,28 @@ Regras obrigatórias:
   };
 
   const listarTodosRepresentantesSincronizados = async (): Promise<RepresentantePerfil[]> => {
+    const locais = obterRepresentantesLocal();
     if (!supabaseAtivo()) {
-      return obterRepresentantesLocal();
+      return locais;
     }
     await garantirMigracaoRepresentantesSupabase();
     const rows = await listarRepresentantesSupabase();
     if (!rows) {
       return [];
     }
-    const remotos = rows.map(converterRowParaRepresentante);
+    const locaisMap = new Map(locais.map((l) => [l.id, l]));
+    const monList = obterListaMonetizadores();
+    const remotos = rows.map((row) => {
+      const conv = converterRowParaRepresentante(row);
+      const loc = locaisMap.get(conv.id) || locais.find((l) => l.codigo && l.codigo === conv.codigo);
+      const monMatch = conv.usuarioId ? monList.find((m) => m.id === conv.usuarioId) : undefined;
+      return {
+        ...conv,
+        indicadoPor: conv.indicadoPor || loc?.indicadoPor || monMatch?.indicadoPor,
+        representanteCodigo:
+          conv.representanteCodigo || loc?.representanteCodigo || monMatch?.representanteCodigo,
+      };
+    });
     (dbCache as unknown as { representantes?: RepresentantePerfil[] }).representantes = remotos;
     return remotos;
   };
@@ -19695,7 +19891,9 @@ Regras obrigatórias:
     criadoEmOverride?: string;
   }): Promise<ComissaoRepresentante | null> => {
     const codigoLimpo = String(params.representanteCodigo || '').trim().toUpperCase();
-    if (!codigoLimpo || ehComercioTesteFicticio(params.comercioNome)) return null;
+    if (!codigoLimpo || !codigoLimpo.startsWith('REP-') || ehComercioTesteFicticio(params.comercioNome)) {
+      return null;
+    }
     const todosReps = await listarTodosRepresentantesSincronizados();
     const rep = todosReps.find(
       (r) => r.codigo.toUpperCase() === codigoLimpo && r.statusAprovacao === 'aprovado'
@@ -19859,7 +20057,7 @@ Regras obrigatórias:
           const repCod = String(ped.representanteCodigo || comMatch?.representanteCodigo || '')
             .trim()
             .toUpperCase();
-          if (!repCod) continue;
+          if (!repCod || !repCod.startsWith('REP-')) continue;
           const rep = repAprovadosPorCodigo.get(repCod);
           if (!rep) continue;
 
@@ -19908,7 +20106,7 @@ Regras obrigatórias:
           );
           if (possuiPedidoNaoConfirmado) continue;
           const repCod = String(com.representanteCodigo || '').trim().toUpperCase();
-          if (!repCod) continue;
+          if (!repCod || !repCod.startsWith('REP-')) continue;
           const rep = repAprovadosPorCodigo.get(repCod);
           if (!rep) continue;
 
@@ -20078,11 +20276,11 @@ Regras obrigatórias:
     try {
       const rawCod = String(req.params.codigo || '').trim().toUpperCase();
       const codigoLimpo = rawCod.replace(/[^A-Z0-9_-]/g, '').slice(0, 30);
-      if (!codigoLimpo) {
-        return res.status(400).json({
+      if (!codigoLimpo || !codigoLimpo.startsWith('REP-')) {
+        return res.status(404).json({
           existe: false,
           aprovado: false,
-          erro: 'Código do representante inválido.',
+          erro: 'Código não encontrado',
         });
       }
 
@@ -20112,7 +20310,7 @@ Regras obrigatórias:
         return res.status(404).json({
           existe: false,
           aprovado: false,
-          erro: 'Código do representante não encontrado.',
+          erro: 'Código não encontrado',
         });
       }
 
@@ -20486,7 +20684,17 @@ Regras obrigatórias:
       });
     }
 
-    const { nome, whatsapp, regiao, chavePix, loginOuEmail, senha } = req.body ?? {};
+    const {
+      nome,
+      whatsapp,
+      regiao,
+      chavePix,
+      loginOuEmail,
+      senha,
+      codigoIndicador,
+      indicadoPor,
+      representanteCodigo,
+    } = req.body ?? {};
     const nomeLimpo = typeof nome === 'string' ? nome.trim().slice(0, 100) : '';
     const whatsappLimpo = typeof whatsapp === 'string' ? whatsapp.trim().slice(0, 30) : '';
     const whatsDigits = normalizarDigitsWhatsapp(whatsappLimpo);
@@ -20516,6 +20724,16 @@ Regras obrigatórias:
         erro: 'Informe uma senha com pelo menos 4 caracteres para criar seu acesso.',
       });
     }
+
+    const codigosRes = await validarCodigosIndicacaoERep({
+      codigoIndicadorRaw: codigoIndicador ?? indicadoPor,
+      representanteCodigoRaw: representanteCodigo,
+    });
+    if (!codigosRes.ok) {
+      return res.status(400).json({ erro: codigosRes.erro, campo: codigosRes.campo });
+    }
+    const indicadoPorFinal = codigosRes.codigoIndicador;
+    const repCodigoFinal = codigosRes.representanteCodigo;
 
     await garantirMigracaoRepresentantesSupabase();
     const resListaSupa = await listarRepresentantesSupabaseResultado();
@@ -20584,6 +20802,8 @@ Regras obrigatórias:
       email: parsedLogin.email,
       cidade: regiaoLimpa.slice(0, 80) || 'Indaiatuba',
       codigoIndicacao,
+      indicadoPor: indicadoPorFinal,
+      representanteCodigo: repCodigoFinal,
       indicacaoBonificada: false,
       saldo: 0,
       saldoPendente: 0,
@@ -20605,7 +20825,8 @@ Regras obrigatórias:
       email: novoUsuario.email,
       senha: novoUsuario.senhaHash,
       codigo_indicacao: novoUsuario.codigoIndicacao,
-      indicado_por: null,
+      indicado_por: indicadoPorFinal || null,
+      representante_codigo: repCodigoFinal || null,
       saldo: 0,
       tipo: 'Monetizador',
       cidade: novoUsuario.cidade,
@@ -20653,6 +20874,8 @@ Regras obrigatórias:
       aprovado_em: null,
       recusado_em: null,
       motivo_recusa: null,
+      indicado_por: indicadoPorFinal || null,
+      representante_codigo: repCodigoFinal || null,
     });
 
     if (!resRep.ok || !resRep.row) {
@@ -20665,7 +20888,12 @@ Regras obrigatórias:
 
     const listaMon = obterListaMonetizadores();
     listaMon.unshift(novoUsuario);
-    const repPublico = converterRowParaRepresentante(resRep.row);
+    const repBase = converterRowParaRepresentante(resRep.row);
+    const repPublico: RepresentantePerfil = {
+      ...repBase,
+      indicadoPor: repBase.indicadoPor || indicadoPorFinal,
+      representanteCodigo: repBase.representanteCodigo || repCodigoFinal,
+    };
     const locais = obterRepresentantesLocal();
     locais.unshift(repPublico);
     saveDb(dbCache);

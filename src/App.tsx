@@ -191,9 +191,25 @@ function carregarReacoesLocais(): ReacoesUsuario {
   return { curtidas: [], amadas: [], apoiadas: [] };
 }
 
-const CHAVE_REF_INDICACAO = 'portal_indaiatuba_ref_v1';
+const CHAVE_REF_INDICACAO_LEGADO = 'portal_indaiatuba_ref_v1';
+const CHAVE_REP_INDICACAO_LEGADO = 'portal_indaiatuba_rep_v1';
 
-function lerRefDaUrlOuStorage(): { codigo: string; veioDaUrl: boolean } {
+function limparCodigosLegadoStorage(): void {
+  try {
+    localStorage.removeItem(CHAVE_REF_INDICACAO_LEGADO);
+    localStorage.removeItem(CHAVE_REP_INDICACAO_LEGADO);
+  } catch {
+    // ignora
+  }
+  try {
+    sessionStorage.removeItem(CHAVE_REF_INDICACAO_LEGADO);
+    sessionStorage.removeItem(CHAVE_REP_INDICACAO_LEGADO);
+  } catch {
+    // ignora
+  }
+}
+
+function lerRefDaUrlApenas(): { codigo: string; veioDaUrl: boolean } {
   try {
     const href = window.location.href || '';
     let ref = '';
@@ -209,36 +225,15 @@ function lerRefDaUrlOuStorage(): { codigo: string; veioDaUrl: boolean } {
     }
     ref = ref.toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 30);
     if (ref) {
-      try {
-        localStorage.setItem(CHAVE_REF_INDICACAO, ref);
-      } catch {
-        // ignora
-      }
-      try {
-        sessionStorage.setItem(CHAVE_REF_INDICACAO, ref);
-      } catch {
-        // ignora
-      }
       return { codigo: ref, veioDaUrl: true };
     }
-    const salvo = (
-      localStorage.getItem(CHAVE_REF_INDICACAO) ||
-      sessionStorage.getItem(CHAVE_REF_INDICACAO) ||
-      ''
-    )
-      .trim()
-      .toUpperCase()
-      .replace(/[^A-Z0-9_-]/g, '')
-      .slice(0, 30);
-    return { codigo: salvo, veioDaUrl: false };
+    return { codigo: '', veioDaUrl: false };
   } catch {
     return { codigo: '', veioDaUrl: false };
   }
 }
 
-const CHAVE_REP_INDICACAO = 'portal_indaiatuba_rep_v1';
-
-function lerRepDaUrlOuStorage(): { codigo: string; veioDaUrl: boolean } {
+function lerRepDaUrlApenas(): { codigo: string; veioDaUrl: boolean } {
   try {
     const href = window.location.href || '';
     let rep = '';
@@ -254,28 +249,9 @@ function lerRepDaUrlOuStorage(): { codigo: string; veioDaUrl: boolean } {
     }
     rep = rep.toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 30);
     if (rep) {
-      try {
-        localStorage.setItem(CHAVE_REP_INDICACAO, rep);
-      } catch {
-        // ignora
-      }
-      try {
-        sessionStorage.setItem(CHAVE_REP_INDICACAO, rep);
-      } catch {
-        // ignora
-      }
       return { codigo: rep, veioDaUrl: true };
     }
-    const salvo = (
-      localStorage.getItem(CHAVE_REP_INDICACAO) ||
-      sessionStorage.getItem(CHAVE_REP_INDICACAO) ||
-      ''
-    )
-      .trim()
-      .toUpperCase()
-      .replace(/[^A-Z0-9_-]/g, '')
-      .slice(0, 30);
-    return { codigo: salvo, veioDaUrl: false };
+    return { codigo: '', veioDaUrl: false };
   } catch {
     return { codigo: '', veioDaUrl: false };
   }
@@ -300,11 +276,12 @@ function lerCatalogoDaUrl(): string {
 export default function App() {
   const refInicial = useRef<{ codigo: string; veioDaUrl: boolean } | null>(null);
   if (refInicial.current === null) {
-    refInicial.current = lerRefDaUrlOuStorage();
+    limparCodigosLegadoStorage();
+    refInicial.current = lerRefDaUrlApenas();
   }
   const repInicial = useRef<{ codigo: string; veioDaUrl: boolean } | null>(null);
   if (repInicial.current === null) {
-    repInicial.current = lerRepDaUrlOuStorage();
+    repInicial.current = lerRepDaUrlApenas();
   }
   const catalogoInicialUrl = useRef<string | null>(null);
   if (catalogoInicialUrl.current === null) {
@@ -1280,10 +1257,12 @@ export default function App() {
       bairro: string;
       descricao: string;
       foto: string;
+      codigoIndicador?: string;
       representanteCodigo?: string;
       planoEscolhido?: 'ouro' | 'rubi';
     }) => {
-      const codigoRepEnvio = (novo.representanteCodigo || codigoRepUrl || '').trim().toUpperCase();
+      const codigoIndEnvio = (novo.codigoIndicador || '').trim().toUpperCase();
+      const codigoRepEnvio = (novo.representanteCodigo || '').trim().toUpperCase();
       const resp = await fetch('/api/comercios', {
         method: 'POST',
         credentials: 'include',
@@ -1293,6 +1272,7 @@ export default function App() {
         },
         body: JSON.stringify({
           ...novo,
+          codigoIndicador: codigoIndEnvio || undefined,
           representanteCodigo: codigoRepEnvio || undefined,
           planoEscolhido: novo.planoEscolhido || undefined,
         }),
@@ -1301,7 +1281,6 @@ export default function App() {
         const err = (await resp.json().catch(() => ({}))) as { erro?: string };
         throw new Error(err.erro || 'Erro ao salvar comércio no Supabase.');
       }
-      // O código de representante continua salvo no aparelho para renovações futuras gerarem 40% para o mesmo representante
       const payload = (await resp.json()) as {
         comercio: Comercio;
         publicacao: PortalData['publicacoes'][number];
@@ -1347,7 +1326,7 @@ export default function App() {
         }, 120);
       }
     },
-    [carregarMeuPlano, codigoRepUrl, dados, persistirDadosLocal]
+    [carregarMeuPlano, dados, persistirDadosLocal]
   );
 
   const publicarAnuncio = useCallback(
@@ -1737,6 +1716,7 @@ export default function App() {
       senha: string;
       foto?: string;
       codigoIndicador?: string;
+      representanteCodigo?: string;
     }) => {
       const resp = await fetch('/api/monetizadores/cadastrar', {
         method: 'POST',
@@ -1759,17 +1739,7 @@ export default function App() {
       if (payload.tokenUsuario) {
         setTokenUsuario(payload.tokenUsuario);
       }
-      try {
-        localStorage.removeItem(CHAVE_REF_INDICACAO);
-      } catch {
-        // ignora
-      }
-      try {
-        sessionStorage.removeItem(CHAVE_REF_INDICACAO);
-      } catch {
-        // ignora
-      }
-      setCodigoRefUrl('');
+      limparCodigosLegadoStorage();
       setComercioLogado(null);
       setMonetizador(payload.monetizador);
       if (Array.isArray(payload.topGanhadores)) {
@@ -3351,6 +3321,8 @@ export default function App() {
             nomeInicial={contaAtiva?.nome || ''}
             whatsappInicial={contaAtiva?.whatsapp || ''}
             fotoInicial={contaAtiva?.foto}
+            codigoIndicadorInicial={codigoRefUrl}
+            representanteCodigoInicial={codigoRepUrl}
             onVoltar={() => abrirSecao('servicos')}
             onVerPlanos={() => abrirSecao('planos')}
             onEntrarConta={() => abrirSecao('cadastro_escolha')}
@@ -3532,6 +3504,8 @@ export default function App() {
         {(secaoAtiva === 'painel_representante' || secaoAtiva === 'seja_representante') && (
           <SecaoPainelRepresentante
             key={repPainelNonce}
+            codigoIndicadorInicial={codigoRefUrl}
+            representanteCodigoInicial={codigoRepUrl}
             onVoltar={() => abrirSecao('inicio')}
             onSair={sairRepresentante}
             onSessaoChange={setTemSessaoRepresentante}
@@ -3629,6 +3603,7 @@ export default function App() {
             monetizador={tokenUsuario ? monetizador : null}
             topGanhadores={topGanhadores}
             codigoIndicadorInicial={codigoRefUrl}
+            representanteCodigoInicial={codigoRepUrl}
             onVoltar={() => abrirSecao('inicio')}
             onCadastrar={cadastrarMonetizador}
             onLogin={entrarUsuario}

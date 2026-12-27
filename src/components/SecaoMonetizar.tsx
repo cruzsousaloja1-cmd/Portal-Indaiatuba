@@ -37,6 +37,11 @@ import {
 } from '../types';
 import { lerImagemComprimida } from '../utils/midiaHelper';
 import { AvatarUsuario } from './AvatarUsuario';
+import {
+  CamposCodigosIndicacaoRep,
+  limparCodigoIndicacaoOuRep,
+  validarCodigosManualmenteAntesDeEnviar,
+} from './CamposCodigosIndicacaoRep';
 import { MinhasPublicacoes } from './MinhasPublicacoes';
 import { PainelArquivosRubi } from './PainelArquivosRubi';
 import { IndaNewsLogo } from './IndaNewsLogo';
@@ -55,6 +60,7 @@ interface SecaoMonetizarProps {
   monetizador: MonetizadorPerfil | null;
   topGanhadores: TopGanhadorItem[];
   codigoIndicadorInicial?: string;
+  representanteCodigoInicial?: string;
   onVoltar: () => void;
   onCadastrar: (dados: {
     nome: string;
@@ -65,6 +71,7 @@ interface SecaoMonetizarProps {
     senha: string;
     foto?: string;
     codigoIndicador?: string;
+    representanteCodigo?: string;
   }) => Promise<void>;
   onLogin?: (dados: { loginOuEmail: string; senha: string }) => Promise<void>;
   onIrPostar: () => void;
@@ -141,6 +148,7 @@ export const SecaoMonetizar: React.FC<SecaoMonetizarProps> = ({
   monetizador,
   topGanhadores,
   codigoIndicadorInicial = '',
+  representanteCodigoInicial = '',
   onVoltar,
   onCadastrar,
   onLogin,
@@ -174,31 +182,15 @@ export const SecaoMonetizar: React.FC<SecaoMonetizarProps> = ({
   const [cidade, setCidade] = useState('Indaiatuba');
   const [senha, setSenha] = useState('');
   const [foto, setFoto] = useState('');
-  const codigoIndicadorTravado = (() => {
-    const inicial = (codigoIndicadorInicial || '').trim().toUpperCase();
-    if (inicial) return inicial;
-    try {
-      return (
-        localStorage.getItem('portal_indaiatuba_ref_v1') ||
-        sessionStorage.getItem('portal_indaiatuba_ref_v1') ||
-        ''
-      )
-        .trim()
-        .toUpperCase();
-    } catch {
-      return '';
-    }
-  })();
-  const codigoTravado = Boolean(codigoIndicadorTravado);
+  const codigoIndicadorTravado = limparCodigoIndicacaoOuRep(codigoIndicadorInicial || '');
+  const representanteTravado = limparCodigoIndicacaoOuRep(representanteCodigoInicial || '');
 
   const [codigoIndicador, setCodigoIndicador] = useState(codigoIndicadorTravado);
-  const [statusCodigoRef, setStatusCodigoRef] = useState<
-    'vazio' | 'validando' | 'valido' | 'invalido'
-  >('vazio');
+  const [representanteCodigo, setRepresentanteCodigo] = useState(representanteTravado);
+  const [codigosInvalidos, setCodigosInvalidos] = useState(false);
 
-  const codigoIndicadorEfetivo = codigoTravado
-    ? codigoIndicadorTravado
-    : codigoIndicador.trim().toUpperCase();
+  const codigoIndicadorEfetivo = codigoIndicadorTravado || limparCodigoIndicacaoOuRep(codigoIndicador);
+  const representanteEfetivo = representanteTravado || limparCodigoIndicacaoOuRep(representanteCodigo);
 
   useEffect(() => {
     if (codigoIndicadorTravado) {
@@ -207,40 +199,10 @@ export const SecaoMonetizar: React.FC<SecaoMonetizarProps> = ({
   }, [codigoIndicadorTravado]);
 
   useEffect(() => {
-    const limpo = codigoIndicadorEfetivo;
-    if (!limpo) {
-      setStatusCodigoRef('vazio');
-      return;
+    if (representanteTravado) {
+      setRepresentanteCodigo(representanteTravado);
     }
-    if (!/^[A-Z0-9_-]{4,30}$/.test(limpo)) {
-      setStatusCodigoRef('invalido');
-      return;
-    }
-    let ativo = true;
-    setStatusCodigoRef('validando');
-    const timer = window.setTimeout(async () => {
-      try {
-        const resp = await fetch(
-          `/api/indicacoes/validar?codigo=${encodeURIComponent(limpo)}`
-        );
-        if (!ativo) return;
-        if (resp.ok) {
-          const data = (await resp.json().catch(() => ({}))) as { valido?: boolean };
-          setStatusCodigoRef(data.valido ? 'valido' : 'invalido');
-        } else {
-          setStatusCodigoRef('invalido');
-        }
-      } catch {
-        if (!ativo) return;
-        // mantém neutro em caso de falha de rede momentânea; o servidor revalida no envio
-        setStatusCodigoRef('vazio');
-      }
-    }, 250);
-    return () => {
-      ativo = false;
-      window.clearTimeout(timer);
-    };
-  }, [codigoIndicadorEfetivo]);
+  }, [representanteTravado]);
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState('');
   const [copiouCodigo, setCopiouCodigo] = useState(false);
@@ -294,13 +256,22 @@ export const SecaoMonetizar: React.FC<SecaoMonetizarProps> = ({
       );
       return;
     }
-    if (codigoIndicadorEfetivo && statusCodigoRef === 'invalido') {
-      setErro('Código de indicação inválido');
+    if (codigosInvalidos) {
+      setErro('Código não encontrado');
       return;
     }
     setSalvando(true);
     setErro('');
     try {
+      const validacaoCodigos = await validarCodigosManualmenteAntesDeEnviar({
+        codigoIndicador: codigoIndicadorEfetivo,
+        representanteCodigo: representanteEfetivo,
+      });
+      if (!validacaoCodigos.ok) {
+        setErro(validacaoCodigos.erro);
+        setSalvando(false);
+        return;
+      }
       await onCadastrar({
         nome: nome.trim(),
         login: loginLimpo,
@@ -309,7 +280,8 @@ export const SecaoMonetizar: React.FC<SecaoMonetizarProps> = ({
         cidade: cidade.trim(),
         senha,
         foto: foto || undefined,
-        codigoIndicador: codigoIndicadorEfetivo || undefined,
+        codigoIndicador: validacaoCodigos.codigoIndicador,
+        representanteCodigo: validacaoCodigos.representanteCodigo,
       });
     } catch (err) {
       setErro(err instanceof Error ? err.message : 'Não foi possível concluir seu cadastro.');
@@ -579,81 +551,23 @@ export const SecaoMonetizar: React.FC<SecaoMonetizarProps> = ({
                   </div>
                 </div>
 
-                <div>
-                  <label className="flex items-center gap-1.5 text-sm font-extrabold text-slate-900 mb-1">
-                    <span>
-                      {codigoTravado
-                        ? 'Código de Indicação'
-                        : 'Código de Indicação (opcional)'}
-                    </span>
-                    {codigoTravado && (
-                      <Lock className="w-3.5 h-3.5 text-slate-500 shrink-0" aria-hidden="true" />
-                    )}
-                  </label>
-                  <div className="relative">
-                    <input
-                      type="text"
-                      value={codigoTravado ? codigoIndicadorTravado : codigoIndicador}
-                      readOnly={codigoTravado}
-                      disabled={codigoTravado}
-                      tabIndex={codigoTravado ? -1 : undefined}
-                      aria-readonly={codigoTravado ? 'true' : undefined}
-                      onChange={(e) => {
-                        if (codigoTravado) return;
-                        const val = e.target.value.toUpperCase();
-                        setCodigoIndicador(val);
-                        if (erro === 'Código de indicação inválido') {
-                          setErro('');
-                        }
-                      }}
-                      onPaste={(e) => {
-                        if (codigoTravado) e.preventDefault();
-                      }}
-                      onCut={(e) => {
-                        if (codigoTravado) e.preventDefault();
-                      }}
-                      onDrop={(e) => {
-                        if (codigoTravado) e.preventDefault();
-                      }}
-                      onKeyDown={(e) => {
-                        if (codigoTravado) e.preventDefault();
-                      }}
-                      placeholder="Ex: IND-JOS481"
-                      className={`w-full min-h-[48px] px-3.5 rounded-xl border text-base uppercase ${
-                        codigoTravado
-                          ? 'pr-10 bg-slate-200 border-slate-300 text-slate-600 font-bold cursor-not-allowed select-none'
-                          : statusCodigoRef === 'invalido'
-                          ? 'border-red-500 bg-red-50/40 text-slate-950'
-                          : statusCodigoRef === 'valido'
-                          ? 'border-emerald-500 bg-emerald-50/40 text-slate-950'
-                          : 'border-slate-300 text-slate-950'
-                      }`}
-                    />
-                    {codigoTravado && (
-                      <Lock
-                        className="w-4 h-4 text-slate-500 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
-                        aria-hidden="true"
-                      />
-                    )}
-                  </div>
-                  {codigoIndicadorEfetivo && statusCodigoRef === 'valido' && (
-                    <p className="mt-1.5 text-sm font-bold text-emerald-700 flex items-center gap-1.5">
-                      <CheckCircle2 className="w-4 h-4 shrink-0" />
-                      <span>Você foi indicado por {codigoIndicadorEfetivo}</span>
-                    </p>
-                  )}
-                  {codigoIndicadorEfetivo && statusCodigoRef === 'invalido' && (
-                    <p className="mt-1.5 text-sm font-bold text-red-700 flex items-center gap-1.5">
-                      <AlertCircle className="w-4 h-4 shrink-0" />
-                      <span>Código de indicação inválido</span>
-                    </p>
-                  )}
-                  {codigoIndicadorEfetivo && statusCodigoRef === 'validando' && (
-                    <p className="mt-1.5 text-xs font-semibold text-slate-600">
-                      Verificando código {codigoIndicadorEfetivo}...
-                    </p>
-                  )}
-                </div>
+                <CamposCodigosIndicacaoRep
+                  codigoIndicadorInicial={codigoIndicadorTravado}
+                  representanteCodigoInicial={representanteTravado}
+                  codigoIndicador={codigoIndicador}
+                  representanteCodigo={representanteCodigo}
+                  onChangeCodigoIndicador={(v) => {
+                    setCodigoIndicador(v);
+                    if (erro === 'Código não encontrado') setErro('');
+                  }}
+                  onChangeRepresentanteCodigo={(v) => {
+                    setRepresentanteCodigo(v);
+                    if (erro === 'Código não encontrado') setErro('');
+                  }}
+                  onEstadoValidacaoChange={(st) =>
+                    setCodigosInvalidos(st.refInvalido || st.repInvalido)
+                  }
+                />
               </div>
             )}
 

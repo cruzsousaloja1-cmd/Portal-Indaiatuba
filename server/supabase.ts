@@ -269,6 +269,7 @@ export function converterRowParaMonetizador(
     foto: row.foto || undefined,
     codigoIndicacao: row.codigo_indicacao,
     indicadoPor: row.indicado_por || undefined,
+    representanteCodigo: row.representante_codigo || undefined,
     indicacaoBonificada: Boolean(row.indicacao_bonificada),
     saldo: Number(row.saldo || 0),
     indicadosCount: Number(row.indicados_count || 0),
@@ -296,6 +297,7 @@ export function converterRowParaComercio(row: UsuarioSupabaseRow): Comercio {
     anuncioTitulo: row.anuncio_titulo || undefined,
     anuncioTexto: row.anuncio_texto || undefined,
     anuncioPreco: row.anuncio_preco || undefined,
+    indicadoPor: row.indicado_por || undefined,
     representanteCodigo: row.representante_codigo || undefined,
     statusAprovacao: row.status_aprovacao || 'pendente',
     criadoEm: row.data_cadastro,
@@ -2111,6 +2113,8 @@ export interface ServicoSupabaseRow {
   pausado?: boolean | null;
   visualizacoes?: number | null;
   contatos_whatsapp?: number | null;
+  indicado_por?: string | null;
+  representante_codigo?: string | null;
   senha_hash?: string | null;
   criado_em: string;
 }
@@ -2209,6 +2213,14 @@ function rowPublicacaoParaServico(row: Record<string, unknown>): ServicoSupabase
     pausado: Boolean(meta.pausado),
     visualizacoes: Math.max(0, Number(meta.visualizacoes || 0)),
     contatos_whatsapp: Math.max(0, Number(meta.contatos_whatsapp || 0)),
+    indicado_por:
+      typeof meta.indicado_por === 'string' && meta.indicado_por.trim()
+        ? meta.indicado_por.trim().toUpperCase()
+        : null,
+    representante_codigo:
+      typeof meta.representante_codigo === 'string' && meta.representante_codigo.trim()
+        ? meta.representante_codigo.trim().toUpperCase()
+        : null,
     senha_hash:
       typeof meta.senha_hash === 'string' && meta.senha_hash.trim()
         ? meta.senha_hash.trim()
@@ -2252,6 +2264,14 @@ function servicoParaRowPublicacao(row: ServicoSupabaseRow): Record<string, unkno
     pausado: Boolean(row.pausado),
     visualizacoes: Math.max(0, Number(row.visualizacoes || 0)),
     contatos_whatsapp: Math.max(0, Number(row.contatos_whatsapp || 0)),
+    indicado_por:
+      typeof row.indicado_por === 'string' && row.indicado_por.trim()
+        ? row.indicado_por.trim().toUpperCase()
+        : null,
+    representante_codigo:
+      typeof row.representante_codigo === 'string' && row.representante_codigo.trim()
+        ? row.representante_codigo.trim().toUpperCase()
+        : null,
     senha_hash:
       typeof row.senha_hash === 'string' && row.senha_hash.trim()
         ? row.senha_hash.trim()
@@ -2371,6 +2391,18 @@ export async function buscarServicoPorIdSupabase(
   }
 }
 
+function extrairColunaAusenteServicos(mensagem?: string): string | null {
+  if (!mensagem) return null;
+  const m1 = mensagem.match(/Could not find the ['"]([a-z0-9_]+)['"] column/i);
+  if (m1?.[1]) return m1[1];
+  const m2 = mensagem.match(
+    /column ["']?([a-z0-9_]+)["']? of relation ["']?(?:public\.)?servicos["']? does not exist/i
+  );
+  if (m2?.[1]) return m2[1];
+  const m3 = mensagem.match(/column (?:public\.)?servicos\.([a-z0-9_]+) does not exist/i);
+  return m3?.[1] || null;
+}
+
 export async function salvarServicoSupabase(
   row: ServicoSupabaseRow
 ): Promise<{ ok: boolean; erro?: string }> {
@@ -2378,10 +2410,13 @@ export async function salvarServicoSupabase(
     return { ok: false, erro: 'Supabase sem chave de administração.' };
   }
   try {
-    const { error } = await supabaseAdmin
-      .from('servicos')
-      .upsert(row, { onConflict: 'id' });
-    if (error) {
+    const payload: Record<string, unknown> = { ...(row as unknown as Record<string, unknown>) };
+    const opcionais = new Set(['indicado_por', 'representante_codigo']);
+    for (let tentativa = 0; tentativa < 4; tentativa++) {
+      const { error } = await supabaseAdmin
+        .from('servicos')
+        .upsert(payload, { onConflict: 'id' });
+      if (!error) return { ok: true };
       if (erroTabelaServicosAusente(error.message)) {
         const { error: pubErr } = await supabaseAdmin
           .from('publicacoes')
@@ -2392,10 +2427,15 @@ export async function salvarServicoSupabase(
         }
         return { ok: true };
       }
+      const colAusente = extrairColunaAusenteServicos(error.message);
+      if (colAusente && opcionais.has(colAusente) && colAusente in payload) {
+        delete payload[colAusente];
+        continue;
+      }
       registrarAvisoSupabase('salvarServico', error.message);
       return { ok: false, erro: traduzirErroSupabase(error.message) };
     }
-    return { ok: true };
+    return { ok: false, erro: 'Não foi possível salvar serviço no Supabase.' };
   } catch (err) {
     return {
       ok: false,
@@ -2412,12 +2452,18 @@ export async function atualizarServicoSupabase(
     return { ok: false, linhas: 0, erro: 'Supabase sem chave de administração.' };
   }
   try {
-    const { data, error } = await supabaseAdmin
-      .from('servicos')
-      .update(campos)
-      .eq('id', id)
-      .select('id');
-    if (error) {
+    const payload: Record<string, unknown> = { ...(campos as Record<string, unknown>) };
+    const opcionais = new Set(['indicado_por', 'representante_codigo']);
+    for (let tentativa = 0; tentativa < 4; tentativa++) {
+      if (Object.keys(payload).length === 0) return { ok: true, linhas: 1 };
+      const { data, error } = await supabaseAdmin
+        .from('servicos')
+        .update(payload)
+        .eq('id', id)
+        .select('id');
+      if (!error) {
+        return { ok: true, linhas: Array.isArray(data) ? data.length : 0 };
+      }
       if (erroTabelaServicosAusente(error.message)) {
         const atual = await buscarServicoPorIdSupabase(id);
         if (!atual) return { ok: true, linhas: 0 };
@@ -2431,10 +2477,15 @@ export async function atualizarServicoSupabase(
         }
         return { ok: true, linhas: 1 };
       }
+      const colAusente = extrairColunaAusenteServicos(error.message);
+      if (colAusente && opcionais.has(colAusente) && colAusente in payload) {
+        delete payload[colAusente];
+        continue;
+      }
       registrarAvisoSupabase('atualizarServico', error.message);
       return { ok: false, linhas: 0, erro: traduzirErroSupabase(error.message) };
     }
-    return { ok: true, linhas: Array.isArray(data) ? data.length : 0 };
+    return { ok: false, linhas: 0, erro: 'Não foi possível atualizar serviço no Supabase.' };
   } catch (err) {
     return {
       ok: false,
@@ -2530,6 +2581,8 @@ export interface RepresentanteSupabaseRow {
   aprovado_em?: string | null;
   recusado_em?: string | null;
   motivo_recusa?: string | null;
+  indicado_por?: string | null;
+  representante_codigo?: string | null;
 }
 
 export interface ComissaoRepresentanteSupabaseRow {
@@ -2575,6 +2628,8 @@ const COLUNAS_PERMITIDAS_REPRESENTANTES = new Set([
   'aprovado',
   'motivo_recusa',
   'criado_em',
+  'indicado_por',
+  'representante_codigo',
 ]);
 
 function sanitizarPayloadRepresentanteSupabase(
@@ -3379,6 +3434,7 @@ export interface PedidoPlanoSupabaseRow {
   plano_tipo?: 'ouro' | 'rubi' | null;
   valor: string;
   forma_pagamento: 'pix' | 'cartao';
+  indicado_por?: string | null;
   representante_codigo?: string | null;
   status: string;
   pago?: boolean | null;
@@ -3396,6 +3452,7 @@ const COLUNAS_OPCIONAIS_PEDIDOS_PLANOS = new Set([
   'vencimento_em',
   'anuncio_gerado',
   'video_gerado',
+  'indicado_por',
   'representante_codigo',
   'plano_tipo',
 ]);
@@ -3942,6 +3999,14 @@ function rowPublicacaoParaEspecialista(
         : undefined,
       videoIaCriadoEm:
         typeof meta.videoIaCriadoEm === 'string' ? meta.videoIaCriadoEm : undefined,
+      indicadoPor:
+        typeof meta.indicadoPor === 'string' && meta.indicadoPor.trim()
+          ? meta.indicadoPor.trim().toUpperCase()
+          : undefined,
+      representanteCodigo:
+        typeof meta.representanteCodigo === 'string' && meta.representanteCodigo.trim()
+          ? meta.representanteCodigo.trim().toUpperCase()
+          : undefined,
       senhaHash:
         typeof meta.senhaHash === 'string' && meta.senhaHash.trim()
           ? meta.senhaHash.trim()

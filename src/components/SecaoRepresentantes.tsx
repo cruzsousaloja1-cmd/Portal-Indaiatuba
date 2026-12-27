@@ -35,6 +35,11 @@ import { lerImagemComprimida } from '../utils/midiaHelper';
 import { AvatarUsuario } from './AvatarUsuario';
 import { IndaNewsLogo } from './IndaNewsLogo';
 import { MaterialRepresentante } from './MaterialRepresentante';
+import {
+  CamposCodigosIndicacaoRep,
+  limparCodigoIndicacaoOuRep,
+  validarCodigosManualmenteAntesDeEnviar,
+} from './CamposCodigosIndicacaoRep';
 
 const CHAVE_TOKEN_REPRESENTANTE = 'portal_indaiatuba_rep_token_v1';
 
@@ -86,18 +91,31 @@ interface RespostaAutenticacaoRepresentante {
 interface SecaoCadastroEInformacoesRepresentanteProps {
   nomeInicial: string;
   whatsappInicial: string;
+  codigoIndicadorInicial?: string;
+  representanteCodigoInicial?: string;
   onSolicitacaoEnviada: (payload: RespostaAutenticacaoRepresentante) => void;
 }
 
 const SecaoCadastroEInformacoesRepresentante: React.FC<
   SecaoCadastroEInformacoesRepresentanteProps
-> = ({ nomeInicial, whatsappInicial, onSolicitacaoEnviada }) => {
+> = ({
+  nomeInicial,
+  whatsappInicial,
+  codigoIndicadorInicial = '',
+  representanteCodigoInicial = '',
+  onSolicitacaoEnviada,
+}) => {
   const [nome, setNome] = useState(nomeInicial || '');
   const [whatsapp, setWhatsapp] = useState(whatsappInicial || '');
   const [regiao, setRegiao] = useState('');
   const [chavePix, setChavePix] = useState('');
   const [loginOuEmail, setLoginOuEmail] = useState('');
   const [senha, setSenha] = useState('');
+  const codigoIndicadorTravado = limparCodigoIndicacaoOuRep(codigoIndicadorInicial || '');
+  const representanteTravado = limparCodigoIndicacaoOuRep(representanteCodigoInicial || '');
+  const [codigoIndicador, setCodigoIndicador] = useState(codigoIndicadorTravado);
+  const [representanteCodigo, setRepresentanteCodigo] = useState(representanteTravado);
+  const [codigosInvalidos, setCodigosInvalidos] = useState(false);
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState('');
 
@@ -106,11 +124,32 @@ const SecaoCadastroEInformacoesRepresentante: React.FC<
     if (whatsappInicial && !whatsapp) setWhatsapp(whatsappInicial);
   }, [nomeInicial, whatsappInicial, nome, whatsapp]);
 
+  useEffect(() => {
+    if (codigoIndicadorTravado) setCodigoIndicador(codigoIndicadorTravado);
+  }, [codigoIndicadorTravado]);
+
+  useEffect(() => {
+    if (representanteTravado) setRepresentanteCodigo(representanteTravado);
+  }, [representanteTravado]);
+
   const enviarSolicitacao = async (e: React.FormEvent) => {
     e.preventDefault();
     setErro('');
+    if (codigosInvalidos) {
+      setErro('Código não encontrado');
+      return;
+    }
     setEnviando(true);
     try {
+      const validacaoCodigos = await validarCodigosManualmenteAntesDeEnviar({
+        codigoIndicador: codigoIndicadorTravado || codigoIndicador,
+        representanteCodigo: representanteTravado || representanteCodigo,
+      });
+      if (!validacaoCodigos.ok) {
+        setErro(validacaoCodigos.erro);
+        setEnviando(false);
+        return;
+      }
       const resp = await fetch('/api/representantes/solicitar', {
         method: 'POST',
         headers: {
@@ -124,6 +163,8 @@ const SecaoCadastroEInformacoesRepresentante: React.FC<
           chavePix: chavePix.trim(),
           loginOuEmail: loginOuEmail.trim(),
           senha,
+          codigoIndicador: validacaoCodigos.codigoIndicador,
+          representanteCodigo: validacaoCodigos.representanteCodigo,
         }),
       });
       const payload = (await resp
@@ -356,6 +397,24 @@ const SecaoCadastroEInformacoesRepresentante: React.FC<
             </div>
           </div>
 
+          <CamposCodigosIndicacaoRep
+            codigoIndicadorInicial={codigoIndicadorTravado}
+            representanteCodigoInicial={representanteTravado}
+            codigoIndicador={codigoIndicador}
+            representanteCodigo={representanteCodigo}
+            onChangeCodigoIndicador={(v) => {
+              setCodigoIndicador(v);
+              if (erro === 'Código não encontrado') setErro('');
+            }}
+            onChangeRepresentanteCodigo={(v) => {
+              setRepresentanteCodigo(v);
+              if (erro === 'Código não encontrado') setErro('');
+            }}
+            onEstadoValidacaoChange={(st) =>
+              setCodigosInvalidos(st.refInvalido || st.repInvalido)
+            }
+          />
+
           <button
             type="submit"
             disabled={enviando}
@@ -373,6 +432,8 @@ const SecaoCadastroEInformacoesRepresentante: React.FC<
 interface SecaoPainelRepresentanteProps {
   nomeInicial?: string;
   whatsappInicial?: string;
+  codigoIndicadorInicial?: string;
+  representanteCodigoInicial?: string;
   onVoltar: () => void;
   onSair?: () => void;
   onSessaoChange?: (logado: boolean) => void;
@@ -381,6 +442,8 @@ interface SecaoPainelRepresentanteProps {
 export const SecaoPainelRepresentante: React.FC<SecaoPainelRepresentanteProps> = ({
   nomeInicial = '',
   whatsappInicial = '',
+  codigoIndicadorInicial = '',
+  representanteCodigoInicial = '',
   onVoltar,
   onSair,
   onSessaoChange,

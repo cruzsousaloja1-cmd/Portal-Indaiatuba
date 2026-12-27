@@ -22,6 +22,11 @@ import {
 } from '../types';
 import { BarraVoltar } from './SecoesInternas';
 import {
+  CamposCodigosIndicacaoRep,
+  limparCodigoIndicacaoOuRep,
+  validarCodigosManualmenteAntesDeEnviar,
+} from './CamposCodigosIndicacaoRep';
+import {
   AvatarProfissional,
   EditorFotoProfissional,
   EditorMidiaServico,
@@ -893,6 +898,8 @@ interface SecaoOferecerServicoProps {
   nomeInicial: string;
   whatsappInicial: string;
   fotoInicial?: string;
+  codigoIndicadorInicial?: string;
+  representanteCodigoInicial?: string;
   onVoltar: () => void;
   onVerPlanos: () => void;
   onEntrarConta: () => void;
@@ -905,6 +912,8 @@ export const SecaoOferecerServico: React.FC<SecaoOferecerServicoProps> = ({
   nomeInicial,
   whatsappInicial,
   fotoInicial,
+  codigoIndicadorInicial = '',
+  representanteCodigoInicial = '',
   onVoltar,
   onVerPlanos,
   onEntrarConta,
@@ -930,11 +939,24 @@ export const SecaoOferecerServico: React.FC<SecaoOferecerServicoProps> = ({
   const [videoDuracaoSeg, setVideoDuracaoSeg] = useState<number | undefined>(undefined);
   const [senha, setSenha] = useState('');
   const [confirmarSenha, setConfirmarSenha] = useState('');
+  const codigoIndicadorTravado = limparCodigoIndicacaoOuRep(codigoIndicadorInicial || '');
+  const representanteTravado = limparCodigoIndicacaoOuRep(representanteCodigoInicial || '');
+  const [codigoIndicador, setCodigoIndicador] = useState(codigoIndicadorTravado);
+  const [representanteCodigo, setRepresentanteCodigo] = useState(representanteTravado);
+  const [codigosInvalidos, setCodigosInvalidos] = useState(false);
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState('');
   const [sucesso, setSucesso] = useState('');
   const [meusServicos, setMeusServicos] = useState<ServicoAutonomo[]>([]);
   const [carregandoMeus, setCarregandoMeus] = useState(false);
+
+  useEffect(() => {
+    if (codigoIndicadorTravado) setCodigoIndicador(codigoIndicadorTravado);
+  }, [codigoIndicadorTravado]);
+
+  useEffect(() => {
+    if (representanteTravado) setRepresentanteCodigo(representanteTravado);
+  }, [representanteTravado]);
 
   const carregarMeusServicos = useCallback(async () => {
     if (!tokenUsuario) return;
@@ -985,9 +1007,22 @@ export const SecaoOferecerServico: React.FC<SecaoOferecerServicoProps> = ({
       setErro('A confirmação de senha não confere.');
       return;
     }
+    if (codigosInvalidos) {
+      setErro('Código não encontrado');
+      return;
+    }
 
     setEnviando(true);
     try {
+      const validacaoCodigos = await validarCodigosManualmenteAntesDeEnviar({
+        codigoIndicador: codigoIndicadorTravado || codigoIndicador,
+        representanteCodigo: representanteTravado || representanteCodigo,
+      });
+      if (!validacaoCodigos.ok) {
+        setErro(validacaoCodigos.erro);
+        setEnviando(false);
+        return;
+      }
       const usarContaAtual = Boolean(tokenUsuario && !semVinculoConta);
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
@@ -1013,6 +1048,8 @@ export const SecaoOferecerServico: React.FC<SecaoOferecerServicoProps> = ({
           senha,
           confirmarSenha,
           semVinculoConta: !usarContaAtual,
+          codigoIndicador: validacaoCodigos.codigoIndicador,
+          representanteCodigo: validacaoCodigos.representanteCodigo,
         }),
       });
       const data = (await resp.json().catch(() => ({}))) as {
@@ -1301,6 +1338,24 @@ export const SecaoOferecerServico: React.FC<SecaoOferecerServicoProps> = ({
             </div>
           </div>
         </div>
+
+        <CamposCodigosIndicacaoRep
+          codigoIndicadorInicial={codigoIndicadorTravado}
+          representanteCodigoInicial={representanteTravado}
+          codigoIndicador={codigoIndicador}
+          representanteCodigo={representanteCodigo}
+          onChangeCodigoIndicador={(v) => {
+            setCodigoIndicador(v);
+            if (erro === 'Código não encontrado') setErro('');
+          }}
+          onChangeRepresentanteCodigo={(v) => {
+            setRepresentanteCodigo(v);
+            if (erro === 'Código não encontrado') setErro('');
+          }}
+          onEstadoValidacaoChange={(st) =>
+            setCodigosInvalidos(st.refInvalido || st.repInvalido)
+          }
+        />
 
         {erro && (
           <p role="alert" className="text-sm font-bold text-red-700">
