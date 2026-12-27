@@ -425,6 +425,10 @@ export default function App() {
     return { onlineAgora: 1, visitasHoje: 1, totalVisitas: 1 };
   });
   const [abaInicialCuponsAchados, setAbaInicialCuponsAchados] = useState<'cupons' | 'achados'>('cupons');
+  const [abaInicialCadastro, setAbaInicialCadastro] = useState<
+    'comercio' | 'monetizador' | 'servicos' | 'representante' | 'especialista'
+  >('comercio');
+  const [abaCadastroNonce, setAbaCadastroNonce] = useState(0);
   const [participandoSorteio, setParticipandoSorteio] = useState<boolean>(() => {
     try {
       const raw = localStorage.getItem(CHAVE_SORTEIO_PARTICIPACAO);
@@ -3394,7 +3398,12 @@ export default function App() {
           <SecaoSegmentoEspecialistas
             servicos={servicosAprovados}
             comercios={dados.comercios}
-            onOferecerServico={() => abrirSecao('oferecer_servico')}
+            especialistas={dados.especialistas || []}
+            onQueroSerEspecialista={() => {
+              setAbaInicialCadastro('especialista');
+              setAbaCadastroNonce(Date.now());
+              abrirSecao('cadastro');
+            }}
             onVerComercio={(comercio) => setComercioModal(comercio)}
           />
         )}
@@ -3938,6 +3947,8 @@ export default function App() {
             meuPlano={meuPlano}
             verificandoPlano={verificandoMeuPlano}
             abaInicialCuponsAchados={abaInicialCuponsAchados}
+            abaInicialCadastro={abaInicialCadastro}
+            abaCadastroNonce={abaCadastroNonce}
             onIrCriarAnuncio={() => abrirSecao('anuncio')}
             onPedidoCriado={() => {
               void carregarMeuPlano();

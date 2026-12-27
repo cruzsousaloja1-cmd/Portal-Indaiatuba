@@ -38,6 +38,7 @@ import {
 } from 'lucide-react';
 import { SecaoOferecerServico } from './SecaoServicos';
 import { SecaoPainelRepresentante } from './SecaoRepresentantes';
+import { SecaoEspecialistaCadastro } from './SecaoEspecialistaCadastro';
 import { EmpresaFotoOuIniciais } from './EmpresaFotoOuIniciais';
 import {
   CATEGORIAS_COMERCIO,
@@ -1170,6 +1171,8 @@ export const TelaCadastro: React.FC<{
     comercios?: Comercio[];
   }) => void;
   abaInicialCuponsAchados?: 'cupons' | 'achados';
+  abaInicialCadastro?: 'comercio' | 'monetizador' | 'servicos' | 'representante' | 'especialista';
+  abaCadastroNonce?: number;
 }> = ({
   onVoltar,
   onSalvarComercio,
@@ -1203,10 +1206,20 @@ export const TelaCadastro: React.FC<{
   onVideoRubiPublicado,
   onVideoRubiExcluido,
   abaInicialCuponsAchados = 'cupons',
+  abaInicialCadastro = 'comercio',
+  abaCadastroNonce = 0,
 }) => {
   const [tipoContaAba, setTipoContaAba] = useState<
-    'comercio' | 'monetizador' | 'servicos' | 'representante'
-  >('comercio');
+    'comercio' | 'monetizador' | 'servicos' | 'representante' | 'especialista'
+  >(abaInicialCadastro);
+  useEffect(() => {
+    if (abaCadastroNonce > 0 && abaInicialCadastro) {
+      setTipoContaAba(abaInicialCadastro);
+      setModo('cadastro');
+      setErro('');
+      setLoginSucessoNome('');
+    }
+  }, [abaInicialCadastro, abaCadastroNonce]);
   const [modo, setModo] = useState<'cadastro' | 'login'>('cadastro');
   const [planoSelecionado, setPlanoSelecionado] = useState<'ouro' | 'rubi' | null>(null);
   const [formaPagamentoPendente, setFormaPagamentoPendente] = useState<'pix' | 'cartao'>('pix');
@@ -1434,16 +1447,20 @@ export const TelaCadastro: React.FC<{
         titulo={
           comercioLogado
             ? `Minha Conta · ${rotuloTipoConta}`
-            : tipoContaAba === 'monetizador'
-              ? 'Cadastro de Monetizador'
-              : 'Cadastro de Comércio'
+            : tipoContaAba === 'especialista'
+              ? 'Cadastro de Especialista'
+              : tipoContaAba === 'monetizador'
+                ? 'Cadastro de Monetizador'
+                : 'Cadastro de Comércio'
         }
         subtitulo={
           comercioLogado
             ? 'Gerencie seus dados, seu saldo e suas publicações no Portal'
-            : tipoContaAba === 'monetizador'
-              ? 'Cadastro gratuito no INDAIÁ NEWS — Portal de Indaiatuba'
-              : 'Escolha seu plano para anunciar no INDAIÁ NEWS — Portal de Indaiatuba'
+            : tipoContaAba === 'especialista'
+              ? 'Plano Especialista no INDAIÁ NEWS — Portal de Indaiatuba'
+              : tipoContaAba === 'monetizador'
+                ? 'Cadastro gratuito no INDAIÁ NEWS — Portal de Indaiatuba'
+                : 'Escolha seu plano para anunciar no INDAIÁ NEWS — Portal de Indaiatuba'
         }
         onVoltar={onVoltar}
       />
@@ -1990,7 +2007,7 @@ export const TelaCadastro: React.FC<{
 
         {!comercioLogado && (
           <div className="space-y-4">
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 p-1.5 rounded-2xl bg-slate-100 border border-slate-200">
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 p-1.5 rounded-2xl bg-slate-100 border border-slate-200">
               <button
                 type="button"
                 onClick={() => {
@@ -2059,9 +2076,28 @@ export const TelaCadastro: React.FC<{
                 <Handshake className="w-4 h-4 shrink-0" />
                 <span>Sou Representante</span>
               </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setTipoContaAba('especialista');
+                  setModo('cadastro');
+                  setErro('');
+                  setLoginSucessoNome('');
+                }}
+                className={`col-span-2 sm:col-span-1 min-h-[48px] px-2.5 rounded-xl text-xs sm:text-sm font-black inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                  tipoContaAba === 'especialista'
+                    ? 'bg-purple-700 text-white shadow-xs'
+                    : 'bg-white/70 text-slate-800 hover:bg-white'
+                }`}
+              >
+                <Sparkles className="w-4 h-4 shrink-0" />
+                <span>Especialista</span>
+              </button>
             </div>
 
-            {tipoContaAba === 'servicos' ? (
+            {tipoContaAba === 'especialista' ? (
+              <SecaoEspecialistaCadastro onPortalAtualizado={onPortalAtualizado} />
+            ) : tipoContaAba === 'servicos' ? (
               <div className="bg-white border border-slate-200 rounded-2xl p-2 sm:p-4">
                 <SecaoOferecerServico
                   tokenUsuario=""

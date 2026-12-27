@@ -8,6 +8,7 @@ import type {
   CupomDoDiaConfig,
   CupomEmpresa,
   CupomResgate,
+  EspecialistaPerfil,
   MonetizadorPerfil,
   NoticiaRealItem,
   Publicacao,
@@ -3881,7 +3882,141 @@ const TIPOS_INTERNOS_PUBLICACOES = new Set([
   'config_capa',
   'config_destaques_adm',
   'servico_autonomo',
+  'especialista_perfil',
 ]);
+
+function rowPublicacaoParaEspecialista(
+  row: Record<string, unknown>
+): EspecialistaPerfil | null {
+  try {
+    const id = typeof row.id === 'string' ? row.id.trim() : '';
+    if (!id) return null;
+    const vr = row.video_roteiro;
+    const meta =
+      Array.isArray(vr) && typeof vr[0] === 'string'
+        ? (JSON.parse(vr[0]) as Partial<EspecialistaPerfil>)
+        : null;
+    if (!meta || typeof meta !== 'object') return null;
+    const statusRaw = String(meta.statusAprovacao || 'pendente').toLowerCase();
+    const statusAprovacao: 'pendente' | 'aprovado' | 'rejeitado' =
+      statusRaw === 'aprovado'
+        ? 'aprovado'
+        : statusRaw === 'rejeitado'
+          ? 'rejeitado'
+          : 'pendente';
+    const pagamentoConfirmado = Boolean(meta.pagamentoConfirmado) && statusAprovacao === 'aprovado';
+    const foto =
+      typeof meta.foto === 'string' && meta.foto.trim()
+        ? meta.foto.trim()
+        : typeof row.midia_url === 'string' && row.midia_url.trim()
+          ? row.midia_url.trim()
+          : '';
+    return {
+      id,
+      nome: String(meta.nome || row.autor_nome || '').trim(),
+      area: String(meta.area || row.categoria || 'Outros').trim(),
+      whatsapp: String(meta.whatsapp || '').trim(),
+      email: String(meta.email || '').trim().toLowerCase(),
+      foto,
+      descricao: String(meta.descricao || row.texto || '').trim(),
+      statusAprovacao,
+      pagamentoConfirmado,
+      videoIaCriado: Boolean(meta.videoIaCriado),
+      videoIaTitulo: typeof meta.videoIaTitulo === 'string' ? meta.videoIaTitulo : undefined,
+      videoIaRoteiro: Array.isArray(meta.videoIaRoteiro)
+        ? meta.videoIaRoteiro.filter((x): x is string => typeof x === 'string')
+        : undefined,
+      videoIaCriadoEm:
+        typeof meta.videoIaCriadoEm === 'string' ? meta.videoIaCriadoEm : undefined,
+      criadoEm: String(meta.criadoEm || row.criado_em || new Date().toISOString()),
+      aprovadoEm: typeof meta.aprovadoEm === 'string' ? meta.aprovadoEm : undefined,
+      recusadoEm: typeof meta.recusadoEm === 'string' ? meta.recusadoEm : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function listarEspecialistasSupabase(): Promise<EspecialistaPerfil[] | null> {
+  if (!supabaseAdmin) return null;
+  try {
+    const { data, error } = await supabaseAdmin
+      .from('publicacoes')
+      .select('id, tipo, autor_nome, categoria, titulo, texto, midia_url, video_roteiro, criado_em')
+      .eq('tipo', 'especialista_perfil')
+      .order('criado_em', { ascending: false });
+    if (error || !Array.isArray(data)) {
+      if (error) registrarAvisoSupabase('listarEspecialistas', error.message);
+      return null;
+    }
+    const lista: EspecialistaPerfil[] = [];
+    for (const r of data) {
+      const esp = rowPublicacaoParaEspecialista(r as Record<string, unknown>);
+      if (esp) lista.push(esp);
+    }
+    return lista;
+  } catch (err) {
+    registrarAvisoSupabase(
+      'listarEspecialistasEx',
+      err instanceof Error ? err.message : String(err)
+    );
+    return null;
+  }
+}
+
+export async function buscarEspecialistaPorIdSupabase(
+  id: string
+): Promise<EspecialistaPerfil | null> {
+  if (!supabaseAdmin || !id) return null;
+  try {
+    const { data, error } = await supabaseAdmin
+      .from('publicacoes')
+      .select('id, tipo, autor_nome, categoria, titulo, texto, midia_url, video_roteiro, criado_em')
+      .eq('tipo', 'especialista_perfil')
+      .eq('id', id)
+      .maybeSingle();
+    if (error || !data) return null;
+    return rowPublicacaoParaEspecialista(data as Record<string, unknown>);
+  } catch {
+    return null;
+  }
+}
+
+export async function salvarEspecialistaSupabase(
+  esp: EspecialistaPerfil
+): Promise<{ ok: boolean; erro?: string }> {
+  if (!supabaseAdmin) {
+    return { ok: false, erro: 'Supabase sem chave de administração.' };
+  }
+  try {
+    const fotoLimpa = (esp.foto || '').trim();
+    const row = {
+      id: esp.id,
+      tipo: 'especialista_perfil',
+      autor_nome: esp.nome.slice(0, 120),
+      categoria: String(esp.area || 'Outros').slice(0, 80),
+      titulo: esp.nome.slice(0, 160),
+      texto: esp.descricao.slice(0, 1200),
+      midia_tipo: fotoLimpa ? 'imagem' : 'nenhuma',
+      midia_url: fotoLimpa || null,
+      video_roteiro: [JSON.stringify(esp)],
+      criado_em: esp.criadoEm || new Date().toISOString(),
+    };
+    const { error } = await supabaseAdmin
+      .from('publicacoes')
+      .upsert(row, { onConflict: 'id' });
+    if (error) {
+      registrarAvisoSupabase('salvarEspecialista', error.message);
+      return { ok: false, erro: traduzirErroSupabase(error.message) };
+    }
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      erro: err instanceof Error ? err.message : 'Falha ao salvar especialista no Supabase.',
+    };
+  }
+}
 
 export interface ConfigNoticiasSupabase {
   ultimaBuscaEm: string;

@@ -887,9 +887,39 @@ export interface PortalData {
   fundoMonetizacao?: FundoMonetizacaoConfig;
   topGanhadores?: Array<{ id: string; nome: string; cidade: string; saldo: number; foto?: string }>;
   servicos?: ServicoAutonomo[];
+  especialistas?: EspecialistaPerfil[];
   noticiasReais?: NoticiasEstadoPublico;
   capaInicio?: CapaInicioConfig;
   destaquesAdmIds?: string[];
+}
+
+export const AREAS_ESPECIALISTA = [
+  'Saúde',
+  'Beleza e Estética',
+  'Educação',
+  'Direito',
+  'Outros',
+] as const;
+
+export type AreaEspecialista = (typeof AREAS_ESPECIALISTA)[number];
+
+export interface EspecialistaPerfil {
+  id: string;
+  nome: string;
+  area: AreaEspecialista | string;
+  whatsapp: string;
+  email: string;
+  foto?: string;
+  descricao: string;
+  statusAprovacao: 'pendente' | 'aprovado' | 'rejeitado';
+  pagamentoConfirmado: boolean;
+  videoIaCriado?: boolean;
+  videoIaTitulo?: string;
+  videoIaRoteiro?: string[];
+  videoIaCriadoEm?: string;
+  criadoEm: string;
+  aprovadoEm?: string;
+  recusadoEm?: string;
 }
 
 export function calcularPontosPublicacao(visualizacoes: number): number {

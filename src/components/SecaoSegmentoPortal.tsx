@@ -26,6 +26,7 @@ import {
   formatarWhatsappLink,
   type Comercio,
   type CupomEmpresa,
+  type EspecialistaPerfil,
   type EventoPortal,
   type NoticiaRealItem,
   type OrigemVisualizacaoComercio,
@@ -1118,21 +1119,23 @@ export const SecaoSegmentoCupons: React.FC<SecaoSegmentoCuponsProps> = ({
 interface SecaoSegmentoEspecialistasProps {
   servicos: ServicoAutonomo[];
   comercios: Comercio[];
-  onOferecerServico: () => void;
+  especialistas?: EspecialistaPerfil[];
+  onQueroSerEspecialista: () => void;
   onVerComercio: (comercio: Comercio) => void;
 }
 
 export const SecaoSegmentoEspecialistas: React.FC<SecaoSegmentoEspecialistasProps> = ({
   servicos,
   comercios,
-  onOferecerServico,
+  especialistas = [],
+  onQueroSerEspecialista,
   onVerComercio,
 }) => {
   const seg = MAPA_SEGMENTOS_PORTAL.especialistas;
   const [busca, setBusca] = useState('');
   const [categoria, setCategoria] = useState('Todos');
 
-  const categorias = ['Todos', 'Saúde', 'Beleza e Estética', 'Educação', 'Consultoria', 'Outros'];
+  const categorias = ['Todos', 'Saúde', 'Beleza e Estética', 'Educação', 'Direito', 'Outros'];
 
   const itens = useMemo(() => {
     const q = busca.trim().toLowerCase();
@@ -1143,8 +1146,7 @@ export const SecaoSegmentoEspecialistas: React.FC<SecaoSegmentoEspecialistasProp
       if (/estetic|estétic|cabel|barbe|manic|podolog|sobranc|massag|beleza|salao|salão/.test(t))
         return 'Beleza e Estética';
       if (/prof|aula|curso|escola|idioma|ingles|inglês|educa/.test(t)) return 'Educação';
-      if (/advog|direit|contab|contador|arquit|engenh|consult|financ|coach|marketing/.test(t))
-        return 'Consultoria';
+      if (/advog|direit|jurid|juríd|oab/.test(t)) return 'Direito';
       return 'Outros';
     };
 
@@ -1156,8 +1158,23 @@ export const SecaoSegmentoEspecialistas: React.FC<SecaoSegmentoEspecialistasProp
       whatsapp: string;
       categoria: string;
       foto?: string;
+      fotoCover?: boolean;
       origemComercio?: Comercio;
     }> = [];
+
+    for (const esp of especialistas) {
+      if (esp.statusAprovacao !== 'aprovado' || esp.pagamentoConfirmado !== true) continue;
+      lista.push({
+        id: `esp-${esp.id}`,
+        nome: esp.nome,
+        titulo: esp.area,
+        descricao: esp.descricao,
+        whatsapp: esp.whatsapp,
+        categoria: esp.area || 'Outros',
+        foto: esp.foto,
+        fotoCover: true,
+      });
+    }
 
     for (const s of servicos) {
       const profissaoTxt = String(s.profissao || 'Especialista');
@@ -1200,22 +1217,11 @@ export const SecaoSegmentoEspecialistas: React.FC<SecaoSegmentoEspecialistasProp
       if (!q) return true;
       return `${it.nome} ${it.titulo} ${it.descricao} ${it.categoria}`.toLowerCase().includes(q);
     });
-  }, [servicos, comercios, busca, categoria]);
+  }, [especialistas, servicos, comercios, busca, categoria]);
 
   return (
     <div className="space-y-4 pb-28">
-      <CabecalhoSegmentoPortal
-        segmentoId="especialistas"
-        acaoExtra={
-          <button
-            type="button"
-            onClick={onOferecerServico}
-            className="min-h-[42px] px-4 rounded-xl bg-[#FACC15] hover:bg-yellow-300 text-[#0B3D24] text-xs sm:text-sm font-black cursor-pointer whitespace-nowrap shadow-sm"
-          >
-            Cadastrar perfil grátis
-          </button>
-        }
-      />
+      <CabecalhoSegmentoPortal segmentoId="especialistas" />
 
       <div className="max-w-6xl mx-auto px-3.5 sm:px-6 space-y-4">
         <BannerCarrosselSegmento comercios={comercios} onVerComercio={onVerComercio} />
@@ -1262,20 +1268,20 @@ export const SecaoSegmentoEspecialistas: React.FC<SecaoSegmentoEspecialistasProp
         </div>
 
         {itens.length === 0 ? (
-          <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center space-y-3 shadow-xs">
+          <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center space-y-4 shadow-xs">
             <Sparkles className="w-8 h-8 text-purple-600 mx-auto" />
-            <p className="text-base font-black text-slate-900">
+            <p className="text-base sm:text-lg font-black text-slate-900">
               Nenhum especialista encontrado nesta categoria.
             </p>
-            <p className="text-sm text-slate-600 max-w-md mx-auto">
-              É especialista em Indaiatuba? Cadastre seu perfil gratuitamente ou destaque sua empresa.
+            <p className="text-sm sm:text-base text-slate-600 max-w-md mx-auto">
+              É especialista em Indaiatuba? Divulgue seu trabalho, poste conteúdos e receba clientes pelo WhatsApp.
             </p>
             <button
               type="button"
-              onClick={onOferecerServico}
-              className="min-h-[42px] px-5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-sm font-black cursor-pointer"
+              onClick={onQueroSerEspecialista}
+              className="min-h-[52px] px-8 rounded-2xl bg-purple-700 hover:bg-purple-800 text-white text-base font-black cursor-pointer shadow-sm transition-colors"
             >
-              Cadastrar perfil grátis
+              Quero ser Especialista
             </button>
           </div>
         ) : (
@@ -1287,11 +1293,15 @@ export const SecaoSegmentoEspecialistas: React.FC<SecaoSegmentoEspecialistasProp
               >
                 <div className="flex items-center gap-3">
                   {it.foto ? (
-                    <div className="w-12 h-12 rounded-full overflow-hidden border border-purple-200 shrink-0 bg-[#0B3D24] p-1.5 flex items-center justify-center">
+                    <div
+                      className={`w-12 h-12 rounded-full overflow-hidden border border-purple-200 shrink-0 flex items-center justify-center ${
+                        it.fotoCover ? 'bg-purple-50' : 'bg-[#0B3D24] p-1.5'
+                      }`}
+                    >
                       <img
                         src={it.foto}
                         alt={it.nome}
-                        className="w-full h-full object-contain"
+                        className={`w-full h-full ${it.fotoCover ? 'object-cover' : 'object-contain'}`}
                       />
                     </div>
                   ) : (

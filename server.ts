@@ -156,6 +156,9 @@ import {
   salvarCandidaturaSupabase,
   salvarCurriculoPrivadoSupabase,
   salvarVagaEmpresaPortalSupabase,
+  buscarEspecialistaPorIdSupabase,
+  listarEspecialistasSupabase,
+  salvarEspecialistaSupabase,
   corrigirJsonNeuws,
   type CacheVagasPublicasSupabase,
   type CurriculoRegistroServidor,
@@ -230,6 +233,8 @@ import {
   type PedidoCriadorLocal,
   type PedidoPlano,
   type PedidoSaquePix,
+  AREAS_ESPECIALISTA,
+  type EspecialistaPerfil,
   type RepresentantePerfil,
   type ServicoAutonomo,
   type TarefaDivulgacao,
@@ -3921,6 +3926,330 @@ async function startServer() {
       .sort((a, b) => a.data.localeCompare(b.data) || a.hora.localeCompare(b.hora));
   };
 
+  // ===== ESPECIALISTAS (PLANO ESPECIALISTA) =====
+  const AREAS_ESPECIALISTA_VALIDAS = new Set<string>(AREAS_ESPECIALISTA);
+
+  const criarTokenEspecialista = (especialistaId: string): string => {
+    const agora = Date.now();
+    const exp = agora + 90 * 24 * 60 * 60 * 1000;
+    const payload = Buffer.from(
+      JSON.stringify({
+        role: 'especialista',
+        eid: especialistaId,
+        iat: agora,
+        exp,
+      })
+    ).toString('base64url');
+    const sig = crypto
+      .createHmac('sha256', USER_SESSION_SECRET)
+      .update(payload)
+      .digest('base64url');
+    return `${payload}.${sig}`;
+  };
+
+  const extrairIdEspecialistaToken = (req: express.Request): string | null => {
+    const rawHeader =
+      typeof req.headers['x-especialista-token'] === 'string'
+        ? req.headers['x-especialista-token'].trim()
+        : '';
+    if (!rawHeader) return null;
+    const partes = rawHeader.split('.');
+    if (partes.length !== 2) return null;
+    const [payload, sig] = partes;
+    if (!payload || !sig) return null;
+    const esperado = crypto
+      .createHmac('sha256', USER_SESSION_SECRET)
+      .update(payload)
+      .digest('base64url');
+    const bufSig = Buffer.from(sig);
+    const bufEsp = Buffer.from(esperado);
+    if (bufSig.length !== bufEsp.length || !crypto.timingSafeEqual(bufSig, bufEsp)) {
+      return null;
+    }
+    try {
+      const dados = JSON.parse(Buffer.from(payload, 'base64url').toString('utf-8')) as {
+        role?: string;
+        eid?: string;
+        exp?: number;
+      };
+      if (dados.role !== 'especialista' || !dados.eid) return null;
+      if (typeof dados.exp === 'number' && dados.exp < Date.now()) return null;
+      return String(dados.eid).trim();
+    } catch {
+      return null;
+    }
+  };
+
+  const obterListaEspecialistasDbCache = (): EspecialistaPerfil[] => {
+    const reg = dbCache as unknown as { especialistas?: EspecialistaPerfil[] };
+    if (!Array.isArray(reg.especialistas)) {
+      reg.especialistas = [];
+    }
+    return reg.especialistas;
+  };
+
+  const listarTodosEspecialistas = async (): Promise<EspecialistaPerfil[]> => {
+    if (supabaseAtivo()) {
+      const lista = await listarEspecialistasSupabase();
+      if (Array.isArray(lista)) {
+        return lista;
+      }
+    }
+    return [...obterListaEspecialistasDbCache()];
+  };
+
+  const buscarEspecialistaPorId = async (id: string): Promise<EspecialistaPerfil | null> => {
+    if (!id) return null;
+    if (supabaseAtivo()) {
+      const row = await buscarEspecialistaPorIdSupabase(id);
+      if (row) return row;
+    }
+    return obterListaEspecialistasDbCache().find((e) => e.id === id) || null;
+  };
+
+  const persistirEspecialista = async (
+    esp: EspecialistaPerfil
+  ): Promise<{ ok: boolean; erro?: string }> => {
+    if (supabaseAtivo()) {
+      const resSupa = await salvarEspecialistaSupabase(esp);
+      if (!resSupa.ok) {
+        return { ok: false, erro: resSupa.erro || 'Erro ao salvar especialista no Supabase.' };
+      }
+    }
+    const lista = obterListaEspecialistasDbCache();
+    const idx = lista.findIndex((item) => item.id === esp.id);
+    if (idx >= 0) {
+      lista[idx] = esp;
+    } else {
+      lista.unshift(esp);
+    }
+    saveDb(dbCache);
+    return { ok: true };
+  };
+
+  const listarEspecialistasAprovadosPublico = async (): Promise<EspecialistaPerfil[]> => {
+    const todos = await listarTodosEspecialistas();
+    return todos
+      .filter((e) => e.statusAprovacao === 'aprovado' && e.pagamentoConfirmado === true)
+      .map((e) => ({
+        ...e,
+        email: '',
+      }))
+      .sort((a, b) => (Date.parse(b.aprovadoEm || b.criadoEm) || 0) - (Date.parse(a.aprovadoEm || a.criadoEm) || 0));
+  };
+
+  app.get('/api/especialistas', async (_req, res) => {
+    try {
+      const especialistas = await listarEspecialistasAprovadosPublico();
+      return res.json({ especialistas });
+    } catch (err) {
+      return res.status(500).json({
+        erro: err instanceof Error ? err.message : 'Erro ao listar especialistas.',
+      });
+    }
+  });
+
+  app.post('/api/especialistas/cadastrar', async (req, res) => {
+    try {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const nome = String(body.nome || '').trim();
+      const areaRaw = String(body.area || '').trim();
+      const whatsapp = String(body.whatsapp || '').trim();
+      const email = String(body.email || '').trim().toLowerCase();
+      const foto = String(body.foto || '').trim();
+      const descricao = String(body.descricao || '').trim();
+
+      if (nome.length < 2) {
+        return res.status(400).json({ erro: 'Informe seu nome completo.' });
+      }
+      if (!AREAS_ESPECIALISTA_VALIDAS.has(areaRaw)) {
+        return res.status(400).json({ erro: 'Escolha uma área válida.' });
+      }
+      const whatsappDigitos = whatsapp.replace(/\D/g, '');
+      if (whatsappDigitos.length < 10) {
+        return res.status(400).json({ erro: 'Informe um WhatsApp válido com DDD.' });
+      }
+      if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        return res.status(400).json({ erro: 'Informe um e-mail válido.' });
+      }
+      if (descricao.length < 10) {
+        return res
+          .status(400)
+          .json({ erro: 'Descreva seu trabalho com pelo menos 10 caracteres.' });
+      }
+      if (foto && !foto.startsWith('data:image/') && !/^https?:\/\//i.test(foto)) {
+        return res.status(400).json({ erro: 'Formato de foto inválido.' });
+      }
+
+      const agora = new Date().toISOString();
+      const novo: EspecialistaPerfil = {
+        id: `esp-${crypto.randomUUID()}`,
+        nome: nome.slice(0, 120),
+        area: areaRaw,
+        whatsapp: whatsapp.slice(0, 30),
+        email: email.slice(0, 160),
+        foto: foto || '',
+        descricao: descricao.slice(0, 1000),
+        statusAprovacao: 'pendente',
+        pagamentoConfirmado: false,
+        videoIaCriado: false,
+        criadoEm: agora,
+      };
+
+      const salvo = await persistirEspecialista(novo);
+      if (!salvo.ok) {
+        return res.status(500).json({ erro: salvo.erro || 'Não foi possível salvar o cadastro.' });
+      }
+
+      const tokenEspecialista = criarTokenEspecialista(novo.id);
+      return res.status(201).json({
+        especialista: novo,
+        tokenEspecialista,
+        mensagem: 'Cadastro recebido. Aguardando confirmação do pagamento.',
+      });
+    } catch (err) {
+      return res.status(500).json({
+        erro: err instanceof Error ? err.message : 'Erro ao cadastrar especialista.',
+      });
+    }
+  });
+
+  app.get('/api/especialistas/meu', async (req, res) => {
+    try {
+      const eid = extrairIdEspecialistaToken(req);
+      if (!eid) {
+        return res.status(401).json({ erro: 'Sessão de especialista não encontrada.' });
+      }
+      const esp = await buscarEspecialistaPorId(eid);
+      if (!esp) {
+        return res.status(404).json({ erro: 'Cadastro de especialista não encontrado.' });
+      }
+      return res.json({ especialista: esp });
+    } catch (err) {
+      return res.status(500).json({
+        erro: err instanceof Error ? err.message : 'Erro ao consultar especialista.',
+      });
+    }
+  });
+
+  app.post('/api/especialistas/publicar', async (req, res) => {
+    try {
+      const eid = extrairIdEspecialistaToken(req);
+      if (!eid) {
+        return res
+          .status(403)
+          .json({ erro: 'Cadastro recebido. Aguardando confirmação do pagamento.' });
+      }
+      const esp = await buscarEspecialistaPorId(eid);
+      if (!esp) {
+        return res.status(404).json({ erro: 'Cadastro de especialista não encontrado.' });
+      }
+      if (esp.statusAprovacao !== 'aprovado' || esp.pagamentoConfirmado !== true) {
+        return res
+          .status(403)
+          .json({ erro: 'Cadastro recebido. Aguardando confirmação do pagamento.' });
+      }
+
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const titulo = String(body.titulo || '').trim();
+      const texto = String(body.texto || '').trim();
+      const foto = String(body.foto || '').trim();
+
+      if (titulo.length < 3 || texto.length < 10) {
+        return res.status(400).json({ erro: 'Preencha título e texto da publicação.' });
+      }
+      if (foto && !foto.startsWith('data:image/') && !/^https?:\/\//i.test(foto)) {
+        return res.status(400).json({ erro: 'Formato de imagem inválido.' });
+      }
+
+      const novaPub: Publicacao = {
+        id: `pub-esp-${crypto.randomUUID()}`,
+        tipo: 'colunista',
+        autorNome: esp.nome,
+        autorFoto: esp.foto || undefined,
+        categoria: esp.area,
+        profissao: esp.area,
+        whatsapp: esp.whatsapp,
+        titulo: titulo.slice(0, 140),
+        texto: texto.slice(0, 1500),
+        midiaTipo: foto ? 'foto' : 'nenhum',
+        midiaUrl: foto || undefined,
+        curtidas: 0,
+        amei: 0,
+        apoiar: 0,
+        visualizacoes: 0,
+        comentarios: [],
+        criadoEm: new Date().toISOString(),
+      };
+
+      if (supabaseAtivo()) {
+        const salvoSupa = await salvarPublicacaoSupabaseResultado(novaPub);
+        if (!salvoSupa.ok) {
+          return res.status(500).json({
+            erro: salvoSupa.erro || 'Não foi possível salvar a publicação no Supabase.',
+          });
+        }
+      }
+      dbCache.publicacoes.unshift(novaPub);
+      saveDb(dbCache);
+      return res.status(201).json({ publicacao: novaPub });
+    } catch (err) {
+      return res.status(500).json({
+        erro: err instanceof Error ? err.message : 'Erro ao publicar conteúdo.',
+      });
+    }
+  });
+
+  app.post('/api/especialistas/video-ia', async (req, res) => {
+    try {
+      const eid = extrairIdEspecialistaToken(req);
+      if (!eid) {
+        return res
+          .status(403)
+          .json({ erro: 'Cadastro recebido. Aguardando confirmação do pagamento.' });
+      }
+      const esp = await buscarEspecialistaPorId(eid);
+      if (!esp) {
+        return res.status(404).json({ erro: 'Cadastro de especialista não encontrado.' });
+      }
+      if (esp.statusAprovacao !== 'aprovado' || esp.pagamentoConfirmado !== true) {
+        return res
+          .status(403)
+          .json({ erro: 'Cadastro recebido. Aguardando confirmação do pagamento.' });
+      }
+      if (esp.videoIaCriado) {
+        return res.status(409).json({
+          erro: 'Você já utilizou o 1 vídeo de apresentação incluído no Plano Especialista.',
+        });
+      }
+
+      const roteiro = [
+        `Olá, Indaiatuba! Eu sou ${esp.nome}, especialista em ${esp.area}.`,
+        esp.descricao.slice(0, 220),
+        `Quer conversar direto comigo e agendar atendimento? Clique no botão do WhatsApp no meu perfil no INDAIÁ NEWS!`,
+      ];
+
+      const atualizado: EspecialistaPerfil = {
+        ...esp,
+        videoIaCriado: true,
+        videoIaTitulo: `Apresentação — ${esp.nome} (${esp.area})`,
+        videoIaRoteiro: roteiro,
+        videoIaCriadoEm: new Date().toISOString(),
+      };
+      const salvo = await persistirEspecialista(atualizado);
+      if (!salvo.ok) {
+        return res.status(500).json({
+          erro: salvo.erro || 'Não foi possível registrar seu vídeo de apresentação.',
+        });
+      }
+      return res.json({ especialista: atualizado });
+    } catch (err) {
+      return res.status(500).json({
+        erro: err instanceof Error ? err.message : 'Erro ao gerar vídeo de apresentação.',
+      });
+    }
+  });
+
   app.get('/api/portal', async (_req, res) => {
     if (garantirDiaAtualSorteio()) {
       saveDb(dbCache);
@@ -3931,6 +4260,7 @@ async function startServer() {
       comerciosAprovados,
       publicacoesSincronizadas,
       servicosPublicos,
+      especialistasPublicos,
       cupomConfigSupa,
       sorteioConfigSupa,
       pedidosTodosPlanos,
@@ -3938,6 +4268,7 @@ async function startServer() {
       listarComerciosAprovadosSupabase(),
       sincronizarPublicacoesComSupabase(),
       listarServicosAprovadosPublico(),
+      listarEspecialistasAprovadosPublico(),
       supabaseAtivo() ? buscarCupomConfigAtualSupabase() : Promise.resolve(null),
       supabaseAtivo() ? buscarSorteioConfigHojeSupabase(hoje) : Promise.resolve(null),
       listarTodosPedidosPlanosSincronizados(),
@@ -3994,6 +4325,7 @@ async function startServer() {
       fundoMonetizacao: obterFundoMonetizacao(),
       topGanhadores: await obterTopGanhadoresComSupabase(),
       servicos: servicosPublicos,
+      especialistas: especialistasPublicos,
       noticiasReais: await obterEstadoNoticiasRapido(),
       capaInicio: await obterCapaInicioAtual(),
       destaquesAdmIds,
@@ -14344,6 +14676,15 @@ Regras obrigatórias:
       rateioPontos,
       comentariosBloqueados,
       servicos: servicosAdm,
+      especialistas: (await listarTodosEspecialistas().catch((err) => {
+        console.warn('[adm/resumo] Falha ao listar especialistas:', err);
+        return [];
+      })).sort((a, b) => {
+        const pa = a.statusAprovacao === 'pendente' ? 0 : a.statusAprovacao === 'aprovado' ? 1 : 2;
+        const pb = b.statusAprovacao === 'pendente' ? 0 : b.statusAprovacao === 'aprovado' ? 1 : 2;
+        if (pa !== pb) return pa - pb;
+        return (Date.parse(b.criadoEm) || 0) - (Date.parse(a.criadoEm) || 0);
+      }),
       representantes: await listarRepresentantesAdm().catch((err) => {
         console.warn('[adm/resumo] Falha ao listar representantes:', err);
         return [];
@@ -20198,6 +20539,68 @@ Regras obrigatórias:
     } catch (err) {
       return res.status(500).json({
         erro: err instanceof Error ? err.message : 'Erro ao atualizar representante.',
+      });
+    }
+  });
+
+  app.get('/api/adm/especialistas', exigirAdmin, async (_req, res) => {
+    try {
+      const especialistas = await listarTodosEspecialistas();
+      return res.json({ especialistas });
+    } catch (err) {
+      return res.status(500).json({
+        erro: err instanceof Error ? err.message : 'Erro ao listar especialistas.',
+      });
+    }
+  });
+
+  app.post('/api/adm/especialistas/:id/aprovar', exigirAdmin, async (req, res) => {
+    try {
+      const id = String(req.params.id || '').trim();
+      const esp = await buscarEspecialistaPorId(id);
+      if (!esp) {
+        return res.status(404).json({ erro: 'Especialista não encontrado.' });
+      }
+      const atualizado: EspecialistaPerfil = {
+        ...esp,
+        statusAprovacao: 'aprovado',
+        pagamentoConfirmado: true,
+        aprovadoEm: new Date().toISOString(),
+        recusadoEm: undefined,
+      };
+      const salvo = await persistirEspecialista(atualizado);
+      if (!salvo.ok) {
+        return res.status(500).json({ erro: salvo.erro || 'Falha ao aprovar pagamento.' });
+      }
+      return res.json(await montarResumoAdm());
+    } catch (err) {
+      return res.status(500).json({
+        erro: err instanceof Error ? err.message : 'Erro ao aprovar especialista.',
+      });
+    }
+  });
+
+  app.post('/api/adm/especialistas/:id/recusar', exigirAdmin, async (req, res) => {
+    try {
+      const id = String(req.params.id || '').trim();
+      const esp = await buscarEspecialistaPorId(id);
+      if (!esp) {
+        return res.status(404).json({ erro: 'Especialista não encontrado.' });
+      }
+      const atualizado: EspecialistaPerfil = {
+        ...esp,
+        statusAprovacao: 'rejeitado',
+        pagamentoConfirmado: false,
+        recusadoEm: new Date().toISOString(),
+      };
+      const salvo = await persistirEspecialista(atualizado);
+      if (!salvo.ok) {
+        return res.status(500).json({ erro: salvo.erro || 'Falha ao recusar especialista.' });
+      }
+      return res.json(await montarResumoAdm());
+    } catch (err) {
+      return res.status(500).json({
+        erro: err instanceof Error ? err.message : 'Erro ao recusar especialista.',
       });
     }
   });

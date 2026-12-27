@@ -19,6 +19,7 @@ import {
   RotateCcw,
   Search,
   ShieldAlert,
+  Sparkles,
   Tag,
   Ticket,
   Trash2,
@@ -45,6 +46,7 @@ import {
   type CupomEmpresa,
   type CupomResgate,
   type EnvioTarefaUsuario,
+  type EspecialistaPerfil,
   type EstatisticasVisitas,
   type FundoMonetizacaoConfig,
   type MonetizadorPerfil,
@@ -122,6 +124,7 @@ interface ResumoAdm {
   rateioPontos?: RateioPontoAdmItem[];
   comentariosBloqueados?: ComentarioBloqueadoAdm[];
   servicos?: ServicoAutonomo[];
+  especialistas?: EspecialistaPerfil[];
   representantes?: RepresentanteAdmItem[];
   comissoesRepresentantes?: ComissaoRepresentante[];
   criadoresLocais?: CriadorLocalPerfil[];
@@ -138,6 +141,7 @@ type AbaAdm =
   | 'destaques'
   | 'aprovar'
   | 'servicos'
+  | 'especialistas'
   | 'representantes'
   | 'criadores'
   | 'tarefas'
@@ -724,6 +728,49 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
       }
     } catch {
       setErroAcao('Falha de conexão ao salvar alteração.');
+    }
+  };
+
+  const atualizarStatusEspecialista = async (
+    id: string,
+    acao: 'aprovar' | 'recusar'
+  ) => {
+    if (!tokenAdm) return;
+    const chave = `especialista-${id}`;
+    setProcessandoStatusKey(chave);
+    setMensagemAcao('');
+    setErroAcao('');
+    try {
+      const resp = await fetch(
+        `/api/adm/especialistas/${encodeURIComponent(id)}/${acao}`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${tokenAdm}`,
+          },
+        }
+      );
+      if (resp.status === 401) {
+        onTokenChange('');
+        return;
+      }
+      const payload = (await resp.json().catch(() => ({}))) as ResumoAdm & { erro?: string };
+      if (!resp.ok) {
+        setErroAcao(payload.erro || 'Não foi possível atualizar o status do especialista.');
+        return;
+      }
+      setResumo(payload);
+      setMensagemAcao(
+        acao === 'aprovar'
+          ? 'Pagamento aprovado! Perfil de especialista liberado no portal.'
+          : 'Cadastro de especialista marcado como recusado.'
+      );
+      onPortalAtualizado();
+    } catch {
+      setErroAcao('Falha de conexão ao atualizar especialista.');
+    } finally {
+      setProcessandoStatusKey(null);
     }
   };
 
@@ -1739,6 +1786,14 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
       rotulo: `Serviços${
         (resumo?.servicos || []).filter((s) => s.statusAprovacao === 'pendente').length > 0
           ? ` (${(resumo?.servicos || []).filter((s) => s.statusAprovacao === 'pendente').length})`
+          : ''
+      }`,
+    },
+    {
+      id: 'especialistas',
+      rotulo: `Especialistas${
+        (resumo?.especialistas || []).filter((e) => e.statusAprovacao === 'pendente').length > 0
+          ? ` (${(resumo?.especialistas || []).filter((e) => e.statusAprovacao === 'pendente').length})`
           : ''
       }`,
     },
@@ -3841,6 +3896,139 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                 )}
               </div>
             )}
+
+            {/* ABA: ESPECIALISTAS */}
+            {abaAtiva === 'especialistas' && (() => {
+              const listaEsp = Array.isArray(resumo?.especialistas) ? resumo.especialistas : [];
+              const pendentesEsp = listaEsp.filter((e) => e.statusAprovacao === 'pendente').length;
+              const aprovadosEsp = listaEsp.filter((e) => e.statusAprovacao === 'aprovado').length;
+              const recusadosEsp = listaEsp.filter((e) => e.statusAprovacao === 'rejeitado').length;
+
+              return (
+                <div className="space-y-5">
+                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                    <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-1 shadow-sm">
+                      <p className="text-xs font-bold text-slate-600">Total</p>
+                      <p className="text-2xl font-black text-slate-950 tabular-nums">
+                        {listaEsp.length}
+                      </p>
+                    </div>
+                    <div className="bg-amber-50 border border-amber-400 rounded-2xl p-4 space-y-1 shadow-sm">
+                      <p className="text-xs font-bold text-amber-900">Pendente</p>
+                      <p className="text-2xl font-black text-amber-700 tabular-nums">
+                        {pendentesEsp}
+                      </p>
+                    </div>
+                    <div className="bg-emerald-50 border border-emerald-400 rounded-2xl p-4 space-y-1 shadow-sm">
+                      <p className="text-xs font-bold text-emerald-900">Aprovado</p>
+                      <p className="text-2xl font-black text-emerald-700 tabular-nums">
+                        {aprovadosEsp}
+                      </p>
+                    </div>
+                    <div className="bg-red-50 border border-red-300 rounded-2xl p-4 space-y-1 shadow-sm">
+                      <p className="text-xs font-bold text-red-900">Recusado</p>
+                      <p className="text-2xl font-black text-red-700 tabular-nums">
+                        {recusadosEsp}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4 shadow-sm">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <Sparkles className="w-5 h-5 text-purple-700" />
+                        <h2 className="text-lg font-black text-slate-950">Especialistas</h2>
+                      </div>
+                      <span className="text-xs font-bold text-purple-800 bg-purple-50 border border-purple-200 px-3 py-1 rounded-lg">
+                        Plano Especialista · R$ 179,40 Pix ou 6x R$ 29,90
+                      </span>
+                    </div>
+
+                    {listaEsp.length === 0 ? (
+                      <p className="text-sm font-semibold text-slate-600 py-6 text-center">
+                        Nenhum especialista cadastrado ainda.
+                      </p>
+                    ) : (
+                      <div className="space-y-3">
+                        {listaEsp.map((esp) => {
+                          const salvandoEsp = processandoStatusKey === `especialista-${esp.id}`;
+                          return (
+                            <div
+                              key={esp.id}
+                              className={`rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${classesCardStatusAdm(
+                                esp.statusAprovacao
+                              )}`}
+                            >
+                              <div className="flex items-start gap-3 min-w-0">
+                                {esp.foto ? (
+                                  <img
+                                    src={esp.foto}
+                                    alt={esp.nome}
+                                    className="w-14 h-14 rounded-full object-cover border-2 border-white shadow-xs shrink-0"
+                                  />
+                                ) : (
+                                  <div className="w-14 h-14 rounded-full bg-purple-700 text-white font-black text-lg flex items-center justify-center shrink-0">
+                                    {(esp.nome || 'E').slice(0, 1).toUpperCase()}
+                                  </div>
+                                )}
+                                <div className="space-y-1 min-w-0">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <p className="text-base font-black text-slate-950">
+                                      {esp.nome}
+                                    </p>
+                                    <span
+                                      className={`px-2.5 py-0.5 rounded-full text-[11px] font-black uppercase ${classesSeloStatusAdm(
+                                        esp.statusAprovacao
+                                      )}`}
+                                    >
+                                      {rotuloStatusAprovacao(esp.statusAprovacao)}
+                                    </span>
+                                  </div>
+                                  <p className="text-xs sm:text-sm font-bold text-slate-700">
+                                    Área: {esp.area} · WhatsApp: {esp.whatsapp}
+                                  </p>
+                                  {esp.email && (
+                                    <p className="text-xs font-medium text-slate-600 truncate">
+                                      {esp.email}
+                                    </p>
+                                  )}
+                                  {esp.descricao && (
+                                    <p className="text-xs text-slate-700 line-clamp-2">
+                                      {esp.descricao}
+                                    </p>
+                                  )}
+                                </div>
+                              </div>
+
+                              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                                <button
+                                  type="button"
+                                  disabled={salvandoEsp || esp.statusAprovacao === 'aprovado'}
+                                  onClick={() => void atualizarStatusEspecialista(esp.id, 'aprovar')}
+                                  className="min-h-[42px] px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white text-xs sm:text-sm font-black inline-flex items-center gap-1.5 cursor-pointer"
+                                >
+                                  <Check className="w-4 h-4" />
+                                  <span>Aprovar Pagamento</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={salvandoEsp || esp.statusAprovacao === 'rejeitado'}
+                                  onClick={() => void atualizarStatusEspecialista(esp.id, 'recusar')}
+                                  className="min-h-[42px] px-4 rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white text-xs sm:text-sm font-black inline-flex items-center gap-1.5 cursor-pointer"
+                                >
+                                  <XCircle className="w-4 h-4" />
+                                  <span>Recusar</span>
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* ABA: REPRESENTANTES */}
             {abaAtiva === 'representantes' && (() => {

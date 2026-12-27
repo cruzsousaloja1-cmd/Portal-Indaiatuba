@@ -7009,15 +7009,16 @@
       "com-1798114771955": {
         "pagina": 0,
         "anuncios": 0,
-        "videos": 2,
+        "videos": 3,
         "cupons": 0,
         "achados": 0,
         "visitasPorChaveEmMs": {
-          "94b4a143657be6ea": 1798324386012
+          "94b4a143657be6ea": 1798332491117
         }
       }
     },
     "historico": []
   },
-  "destaquesAdmIds": []
+  "destaquesAdmIds": [],
+  "especialistas": []
 }
