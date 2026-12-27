@@ -219,6 +219,8 @@ export type SecaoAtiva =
   | 'orcamentos'
   | 'imoveis'
   | 'academia'
+  | 'servicos_publicos'
+  | 'escolas'
   | 'adm';
 
 export type StatusRepresentante = 'pendente' | 'aprovado' | 'rejeitado';

@@ -6,6 +6,8 @@ import {
   ClipboardList,
   Compass,
   Dumbbell,
+  GraduationCap,
+  Landmark,
   Megaphone,
   Newspaper,
   Stethoscope,
@@ -25,6 +27,8 @@ export type SegmentoPortalId =
   | 'classificados'
   | 'turismo'
   | 'academia'
+  | 'servicos_publicos'
+  | 'escolas'
   | 'orcamentos'
   | 'servicos'
   | 'imoveis'
@@ -191,6 +195,38 @@ export const SEGMENTOS_PORTAL: ConfigSegmentoPortal[] = [
     badgeTexto: 'text-green-900',
     iconeBg: 'bg-green-700',
     placeholderBusca: 'Buscar academia ou bairro...',
+  },
+  {
+    id: 'servicos_publicos',
+    rotulo: 'Serviços Públicos',
+    frase: 'Poupatempo, Prefeitura e Detran',
+    descricaoPagina:
+      'Endereços, horários e links oficiais de atendimento ao cidadão em Indaiatuba.',
+    icone: Landmark,
+    corHex: '#0369A1',
+    gradienteBotao: 'from-sky-600 via-blue-700 to-slate-800',
+    gradienteSplash: 'from-sky-700 via-blue-800 to-slate-900',
+    anelAtivo: 'ring-white',
+    badgeBg: 'bg-sky-50',
+    badgeTexto: 'text-sky-900',
+    iconeBg: 'bg-sky-700',
+    placeholderBusca: 'Buscar Poupatempo, Prefeitura ou Detran...',
+  },
+  {
+    id: 'escolas',
+    rotulo: 'Escolas',
+    frase: 'Colégios e escolas em Indaiatuba',
+    descricaoPagina:
+      'Escolas particulares de Indaiatuba com endereço, telefone, mapa e site oficial.',
+    icone: GraduationCap,
+    corHex: '#4F46E5',
+    gradienteBotao: 'from-indigo-500 via-indigo-600 to-blue-800',
+    gradienteSplash: 'from-indigo-600 via-indigo-700 to-blue-900',
+    anelAtivo: 'ring-white',
+    badgeBg: 'bg-indigo-50',
+    badgeTexto: 'text-indigo-900',
+    iconeBg: 'bg-indigo-600',
+    placeholderBusca: 'Buscar escola ou endereço...',
   },
   {
     id: 'orcamentos',

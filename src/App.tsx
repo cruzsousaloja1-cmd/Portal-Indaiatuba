@@ -97,9 +97,11 @@ import {
   SecaoSegmentoAcademia,
   SecaoSegmentoClassificados,
   SecaoSegmentoCupons,
+  SecaoSegmentoEscolas,
   SecaoSegmentoEspecialistas,
   SecaoSegmentoEventos,
   SecaoSegmentoOrcamentos,
+  SecaoSegmentoServicosPublicos,
   SecaoSegmentoTurismo,
 } from './components/SecaoSegmentoPortal';
 import { TelaTransicaoSegmento } from './components/TelaTransicaoSegmento';
@@ -2413,6 +2415,8 @@ export default function App() {
     if (secaoAtiva === 'classificados') return 'classificados';
     if (secaoAtiva === 'turismo') return 'turismo';
     if (secaoAtiva === 'academia') return 'academia';
+    if (secaoAtiva === 'servicos_publicos') return 'servicos_publicos';
+    if (secaoAtiva === 'escolas') return 'escolas';
     if (secaoAtiva === 'orcamentos') return 'orcamentos';
     if (secaoAtiva === 'imoveis') return 'imoveis';
     if (secaoAtiva === 'voz_do_povo') return 'voz_do_povo';
@@ -2484,6 +2488,14 @@ export default function App() {
         case 'academia':
           setBuscaPortal('');
           abrirSecao('academia');
+          break;
+        case 'servicos_publicos':
+          setBuscaPortal('');
+          abrirSecao('servicos_publicos');
+          break;
+        case 'escolas':
+          setBuscaPortal('');
+          abrirSecao('escolas');
           break;
         case 'orcamentos':
           setBuscaPortal('');
@@ -3459,6 +3471,20 @@ export default function App() {
             comercios={dados.comercios}
             onVerComercio={(comercio) => setComercioModal(comercio)}
             onCadastrarAcademia={() => abrirSecao('cadastro')}
+          />
+        )}
+
+        {secaoAtiva === 'servicos_publicos' && <SecaoSegmentoServicosPublicos />}
+
+        {secaoAtiva === 'escolas' && (
+          <SecaoSegmentoEscolas
+            comercios={dados.comercios}
+            onVerComercio={(comercio) => setComercioModal(comercio)}
+            onCadastrarEscola={() => {
+              setAbaInicialCadastro('comercio');
+              setAbaCadastroNonce(Date.now());
+              abrirSecao('cadastro');
+            }}
           />
         )}
 
