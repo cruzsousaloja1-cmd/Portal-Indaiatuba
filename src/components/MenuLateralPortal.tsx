@@ -927,7 +927,7 @@ export const MenuLateralPortal: React.FC<MenuLateralPortalProps> = ({
               <MessageCircle className="w-4 h-4" />
             </a>
             <a
-              href="https://www.instagram.com/indaianews/"
+              href="https://www.instagram.com/portal.indaianews"
               target="_blank"
               rel="noopener noreferrer"
               aria-label="Instagram do INDAIÁ NEWS"

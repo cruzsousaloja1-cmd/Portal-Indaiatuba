@@ -257,6 +257,7 @@ create table if not exists public.servicos (
   plano_destaque text not null default 'basico' check (plano_destaque in ('basico', 'ouro', 'rubi')),
   status_aprovacao text not null default 'pendente' check (status_aprovacao in ('pendente', 'aprovado', 'rejeitado')),
   contatos_whatsapp integer not null default 0,
+  codigo_indicacao text,
   criado_em timestamptz not null default now()
 );
 
@@ -853,6 +854,8 @@ alter table public.representantes add column if not exists ativo boolean not nul
 alter table public.representantes add column if not exists aprovado boolean not null default false;
 alter table public.representantes add column if not exists recusado_em timestamptz;
 alter table public.representantes add column if not exists motivo_recusa text;
+alter table public.representantes add column if not exists codigo_indicacao text;
+alter table if exists public.servicos add column if not exists codigo_indicacao text;
 
 grant usage on schema public to anon, authenticated, service_role;
 grant all on all tables in schema public to service_role;

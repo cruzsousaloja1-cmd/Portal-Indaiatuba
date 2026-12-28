@@ -334,6 +334,7 @@ export function converterRowParaComercio(row: UsuarioSupabaseRow): Comercio {
     anuncioPreco: row.anuncio_preco || undefined,
     indicadoPor: row.indicado_por || undefined,
     representanteCodigo: row.representante_codigo || undefined,
+    codigoIndicacao: row.codigo_indicacao ? String(row.codigo_indicacao).trim().toUpperCase() : undefined,
     statusAprovacao: row.status_aprovacao || 'pendente',
     criadoEm: row.data_cadastro,
   };
@@ -2516,6 +2517,7 @@ export interface ServicoSupabaseRow {
   contatos_whatsapp?: number | null;
   indicado_por?: string | null;
   representante_codigo?: string | null;
+  codigo_indicacao?: string | null;
   senha_hash?: string | null;
   criado_em: string;
 }
@@ -2622,6 +2624,10 @@ function rowPublicacaoParaServico(row: Record<string, unknown>): ServicoSupabase
       typeof meta.representante_codigo === 'string' && meta.representante_codigo.trim()
         ? meta.representante_codigo.trim().toUpperCase()
         : null,
+    codigo_indicacao:
+      typeof meta.codigo_indicacao === 'string' && meta.codigo_indicacao.trim()
+        ? meta.codigo_indicacao.trim().toUpperCase()
+        : null,
     senha_hash:
       typeof meta.senha_hash === 'string' && meta.senha_hash.trim()
         ? meta.senha_hash.trim()
@@ -2672,6 +2678,10 @@ function servicoParaRowPublicacao(row: ServicoSupabaseRow): Record<string, unkno
     representante_codigo:
       typeof row.representante_codigo === 'string' && row.representante_codigo.trim()
         ? row.representante_codigo.trim().toUpperCase()
+        : null,
+    codigo_indicacao:
+      typeof row.codigo_indicacao === 'string' && row.codigo_indicacao.trim()
+        ? row.codigo_indicacao.trim().toUpperCase()
         : null,
     senha_hash:
       typeof row.senha_hash === 'string' && row.senha_hash.trim()
@@ -2812,8 +2822,8 @@ export async function salvarServicoSupabase(
   }
   try {
     const payload: Record<string, unknown> = { ...(row as unknown as Record<string, unknown>) };
-    const opcionais = new Set(['indicado_por', 'representante_codigo']);
-    for (let tentativa = 0; tentativa < 4; tentativa++) {
+    const opcionais = new Set(['indicado_por', 'representante_codigo', 'codigo_indicacao']);
+    for (let tentativa = 0; tentativa < 5; tentativa++) {
       const { error } = await supabaseAdmin
         .from('servicos')
         .upsert(payload, { onConflict: 'id' });
@@ -2854,8 +2864,8 @@ export async function atualizarServicoSupabase(
   }
   try {
     const payload: Record<string, unknown> = { ...(campos as Record<string, unknown>) };
-    const opcionais = new Set(['indicado_por', 'representante_codigo']);
-    for (let tentativa = 0; tentativa < 4; tentativa++) {
+    const opcionais = new Set(['indicado_por', 'representante_codigo', 'codigo_indicacao']);
+    for (let tentativa = 0; tentativa < 5; tentativa++) {
       if (Object.keys(payload).length === 0) return { ok: true, linhas: 1 };
       const { data, error } = await supabaseAdmin
         .from('servicos')
@@ -2984,6 +2994,7 @@ export interface RepresentanteSupabaseRow {
   motivo_recusa?: string | null;
   indicado_por?: string | null;
   representante_codigo?: string | null;
+  codigo_indicacao?: string | null;
 }
 
 export interface ComissaoRepresentanteSupabaseRow {
@@ -3031,6 +3042,7 @@ const COLUNAS_PERMITIDAS_REPRESENTANTES = new Set([
   'criado_em',
   'indicado_por',
   'representante_codigo',
+  'codigo_indicacao',
 ]);
 
 function sanitizarPayloadRepresentanteSupabase(

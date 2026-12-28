@@ -13,6 +13,7 @@ import {
   LogOut,
   Pencil,
   Phone,
+  Share2,
   Sparkles,
   Target,
   Ticket,
@@ -313,18 +314,20 @@ export const SecaoMonetizar: React.FC<SecaoMonetizarProps> = ({
   };
 
   const compartilharIndicacao = async () => {
-    if (!monetizador) return;
+    if (!monetizador || !linkIndicacao) return;
     try {
       if (navigator.share) {
         await navigator.share({
           title: 'INDAIÁ NEWS — Portal de Indaiatuba',
           text: mensagemIndicacao,
+          url: linkIndicacao,
         });
+        return;
       }
     } catch {
       // segue para cópia caso compartilhamento seja cancelado
     }
-    await copiarTexto(mensagemIndicacao, 'link');
+    await copiarTexto(linkIndicacao, 'link');
   };
 
   const postouHoje = monetizador?.missoesConcluidasHoje.includes('postar') || false;
@@ -822,32 +825,51 @@ export const SecaoMonetizar: React.FC<SecaoMonetizarProps> = ({
               </div>
 
               <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3.5 space-y-2.5">
-                <p className="text-xs font-extrabold text-slate-800">Seu Link exclusivo:</p>
-                <p className="text-sm font-mono bg-white p-2.5 rounded-xl border border-slate-200 break-all text-slate-900">
-                  {linkIndicacao}
-                </p>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => copiarTexto(linkIndicacao, 'link')}
-                    className="min-h-[46px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm sm:text-base font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer"
-                  >
-                    {copiouLink ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-                    <span>{copiouLink ? 'Link Copiado!' : 'Copiar Link'}</span>
-                  </button>
-                  <a
-                    href={formatarWhatsappLink('', mensagemIndicacao).replace(
-                      'https://wa.me/55?',
-                      'https://wa.me/?'
-                    )}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="min-h-[46px] px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm sm:text-base font-extrabold inline-flex items-center justify-center gap-2"
-                  >
-                    <Phone className="w-4 h-4" />
-                    <span>Convidar no WhatsApp</span>
-                  </a>
-                </div>
+                {monetizador.statusAprovacao === 'pendente' ||
+                monetizador.statusAprovacao === 'rejeitado' ? (
+                  <p className="text-xs sm:text-sm font-bold text-amber-900 bg-amber-50 border border-amber-300 rounded-xl p-3">
+                    {monetizador.statusAprovacao === 'rejeitado'
+                      ? 'Cadastro recusado pelo ADM. O link de indicação está indisponível.'
+                      : 'Seu código já foi gerado! Assim que o ADM aprovar seu cadastro, o botão Compartilhar com seu link ficará liberado aqui.'}
+                  </p>
+                ) : (
+                  <>
+                    <p className="text-xs font-extrabold text-slate-800">Seu Link exclusivo:</p>
+                    <p className="text-sm font-mono bg-white p-2.5 rounded-xl border border-slate-200 break-all text-slate-900">
+                      {linkIndicacao}
+                    </p>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => void compartilharIndicacao()}
+                        className="min-h-[46px] px-4 rounded-xl bg-[#123366] hover:bg-[#0B234A] text-white text-sm sm:text-base font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer"
+                      >
+                        <Share2 className="w-4 h-4" />
+                        <span>{copiouLink ? 'Link Copiado!' : 'Compartilhar'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => copiarTexto(linkIndicacao, 'link')}
+                        className="min-h-[46px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm sm:text-base font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer"
+                      >
+                        {copiouLink ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                        <span>{copiouLink ? 'Link Copiado!' : 'Copiar Link'}</span>
+                      </button>
+                      <a
+                        href={formatarWhatsappLink('', mensagemIndicacao).replace(
+                          'https://wa.me/55?',
+                          'https://wa.me/?'
+                        )}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="min-h-[46px] px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm sm:text-base font-extrabold inline-flex items-center justify-center gap-2"
+                      >
+                        <Phone className="w-4 h-4" />
+                        <span>Convidar no WhatsApp</span>
+                      </a>
+                    </div>
+                  </>
+                )}
               </div>
             </div>
 

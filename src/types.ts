@@ -64,6 +64,7 @@ export interface ServicoAutonomo {
   temSenha?: boolean;
   indicadoPor?: string;
   representanteCodigo?: string;
+  codigoIndicacao?: string;
   criadoEm: string;
 }
 
@@ -269,6 +270,7 @@ export interface RepresentantePerfil {
   aprovado?: boolean;
   indicadoPor?: string;
   representanteCodigo?: string;
+  codigoIndicacao?: string;
 }
 
 export interface ComissaoRepresentante {
@@ -455,6 +457,7 @@ export interface Comercio {
   videoRubi?: VideoRubiGerado | null;
   indicadoPor?: string;
   representanteCodigo?: string;
+  codigoIndicacao?: string;
   statusAprovacao?: 'pendente' | 'aprovado' | 'rejeitado';
   temLogin?: boolean;
   loginCriado?: string;
@@ -778,6 +781,7 @@ export interface ContaUsuarioSaldo {
   horarioFuncionamento?: string;
   foto?: string;
   codigoIndicacao: string;
+  statusAprovacao?: 'pendente' | 'aprovado' | 'rejeitado';
   saldo: number;
   saldoPendente?: number;
   pontosHoje?: number;

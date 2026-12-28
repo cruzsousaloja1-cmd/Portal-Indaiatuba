@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle,
+  Check,
   CheckCircle2,
+  Copy,
   Eye,
   KeyRound,
   LogOut,
@@ -9,10 +11,12 @@ import {
   PauseCircle,
   PlayCircle,
   Save,
+  Share2,
   Wrench,
 } from 'lucide-react';
 import {
   CATEGORIAS_SERVICO,
+  montarLinkIndicacaoPublico,
   type ServicoAutonomo,
 } from '../types';
 import { IndaNewsLogo } from './IndaNewsLogo';
@@ -85,8 +89,32 @@ export const SecaoPainelProfissional: React.FC<SecaoPainelProfissionalProps> = (
 
   const [salvando, setSalvando] = useState(false);
   const [pausando, setPausando] = useState(false);
+  const [copiouLinkIndicacao, setCopiouLinkIndicacao] = useState(false);
   const [erroPainel, setErroPainel] = useState('');
   const [sucessoPainel, setSucessoPainel] = useState('');
+
+  const compartilharIndicacaoServico = async (codigo: string) => {
+    const link = montarLinkIndicacaoPublico(codigo);
+    try {
+      if (navigator.share) {
+        await navigator.share({
+          title: 'INDAIÁ NEWS — Portal de Indaiatuba',
+          text: `Entre no INDAIÁ NEWS — Portal de Indaiatuba com meu código ${codigo}:`,
+          url: link,
+        });
+        return;
+      }
+    } catch {
+      // fallback para cópia
+    }
+    try {
+      await navigator.clipboard.writeText(link);
+      setCopiouLinkIndicacao(true);
+      window.setTimeout(() => setCopiouLinkIndicacao(false), 2200);
+    } catch {
+      // ignora
+    }
+  };
 
   const hidratarFormulario = useCallback((srv: ServicoAutonomo) => {
     setServico(srv);
@@ -671,6 +699,42 @@ export const SecaoPainelProfissional: React.FC<SecaoPainelProfissionalProps> = (
                 </div>
               </div>
             </div>
+
+            {servico.codigoIndicacao && (
+              <div className="rounded-xl bg-white/90 border border-slate-200 p-3 flex flex-wrap items-center justify-between gap-2">
+                <div className="space-y-0.5 min-w-0">
+                  <p className="text-xs font-bold text-slate-700">
+                    Seu código de indicação:{' '}
+                    <span className="font-mono font-black text-[#123366]">
+                      {servico.codigoIndicacao}
+                    </span>
+                  </p>
+                  {servico.statusAprovacao === 'aprovado' ? (
+                    <p className="text-[11px] font-mono text-slate-600 break-all">
+                      {montarLinkIndicacaoPublico(servico.codigoIndicacao)}
+                    </p>
+                  ) : (
+                    <p className="text-[11px] font-semibold text-amber-800">
+                      Link de compartilhamento libera após aprovação do ADM.
+                    </p>
+                  )}
+                </div>
+                {servico.statusAprovacao === 'aprovado' && (
+                  <button
+                    type="button"
+                    onClick={() => void compartilharIndicacaoServico(servico.codigoIndicacao!)}
+                    className="min-h-[38px] px-3.5 rounded-xl bg-[#123366] hover:bg-[#0B234A] text-white text-xs font-black inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                  >
+                    {copiouLinkIndicacao ? (
+                      <Check className="w-3.5 h-3.5" />
+                    ) : (
+                      <Share2 className="w-3.5 h-3.5" />
+                    )}
+                    <span>{copiouLinkIndicacao ? 'Link copiado!' : 'Compartilhar'}</span>
+                  </button>
+                )}
+              </div>
+            )}
 
             <div className="flex flex-wrap items-center gap-2 pt-1">
               <button

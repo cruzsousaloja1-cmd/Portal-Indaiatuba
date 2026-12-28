@@ -18,6 +18,7 @@ import {
   RefreshCw,
   Save,
   Send,
+  Share2,
   Smartphone,
   Store,
   Trash2,
@@ -27,6 +28,7 @@ import {
 import {
   VALORES_COMISSAO_REPRESENTANTE,
   formatarMoedaBRL,
+  montarLinkIndicacaoPublico,
   montarLinkRepresentantePublico,
   type RepresentantePerfil,
   type ResumoPainelRepresentante,
@@ -870,6 +872,8 @@ export const SecaoPainelRepresentante: React.FC<SecaoPainelRepresentanteProps> =
             <SecaoCadastroEInformacoesRepresentante
               nomeInicial={nomeInicial}
               whatsappInicial={whatsappInicial}
+              codigoIndicadorInicial={codigoIndicadorInicial}
+              representanteCodigoInicial={representanteCodigoInicial}
               onSolicitacaoEnviada={(payload) => {
                 if (payload.tokenRepresentante) {
                   salvarTokenRepresentanteLocal(payload.tokenRepresentante);
@@ -1188,6 +1192,46 @@ export const SecaoPainelRepresentante: React.FC<SecaoPainelRepresentanteProps> =
                 <span>Compartilhar no WhatsApp</span>
               </a>
             </div>
+
+            {rep.codigoIndicacao && (
+              <div className="mt-3 pt-3 border-t border-white/20 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-extrabold text-amber-200">
+                    Meu link de indicação (Código: <strong className="font-mono text-white">{rep.codigoIndicacao}</strong>)
+                  </span>
+                </div>
+                <div className="rounded-xl bg-white/95 text-slate-950 p-2.5 text-xs font-mono break-all">
+                  {montarLinkIndicacaoPublico(rep.codigoIndicacao)}
+                </div>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const urlInd = montarLinkIndicacaoPublico(rep.codigoIndicacao);
+                    try {
+                      if (navigator.share) {
+                        await navigator.share({
+                          title: 'INDAIÁ NEWS — Portal de Indaiatuba',
+                          text: `Entre no INDAIÁ NEWS — Portal de Indaiatuba com meu código ${rep.codigoIndicacao}:`,
+                          url: urlInd,
+                        });
+                        return;
+                      }
+                    } catch {
+                      // segue para cópia
+                    }
+                    await copiar(urlInd, 'link_ind');
+                  }}
+                  className="min-h-[42px] px-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-sm font-black inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  {copiadoId === 'link_ind' ? (
+                    <Check className="w-4 h-4 text-emerald-800" />
+                  ) : (
+                    <Share2 className="w-4 h-4" />
+                  )}
+                  <span>{copiadoId === 'link_ind' ? 'Link copiado!' : 'Compartilhar'}</span>
+                </button>
+              </div>
+            )}
           </section>
 
           {/* Material do Representante (exclusivo para representante aprovado) */}

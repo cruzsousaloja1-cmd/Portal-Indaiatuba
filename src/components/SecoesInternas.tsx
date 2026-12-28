@@ -24,6 +24,7 @@ import {
   QrCode,
   RefreshCw,
   Search,
+  Share2,
   Sparkles,
   Store,
   Trash2,
@@ -45,6 +46,7 @@ import {
   corrigirMarcaIndaiaNews,
   formatarMoedaBRL,
   formatarWhatsappLink,
+  montarLinkIndicacaoPublico,
   type AtualizacaoTempoRealIA,
   type CatalogoItem,
   type CategoriaComercio,
@@ -1259,6 +1261,7 @@ export const TelaCadastro: React.FC<{
   const [loginSucessoNome, setLoginSucessoNome] = useState('');
   const [mostrarCriadorVideoConta, setMostrarCriadorVideoConta] = useState(false);
   const [avisoBloqueioVideoConta, setAvisoBloqueioVideoConta] = useState(false);
+  const [copiouLinkIndicacao, setCopiouLinkIndicacao] = useState(false);
 
   useEffect(() => {
     if (codigoIndicacaoTravado) {
@@ -1629,7 +1632,65 @@ export const TelaCadastro: React.FC<{
                   <span>Tarefas para Ganhar Pontos</span>
                 </button>
               )}
+              {comercioLogado.codigoIndicacao &&
+                comercioLogado.statusAprovacao !== 'pendente' &&
+                comercioLogado.statusAprovacao !== 'rejeitado' && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const url = montarLinkIndicacaoPublico(comercioLogado.codigoIndicacao);
+                      try {
+                        if (navigator.share) {
+                          await navigator.share({
+                            title: 'INDAIÁ NEWS — Portal de Indaiatuba',
+                            text: `Entre no INDAIÁ NEWS — Portal de Indaiatuba com meu código ${comercioLogado.codigoIndicacao}:`,
+                            url,
+                          });
+                          return;
+                        }
+                      } catch {
+                        // fallback para cópia
+                      }
+                      try {
+                        await navigator.clipboard.writeText(url);
+                        setCopiouLinkIndicacao(true);
+                        window.setTimeout(() => setCopiouLinkIndicacao(false), 2200);
+                      } catch {
+                        // ignora
+                      }
+                    }}
+                    className="min-h-[44px] px-3.5 py-2 rounded-xl bg-[#123366] hover:bg-[#0B234A] text-white text-xs sm:text-sm font-black inline-flex items-center gap-1.5 shadow-xs cursor-pointer"
+                  >
+                    {copiouLinkIndicacao ? (
+                      <Check className="w-4 h-4 shrink-0" />
+                    ) : (
+                      <Share2 className="w-4 h-4 shrink-0" />
+                    )}
+                    <span>{copiouLinkIndicacao ? 'Link copiado!' : 'Compartilhar'}</span>
+                  </button>
+                )}
             </div>
+
+            {comercioLogado.codigoIndicacao && (
+              <div className="rounded-xl bg-white border border-emerald-300 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="font-bold text-slate-800">
+                  Seu código de indicação:{' '}
+                  <strong className="font-mono text-[#123366]">
+                    {comercioLogado.codigoIndicacao}
+                  </strong>
+                </span>
+                {comercioLogado.statusAprovacao === 'pendente' ||
+                comercioLogado.statusAprovacao === 'rejeitado' ? (
+                  <span className="font-semibold text-amber-800">
+                    Compartilhamento libera após aprovação do ADM.
+                  </span>
+                ) : (
+                  <span className="font-mono text-slate-600 break-all">
+                    {montarLinkIndicacaoPublico(comercioLogado.codigoIndicacao)}
+                  </span>
+                )}
+              </div>
+            )}
 
             {meuPlano?.planoAtivo ? (() => {
               const ehRubiAtivo = meuPlano.planoAtivo === 'rubi';

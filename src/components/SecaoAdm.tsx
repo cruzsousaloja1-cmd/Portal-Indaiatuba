@@ -202,15 +202,15 @@ function formatarOrigemCadastroAdm(
   const rep = String(representanteCodigo || '').trim().toUpperCase();
   if (ind && rep) {
     return {
-      texto: `Veio por indicação ${ind} · Veio por representante ${rep}`,
+      texto: `Indicado por: ${ind} · Representante: ${rep}`,
       tipo: 'misto',
     };
   }
   if (ind) {
-    return { texto: `Veio por indicação ${ind}`, tipo: 'indicacao' };
+    return { texto: `Indicado por: ${ind}`, tipo: 'indicacao' };
   }
   if (rep) {
-    return { texto: `Veio por representante ${rep}`, tipo: 'representante' };
+    return { texto: `Representante: ${rep}`, tipo: 'representante' };
   }
   return { texto: 'Entrou direto, sem código', tipo: 'direto' };
 }
@@ -243,6 +243,7 @@ interface ItemPlanoEAcessoAdm {
   status: 'ativo' | 'pendente' | 'cancelado';
   temLogin: boolean;
   loginCriado?: string;
+  codigoIndicacao?: string;
   indicadoPor?: string;
   representanteCodigo?: string;
 }
@@ -293,6 +294,7 @@ function ehMonetizadorSombraDeRepresentante(
   rep?: RepresentanteAdmItem
 ): boolean {
   if (!rep) return false;
+  if (rep.usuarioId && m.id === rep.usuarioId) return true;
   const cod = (m.codigoIndicacao || '').toUpperCase();
   const marcadoRep = cod.startsWith('REPUSR-') || cod.startsWith('IND-REP');
   if (marcadoRep) return true;
@@ -1362,6 +1364,7 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
         status: statusNorm,
         temLogin: Boolean(ped.temLogin || comMatch?.temLogin),
         loginCriado: ped.loginCriado || comMatch?.loginCriado,
+        codigoIndicacao: comMatch?.codigoIndicacao || undefined,
         indicadoPor: ped.indicadoPor || comMatch?.indicadoPor || undefined,
         representanteCodigo: ped.representanteCodigo || comMatch?.representanteCodigo || undefined,
       });
@@ -1402,6 +1405,7 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
         status: 'ativo',
         temLogin: Boolean(com.temLogin),
         loginCriado: com.loginCriado,
+        codigoIndicacao: com.codigoIndicacao || undefined,
         indicadoPor: com.indicadoPor || undefined,
         representanteCodigo: com.representanteCodigo || undefined,
       });
@@ -1417,16 +1421,83 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
 
   const indicacoesLista = useMemo(() => {
     if (!resumo) return [];
-    const mapaPorCodigo = new Map<string, MonetizadorPerfil>();
-    for (const m of resumo.monetizadores) {
-      mapaPorCodigo.set(m.codigoIndicacao, m);
+    const mapaPorCodigo = new Map<string, { id: string; nome: string; rotuloTipo: string }>();
+    const registrar = (codigo?: string, item?: { id: string; nome: string; rotuloTipo: string }) => {
+      const limpo = String(codigo || '').trim().toUpperCase();
+      if (limpo && item && !mapaPorCodigo.has(limpo)) {
+        mapaPorCodigo.set(limpo, item);
+      }
+    };
+    for (const m of resumo.monetizadores || []) {
+      registrar(m.codigoIndicacao, { id: m.id, nome: m.nome, rotuloTipo: 'Monetizador' });
     }
-    return resumo.monetizadores
-      .filter((m) => Boolean(m.indicadoPor))
-      .map((indicado) => ({
-        indicado,
-        padrinho: indicado.indicadoPor ? mapaPorCodigo.get(indicado.indicadoPor) : undefined,
-      }));
+    for (const c of resumo.comercios || []) {
+      registrar(c.codigoIndicacao, { id: c.id, nome: c.nome, rotuloTipo: 'Comércio' });
+    }
+    for (const s of resumo.servicos || []) {
+      registrar(s.codigoIndicacao, { id: s.id, nome: s.nome, rotuloTipo: 'Serviço' });
+    }
+    for (const r of resumo.representantes || []) {
+      registrar(r.codigoIndicacao, { id: r.id, nome: r.nome, rotuloTipo: 'Representante' });
+      registrar(r.codigo, { id: r.id, nome: r.nome, rotuloTipo: 'Representante' });
+    }
+
+    const reps = resumo.representantes || [];
+    const indicados = [
+      ...(resumo.monetizadores || [])
+        .filter((m) => Boolean(m.indicadoPor) && !ehMonetizadorSombraDeRepresentante(m, encontrarRepresentanteDoMonetizador(m, reps)))
+        .map((m) => ({
+          id: `ind-mon-${m.id}`,
+          nome: m.nome,
+          whatsapp: m.whatsapp || '-',
+          rotuloTipo: 'Monetizador',
+          codigoIndicacao: m.codigoIndicacao,
+          indicadoPor: String(m.indicadoPor || '').trim().toUpperCase(),
+          indicacaoBonificada: Boolean(m.indicacaoBonificada),
+          ehMonetizador: true,
+        })),
+      ...(resumo.comercios || [])
+        .filter((c) => Boolean(c.indicadoPor))
+        .map((c) => ({
+          id: `ind-com-${c.id}`,
+          nome: c.nome,
+          whatsapp: c.whatsapp || '-',
+          rotuloTipo: 'Comércio',
+          codigoIndicacao: c.codigoIndicacao,
+          indicadoPor: String(c.indicadoPor || '').trim().toUpperCase(),
+          indicacaoBonificada: false,
+          ehMonetizador: false,
+        })),
+      ...(resumo.servicos || [])
+        .filter((s) => Boolean(s.indicadoPor))
+        .map((s) => ({
+          id: `ind-srv-${s.id}`,
+          nome: s.nome,
+          whatsapp: s.whatsapp || '-',
+          rotuloTipo: 'Serviço',
+          codigoIndicacao: s.codigoIndicacao,
+          indicadoPor: String(s.indicadoPor || '').trim().toUpperCase(),
+          indicacaoBonificada: false,
+          ehMonetizador: false,
+        })),
+      ...reps
+        .filter((r) => Boolean(r.indicadoPor))
+        .map((r) => ({
+          id: `ind-rep-${r.id}`,
+          nome: r.nome,
+          whatsapp: r.whatsapp || '-',
+          rotuloTipo: 'Representante',
+          codigoIndicacao: r.codigoIndicacao,
+          indicadoPor: String(r.indicadoPor || '').trim().toUpperCase(),
+          indicacaoBonificada: false,
+          ehMonetizador: false,
+        })),
+    ];
+
+    return indicados.map((indicado) => ({
+      indicado,
+      padrinho: indicado.indicadoPor ? mapaPorCodigo.get(indicado.indicadoPor) : undefined,
+    }));
   }, [resumo]);
 
   const usuariosUnificados = useMemo(() => {
@@ -1445,6 +1516,7 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
       email?: string;
       login?: string;
       codigoRep?: string;
+      codigoIndicacao?: string;
       indicadoPor?: string;
       representanteCodigo?: string;
       detalhesContato: string[];
@@ -1492,6 +1564,7 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
         if (!existente.ids.includes(c.id)) existente.ids.push(c.id);
         if (!existente.tipos.includes('Comércio')) existente.tipos.push('Comércio');
         existente.statuses.push(st);
+        if (!existente.codigoIndicacao && c.codigoIndicacao) existente.codigoIndicacao = c.codigoIndicacao;
         if (!existente.indicadoPor && c.indicadoPor) existente.indicadoPor = c.indicadoPor;
         if (!existente.representanteCodigo && c.representanteCodigo) {
           existente.representanteCodigo = c.representanteCodigo;
@@ -1508,6 +1581,7 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
           nome: c.nome,
           whatsapp: c.whatsapp || '',
           login: c.loginCriado?.trim() || undefined,
+          codigoIndicacao: c.codigoIndicacao,
           indicadoPor: c.indicadoPor,
           representanteCodigo: c.representanteCodigo,
           detalhesContato: [c.whatsapp, c.categoria].filter(Boolean) as string[],
@@ -1533,6 +1607,7 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
         }
         if (!existente.tipos.includes('Representante')) existente.tipos.push('Representante');
         existente.statuses.push(st);
+        if (!existente.codigoIndicacao && r.codigoIndicacao) existente.codigoIndicacao = r.codigoIndicacao;
         if (!existente.indicadoPor && r.indicadoPor) existente.indicadoPor = r.indicadoPor;
         if (!existente.representanteCodigo && r.representanteCodigo) {
           existente.representanteCodigo = r.representanteCodigo;
@@ -1557,6 +1632,7 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
           email: r.email?.trim() || undefined,
           login: r.login?.trim() || undefined,
           codigoRep: r.codigo,
+          codigoIndicacao: r.codigoIndicacao,
           indicadoPor: r.indicadoPor,
           representanteCodigo: r.representanteCodigo,
           detalhesContato: [r.whatsapp, r.codigo, r.email || r.login].filter(Boolean) as string[],
@@ -1582,6 +1658,7 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
       if (ehSombraRep) {
         if (existente) {
           if (!existente.ids.includes(m.id)) existente.ids.push(m.id);
+          if (!existente.codigoIndicacao && m.codigoIndicacao) existente.codigoIndicacao = m.codigoIndicacao;
           if (!existente.indicadoPor && m.indicadoPor) existente.indicadoPor = m.indicadoPor;
           if (!existente.representanteCodigo && m.representanteCodigo) {
             existente.representanteCodigo = m.representanteCodigo;
@@ -1602,6 +1679,7 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
         if (!existente.tipos.includes('Monetizador')) existente.tipos.push('Monetizador');
         existente.statuses.push(st);
         existente.saldo = m.saldo;
+        if (!existente.codigoIndicacao && m.codigoIndicacao) existente.codigoIndicacao = m.codigoIndicacao;
         if (!existente.indicadoPor && m.indicadoPor) existente.indicadoPor = m.indicadoPor;
         if (!existente.representanteCodigo && m.representanteCodigo) {
           existente.representanteCodigo = m.representanteCodigo;
@@ -1623,6 +1701,7 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
           whatsapp: m.whatsapp || '',
           email: m.email?.trim() || undefined,
           login: m.login?.trim() || undefined,
+          codigoIndicacao: m.codigoIndicacao,
           indicadoPor: m.indicadoPor,
           representanteCodigo: m.representanteCodigo,
           detalhesContato: [m.whatsapp, m.email].filter(Boolean) as string[],
@@ -1659,6 +1738,7 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
           aprovadoEm: p.aprovadoEm,
           saldo: p.saldo,
           criadoEm: p.criadoEm,
+          codigoIndicacao: p.codigoIndicacao,
           origemTexto: origem.texto,
           origemTipo: origem.tipo,
         };
@@ -1695,6 +1775,7 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
         u.contato.toLowerCase().includes(termo) ||
         u.cidade.toLowerCase().includes(termo) ||
         u.tipoLabel.toLowerCase().includes(termo) ||
+        (u.codigoIndicacao || '').toLowerCase().includes(termo) ||
         u.origemTexto.toLowerCase().includes(termo)
       );
     });
@@ -1714,6 +1795,7 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
           detalhe: `${m.whatsapp} · ${m.email} · ${m.cidade}`,
           status: m.statusAprovacao || 'aprovado',
           codigo: undefined as string | undefined,
+          codigoIndicacao: m.codigoIndicacao,
           login: m.login || m.email,
           indicadoPor: m.indicadoPor,
           representanteCodigo: m.representanteCodigo,
@@ -1729,6 +1811,7 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
         detalhe: `${c.categoria} · ${c.whatsapp} · ${c.bairro}`,
         status: c.statusAprovacao || 'aprovado',
         codigo: undefined as string | undefined,
+        codigoIndicacao: c.codigoIndicacao,
         login: c.loginCriado,
         indicadoPor: c.indicadoPor,
         representanteCodigo: c.representanteCodigo,
@@ -1744,6 +1827,7 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
         detalhe: `${s.profissao} · ${s.whatsapp} · ${s.bairros}`,
         status: s.statusAprovacao || 'pendente',
         codigo: undefined as string | undefined,
+        codigoIndicacao: s.codigoIndicacao,
         login: undefined as string | undefined,
         indicadoPor: s.indicadoPor,
         representanteCodigo: s.representanteCodigo,
@@ -1759,6 +1843,7 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
         detalhe: `Código ${r.codigo} · ${r.whatsapp} · ${r.regiao}`,
         status: r.statusAprovacao || 'pendente',
         codigo: r.codigo,
+        codigoIndicacao: r.codigoIndicacao,
         login: r.login || r.email,
         indicadoPor: r.indicadoPor,
         representanteCodigo: r.representanteCodigo,
@@ -2247,6 +2332,14 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                             </div>
                             <p className="text-base font-extrabold text-slate-950">{item.nome}</p>
                             <p className="text-sm text-slate-700">{item.detalhe}</p>
+                            {item.codigoIndicacao && (
+                              <p className="text-xs font-extrabold text-slate-800">
+                                Código dele:{' '}
+                                <span className="font-mono font-black text-[#123366]">
+                                  {item.codigoIndicacao}
+                                </span>
+                              </p>
+                            )}
                             {(() => {
                               const origemInfo = formatarOrigemCadastroAdm(
                                 item.indicadoPor,
@@ -2447,6 +2540,14 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                             <tr key={u.id} className="hover:bg-slate-50">
                               <td className="py-3 px-4">
                                 <p className="font-bold text-slate-950">{u.nome}</p>
+                                {u.codigoIndicacao && (
+                                  <p className="text-xs font-bold text-slate-700 mt-0.5">
+                                    Código dele:{' '}
+                                    <span className="font-mono font-black text-[#123366]">
+                                      {u.codigoIndicacao}
+                                    </span>
+                                  </p>
+                                )}
                                 <span
                                   className={`inline-flex items-center mt-1 px-2 py-0.5 rounded-md text-[11px] font-bold ${classeBadgeOrigemAdm(
                                     u.origemTipo
@@ -2849,8 +2950,16 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                         >
                           <div>
                             <p className="font-extrabold text-slate-950">
-                              Indicado: {indicado.nome} ({indicado.whatsapp})
+                              Indicado: {indicado.nome} ({indicado.rotuloTipo} · {indicado.whatsapp})
                             </p>
+                            {indicado.codigoIndicacao && (
+                              <p className="text-xs font-bold text-slate-700">
+                                Código dele:{' '}
+                                <span className="font-mono font-black text-[#123366]">
+                                  {indicado.codigoIndicacao}
+                                </span>
+                              </p>
+                            )}
                             <p className="text-slate-700">
                               Indicado por:{' '}
                               <strong>{padrinho ? padrinho.nome : indicado.indicadoPor}</strong> ·
@@ -2862,9 +2971,11 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                               indicado.indicacaoBonificada ? 'text-emerald-700' : 'text-amber-700'
                             }`}
                           >
-                            {indicado.indicacaoBonificada
-                              ? '200 pontos creditados'
-                              : 'Aguardando 1ª publicação'}
+                            {indicado.ehMonetizador
+                              ? indicado.indicacaoBonificada
+                                ? '200 pontos creditados'
+                                : 'Aguardando 1ª publicação'
+                              : 'Cadastro indicado'}
                           </span>
                         </div>
                       ))}
@@ -3119,6 +3230,15 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                                       : 'Pendente (aguardando pagamento / confirmação)'}
                                 </span>
                               </p>
+
+                              {item.codigoIndicacao && (
+                                <p className="text-xs font-extrabold text-slate-800">
+                                  Código dele:{' '}
+                                  <span className="font-mono font-black text-[#123366]">
+                                    {item.codigoIndicacao}
+                                  </span>
+                                </p>
+                              )}
 
                               {(() => {
                                 const origemInfo = formatarOrigemCadastroAdm(
@@ -3830,6 +3950,14 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                                 {srv.precoAPartir ? ` · A partir de ${srv.precoAPartir}` : ''}
                               </p>
                               <p className="text-sm text-slate-800">{srv.descricao}</p>
+                              {srv.codigoIndicacao && (
+                                <p className="text-xs font-extrabold text-slate-800">
+                                  Código dele:{' '}
+                                  <span className="font-mono font-black text-[#123366]">
+                                    {srv.codigoIndicacao}
+                                  </span>
+                                </p>
+                              )}
                               {(() => {
                                 const origemInfo = formatarOrigemCadastroAdm(
                                   srv.indicadoPor,
@@ -4350,6 +4478,14 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                                     <span>WhatsApp: <strong className="text-slate-950">{rep?.whatsapp || '-'}</strong></span>
                                     <span>Região: <strong className="text-slate-950">{rep?.regiao || 'Indaiatuba'}</strong></span>
                                   </div>
+                                  {rep?.codigoIndicacao && (
+                                    <p className="text-xs font-extrabold text-slate-800">
+                                      Código dele:{' '}
+                                      <span className="font-mono font-black text-[#123366]">
+                                        {rep.codigoIndicacao}
+                                      </span>
+                                    </p>
+                                  )}
                                   {(() => {
                                     const origemInfo = formatarOrigemCadastroAdm(
                                       rep?.indicadoPor,

@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import {
   ArrowRight,
   Camera,
+  Check,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
@@ -11,6 +12,7 @@ import {
   MapPin,
   MessageCircle,
   Search,
+  Share2,
   Sparkles,
   Wrench,
   X,
@@ -18,6 +20,7 @@ import {
 import {
   CATEGORIAS_SERVICO,
   formatarWhatsappLink,
+  montarLinkIndicacaoPublico,
   type ServicoAutonomo,
 } from '../types';
 import { BarraVoltar } from './SecoesInternas';
@@ -949,6 +952,7 @@ export const SecaoOferecerServico: React.FC<SecaoOferecerServicoProps> = ({
   const [sucesso, setSucesso] = useState('');
   const [meusServicos, setMeusServicos] = useState<ServicoAutonomo[]>([]);
   const [carregandoMeus, setCarregandoMeus] = useState(false);
+  const [copiouServicoId, setCopiouServicoId] = useState('');
 
   useEffect(() => {
     if (codigoIndicadorTravado) setCodigoIndicador(codigoIndicadorTravado);
@@ -1422,9 +1426,52 @@ export const SecaoOferecerServico: React.FC<SecaoOferecerServicoProps> = ({
                       )}
                     </div>
                     <p className="text-xs font-semibold text-slate-600">{s.bairros}</p>
+                    {s.codigoIndicacao && (
+                      <p className="text-xs font-bold text-slate-700">
+                        Código dele:{' '}
+                        <span className="font-mono font-black text-[#123366]">
+                          {s.codigoIndicacao}
+                        </span>
+                      </p>
+                    )}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {s.statusAprovacao === 'aprovado' && s.codigoIndicacao && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const url = montarLinkIndicacaoPublico(s.codigoIndicacao);
+                          try {
+                            if (navigator.share) {
+                              await navigator.share({
+                                title: 'INDAIÁ NEWS — Portal de Indaiatuba',
+                                text: `Entre no INDAIÁ NEWS — Portal de Indaiatuba com meu código ${s.codigoIndicacao}:`,
+                                url,
+                              });
+                              return;
+                            }
+                          } catch {
+                            // fallback para cópia
+                          }
+                          try {
+                            await navigator.clipboard.writeText(url);
+                            setCopiouServicoId(s.id);
+                            window.setTimeout(() => setCopiouServicoId(''), 2200);
+                          } catch {
+                            // ignora
+                          }
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-[#123366] hover:bg-[#0B234A] text-white text-xs font-black inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        {copiouServicoId === s.id ? (
+                          <Check className="w-3.5 h-3.5" />
+                        ) : (
+                          <Share2 className="w-3.5 h-3.5" />
+                        )}
+                        <span>{copiouServicoId === s.id ? 'Link copiado!' : 'Compartilhar'}</span>
+                      </button>
+                    )}
                     <span
                       className={`px-2.5 py-1 rounded-lg text-xs font-black ${
                         s.statusAprovacao === 'aprovado'

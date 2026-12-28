@@ -757,6 +757,329 @@ async function startServer() {
     return reg.comerciosUsuarios;
   };
 
+  const obterMapaCodigosIndicacaoCache = (): Record<string, string> => {
+    const reg = dbCache as unknown as { codigosIndicacaoCache?: Record<string, string> };
+    if (!reg.codigosIndicacaoCache || typeof reg.codigosIndicacaoCache !== 'object') {
+      reg.codigosIndicacaoCache = {};
+    }
+    return reg.codigosIndicacaoCache;
+  };
+
+  const ehCodigoIndValido = (cod?: string | null): boolean => {
+    const c = String(cod || '').trim().toUpperCase();
+    return (
+      c.startsWith('IND-') &&
+      !c.startsWith('IND-REP') &&
+      !c.startsWith('REPUSR-') &&
+      /^IND-[A-Z0-9]{4,}$/.test(c)
+    );
+  };
+
+  const gerarCodigoIndicacaoUnico = (
+    nome: string,
+    usados: Set<string>,
+    fallbackLetra = 'X'
+  ): string => {
+    const prefixoBase = String(nome || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^A-Za-z]/g, '')
+      .slice(0, 3)
+      .toUpperCase()
+      .padEnd(3, fallbackLetra);
+
+    for (let i = 0; i < 90; i++) {
+      const cand = `IND-${prefixoBase}${Math.floor(100 + Math.random() * 900)}`;
+      if (!usados.has(cand)) {
+        usados.add(cand);
+        return cand;
+      }
+    }
+    const letras = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+    for (let i = 0; i < 200; i++) {
+      const p = `${prefixoBase.slice(0, 2)}${letras[i % letras.length]}`;
+      const cand = `IND-${p}${Math.floor(100 + Math.random() * 900)}`;
+      if (!usados.has(cand)) {
+        usados.add(cand);
+        return cand;
+      }
+    }
+    const fallback = `IND-${prefixoBase}${String(Date.now()).slice(-4)}`;
+    usados.add(fallback);
+    return fallback;
+  };
+
+  const coletarCodigosIndicacaoUsadosAsync = async (): Promise<Set<string>> => {
+    const usados = new Set<string>();
+    const add = (cod?: string | null) => {
+      const limpo = String(cod || '').trim().toUpperCase();
+      if (limpo) usados.add(limpo);
+    };
+    for (const m of obterListaMonetizadores()) add(m.codigoIndicacao);
+    for (const c of obterListaComerciosAuth()) add(c.codigoIndicacao);
+    for (const c of dbCache.comercios) add(c.codigoIndicacao);
+    for (const s of obterListaServicosLocal()) add(s.codigoIndicacao);
+    for (const r of obterRepresentantesLocal()) add(r.codigoIndicacao);
+    for (const v of Object.values(obterMapaCodigosIndicacaoCache())) add(v);
+
+    if (supabaseAtivo()) {
+      const [usersSupa, srvsSupa, repsSupa] = await Promise.all([
+        listarUsuariosSupabase().catch(() => null),
+        listarServicosSupabase().catch(() => null),
+        listarRepresentantesSupabase().catch(() => null),
+      ]);
+      for (const u of usersSupa || []) add(u.codigo_indicacao);
+      for (const s of srvsSupa || []) add(s.codigo_indicacao);
+      for (const r of repsSupa || []) add(r.codigo_indicacao);
+    }
+    return usados;
+  };
+
+  let ultimoBackfillCodigosMs = 0;
+  let backfillCodigosPromessa: Promise<void> | null = null;
+
+  const garantirCodigosIndicacaoExistentes = async (forcado = false): Promise<void> => {
+    if (!forcado && Date.now() - ultimoBackfillCodigosMs < 15000) return;
+    if (backfillCodigosPromessa) {
+      await backfillCodigosPromessa;
+      return;
+    }
+    backfillCodigosPromessa = (async () => {
+      try {
+        const mapaCodigos = obterMapaCodigosIndicacaoCache();
+        const usados = await coletarCodigosIndicacaoUsadosAsync();
+        let alterouLocal = false;
+
+        const monLocais = obterListaMonetizadores();
+        const comAuthLocais = obterListaComerciosAuth();
+        const servLocais = obterListaServicosLocal();
+        const repLocais = obterRepresentantesLocal();
+
+        const usuariosSupa = supabaseAtivo()
+          ? (await listarUsuariosSupabase().catch(() => null)) || []
+          : [];
+        const servicosSupa = supabaseAtivo()
+          ? (await listarServicosSupabase().catch(() => null)) || []
+          : [];
+        const repsSupa = supabaseAtivo()
+          ? (await listarRepresentantesSupabase().catch(() => null)) || []
+          : [];
+
+        const mapaUsuarioCodigo = new Map<string, string>();
+        for (const u of usuariosSupa) {
+          const cod = String(u.codigo_indicacao || '').trim().toUpperCase();
+          if (ehCodigoIndValido(cod)) {
+            mapaUsuarioCodigo.set(u.id, cod);
+          }
+        }
+
+        // 1) Usuários no Supabase (Monetizador, Comércio, Colunista) sem código válido IND-XXX000
+        for (const u of usuariosSupa) {
+          const codAtual = String(u.codigo_indicacao || '').trim().toUpperCase();
+          if (ehCodigoIndValido(codAtual)) {
+            if (mapaCodigos[`usr:${u.id}`] !== codAtual) {
+              mapaCodigos[`usr:${u.id}`] = codAtual;
+              alterouLocal = true;
+            }
+            continue;
+          }
+          const cachePrev = mapaCodigos[`usr:${u.id}`];
+          const novoCod = ehCodigoIndValido(cachePrev)
+            ? cachePrev
+            : gerarCodigoIndicacaoUnico(
+                u.nome || 'Portal',
+                usados,
+                u.tipo === 'Comercio' ? 'C' : 'X'
+              );
+          mapaCodigos[`usr:${u.id}`] = novoCod;
+          mapaUsuarioCodigo.set(u.id, novoCod);
+          alterouLocal = true;
+          await atualizarUsuarioSupabaseResultado(u.id, { codigo_indicacao: novoCod }).catch(
+            () => {}
+          );
+          const mLoc = monLocais.find((m) => m.id === u.id);
+          if (mLoc) mLoc.codigoIndicacao = novoCod;
+          const cAuth = comAuthLocais.find((c) => c.id === u.id);
+          if (cAuth) cAuth.codigoIndicacao = novoCod;
+          const cLoc = dbCache.comercios.find((c) => c.id === u.id);
+          if (cLoc) cLoc.codigoIndicacao = novoCod;
+        }
+
+        // 2) Cache local de Monetizadores e Comércios
+        for (const m of monLocais) {
+          const codU = mapaUsuarioCodigo.get(m.id);
+          if (codU && m.codigoIndicacao !== codU) {
+            m.codigoIndicacao = codU;
+            alterouLocal = true;
+          } else if (!ehCodigoIndValido(m.codigoIndicacao)) {
+            const novoCod = gerarCodigoIndicacaoUnico(m.nome || 'User', usados, 'X');
+            m.codigoIndicacao = novoCod;
+            mapaCodigos[`usr:${m.id}`] = novoCod;
+            mapaUsuarioCodigo.set(m.id, novoCod);
+            alterouLocal = true;
+            if (supabaseAtivo()) {
+              await atualizarUsuarioSupabaseResultado(m.id, { codigo_indicacao: novoCod }).catch(
+                () => {}
+              );
+            }
+          }
+        }
+        for (const cAuth of comAuthLocais) {
+          const codU = mapaUsuarioCodigo.get(cAuth.id);
+          if (codU && cAuth.codigoIndicacao !== codU) {
+            cAuth.codigoIndicacao = codU;
+            alterouLocal = true;
+          } else if (!ehCodigoIndValido(cAuth.codigoIndicacao)) {
+            const comRef = dbCache.comercios.find((c) => c.id === cAuth.id);
+            const novoCod = gerarCodigoIndicacaoUnico(
+              comRef?.nome || cAuth.login || 'Comercio',
+              usados,
+              'C'
+            );
+            cAuth.codigoIndicacao = novoCod;
+            mapaCodigos[`usr:${cAuth.id}`] = novoCod;
+            mapaUsuarioCodigo.set(cAuth.id, novoCod);
+            if (comRef) comRef.codigoIndicacao = novoCod;
+            alterouLocal = true;
+            if (supabaseAtivo()) {
+              await atualizarUsuarioSupabaseResultado(cAuth.id, {
+                codigo_indicacao: novoCod,
+              }).catch(() => {});
+            }
+          }
+        }
+        for (const c of dbCache.comercios) {
+          const codU = mapaUsuarioCodigo.get(c.id);
+          const codAuth = comAuthLocais.find((a) => a.id === c.id)?.codigoIndicacao;
+          const codMelhor = codU || codAuth;
+          if (ehCodigoIndValido(codMelhor)) {
+            if (c.codigoIndicacao !== codMelhor) {
+              c.codigoIndicacao = codMelhor;
+              alterouLocal = true;
+            }
+          } else if (!ehCodigoIndValido(c.codigoIndicacao)) {
+            const cachePrev = mapaCodigos[`usr:${c.id}`];
+            const novoCod = ehCodigoIndValido(cachePrev)
+              ? cachePrev
+              : gerarCodigoIndicacaoUnico(c.nome || 'Comercio', usados, 'C');
+            c.codigoIndicacao = novoCod;
+            mapaCodigos[`usr:${c.id}`] = novoCod;
+            alterouLocal = true;
+            if (supabaseAtivo() && usuariosSupa.some((u) => u.id === c.id)) {
+              await atualizarUsuarioSupabaseResultado(c.id, { codigo_indicacao: novoCod }).catch(
+                () => {}
+              );
+            }
+          }
+        }
+
+        // 3) Serviços (Supabase + local)
+        const idsServicosVistos = new Set<string>();
+        for (const s of servicosSupa) {
+          idsServicosVistos.add(s.id);
+          const codSrv = String(s.codigo_indicacao || '').trim().toUpperCase();
+          const sLoc = servLocais.find((x) => x.id === s.id);
+          const cachePrev = mapaCodigos[`srv:${s.id}`];
+          const melhorCod = ehCodigoIndValido(codSrv)
+            ? codSrv
+            : ehCodigoIndValido(sLoc?.codigoIndicacao)
+              ? String(sLoc!.codigoIndicacao).trim().toUpperCase()
+              : ehCodigoIndValido(cachePrev)
+                ? cachePrev
+                : gerarCodigoIndicacaoUnico(s.nome || 'Servico', usados, 'S');
+          if (mapaCodigos[`srv:${s.id}`] !== melhorCod) {
+            mapaCodigos[`srv:${s.id}`] = melhorCod;
+            alterouLocal = true;
+          }
+          if (sLoc && sLoc.codigoIndicacao !== melhorCod) {
+            sLoc.codigoIndicacao = melhorCod;
+            alterouLocal = true;
+          }
+          if (!ehCodigoIndValido(codSrv)) {
+            await atualizarServicoSupabase(s.id, { codigo_indicacao: melhorCod }).catch(() => {});
+          }
+        }
+        for (const sLoc of servLocais) {
+          if (idsServicosVistos.has(sLoc.id)) continue;
+          if (!ehCodigoIndValido(sLoc.codigoIndicacao)) {
+            const cachePrev = mapaCodigos[`srv:${sLoc.id}`];
+            const novoCod = ehCodigoIndValido(cachePrev)
+              ? cachePrev
+              : gerarCodigoIndicacaoUnico(sLoc.nome || 'Servico', usados, 'S');
+            sLoc.codigoIndicacao = novoCod;
+            mapaCodigos[`srv:${sLoc.id}`] = novoCod;
+            alterouLocal = true;
+          }
+        }
+
+        // 4) Representantes (Supabase + local + usuário vinculado)
+        for (const r of repsSupa) {
+          const rid = String(r.id || '');
+          const rLoc = repLocais.find((x) => x.id === rid || x.codigo === r.codigo);
+          const uId = String(r.usuario_id || rLoc?.usuarioId || '').trim();
+          const codRep = String(r.codigo_indicacao || '').trim().toUpperCase();
+          const codUsr = uId ? mapaUsuarioCodigo.get(uId) : undefined;
+          const cachePrev = mapaCodigos[`rep:${rid}`] || (uId ? mapaCodigos[`usr:${uId}`] : '');
+          const melhorCod = ehCodigoIndValido(codRep)
+            ? codRep
+            : ehCodigoIndValido(codUsr)
+              ? codUsr!
+              : ehCodigoIndValido(rLoc?.codigoIndicacao)
+                ? String(rLoc!.codigoIndicacao).trim().toUpperCase()
+                : ehCodigoIndValido(cachePrev)
+                  ? cachePrev
+                  : gerarCodigoIndicacaoUnico(r.nome || 'Representante', usados, 'R');
+          if (rid && mapaCodigos[`rep:${rid}`] !== melhorCod) {
+            mapaCodigos[`rep:${rid}`] = melhorCod;
+            alterouLocal = true;
+          }
+          if (uId && mapaCodigos[`usr:${uId}`] !== melhorCod) {
+            mapaCodigos[`usr:${uId}`] = melhorCod;
+            alterouLocal = true;
+          }
+          if (rLoc && rLoc.codigoIndicacao !== melhorCod) {
+            rLoc.codigoIndicacao = melhorCod;
+            alterouLocal = true;
+          }
+          if (!ehCodigoIndValido(codRep)) {
+            await atualizarRepresentanteSupabase(
+              { id: rid || undefined, codigo: r.codigo, usuarioId: uId || undefined },
+              { codigo_indicacao: melhorCod }
+            ).catch(() => {});
+          }
+          if (uId && !ehCodigoIndValido(codUsr)) {
+            await atualizarUsuarioSupabaseResultado(uId, { codigo_indicacao: melhorCod }).catch(
+              () => {}
+            );
+            const mShadow = monLocais.find((m) => m.id === uId);
+            if (mShadow) mShadow.codigoIndicacao = melhorCod;
+          }
+        }
+        for (const rLoc of repLocais) {
+          if (!ehCodigoIndValido(rLoc.codigoIndicacao)) {
+            const cachePrev = mapaCodigos[`rep:${rLoc.id}`];
+            const novoCod = ehCodigoIndValido(cachePrev)
+              ? cachePrev
+              : gerarCodigoIndicacaoUnico(rLoc.nome || 'Representante', usados, 'R');
+            rLoc.codigoIndicacao = novoCod;
+            mapaCodigos[`rep:${rLoc.id}`] = novoCod;
+            alterouLocal = true;
+          }
+        }
+
+        if (alterouLocal) {
+          saveDb(dbCache);
+        }
+        ultimoBackfillCodigosMs = Date.now();
+      } catch (err) {
+        console.warn('[indicacoes] Erro no backfill não-destrutivo de códigos:', err);
+      } finally {
+        backfillCodigosPromessa = null;
+      }
+    })();
+    await backfillCodigosPromessa;
+  };
+
   const obterMapaVisualizadoresPorPub = (): Record<string, string[]> => {
     const reg = dbCache as unknown as { visualizadoresPorPub?: Record<string, string[]> };
     if (!reg.visualizadoresPorPub || typeof reg.visualizadoresPorPub !== 'object') {
@@ -1023,7 +1346,10 @@ async function startServer() {
       codigoIndicacao:
         auth?.codigoIndicacao ||
         rowSupa?.codigo_indicacao ||
+        com.codigoIndicacao ||
         `IND-${com.id.slice(-6).toUpperCase()}`,
+      statusAprovacao:
+        rowSupa?.status_aprovacao || com.statusAprovacao || undefined,
       saldo: Number(
         typeof auth?.saldo === 'number' ? auth.saldo : rowSupa?.saldo || 0
       ),
@@ -3361,6 +3687,11 @@ async function startServer() {
     const capa = fotosNorm[0] || (row.foto ? String(row.foto) : undefined);
     const fotoProf = urlFotoSegura(row.foto_profissional);
     const dur = normalizarDuracaoVideoServico(row.video_duracao_seg);
+    const mapaCodigos = obterMapaCodigosIndicacaoCache();
+    const codResolvido =
+      (row.codigo_indicacao && String(row.codigo_indicacao).trim().toUpperCase()) ||
+      mapaCodigos[`srv:${row.id}`] ||
+      undefined;
     return {
       id: String(row.id),
       usuarioId: row.usuario_id ? String(row.usuario_id) : undefined,
@@ -3394,6 +3725,7 @@ async function startServer() {
       representanteCodigo: row.representante_codigo
         ? String(row.representante_codigo).trim().toUpperCase()
         : undefined,
+      codigoIndicacao: codResolvido,
       criadoEm: String(row.criado_em || new Date().toISOString()),
     };
   };
@@ -3433,6 +3765,7 @@ async function startServer() {
     const remotosRows = await listarServicosSupabase();
     if (!Array.isArray(remotosRows)) return locais;
     const locaisMap = new Map(locais.map((l) => [l.id, l]));
+    const mapaCodigos = obterMapaCodigosIndicacaoCache();
     const remotos = remotosRows.map((row) => {
       const conv = converterRowParaServico(row);
       const loc = locaisMap.get(conv.id);
@@ -3440,6 +3773,8 @@ async function startServer() {
         ...conv,
         indicadoPor: conv.indicadoPor || loc?.indicadoPor,
         representanteCodigo: conv.representanteCodigo || loc?.representanteCodigo,
+        codigoIndicacao:
+          conv.codigoIndicacao || loc?.codigoIndicacao || mapaCodigos[`srv:${conv.id}`],
       };
     });
     (dbCache as unknown as { servicos?: ServicoAutonomo[] }).servicos = remotos;
@@ -4085,18 +4420,82 @@ async function startServer() {
       ) {
         return { ok: false, erro: 'Código não encontrado', campo: 'codigoIndicador' };
       }
+      await garantirCodigosIndicacaoExistentes();
       const listaMon = obterListaMonetizadores();
       const listaCom = obterListaComerciosAuth();
+      const listaSrvLocal = obterListaServicosLocal();
+      const listaRepLocal = obterRepresentantesLocal();
+      const mapaCodigos = obterMapaCodigosIndicacaoCache();
+
       const indicadorSupa = supabaseAtivo()
         ? await buscarUsuarioPorCodigoIndicacaoSupabase(refLimpa)
         : null;
       const indicadorLocal =
         listaMon.find((m) => (m.codigoIndicacao || '').toUpperCase() === refLimpa) ||
-        listaCom.find((c) => (c.codigoIndicacao || '').toUpperCase() === refLimpa);
+        listaCom.find((c) => (c.codigoIndicacao || '').toUpperCase() === refLimpa) ||
+        dbCache.comercios.find((c) => (c.codigoIndicacao || '').toUpperCase() === refLimpa);
+
+      const servicoLocal = listaSrvLocal.find(
+        (s) =>
+          (s.codigoIndicacao || '').toUpperCase() === refLimpa ||
+          (mapaCodigos[`srv:${s.id}`] || '').toUpperCase() === refLimpa
+      );
+      const repLocalInd = listaRepLocal.find(
+        (r) =>
+          (r.codigoIndicacao || '').toUpperCase() === refLimpa ||
+          (mapaCodigos[`rep:${r.id}`] || '').toUpperCase() === refLimpa
+      );
+
+      let servicoSupaRow: ServicoSupabaseRow | null = null;
+      let repSupaRow: RepresentanteSupabaseRow | null = null;
+      if (!indicadorSupa && !indicadorLocal && !servicoLocal && !repLocalInd && supabaseAtivo()) {
+        const [srvsSupa, repsSupa] = await Promise.all([
+          listarServicosSupabase().catch(() => null),
+          listarRepresentantesSupabase().catch(() => null),
+        ]);
+        servicoSupaRow =
+          (srvsSupa || []).find(
+            (s) =>
+              String(s.codigo_indicacao || '').trim().toUpperCase() === refLimpa ||
+              (mapaCodigos[`srv:${s.id}`] || '').toUpperCase() === refLimpa
+          ) || null;
+        repSupaRow =
+          (repsSupa || []).find(
+            (r) =>
+              String(r.codigo_indicacao || '').trim().toUpperCase() === refLimpa ||
+              (r.id ? (mapaCodigos[`rep:${r.id}`] || '').toUpperCase() === refLimpa : false)
+          ) || null;
+      }
+
+      if (!indicadorSupa && !indicadorLocal && !servicoLocal && !repLocalInd && !servicoSupaRow && !repSupaRow) {
+        const entradaCache = Object.entries(mapaCodigos).find(
+          ([, v]) => String(v || '').trim().toUpperCase() === refLimpa
+        );
+        if (entradaCache) {
+          codigoIndicadorFinal = refLimpa;
+          indicadorIdFinal = entradaCache[0].replace(/^(usr|srv|rep):/, '');
+        }
+      }
+
       codigoIndicadorFinal =
+        codigoIndicadorFinal ||
         indicadorSupa?.codigo_indicacao?.toUpperCase() ||
-        indicadorLocal?.codigoIndicacao?.toUpperCase();
-      indicadorIdFinal = indicadorSupa?.id || indicadorLocal?.id;
+        indicadorLocal?.codigoIndicacao?.toUpperCase() ||
+        servicoLocal?.codigoIndicacao?.toUpperCase() ||
+        (servicoSupaRow ? mapaCodigos[`srv:${servicoSupaRow.id}`] || servicoSupaRow.codigo_indicacao?.toUpperCase() : undefined) ||
+        repLocalInd?.codigoIndicacao?.toUpperCase() ||
+        (repSupaRow?.id ? mapaCodigos[`rep:${repSupaRow.id}`] || repSupaRow.codigo_indicacao?.toUpperCase() : undefined);
+      indicadorIdFinal =
+        indicadorIdFinal ||
+        indicadorSupa?.id ||
+        indicadorLocal?.id ||
+        servicoLocal?.id ||
+        servicoSupaRow?.id ||
+        repLocalInd?.usuarioId ||
+        repLocalInd?.id ||
+        repSupaRow?.usuario_id ||
+        repSupaRow?.id ||
+        undefined;
       if (!codigoIndicadorFinal || !indicadorIdFinal) {
         return { ok: false, erro: 'Código não encontrado', campo: 'codigoIndicador' };
       }
@@ -5241,6 +5640,7 @@ async function startServer() {
     if (!sessao?.usuarioId) {
       return res.status(401).json({ erro: 'Faça login para ver seus serviços.' });
     }
+    await garantirCodigosIndicacaoExistentes();
     let meus: ServicoAutonomo[] = [];
     if (supabaseAtivo()) {
       const remotosRows = await listarServicosPorUsuarioSupabase(sessao.usuarioId);
@@ -5355,6 +5755,8 @@ async function startServer() {
       return res.status(400).json({ erro: videoRes.erro });
     }
 
+    const usadosSrv = await coletarCodigosIndicacaoUsadosAsync();
+    const codigoIndicacaoSrv = gerarCodigoIndicacaoUnico(nomeLimpo, usadosSrv, 'S');
     const senhaHash = hashSenha(senhaStr);
 
     const novo: ServicoAutonomo = {
@@ -5379,8 +5781,11 @@ async function startServer() {
       temSenha: true,
       indicadoPor: codigosRes.codigoIndicador,
       representanteCodigo: codigosRes.representanteCodigo,
+      codigoIndicacao: codigoIndicacaoSrv,
       criadoEm: new Date().toISOString(),
     };
+
+    obterMapaCodigosIndicacaoCache()[`srv:${novo.id}`] = codigoIndicacaoSrv;
 
     if (supabaseAtivo()) {
       const saveRes = await salvarServicoSupabase({
@@ -5404,6 +5809,7 @@ async function startServer() {
         contatos_whatsapp: 0,
         indicado_por: novo.indicadoPor || null,
         representante_codigo: novo.representanteCodigo || null,
+        codigo_indicacao: codigoIndicacaoSrv,
         senha_hash: senhaHash,
         criado_em: novo.criadoEm,
       });
@@ -5621,6 +6027,7 @@ async function startServer() {
       req as express.Request & { sessaoProfissional?: { servicoId: string } }
     ).sessaoProfissional!;
     const id = sessao.servicoId;
+    await garantirCodigosIndicacaoExistentes();
 
     if (supabaseAtivo()) {
       const row = await buscarServicoPorIdSupabase(id);
@@ -6364,14 +6771,9 @@ async function startServer() {
     const comercioId = `com-${Date.now()}`;
     const criadoEm = new Date().toISOString();
 
-    const prefixo = nomeLimpo
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .replace(/[^A-Za-z]/g, '')
-      .slice(0, 3)
-      .toUpperCase()
-      .padEnd(3, 'C');
-    const codigoIndicacao = `IND-${prefixo}${Math.floor(100 + Math.random() * 900)}`;
+    const usadosCom = await coletarCodigosIndicacaoUsadosAsync();
+    const codigoIndicacao = gerarCodigoIndicacaoUnico(nomeLimpo, usadosCom, 'C');
+    obterMapaCodigosIndicacaoCache()[`usr:${comercioId}`] = codigoIndicacao;
 
     const fotoLimpa = validacaoFoto.valor || '';
 
@@ -6399,6 +6801,7 @@ async function startServer() {
       lng: -47.213 + offsetLng,
       indicadoPor: indicadoPorConfirmado,
       representanteCodigo: repCodigoConfirmado,
+      codigoIndicacao,
       statusAprovacao: 'pendente',
       criadoEm,
     };
@@ -13503,14 +13906,8 @@ Regras obrigatórias:
         return res.status(400).json({ erro: 'A confirmação de senha não confere com a senha.' });
       }
 
-      const prefixo = nomeLimpo
-        .normalize('NFD')
-        .replace(/[\u0300-\u036f]/g, '')
-        .replace(/[^A-Za-z]/g, '')
-        .slice(0, 3)
-        .toUpperCase()
-        .padEnd(3, 'C');
-      const codigoIndicacao = `IND-${prefixo}${Math.floor(100 + Math.random() * 900)}`;
+      const usadosPlano = await coletarCodigosIndicacaoUsadosAsync();
+      const codigoIndicacao = gerarCodigoIndicacaoUnico(nomeLimpo, usadosPlano, 'C');
 
       const codigosRes = await validarCodigosIndicacaoERep({
         codigoIndicadorRaw: codigoIndicador ?? indicadoPor,
@@ -13648,9 +14045,11 @@ Regras obrigatórias:
         lng: -47.213,
         indicadoPor: indicadoPorPedido,
         representanteCodigo: repCodPedido,
+        codigoIndicacao,
         statusAprovacao: 'pendente',
         criadoEm: agoraIso,
       };
+      obterMapaCodigosIndicacaoCache()[`usr:${comercioId}`] = codigoIndicacao;
       dbCache.comercios = [
         novoComercioLocal,
         ...dbCache.comercios.filter((c) => c.id !== comercioId),
@@ -14017,6 +14416,11 @@ Regras obrigatórias:
               String(repSupa.senha).includes(':')
                 ? String(repSupa.senha)
                 : hashSenha(senhaStr);
+            const usadosRepShadow = await coletarCodigosIndicacaoUsadosAsync();
+            const codRepShadow =
+              repConvertido.codigoIndicacao && ehCodigoIndValido(repConvertido.codigoIndicacao)
+                ? repConvertido.codigoIndicacao
+                : gerarCodigoIndicacaoUnico(repConvertido.nome || 'Representante', usadosRepShadow, 'R');
             const resCriaUser = await salvarUsuarioSupabase({
               id: novoUserId,
               nome: repConvertido.nome,
@@ -14024,7 +14428,7 @@ Regras obrigatórias:
               whatsapp: repConvertido.whatsapp,
               email: emailRep,
               senha: senhaHashFinal,
-              codigo_indicacao: `REPUSR-${repConvertido.codigo.replace(/[^A-Z0-9]/g, '').slice(0, 6)}${Math.floor(10 + Math.random() * 89)}`,
+              codigo_indicacao: codRepShadow,
               saldo: 0,
               tipo: 'Monetizador',
               cidade: repConvertido.regiao || 'Indaiatuba',
@@ -14038,9 +14442,13 @@ Regras obrigatórias:
             if (resCriaUser.ok && resCriaUser.row) {
               rowUsuarioReal = resCriaUser.row;
               usuarioVinculadoId = resCriaUser.row.id;
+              obterMapaCodigosIndicacaoCache()[`usr:${usuarioVinculadoId}`] = codRepShadow;
+              if (repConvertido.id) {
+                obterMapaCodigosIndicacaoCache()[`rep:${repConvertido.id}`] = codRepShadow;
+              }
               await atualizarRepresentanteSupabase(
                 { id: String(repSupa.id || ''), codigo: repConvertido.codigo },
-                { usuario_id: usuarioVinculadoId }
+                { usuario_id: usuarioVinculadoId, codigo_indicacao: codRepShadow }
               );
             }
           }
@@ -14536,14 +14944,8 @@ Regras obrigatórias:
         erro: 'Código não encontrado',
       });
     }
-    const listaMon = obterListaMonetizadores();
-    const listaCom = obterListaComerciosAuth();
-    const indicadorSupa = await buscarUsuarioPorCodigoIndicacaoSupabase(codigoBruto);
-    const indicadorLocal =
-      listaMon.find((m) => (m.codigoIndicacao || '').toUpperCase() === codigoBruto) ||
-      listaCom.find((c) => (c.codigoIndicacao || '').toUpperCase() === codigoBruto);
-    const encontrado = indicadorSupa?.codigo_indicacao || indicadorLocal?.codigoIndicacao;
-    if (!encontrado) {
+    const check = await validarCodigosIndicacaoERep({ codigoIndicadorRaw: codigoBruto });
+    if (!check.ok || !check.codigoIndicador) {
       return res.status(404).json({
         valido: false,
         erro: 'Código não encontrado',
@@ -14551,7 +14953,7 @@ Regras obrigatórias:
     }
     return res.json({
       valido: true,
-      codigo: encontrado.toUpperCase(),
+      codigo: check.codigoIndicador.toUpperCase(),
     });
   });
 
@@ -14621,15 +15023,8 @@ Regras obrigatórias:
     const hoje = dataHojeIndaiatuba();
     const lista = obterListaMonetizadores();
 
-    const prefixo = nomeLimpo
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .replace(/[^A-Za-z]/g, '')
-      .slice(0, 3)
-      .toUpperCase()
-      .padEnd(3, 'X');
-    const sufixo = Math.floor(100 + Math.random() * 900);
-    const codigoIndicacao = `IND-${prefixo}${sufixo}`;
+    const usadosMon = await coletarCodigosIndicacaoUsadosAsync();
+    const codigoIndicacao = gerarCodigoIndicacaoUnico(nomeLimpo, usadosMon, 'X');
     const listaCom = obterListaComerciosAuth();
 
     const codigosRes = await validarCodigosIndicacaoERep({
@@ -15218,15 +15613,24 @@ Regras obrigatórias:
       saveDb(dbCache);
     }
 
+    await garantirCodigosIndicacaoExistentes();
     await reconciliarPlanosComerciosAprovados();
     await sincronizarCuponsEAchadosComSupabase();
 
-    let comerciosAdm: Comercio[] = dbCache.comercios.map((c) => ({
-      ...c,
-      statusAprovacao: c.statusAprovacao || 'aprovado',
-    }));
+    const mapaCodigosAdm = obterMapaCodigosIndicacaoCache();
+    const comAuthAdmLista = obterListaComerciosAuth();
+    let comerciosAdm: Comercio[] = dbCache.comercios.map((c) => {
+      const cAuth = comAuthAdmLista.find((a) => a.id === c.id);
+      return {
+        ...c,
+        codigoIndicacao:
+          c.codigoIndicacao || cAuth?.codigoIndicacao || mapaCodigosAdm[`usr:${c.id}`],
+        statusAprovacao: c.statusAprovacao || 'aprovado',
+      };
+    });
     let monetizadoresAdm: MonetizadorPerfil[] = obterListaMonetizadores().map((m) => ({
       ...sanitizarMonetizador(m),
+      codigoIndicacao: m.codigoIndicacao || mapaCodigosAdm[`usr:${m.id}`] || '',
       statusAprovacao: m.statusAprovacao || 'aprovado',
     }));
     let indicacoesSupabase: Awaited<ReturnType<typeof listarIndicacoesSupabase>> = null;
@@ -15427,8 +15831,14 @@ Regras obrigatórias:
         whatsapp: com.whatsapp,
         nome: com.nome,
       });
+      const codIndCom =
+        com.codigoIndicacao ||
+        comAuthAdmLista.find((a) => a.id === com.id)?.codigoIndicacao ||
+        usuariosSupaLista.find((u) => u.id === com.id)?.codigo_indicacao ||
+        mapaCodigosAdm[`usr:${com.id}`];
       return {
         ...com,
+        ...(codIndCom ? { codigoIndicacao: String(codIndCom).trim().toUpperCase() } : {}),
         ...(maiorPlano ? { planoDestaque: maiorPlano } : {}),
         temLogin: cred.temLogin,
         ...(cred.loginCriado ? { loginCriado: cred.loginCriado } : {}),
@@ -18922,14 +19332,13 @@ Regras obrigatórias:
             emailParaSalvar = `${loginLimpo}-${Date.now().toString(36)}@comercio.portalindaiatuba.local`;
           }
 
-          const prefixo = (nomeFinal || loginLimpo)
-            .normalize('NFD')
-            .replace(/[\u0300-\u036f]/g, '')
-            .replace(/[^A-Za-z]/g, '')
-            .slice(0, 3)
-            .toUpperCase()
-            .padEnd(3, 'X');
-          const codigoIndicacao = `IND-${prefixo}${Math.floor(100 + Math.random() * 900)}`;
+          const usadosAdmCom = await coletarCodigosIndicacaoUsadosAsync();
+          const codigoIndicacao = gerarCodigoIndicacaoUnico(
+            nomeFinal || loginLimpo,
+            usadosAdmCom,
+            'C'
+          );
+          obterMapaCodigosIndicacaoCache()[`usr:${targetId}`] = codigoIndicacao;
 
           const novaLinha: UsuarioSupabaseRow = {
             id: targetId,
@@ -19021,13 +19430,15 @@ Regras obrigatórias:
           authLocalExistente.email = usuarioAlvo?.email || emailPadrao;
         }
       } else {
-        const prefixoLocal = (nomeFinal || loginLimpo)
-          .normalize('NFD')
-          .replace(/[\u0300-\u036f]/g, '')
-          .replace(/[^A-Za-z]/g, '')
-          .slice(0, 3)
-          .toUpperCase()
-          .padEnd(3, 'X');
+        const usadosLocalAdm = await coletarCodigosIndicacaoUsadosAsync();
+        const codLocalResolvido =
+          (usuarioAlvo?.codigo_indicacao && ehCodigoIndValido(usuarioAlvo.codigo_indicacao)
+            ? usuarioAlvo.codigo_indicacao
+            : undefined) ||
+          obterMapaCodigosIndicacaoCache()[`usr:${targetId}`] ||
+          gerarCodigoIndicacaoUnico(nomeFinal || loginLimpo, usadosLocalAdm, 'C');
+        obterMapaCodigosIndicacaoCache()[`usr:${targetId}`] = codLocalResolvido;
+        comRegistroFinal.codigoIndicacao = codLocalResolvido;
         listaComAuth.unshift({
           id: targetId,
           tipo: usuarioAlvo?.tipo === 'Colunista' ? 'Colunista' : 'Comercio',
@@ -19035,9 +19446,7 @@ Regras obrigatórias:
           email: usuarioAlvo?.email || emailPadrao,
           senhaHash,
           foto: usuarioAlvo?.foto || comRegistroFinal.foto || undefined,
-          codigoIndicacao:
-            usuarioAlvo?.codigo_indicacao ||
-            `IND-${prefixoLocal}${Math.floor(100 + Math.random() * 900)}`,
+          codigoIndicacao: codLocalResolvido,
           saldo: Number(usuarioAlvo?.saldo || 0),
           saldoPendente: 0,
           pontosMes: Number(usuarioAlvo?.pontos_mes || 0),
@@ -21026,6 +21435,12 @@ Regras obrigatórias:
       representanteCodigo: row.representante_codigo
         ? String(row.representante_codigo).trim().toUpperCase()
         : undefined,
+      codigoIndicacao:
+        (row.codigo_indicacao && ehCodigoIndValido(row.codigo_indicacao)
+          ? String(row.codigo_indicacao).trim().toUpperCase()
+          : undefined) ||
+        (row.id ? obterMapaCodigosIndicacaoCache()[`rep:${row.id}`] : undefined) ||
+        (row.usuario_id ? obterMapaCodigosIndicacaoCache()[`usr:${row.usuario_id}`] : undefined),
     };
   };
 
@@ -21309,6 +21724,7 @@ Regras obrigatórias:
     }
     const locaisMap = new Map(locais.map((l) => [l.id, l]));
     const monList = obterListaMonetizadores();
+    const mapaCodigos = obterMapaCodigosIndicacaoCache();
     const remotos = rows.map((row) => {
       const conv = converterRowParaRepresentante(row);
       const loc = locaisMap.get(conv.id) || locais.find((l) => l.codigo && l.codigo === conv.codigo);
@@ -21318,6 +21734,14 @@ Regras obrigatórias:
         indicadoPor: conv.indicadoPor || loc?.indicadoPor || monMatch?.indicadoPor,
         representanteCodigo:
           conv.representanteCodigo || loc?.representanteCodigo || monMatch?.representanteCodigo,
+        codigoIndicacao:
+          conv.codigoIndicacao ||
+          loc?.codigoIndicacao ||
+          (monMatch?.codigoIndicacao && ehCodigoIndValido(monMatch.codigoIndicacao)
+            ? monMatch.codigoIndicacao
+            : undefined) ||
+          mapaCodigos[`rep:${conv.id}`] ||
+          (conv.usuarioId ? mapaCodigos[`usr:${conv.usuarioId}`] : undefined),
       };
     });
     (dbCache as unknown as { representantes?: RepresentantePerfil[] }).representantes = remotos;
@@ -21682,10 +22106,27 @@ Regras obrigatórias:
   };
 
   const montarResumoPainelRepresentante = async (rep: RepresentantePerfil) => {
+    await garantirCodigosIndicacaoExistentes();
+    const mapaCodigosPainel = obterMapaCodigosIndicacaoCache();
+    const monVinculado = rep.usuarioId
+      ? obterListaMonetizadores().find((m) => m.id === rep.usuarioId)
+      : undefined;
+    const repComCodigo: RepresentantePerfil = {
+      ...rep,
+      codigoIndicacao:
+        (rep.codigoIndicacao && ehCodigoIndValido(rep.codigoIndicacao)
+          ? rep.codigoIndicacao
+          : undefined) ||
+        (monVinculado?.codigoIndicacao && ehCodigoIndValido(monVinculado.codigoIndicacao)
+          ? monVinculado.codigoIndicacao
+          : undefined) ||
+        mapaCodigosPainel[`rep:${rep.id}`] ||
+        (rep.usuarioId ? mapaCodigosPainel[`usr:${rep.usuarioId}`] : undefined),
+    };
     // Pendente ou recusado não vê link de venda nem comissão
-    if (rep.statusAprovacao !== 'aprovado') {
+    if (repComCodigo.statusAprovacao !== 'aprovado') {
       return {
-        representante: rep,
+        representante: repComCodigo,
         linkCompartilhamento: undefined,
         comerciosCadastrados: [],
         comissoes: [],
@@ -21696,14 +22137,14 @@ Regras obrigatórias:
     }
 
     await garantirComissoesRetroativasRepresentantes();
-    const codigoRep = String(rep.codigo || '').trim().toUpperCase();
+    const codigoRep = String(repComCodigo.codigo || '').trim().toUpperCase();
     const supaComissoesRows = supabaseAtivo()
-      ? await listarComissoesPorRepresentanteSupabase(rep.id, codigoRep)
+      ? await listarComissoesPorRepresentanteSupabase(repComCodigo.id, codigoRep)
       : null;
     const locaisComissoes = obterComissoesLocal().filter(
       (c) =>
         !ehComercioTesteFicticio(c.comercioNome) &&
-        (c.representanteId === rep.id || c.representanteCodigo.toUpperCase() === codigoRep)
+        (c.representanteId === repComCodigo.id || c.representanteCodigo.toUpperCase() === codigoRep)
     );
     const comissoes = supaComissoesRows
       ? [
@@ -21740,7 +22181,7 @@ Regras obrigatórias:
         .toFixed(2)
     );
 
-    const repComFoto = { ...rep };
+    const repComFoto = { ...repComCodigo };
     if (!repComFoto.foto) {
       const localMatch = obterRepresentantesLocal().find(
         (r) =>
@@ -22276,16 +22717,13 @@ Regras obrigatórias:
 
     const hoje = dataHojeIndaiatuba();
     const agoraIso = new Date().toISOString();
-    const prefixoInd = nomeLimpo
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .replace(/[^A-Za-z]/g, '')
-      .slice(0, 3)
-      .toUpperCase()
-      .padEnd(3, 'X');
-    const codigoIndicacao = `REPUSR-${prefixoInd}${Math.floor(100 + Math.random() * 900)}${Math.floor(10 + Math.random() * 89)}`;
+    const usadosRep = await coletarCodigosIndicacaoUsadosAsync();
+    const codigoIndicacao = gerarCodigoIndicacaoUnico(nomeLimpo, usadosRep, 'R');
     const senhaHash = hashSenha(senhaStr);
     const userUuid = crypto.randomUUID();
+    const repUuid = crypto.randomUUID();
+    obterMapaCodigosIndicacaoCache()[`usr:${userUuid}`] = codigoIndicacao;
+    obterMapaCodigosIndicacaoCache()[`rep:${repUuid}`] = codigoIndicacao;
 
     const novoUsuario: MonetizadorArmazenado = {
       id: userUuid,
@@ -22341,12 +22779,12 @@ Regras obrigatórias:
 
     const usuarioIdFinal = resSupaUsuario.row?.id || novoUsuario.id;
     novoUsuario.id = usuarioIdFinal;
+    obterMapaCodigosIndicacaoCache()[`usr:${usuarioIdFinal}`] = codigoIndicacao;
 
     const codigosUsados = new Set(
       rowsSupa.map((r) => String(r.codigo || '').trim().toUpperCase()).filter(Boolean)
     );
     const codigo = gerarCodigoRepUnico(nomeLimpo, codigosUsados);
-    const repUuid = crypto.randomUUID();
 
     const resRep = await salvarRepresentanteSupabase({
       id: repUuid,
@@ -22360,6 +22798,7 @@ Regras obrigatórias:
       email: parsedLogin.email,
       senha: senhaHash,
       codigo,
+      codigo_indicacao: codigoIndicacao,
       status: 'pendente',
       status_aprovacao: 'pendente',
       ativo: false,
@@ -22385,6 +22824,7 @@ Regras obrigatórias:
     const repBase = converterRowParaRepresentante(resRep.row);
     const repPublico: RepresentantePerfil = {
       ...repBase,
+      codigoIndicacao: repBase.codigoIndicacao || codigoIndicacao,
       indicadoPor: repBase.indicadoPor || indicadoPorFinal,
       representanteCodigo: repBase.representanteCodigo || repCodigoFinal,
     };
@@ -23931,6 +24371,7 @@ Regras obrigatórias:
   httpServer.listen(port, '0.0.0.0', () => {
     console.log(`INDAIÁ NEWS — Portal de Indaiatuba ativo na porta ${port}`);
     void reconciliarPlanosComerciosAprovados().catch(() => {});
+    void garantirCodigosIndicacaoExistentes(true).catch(() => {});
     if (supabaseAtivo()) {
       void garantirBucketVideosRubiSupabase().then((res) => {
         console.log('[storage] videos-rubi:', res.ok ? 'OK' : res.erro);

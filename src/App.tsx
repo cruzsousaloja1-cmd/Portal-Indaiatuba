@@ -341,10 +341,8 @@ export default function App() {
   const [secaoAtiva, setSecaoAtiva] = useState<SecaoAtiva>(() =>
     catalogoInicialUrl.current
       ? 'catalogo_comercio'
-      : repInicial.current?.veioDaUrl
+      : repInicial.current?.veioDaUrl || refInicial.current?.veioDaUrl
       ? 'cadastro'
-      : refInicial.current?.veioDaUrl
-      ? 'monetizar'
       : 'inicio'
   );
   const [comercioModal, setComercioModal] = useState<Comercio | null>(null);
@@ -408,7 +406,7 @@ export default function App() {
   const [abaInicialCuponsAchados, setAbaInicialCuponsAchados] = useState<'cupons' | 'achados'>('cupons');
   const [abaInicialCadastro, setAbaInicialCadastro] = useState<
     'comercio' | 'monetizador' | 'servicos' | 'representante' | 'especialista'
-  >('comercio');
+  >(() => (refInicial.current?.veioDaUrl && !repInicial.current?.veioDaUrl ? 'monetizador' : 'comercio'));
   const [abaCadastroNonce, setAbaCadastroNonce] = useState(0);
   const [modoEspecialistaInicial, setModoEspecialistaInicial] = useState<'cadastro' | 'login'>('cadastro');
   const [participandoSorteio, setParticipandoSorteio] = useState<boolean>(() => {
@@ -4225,7 +4223,7 @@ export default function App() {
 
           <div className="flex flex-wrap items-center justify-center gap-2.5">
             <a
-              href="https://www.instagram.com/indaianews/"
+              href="https://www.instagram.com/portal.indaianews"
               target="_blank"
               rel="noopener noreferrer"
               aria-label="Instagram do INDAIÁ NEWS"
