@@ -283,11 +283,12 @@ type FiltroUsuariosTabela =
   | 'monetizador'
   | 'comercio'
   | 'representante'
+  | 'especialista'
   | 'pendentes'
   | 'aprovados'
   | 'recusados';
 
-type TipoPessoaUnificada = 'Comércio' | 'Monetizador' | 'Representante';
+type TipoPessoaUnificada = 'Comércio' | 'Monetizador' | 'Representante' | 'Especialista';
 
 function ehMonetizadorSombraDeRepresentante(
   m: MonetizadorPerfil,
@@ -470,7 +471,9 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
   const [processandoStatusKey, setProcessandoStatusKey] = useState<string | null>(null);
   const [datasAprovacaoLocal, setDatasAprovacaoLocal] = useState<Record<string, string>>({});
   const [confirmacaoExcluirCadastro, setConfirmacaoExcluirCadastro] = useState<{
-    tipo: 'representante' | 'comercio' | 'monetizador' | 'servico';
+    tipo: 'representante' | 'comercio' | 'monetizador' | 'servico' | 'especialista';
+    rotuloPapel?: string;
+    totalPapeisPessoa?: number;
     id: string;
     nome: string;
     codigo?: string;
@@ -931,7 +934,11 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
       setResumo(payload);
       sincronizarCamposConfig(payload);
       setConfirmacaoExcluirCadastro(null);
-      setMensagemAcao(`Cadastro de ${alvo.nome} excluído.`);
+      setMensagemAcao(
+        alvo.rotuloPapel && (alvo.totalPapeisPessoa || 1) > 1
+          ? `Papel ${alvo.rotuloPapel} de ${alvo.nome} excluído. Os demais papéis foram mantidos.`
+          : `Cadastro de ${alvo.nome} excluído.`
+      );
       onPortalAtualizado();
     } catch {
       setErroAcao('Falha de conexão ao excluir o cadastro no Supabase.');
@@ -1617,7 +1624,7 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
         if (!existente.representanteCodigo && r.representanteCodigo) {
           existente.representanteCodigo = r.representanteCodigo;
         }
-        if (r.codigo) {
+        if (r.codigo && st === 'aprovado') {
           existente.codigoRep = r.codigo;
           if (!existente.detalhesContato.includes(r.codigo)) {
             existente.detalhesContato.push(r.codigo);
@@ -1636,11 +1643,11 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
           whatsapp: r.whatsapp || '',
           email: r.email?.trim() || undefined,
           login: r.login?.trim() || undefined,
-          codigoRep: r.codigo,
+          codigoRep: st === 'aprovado' ? r.codigo : undefined,
           codigoIndicacao: r.codigoIndicacao,
           indicadoPor: r.indicadoPor,
           representanteCodigo: r.representanteCodigo,
-          detalhesContato: [r.whatsapp, r.codigo, r.email || r.login].filter(Boolean) as string[],
+          detalhesContato: [r.whatsapp, st === 'aprovado' ? r.codigo : '', r.email || r.login].filter(Boolean) as string[],
           cidade: r.regiao || 'Indaiatuba',
           aprovadoEm: r.aprovadoEm,
           saldo: null,
@@ -1717,10 +1724,51 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
       }
     }
 
+    for (const esp of resumo.especialistas || []) {
+      const st = esp.statusAprovacao || 'pendente';
+      const existente = buscarPessoa({
+        id: esp.id,
+        email: esp.email,
+        whatsapp: esp.whatsapp,
+      });
+      if (existente) {
+        if (!existente.ids.includes(esp.id)) existente.ids.push(esp.id);
+        if (!existente.tipos.includes('Especialista')) existente.tipos.push('Especialista');
+        existente.statuses.push(st);
+        if (!existente.codigoIndicacao && esp.codigoIndicacao) existente.codigoIndicacao = esp.codigoIndicacao;
+        if (!existente.indicadoPor && esp.indicadoPor) existente.indicadoPor = esp.indicadoPor;
+        if (!existente.representanteCodigo && esp.representanteCodigo) {
+          existente.representanteCodigo = esp.representanteCodigo;
+        }
+        if (esp.area && !existente.detalhesContato.includes(esp.area)) {
+          existente.detalhesContato.push(esp.area);
+        }
+      } else {
+        pessoas.push({
+          chave: `usr-esp-${esp.id}`,
+          ids: [esp.id],
+          tipos: ['Especialista'],
+          statuses: [st],
+          nome: esp.nome,
+          whatsapp: esp.whatsapp || '',
+          email: esp.email?.trim() || undefined,
+          codigoIndicacao: esp.codigoIndicacao,
+          indicadoPor: esp.indicadoPor,
+          representanteCodigo: esp.representanteCodigo,
+          detalhesContato: [esp.whatsapp, esp.area, esp.email].filter(Boolean) as string[],
+          cidade: 'Indaiatuba',
+          aprovadoEm: esp.aprovadoEm,
+          saldo: null,
+          criadoEm: esp.criadoEm,
+        });
+      }
+    }
+
     const ordemTipos: Record<TipoPessoaUnificada, number> = {
       Comércio: 0,
       Monetizador: 1,
       Representante: 2,
+      Especialista: 3,
     };
 
     return pessoas
@@ -1744,6 +1792,7 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
           saldo: p.saldo,
           criadoEm: p.criadoEm,
           codigoIndicacao: p.codigoIndicacao,
+          codigoRep: p.codigoRep,
           origemTexto: origem.texto,
           origemTipo: origem.tipo,
         };
@@ -1757,6 +1806,7 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
       monetizador: usuariosUnificados.filter((u) => u.tipos.includes('Monetizador')).length,
       comercio: usuariosUnificados.filter((u) => u.tipos.includes('Comércio')).length,
       representante: usuariosUnificados.filter((u) => u.tipos.includes('Representante')).length,
+      especialista: usuariosUnificados.filter((u) => u.tipos.includes('Especialista')).length,
       pendentes: usuariosUnificados.filter((u) => u.status === 'pendente').length,
       aprovados: usuariosUnificados.filter((u) => u.status === 'aprovado').length,
       recusados: usuariosUnificados.filter((u) => u.status === 'rejeitado').length,
@@ -1770,6 +1820,8 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
       if (filtroUsuariosTabela === 'comercio' && !u.tipos.includes('Comércio')) return false;
       if (filtroUsuariosTabela === 'representante' && !u.tipos.includes('Representante'))
         return false;
+      if (filtroUsuariosTabela === 'especialista' && !u.tipos.includes('Especialista'))
+        return false;
       if (filtroUsuariosTabela === 'pendentes' && u.status !== 'pendente') return false;
       if (filtroUsuariosTabela === 'aprovados' && u.status !== 'aprovado') return false;
       if (filtroUsuariosTabela === 'recusados' && u.status !== 'rejeitado') return false;
@@ -1781,6 +1833,7 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
         u.cidade.toLowerCase().includes(termo) ||
         u.tipoLabel.toLowerCase().includes(termo) ||
         (u.codigoIndicacao || '').toLowerCase().includes(termo) ||
+        (u.codigoRep || '').toLowerCase().includes(termo) ||
         u.origemTexto.toLowerCase().includes(termo)
       );
     });
@@ -1796,7 +1849,10 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
           tipo: 'monetizador' as const,
           rotuloTipo: 'Monetizador',
           id: m.id,
+          usuarioId: m.id,
           nome: m.nome,
+          whatsapp: m.whatsapp || '',
+          email: m.email || '',
           detalhe: `${m.whatsapp} · ${m.email} · ${m.cidade}`,
           status: m.statusAprovacao || 'aprovado',
           codigo: undefined as string | undefined,
@@ -1812,7 +1868,10 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
         tipo: 'comercio' as const,
         rotuloTipo: 'Comércio',
         id: c.id,
+        usuarioId: c.id,
         nome: c.nome,
+        whatsapp: c.whatsapp || '',
+        email: '',
         detalhe: `${c.categoria} · ${c.whatsapp} · ${c.bairro}`,
         status: c.statusAprovacao || 'aprovado',
         codigo: undefined as string | undefined,
@@ -1828,7 +1887,10 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
         tipo: 'servico' as const,
         rotuloTipo: 'Serviço',
         id: s.id,
+        usuarioId: s.usuarioId,
         nome: s.nome,
+        whatsapp: s.whatsapp || '',
+        email: '',
         detalhe: `${s.profissao} · ${s.whatsapp} · ${s.bairros}`,
         status: s.statusAprovacao || 'pendente',
         codigo: undefined as string | undefined,
@@ -1840,12 +1902,34 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
         recusadoEm: undefined as string | undefined,
         criadoEm: s.criadoEm,
       })),
+      ...(resumo.especialistas || []).map((e) => ({
+        tipo: 'especialista' as const,
+        rotuloTipo: 'Especialista',
+        id: e.id,
+        usuarioId: undefined as string | undefined,
+        nome: e.nome,
+        whatsapp: e.whatsapp || '',
+        email: e.email || '',
+        detalhe: `${e.area} · ${e.whatsapp}${e.email ? ` · ${e.email}` : ''}`,
+        status: e.statusAprovacao || 'pendente',
+        codigo: undefined as string | undefined,
+        codigoIndicacao: e.codigoIndicacao,
+        login: e.email || undefined,
+        indicadoPor: e.indicadoPor,
+        representanteCodigo: e.representanteCodigo,
+        aprovadoEm: e.aprovadoEm,
+        recusadoEm: e.recusadoEm,
+        criadoEm: e.criadoEm,
+      })),
       ...reps.map((r) => ({
         tipo: 'representante' as const,
         rotuloTipo: 'Representante',
         id: r.id,
+        usuarioId: r.usuarioId,
         nome: r.nome,
-        detalhe: `Código ${r.codigo} · ${r.whatsapp} · ${r.regiao}`,
+        whatsapp: r.whatsapp || '',
+        email: r.email || '',
+        detalhe: `${r.statusAprovacao === 'aprovado' ? `Código ${r.codigo} · ` : ''}${r.whatsapp} · ${r.regiao}`,
         status: r.statusAprovacao || 'pendente',
         codigo: r.codigo,
         codigoIndicacao: r.codigoIndicacao,
@@ -1871,6 +1955,132 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
       return (Date.parse(b.criadoEm) || 0) - (Date.parse(a.criadoEm) || 0);
     });
   }, [resumo]);
+
+  const pessoasAprovacaoTodas = useMemo(() => {
+    type PapelItem = (typeof itensAprovacaoTodos)[number];
+    type PessoaCard = {
+      chave: string;
+      ids: string[];
+      nome: string;
+      login?: string;
+      email?: string;
+      whatsapp: string;
+      codigoIndicacao?: string;
+      codigoIndicacaoTs: number;
+      codigoRepAprovado?: string;
+      indicadoPor?: string;
+      representanteCodigo?: string;
+      papeis: PapelItem[];
+      criadoEm: string;
+    };
+
+    const ordemPapel: Record<PapelItem['tipo'], number> = {
+      monetizador: 0,
+      representante: 1,
+      servico: 2,
+      especialista: 3,
+      comercio: 4,
+    };
+
+    const grupos: PessoaCard[] = [];
+
+    const conflitoCredencial = (
+      a: { login?: string; email?: string },
+      b: { login?: string; email?: string }
+    ) => {
+      const la = (a.login || '').trim().toLowerCase();
+      const lb = (b.login || '').trim().toLowerCase();
+      const ea = (a.email || '').trim().toLowerCase();
+      const eb = (b.email || '').trim().toLowerCase();
+      if (la && lb && la !== lb) return true;
+      if (ea && eb && ea !== eb) return true;
+      return false;
+    };
+
+    for (const item of itensAprovacaoTodos) {
+      const idsItem = [item.id, item.usuarioId].filter((v): v is string => Boolean(v));
+      const loginL = (item.login || '').trim().toLowerCase();
+      const emailL = (item.email || '').trim().toLowerCase();
+      const whatsD = normalizarDigits(item.whatsapp);
+
+      const alvo = grupos.find((g) => {
+        if (idsItem.some((id) => g.ids.includes(id))) return true;
+        if (loginL && g.login && g.login.toLowerCase() === loginL) return true;
+        if (emailL && g.email && g.email.toLowerCase() === emailL) return true;
+        if (loginL && g.email && g.email.toLowerCase() === loginL) return true;
+        if (emailL && g.login && g.login.toLowerCase() === emailL) return true;
+        if (
+          whatsD.length >= 10 &&
+          normalizarDigits(g.whatsapp).slice(-10) === whatsD.slice(-10) &&
+          !conflitoCredencial(g, item)
+        ) {
+          return true;
+        }
+        return false;
+      });
+
+      const tsItem = Date.parse(item.criadoEm) || Number.MAX_SAFE_INTEGER;
+      if (alvo) {
+        for (const idC of idsItem) {
+          if (!alvo.ids.includes(idC)) alvo.ids.push(idC);
+        }
+        alvo.papeis.push(item);
+        if (!alvo.login && item.login) alvo.login = item.login;
+        if (!alvo.email && item.email) alvo.email = item.email;
+        if (!alvo.whatsapp && item.whatsapp) alvo.whatsapp = item.whatsapp;
+        if (
+          item.codigoIndicacao &&
+          (!alvo.codigoIndicacao || tsItem < alvo.codigoIndicacaoTs)
+        ) {
+          alvo.codigoIndicacao = item.codigoIndicacao;
+          alvo.codigoIndicacaoTs = tsItem;
+        }
+        if (item.tipo === 'representante' && item.status === 'aprovado' && item.codigo) {
+          alvo.codigoRepAprovado = item.codigo;
+        }
+        if (!alvo.indicadoPor && item.indicadoPor) alvo.indicadoPor = item.indicadoPor;
+        if (!alvo.representanteCodigo && item.representanteCodigo) {
+          alvo.representanteCodigo = item.representanteCodigo;
+        }
+        if (tsItem > (Date.parse(alvo.criadoEm) || 0)) {
+          alvo.criadoEm = item.criadoEm;
+        }
+      } else {
+        grupos.push({
+          chave: `pessoa-${item.tipo}-${item.id}`,
+          ids: idsItem,
+          nome: item.nome,
+          login: item.login,
+          email: item.email,
+          whatsapp: item.whatsapp,
+          codigoIndicacao: item.codigoIndicacao,
+          codigoIndicacaoTs: item.codigoIndicacao ? tsItem : Number.MAX_SAFE_INTEGER,
+          codigoRepAprovado:
+            item.tipo === 'representante' && item.status === 'aprovado' ? item.codigo : undefined,
+          indicadoPor: item.indicadoPor,
+          representanteCodigo: item.representanteCodigo,
+          papeis: [item],
+          criadoEm: item.criadoEm,
+        });
+      }
+    }
+
+    return grupos
+      .map((g) => ({
+        ...g,
+        papeis: [...g.papeis].sort((a, b) => ordemPapel[a.tipo] - ordemPapel[b.tipo]),
+        temPendente: g.papeis.some((p) => p.status === 'pendente'),
+        statusResumo: g.papeis.some((p) => p.status === 'pendente')
+          ? ('pendente' as const)
+          : g.papeis.some((p) => p.status === 'aprovado')
+            ? ('aprovado' as const)
+            : ('rejeitado' as const),
+      }))
+      .sort((a, b) => {
+        if (a.temPendente !== b.temPendente) return a.temPendente ? -1 : 1;
+        return (Date.parse(b.criadoEm) || 0) - (Date.parse(a.criadoEm) || 0);
+      });
+  }, [itensAprovacaoTodos]);
 
   const pendentesCount = useMemo(
     () => itensAprovacaoTodos.filter((item) => item.status === 'pendente').length,
@@ -2258,8 +2468,8 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
 
             {/* 2. APROVAR CADASTROS */}
             {abaAtiva === 'aprovar' && (() => {
-              const itensAprovacao = itensAprovacaoTodos.filter((item) =>
-                filtroAprovacao === 'pendentes' ? item.status === 'pendente' : true
+              const pessoasAprovacao = pessoasAprovacaoTodas.filter((pessoa) =>
+                filtroAprovacao === 'pendentes' ? pessoa.temPendente : true
               );
 
               return (
@@ -2274,7 +2484,7 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                         filtroAprovacao === 'todos' ? 'bg-white text-slate-950 shadow-xs' : 'text-slate-700'
                       }`}
                     >
-                      Todos ({itensAprovacaoTodos.length})
+                      Todos ({pessoasAprovacaoTodas.length})
                     </button>
                     <button
                       type="button"
@@ -2288,7 +2498,7 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                   </div>
                 </div>
 
-                {itensAprovacao.length === 0 ? (
+                {pessoasAprovacao.length === 0 ? (
                   <div className="bg-white border border-slate-200 rounded-2xl p-6 text-center text-sm font-semibold text-slate-600">
                     {filtroAprovacao === 'pendentes'
                       ? 'Nenhum cadastro pendente no momento.'
@@ -2296,165 +2506,193 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                   </div>
                 ) : (
                   <div className="space-y-3">
-                    {itensAprovacao.map((item) => {
-                      const chaveItem = `${item.tipo}-${item.id}`;
-                      const salvando = processandoStatusKey === chaveItem;
-                      const corpoExtra =
-                        item.tipo === 'representante'
-                          ? { codigo: item.codigo, login: item.login }
-                          : {};
-                      const dataAprovacao = formatarDataStatusAdm(
-                        item.aprovadoEm || datasAprovacaoLocal[chaveItem] || item.criadoEm
+                    {pessoasAprovacao.map((pessoa) => {
+                      const cardClasses = classesCardStatusAdm(pessoa.statusResumo);
+                      const origemInfo = formatarOrigemCadastroAdm(
+                        pessoa.indicadoPor,
+                        pessoa.representanteCodigo
                       );
-                      const dataRecusa = formatarDataStatusAdm(item.recusadoEm);
-
-                      const cardClasses = classesCardStatusAdm(item.status);
-                      const badgeClasses = classesSeloStatusAdm(item.status);
 
                       return (
                         <div
-                          key={chaveItem}
-                          className={`p-4 rounded-2xl flex flex-wrap items-center justify-between gap-3 transition-colors ${cardClasses}`}
+                          key={pessoa.chave}
+                          className={`p-4 rounded-2xl space-y-3 transition-colors ${cardClasses}`}
                         >
-                          <div className="min-w-0 space-y-1">
-                            <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-slate-700">
-                              <span className="px-2 py-0.5 rounded-md bg-white/80 border border-slate-200 text-slate-900 font-extrabold">
-                                {item.rotuloTipo}
-                              </span>
-                              <span
-                                className={`px-2.5 py-0.5 rounded-md text-xs font-black ${badgeClasses}`}
-                              >
-                                {item.status === 'aprovado'
-                                  ? dataAprovacao
-                                    ? `Aprovado · ${dataAprovacao}`
-                                    : 'Aprovado'
-                                  : item.status === 'rejeitado'
-                                    ? dataRecusa
-                                      ? `Recusado · ${dataRecusa}`
-                                      : 'Recusado'
-                                    : 'Pendente'}
-                              </span>
-                            </div>
-                            <p className="text-base font-extrabold text-slate-950">{item.nome}</p>
-                            <p className="text-sm text-slate-700">{item.detalhe}</p>
-                            {item.codigoIndicacao && (
-                              <p className="text-xs font-extrabold text-slate-800">
-                                Código dele:{' '}
-                                <span className="font-mono font-black text-[#123366]">
-                                  {item.codigoIndicacao}
-                                </span>
-                              </p>
-                            )}
-                            {(() => {
-                              const origemInfo = formatarOrigemCadastroAdm(
-                                item.indicadoPor,
-                                item.representanteCodigo
-                              );
-                              return (
-                                <p
+                          <div className="flex flex-wrap items-start justify-between gap-2">
+                            <div className="min-w-0 space-y-1">
+                              <p className="text-base font-extrabold text-slate-950">{pessoa.nome}</p>
+                              <div className="flex flex-wrap items-center gap-2 text-xs font-extrabold text-slate-800">
+                                {pessoa.codigoIndicacao && (
+                                  <span className="px-2.5 py-0.5 rounded-md bg-white/90 border border-slate-200">
+                                    Código dele:{' '}
+                                    <span className="font-mono font-black text-[#123366]">
+                                      {pessoa.codigoIndicacao}
+                                    </span>
+                                  </span>
+                                )}
+                                {pessoa.codigoRepAprovado && (
+                                  <span className="px-2.5 py-0.5 rounded-md bg-[#123366] text-white font-mono font-black">
+                                    REP: {pessoa.codigoRepAprovado}
+                                  </span>
+                                )}
+                                <span
                                   className={`inline-flex items-center px-2.5 py-0.5 rounded-lg text-xs font-bold ${classeBadgeOrigemAdm(
                                     origemInfo.tipo
                                   )}`}
                                 >
                                   {origemInfo.texto}
+                                </span>
+                              </div>
+                              {(pessoa.whatsapp || pessoa.email || pessoa.login) && (
+                                <p className="text-xs font-semibold text-slate-700">
+                                  {[pessoa.whatsapp, pessoa.email || pessoa.login]
+                                    .filter(Boolean)
+                                    .join(' · ')}
                                 </p>
-                              );
-                            })()}
+                              )}
+                            </div>
                           </div>
 
-                          <div className="flex flex-wrap items-center gap-2 shrink-0">
-                            {item.status === 'pendente' && (
-                              <>
-                                <button
-                                  type="button"
-                                  disabled={Boolean(processandoStatusKey) || excluindoCadastro}
-                                  onClick={() =>
-                                    void executarAtualizacaoStatus({
-                                      chave: chaveItem,
-                                      url: `/api/adm/cadastros/${item.tipo}/${encodeURIComponent(item.id)}/status`,
-                                      corpo: { status: 'aprovado', ...corpoExtra },
-                                      statusNovo: 'aprovado',
-                                    })
-                                  }
-                                  className="min-h-[44px] px-3.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                          <div className="space-y-2">
+                            {pessoa.papeis.map((item) => {
+                              const chaveItem = `${item.tipo}-${item.id}`;
+                              const salvando = processandoStatusKey === chaveItem;
+                              const corpoExtra =
+                                item.tipo === 'representante'
+                                  ? { codigo: item.codigo, login: item.login }
+                                  : {};
+                              const dataAprovacao = formatarDataStatusAdm(
+                                item.aprovadoEm || datasAprovacaoLocal[chaveItem] || item.criadoEm
+                              );
+                              const dataRecusa = formatarDataStatusAdm(item.recusadoEm);
+                              const badgeClasses = classesSeloStatusAdm(item.status);
+
+                              return (
+                                <div
+                                  key={chaveItem}
+                                  className="p-3 rounded-xl bg-white/90 border border-slate-200 flex flex-wrap items-center justify-between gap-3"
                                 >
-                                  <Check className="w-4 h-4" />
-                                  <span>{salvando ? 'Salvando...' : 'Aprovar'}</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={Boolean(processandoStatusKey) || excluindoCadastro}
-                                  onClick={() =>
-                                    void executarAtualizacaoStatus({
-                                      chave: chaveItem,
-                                      url: `/api/adm/cadastros/${item.tipo}/${encodeURIComponent(item.id)}/status`,
-                                      corpo: { status: 'rejeitado', ...corpoExtra },
-                                      statusNovo: 'rejeitado',
-                                    })
-                                  }
-                                  className="min-h-[44px] px-3.5 rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-60 text-white text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                                >
-                                  <XCircle className="w-4 h-4" />
-                                  <span>{salvando ? 'Salvando...' : 'Recusar'}</span>
-                                </button>
-                              </>
-                            )}
+                                  <div className="min-w-0 space-y-1">
+                                    <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-slate-700">
+                                      <span className="px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-slate-900 font-extrabold">
+                                        {item.rotuloTipo}
+                                      </span>
+                                      <span
+                                        className={`px-2.5 py-0.5 rounded-md text-xs font-black ${badgeClasses}`}
+                                      >
+                                        {item.status === 'aprovado'
+                                          ? dataAprovacao
+                                            ? `${item.rotuloTipo} Aprovado · ${dataAprovacao}`
+                                            : `${item.rotuloTipo} Aprovado`
+                                          : item.status === 'rejeitado'
+                                            ? dataRecusa
+                                              ? `${item.rotuloTipo} Recusado · ${dataRecusa}`
+                                              : `${item.rotuloTipo} Recusado`
+                                            : `${item.rotuloTipo} Pendente`}
+                                      </span>
+                                    </div>
+                                    <p className="text-xs sm:text-sm text-slate-700">{item.detalhe}</p>
+                                  </div>
 
-                            {item.status === 'aprovado' && (
-                              <button
-                                type="button"
-                                disabled={Boolean(processandoStatusKey) || excluindoCadastro}
-                                onClick={() =>
-                                  void executarAtualizacaoStatus({
-                                    chave: chaveItem,
-                                    url: `/api/adm/cadastros/${item.tipo}/${encodeURIComponent(item.id)}/status`,
-                                    corpo: { status: 'pendente', ...corpoExtra },
-                                    statusNovo: 'pendente',
-                                  })
-                                }
-                                className="min-h-[44px] px-3.5 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                              >
-                                <Undo2 className="w-4 h-4" />
-                                <span>{salvando ? 'Salvando...' : 'Desfazer'}</span>
-                              </button>
-                            )}
+                                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                                    {item.status === 'pendente' && (
+                                      <>
+                                        <button
+                                          type="button"
+                                          disabled={Boolean(processandoStatusKey) || excluindoCadastro}
+                                          onClick={() =>
+                                            void executarAtualizacaoStatus({
+                                              chave: chaveItem,
+                                              url: `/api/adm/cadastros/${item.tipo}/${encodeURIComponent(item.id)}/status`,
+                                              corpo: { status: 'aprovado', ...corpoExtra },
+                                              statusNovo: 'aprovado',
+                                            })
+                                          }
+                                          className="min-h-[40px] px-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                                        >
+                                          <Check className="w-4 h-4" />
+                                          <span>{salvando ? 'Salvando...' : 'Aprovar'}</span>
+                                        </button>
+                                        <button
+                                          type="button"
+                                          disabled={Boolean(processandoStatusKey) || excluindoCadastro}
+                                          onClick={() =>
+                                            void executarAtualizacaoStatus({
+                                              chave: chaveItem,
+                                              url: `/api/adm/cadastros/${item.tipo}/${encodeURIComponent(item.id)}/status`,
+                                              corpo: { status: 'rejeitado', ...corpoExtra },
+                                              statusNovo: 'rejeitado',
+                                            })
+                                          }
+                                          className="min-h-[40px] px-3 rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-60 text-white text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                                        >
+                                          <XCircle className="w-4 h-4" />
+                                          <span>{salvando ? 'Salvando...' : 'Recusar'}</span>
+                                        </button>
+                                      </>
+                                    )}
 
-                            {item.status === 'rejeitado' && (
-                              <button
-                                type="button"
-                                disabled={Boolean(processandoStatusKey) || excluindoCadastro}
-                                onClick={() =>
-                                  void executarAtualizacaoStatus({
-                                    chave: chaveItem,
-                                    url: `/api/adm/cadastros/${item.tipo}/${encodeURIComponent(item.id)}/status`,
-                                    corpo: { status: 'aprovado', ...corpoExtra },
-                                    statusNovo: 'aprovado',
-                                  })
-                                }
-                                className="min-h-[44px] px-3.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                              >
-                                <RotateCcw className="w-4 h-4" />
-                                <span>{salvando ? 'Salvando...' : 'Reativar'}</span>
-                              </button>
-                            )}
+                                    {item.status === 'aprovado' && (
+                                      <button
+                                        type="button"
+                                        disabled={Boolean(processandoStatusKey) || excluindoCadastro}
+                                        onClick={() =>
+                                          void executarAtualizacaoStatus({
+                                            chave: chaveItem,
+                                            url: `/api/adm/cadastros/${item.tipo}/${encodeURIComponent(item.id)}/status`,
+                                            corpo: { status: 'pendente', ...corpoExtra },
+                                            statusNovo: 'pendente',
+                                          })
+                                        }
+                                        className="min-h-[40px] px-3 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                                      >
+                                        <Undo2 className="w-4 h-4" />
+                                        <span>{salvando ? 'Salvando...' : 'Desfazer'}</span>
+                                      </button>
+                                    )}
 
-                            <button
-                              type="button"
-                              disabled={Boolean(processandoStatusKey) || excluindoCadastro}
-                              onClick={() =>
-                                setConfirmacaoExcluirCadastro({
-                                  tipo: item.tipo,
-                                  id: item.id,
-                                  nome: item.nome,
-                                  codigo: item.codigo,
-                                  login: item.login,
-                                })
-                              }
-                              className="min-h-[44px] px-3.5 rounded-xl bg-white hover:bg-red-100 border border-red-300 text-red-700 disabled:opacity-60 text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                              <span>Excluir</span>
-                            </button>
+                                    {item.status === 'rejeitado' && (
+                                      <button
+                                        type="button"
+                                        disabled={Boolean(processandoStatusKey) || excluindoCadastro}
+                                        onClick={() =>
+                                          void executarAtualizacaoStatus({
+                                            chave: chaveItem,
+                                            url: `/api/adm/cadastros/${item.tipo}/${encodeURIComponent(item.id)}/status`,
+                                            corpo: { status: 'aprovado', ...corpoExtra },
+                                            statusNovo: 'aprovado',
+                                          })
+                                        }
+                                        className="min-h-[40px] px-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                                      >
+                                        <RotateCcw className="w-4 h-4" />
+                                        <span>{salvando ? 'Salvando...' : 'Reativar'}</span>
+                                      </button>
+                                    )}
+
+                                    <button
+                                      type="button"
+                                      disabled={Boolean(processandoStatusKey) || excluindoCadastro}
+                                      onClick={() =>
+                                        setConfirmacaoExcluirCadastro({
+                                          tipo: item.tipo,
+                                          rotuloPapel: item.rotuloTipo,
+                                          totalPapeisPessoa: pessoa.papeis.length,
+                                          id: item.id,
+                                          nome: pessoa.nome,
+                                          codigo: item.codigo,
+                                          login: item.login,
+                                        })
+                                      }
+                                      className="min-h-[40px] px-3 rounded-xl bg-white hover:bg-red-100 border border-red-300 text-red-700 disabled:opacity-60 text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                                    >
+                                      <Trash2 className="w-4 h-4" />
+                                      <span>Excluir {item.rotuloTipo}</span>
+                                    </button>
+                                  </div>
+                                </div>
+                              );
+                            })}
                           </div>
                         </div>
                       );
@@ -2493,6 +2731,10 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                       {
                         id: 'representante',
                         rotulo: `Representante (${usuariosContadores.representante})`,
+                      },
+                      {
+                        id: 'especialista',
+                        rotulo: `Especialista (${usuariosContadores.especialista})`,
                       },
                       { id: 'pendentes', rotulo: `Pendentes (${usuariosContadores.pendentes})` },
                       { id: 'aprovados', rotulo: `Aprovados (${usuariosContadores.aprovados})` },
@@ -2550,6 +2792,14 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                                     Código dele:{' '}
                                     <span className="font-mono font-black text-[#123366]">
                                       {u.codigoIndicacao}
+                                    </span>
+                                  </p>
+                                )}
+                                {u.codigoRep && (
+                                  <p className="text-xs font-bold text-slate-700 mt-0.5">
+                                    REP:{' '}
+                                    <span className="font-mono font-black text-[#123366]">
+                                      {u.codigoRep}
                                     </span>
                                   </p>
                                 )}
@@ -4459,7 +4709,7 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                                     <h3 className="text-base font-black text-slate-950">
                                       {repNomeSeguro}
                                     </h3>
-                                    {repCodigoSeguro && (
+                                    {repCodigoSeguro && rep?.statusAprovacao === 'aprovado' && (
                                       <span className="px-2.5 py-0.5 rounded-lg bg-[#123366] text-white text-xs font-black font-mono">
                                         {repCodigoSeguro}
                                       </span>
@@ -5528,11 +5778,22 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                 Tem certeza que deseja excluir este cadastro?
               </h3>
               <p className="text-sm text-slate-700 font-medium">
-                O cadastro de <strong>{confirmacaoExcluirCadastro.nome}</strong>
-                {confirmacaoExcluirCadastro.codigo
-                  ? ` (${confirmacaoExcluirCadastro.codigo})`
-                  : ''}{' '}
-                será removido da lista de aprovações no Supabase.
+                {confirmacaoExcluirCadastro.rotuloPapel &&
+                (confirmacaoExcluirCadastro.totalPapeisPessoa || 1) > 1 ? (
+                  <>
+                    Somente o papel <strong>{confirmacaoExcluirCadastro.rotuloPapel}</strong> de{' '}
+                    <strong>{confirmacaoExcluirCadastro.nome}</strong> será removido; os demais
+                    papéis permanecem intactos.
+                  </>
+                ) : (
+                  <>
+                    O cadastro de <strong>{confirmacaoExcluirCadastro.nome}</strong>
+                    {confirmacaoExcluirCadastro.codigo
+                      ? ` (${confirmacaoExcluirCadastro.codigo})`
+                      : ''}{' '}
+                    será removido da lista de aprovações no Supabase.
+                  </>
+                )}
               </p>
             </div>
 

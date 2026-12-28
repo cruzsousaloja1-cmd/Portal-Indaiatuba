@@ -159,7 +159,9 @@ import {
   salvarCurriculoPrivadoSupabase,
   salvarVagaEmpresaPortalSupabase,
   buscarEspecialistaPorIdSupabase,
+  excluirEspecialistaSupabase,
   listarEspecialistasSupabase,
+  migrarCodigoIndicadorSupabase,
   salvarEspecialistaSupabase,
   type EspecialistaSupabaseRecord,
   corrigirJsonNeuws,
@@ -765,6 +767,29 @@ async function startServer() {
     return reg.codigosIndicacaoCache;
   };
 
+  const obterMapaAliasCodigosIndicacao = (): Record<string, string> => {
+    const reg = dbCache as unknown as { aliasCodigosIndicacao?: Record<string, string> };
+    if (!reg.aliasCodigosIndicacao || typeof reg.aliasCodigosIndicacao !== 'object') {
+      reg.aliasCodigosIndicacao = {};
+    }
+    return reg.aliasCodigosIndicacao;
+  };
+
+  const resolverCodigoIndicacaoCanonico = (cod?: string | null): string => {
+    let atual = String(cod || '').trim().toUpperCase();
+    if (!atual) return '';
+    const aliases = obterMapaAliasCodigosIndicacao();
+    const visitados = new Set<string>();
+    for (let i = 0; i < 6; i++) {
+      if (visitados.has(atual)) break;
+      visitados.add(atual);
+      const prox = String(aliases[atual] || '').trim().toUpperCase();
+      if (!prox || prox === atual) break;
+      atual = prox;
+    }
+    return atual;
+  };
+
   const ehCodigoIndValido = (cod?: string | null): boolean => {
     const c = String(cod || '').trim().toUpperCase();
     return (
@@ -809,6 +834,51 @@ async function startServer() {
     return fallback;
   };
 
+  const normalizarWhatsappChavePessoa = (valor?: string | null): string => {
+    const dig = normalizarDigitsWhatsapp(valor);
+    if (dig.length < 10) return '';
+    return dig.length >= 11 ? dig.slice(-11) : dig.slice(-10);
+  };
+
+  const emailsOuLoginsConflitam = (
+    a: { login?: string | null; email?: string | null },
+    b: { login?: string | null; email?: string | null }
+  ): boolean => {
+    const la = String(a.login || '').trim().toLowerCase();
+    const lb = String(b.login || '').trim().toLowerCase();
+    const ea = String(a.email || '').trim().toLowerCase();
+    const eb = String(b.email || '').trim().toLowerCase();
+    if (la && lb && la !== lb) return true;
+    if (ea && eb && ea !== eb) return true;
+    return false;
+  };
+
+  const saoMesmaPessoaCriterios = (
+    a: { ids?: Array<string | null | undefined>; login?: string | null; email?: string | null; whatsapp?: string | null },
+    b: { ids?: Array<string | null | undefined>; login?: string | null; email?: string | null; whatsapp?: string | null }
+  ): boolean => {
+    const idsA = (a.ids || []).map((x) => String(x || '').trim()).filter(Boolean);
+    const idsB = (b.ids || []).map((x) => String(x || '').trim()).filter(Boolean);
+    if (idsA.length > 0 && idsB.some((id) => idsA.includes(id))) return true;
+
+    const la = String(a.login || '').trim().toLowerCase();
+    const lb = String(b.login || '').trim().toLowerCase();
+    const ea = String(a.email || '').trim().toLowerCase();
+    const eb = String(b.email || '').trim().toLowerCase();
+    if (la && lb && la === lb) return true;
+    if (ea && eb && ea === eb) return true;
+    if (la && eb && la === eb) return true;
+    if (ea && lb && ea === lb) return true;
+
+    const wa = normalizarWhatsappChavePessoa(a.whatsapp);
+    const wb = normalizarWhatsappChavePessoa(b.whatsapp);
+    if (wa && wb && wa.slice(-10) === wb.slice(-10)) {
+      if (emailsOuLoginsConflitam(a, b)) return false;
+      return true;
+    }
+    return false;
+  };
+
   const coletarCodigosIndicacaoUsadosAsync = async (): Promise<Set<string>> => {
     const usados = new Set<string>();
     const add = (cod?: string | null) => {
@@ -820,19 +890,96 @@ async function startServer() {
     for (const c of dbCache.comercios) add(c.codigoIndicacao);
     for (const s of obterListaServicosLocal()) add(s.codigoIndicacao);
     for (const r of obterRepresentantesLocal()) add(r.codigoIndicacao);
+    const regEsp = dbCache as unknown as { especialistas?: Array<{ codigoIndicacao?: string }> };
+    for (const e of regEsp.especialistas || []) add(e.codigoIndicacao);
     for (const v of Object.values(obterMapaCodigosIndicacaoCache())) add(v);
+    for (const [k, v] of Object.entries(obterMapaAliasCodigosIndicacao())) {
+      add(k);
+      add(v);
+    }
 
     if (supabaseAtivo()) {
-      const [usersSupa, srvsSupa, repsSupa] = await Promise.all([
+      const [usersSupa, srvsSupa, repsSupa, espsSupa] = await Promise.all([
         listarUsuariosSupabase().catch(() => null),
         listarServicosSupabase().catch(() => null),
         listarRepresentantesSupabase().catch(() => null),
+        listarEspecialistasSupabase().catch(() => null),
       ]);
       for (const u of usersSupa || []) add(u.codigo_indicacao);
       for (const s of srvsSupa || []) add(s.codigo_indicacao);
       for (const r of repsSupa || []) add(r.codigo_indicacao);
+      for (const e of espsSupa || []) add(e.codigoIndicacao);
     }
     return usados;
+  };
+
+  const buscarCodigoIndicacaoExistenteDaPessoa = async (crit: {
+    usuarioId?: string | null;
+    login?: string | null;
+    email?: string | null;
+    whatsapp?: string | null;
+  }): Promise<string | undefined> => {
+    const candidatos: Array<{ cod: string; ts: number }> = [];
+    const mapaCodigos = obterMapaCodigosIndicacaoCache();
+
+    const avaliar = (
+      pessoa: { ids?: Array<string | null | undefined>; login?: string | null; email?: string | null; whatsapp?: string | null },
+      codRaw?: string | null,
+      criadoEm?: string | null
+    ) => {
+      if (!saoMesmaPessoaCriterios({ ids: [crit.usuarioId], ...crit }, pessoa)) return;
+      const cod = resolverCodigoIndicacaoCanonico(codRaw);
+      if (!ehCodigoIndValido(cod)) return;
+      const tsParsed = Date.parse(String(criadoEm || ''));
+      const ts = Number.isFinite(tsParsed) && tsParsed > 0 ? tsParsed : Number.MAX_SAFE_INTEGER;
+      candidatos.push({ cod, ts });
+    };
+
+    for (const m of obterListaMonetizadores()) {
+      avaliar({ ids: [m.id], login: m.login, email: m.email, whatsapp: m.whatsapp }, m.codigoIndicacao || mapaCodigos[`usr:${m.id}`], m.criadoEm);
+    }
+    for (const cAuth of obterListaComerciosAuth()) {
+      const cLoc = dbCache.comercios.find((x) => x.id === cAuth.id);
+      avaliar({ ids: [cAuth.id], login: cAuth.login, email: cAuth.email, whatsapp: cLoc?.whatsapp }, cAuth.codigoIndicacao || cLoc?.codigoIndicacao || mapaCodigos[`usr:${cAuth.id}`], cLoc?.criadoEm);
+    }
+    for (const cLoc of dbCache.comercios) {
+      avaliar({ ids: [cLoc.id], login: cLoc.loginCriado, whatsapp: cLoc.whatsapp }, cLoc.codigoIndicacao || mapaCodigos[`usr:${cLoc.id}`], cLoc.criadoEm);
+    }
+    for (const s of obterListaServicosLocal()) {
+      avaliar({ ids: [s.usuarioId, s.id], whatsapp: s.whatsapp }, s.codigoIndicacao || mapaCodigos[`srv:${s.id}`], s.criadoEm);
+    }
+    for (const r of obterRepresentantesLocal()) {
+      avaliar({ ids: [r.usuarioId, r.id], login: r.login, email: r.email, whatsapp: r.whatsapp }, r.codigoIndicacao || mapaCodigos[`rep:${r.id}`], r.criadoEm);
+    }
+    const regEsp = dbCache as unknown as { especialistas?: EspecialistaSupabaseRecord[] };
+    for (const e of regEsp.especialistas || []) {
+      avaliar({ ids: [e.id], email: e.email, whatsapp: e.whatsapp }, e.codigoIndicacao || mapaCodigos[`esp:${e.id}`], e.criadoEm);
+    }
+
+    if (supabaseAtivo()) {
+      const [usersSupa, srvsSupa, repsSupa, espsSupa] = await Promise.all([
+        listarUsuariosSupabase().catch(() => null),
+        listarServicosSupabase().catch(() => null),
+        listarRepresentantesSupabase().catch(() => null),
+        listarEspecialistasSupabase().catch(() => null),
+      ]);
+      for (const u of usersSupa || []) {
+        avaliar({ ids: [u.id], login: u.login, email: u.email, whatsapp: u.whatsapp }, u.codigo_indicacao || mapaCodigos[`usr:${u.id}`], u.data_cadastro);
+      }
+      for (const s of srvsSupa || []) {
+        avaliar({ ids: [s.usuario_id, s.id], whatsapp: s.whatsapp }, s.codigo_indicacao || mapaCodigos[`srv:${s.id}`], s.criado_em);
+      }
+      for (const r of repsSupa || []) {
+        avaliar({ ids: [r.usuario_id, r.id], login: r.login, email: r.email, whatsapp: r.whatsapp }, r.codigo_indicacao || mapaCodigos[`rep:${r.id}`], r.criado_em);
+      }
+      for (const e of espsSupa || []) {
+        avaliar({ ids: [e.id], email: e.email, whatsapp: e.whatsapp }, e.codigoIndicacao || mapaCodigos[`esp:${e.id}`], e.criadoEm);
+      }
+    }
+
+    if (candidatos.length === 0) return undefined;
+    candidatos.sort((a, b) => a.ts - b.ts);
+    return candidatos[0].cod;
   };
 
   let ultimoBackfillCodigosMs = 0;
@@ -847,6 +994,7 @@ async function startServer() {
     backfillCodigosPromessa = (async () => {
       try {
         const mapaCodigos = obterMapaCodigosIndicacaoCache();
+        const aliasMap = obterMapaAliasCodigosIndicacao();
         const usados = await coletarCodigosIndicacaoUsadosAsync();
         let alterouLocal = false;
 
@@ -854,216 +1002,559 @@ async function startServer() {
         const comAuthLocais = obterListaComerciosAuth();
         const servLocais = obterListaServicosLocal();
         const repLocais = obterRepresentantesLocal();
+        const regEsp = dbCache as unknown as { especialistas?: EspecialistaSupabaseRecord[] };
+        if (!Array.isArray(regEsp.especialistas)) regEsp.especialistas = [];
+        const espLocais = regEsp.especialistas;
 
-        const usuariosSupa = supabaseAtivo()
-          ? (await listarUsuariosSupabase().catch(() => null)) || []
-          : [];
-        const servicosSupa = supabaseAtivo()
-          ? (await listarServicosSupabase().catch(() => null)) || []
-          : [];
-        const repsSupa = supabaseAtivo()
-          ? (await listarRepresentantesSupabase().catch(() => null)) || []
-          : [];
+        const [usuariosSupa, servicosSupa, repsSupa, espsSupa] = supabaseAtivo()
+          ? await Promise.all([
+              listarUsuariosSupabase().catch(() => null).then((r) => r || []),
+              listarServicosSupabase().catch(() => null).then((r) => r || []),
+              listarRepresentantesSupabase().catch(() => null).then((r) => r || []),
+              listarEspecialistasSupabase().catch(() => null).then((r) => r || []),
+            ])
+          : [[], [], [], []];
 
-        const mapaUsuarioCodigo = new Map<string, string>();
-        for (const u of usuariosSupa) {
-          const cod = String(u.codigo_indicacao || '').trim().toUpperCase();
-          if (ehCodigoIndValido(cod)) {
-            mapaUsuarioCodigo.set(u.id, cod);
-          }
+        type OrigemNode = 'usr' | 'mon_loc' | 'com_auth' | 'com_loc' | 'srv' | 'rep' | 'esp';
+        interface NodePessoa {
+          origem: OrigemNode;
+          id: string;
+          usuarioId?: string;
+          nome: string;
+          login?: string;
+          email?: string;
+          whatsapp?: string;
+          fallbackLetra: string;
+          prioridadeBase: number;
+          ts: number;
+          codigoAtual?: string;
+          codigoCache?: string;
+          noSupabase: boolean;
+          rawRef?: unknown;
         }
 
-        // 1) Usuários no Supabase (Monetizador, Comércio, Colunista) sem código válido IND-XXX000
-        for (const u of usuariosSupa) {
-          const codAtual = String(u.codigo_indicacao || '').trim().toUpperCase();
-          if (ehCodigoIndValido(codAtual)) {
-            if (mapaCodigos[`usr:${u.id}`] !== codAtual) {
-              mapaCodigos[`usr:${u.id}`] = codAtual;
-              alterouLocal = true;
-            }
-            continue;
-          }
-          const cachePrev = mapaCodigos[`usr:${u.id}`];
-          const novoCod = ehCodigoIndValido(cachePrev)
-            ? cachePrev
-            : gerarCodigoIndicacaoUnico(
-                u.nome || 'Portal',
-                usados,
-                u.tipo === 'Comercio' ? 'C' : 'X'
-              );
-          mapaCodigos[`usr:${u.id}`] = novoCod;
-          mapaUsuarioCodigo.set(u.id, novoCod);
-          alterouLocal = true;
-          await atualizarUsuarioSupabaseResultado(u.id, { codigo_indicacao: novoCod }).catch(
-            () => {}
-          );
-          const mLoc = monLocais.find((m) => m.id === u.id);
-          if (mLoc) mLoc.codigoIndicacao = novoCod;
-          const cAuth = comAuthLocais.find((c) => c.id === u.id);
-          if (cAuth) cAuth.codigoIndicacao = novoCod;
-          const cLoc = dbCache.comercios.find((c) => c.id === u.id);
-          if (cLoc) cLoc.codigoIndicacao = novoCod;
-        }
+        const parseTs = (iso?: string | null): number => {
+          const t = Date.parse(String(iso || ''));
+          return Number.isFinite(t) && t > 0 ? t : Number.MAX_SAFE_INTEGER;
+        };
 
-        // 2) Cache local de Monetizadores e Comércios
+        const nodes: NodePessoa[] = [];
+        const idsUsrSupa = new Set<string>();
+        for (const u of usuariosSupa) {
+          idsUsrSupa.add(u.id);
+          nodes.push({
+            origem: 'usr',
+            id: u.id,
+            usuarioId: u.id,
+            nome: u.nome || 'Portal',
+            login: u.login || undefined,
+            email: u.email || undefined,
+            whatsapp: u.whatsapp || undefined,
+            fallbackLetra: u.tipo === 'Comercio' ? 'C' : 'X',
+            prioridadeBase: u.tipo === 'Monetizador' ? 0 : 1,
+            ts: parseTs(u.data_cadastro),
+            codigoAtual: String(u.codigo_indicacao || '').trim().toUpperCase() || undefined,
+            codigoCache: mapaCodigos[`usr:${u.id}`],
+            noSupabase: true,
+            rawRef: u,
+          });
+        }
         for (const m of monLocais) {
-          const codU = mapaUsuarioCodigo.get(m.id);
-          if (codU && m.codigoIndicacao !== codU) {
-            m.codigoIndicacao = codU;
-            alterouLocal = true;
-          } else if (!ehCodigoIndValido(m.codigoIndicacao)) {
-            const novoCod = gerarCodigoIndicacaoUnico(m.nome || 'User', usados, 'X');
-            m.codigoIndicacao = novoCod;
-            mapaCodigos[`usr:${m.id}`] = novoCod;
-            mapaUsuarioCodigo.set(m.id, novoCod);
-            alterouLocal = true;
-            if (supabaseAtivo()) {
-              await atualizarUsuarioSupabaseResultado(m.id, { codigo_indicacao: novoCod }).catch(
-                () => {}
-              );
-            }
-          }
+          if (idsUsrSupa.has(m.id)) continue;
+          nodes.push({
+            origem: 'mon_loc',
+            id: m.id,
+            usuarioId: m.id,
+            nome: m.nome || 'User',
+            login: m.login || undefined,
+            email: m.email || undefined,
+            whatsapp: m.whatsapp || undefined,
+            fallbackLetra: 'X',
+            prioridadeBase: 0,
+            ts: parseTs(m.criadoEm),
+            codigoAtual: String(m.codigoIndicacao || '').trim().toUpperCase() || undefined,
+            codigoCache: mapaCodigos[`usr:${m.id}`],
+            noSupabase: false,
+            rawRef: m,
+          });
         }
         for (const cAuth of comAuthLocais) {
-          const codU = mapaUsuarioCodigo.get(cAuth.id);
-          if (codU && cAuth.codigoIndicacao !== codU) {
-            cAuth.codigoIndicacao = codU;
-            alterouLocal = true;
-          } else if (!ehCodigoIndValido(cAuth.codigoIndicacao)) {
-            const comRef = dbCache.comercios.find((c) => c.id === cAuth.id);
-            const novoCod = gerarCodigoIndicacaoUnico(
-              comRef?.nome || cAuth.login || 'Comercio',
-              usados,
-              'C'
-            );
-            cAuth.codigoIndicacao = novoCod;
-            mapaCodigos[`usr:${cAuth.id}`] = novoCod;
-            mapaUsuarioCodigo.set(cAuth.id, novoCod);
-            if (comRef) comRef.codigoIndicacao = novoCod;
-            alterouLocal = true;
-            if (supabaseAtivo()) {
-              await atualizarUsuarioSupabaseResultado(cAuth.id, {
-                codigo_indicacao: novoCod,
-              }).catch(() => {});
-            }
-          }
+          if (idsUsrSupa.has(cAuth.id)) continue;
+          const comRef = dbCache.comercios.find((c) => c.id === cAuth.id);
+          nodes.push({
+            origem: 'com_auth',
+            id: cAuth.id,
+            usuarioId: cAuth.id,
+            nome: comRef?.nome || cAuth.login || 'Comercio',
+            login: cAuth.login || undefined,
+            email: cAuth.email || undefined,
+            whatsapp: comRef?.whatsapp || undefined,
+            fallbackLetra: 'C',
+            prioridadeBase: 1,
+            ts: parseTs(comRef?.criadoEm),
+            codigoAtual: String(cAuth.codigoIndicacao || comRef?.codigoIndicacao || '').trim().toUpperCase() || undefined,
+            codigoCache: mapaCodigos[`usr:${cAuth.id}`],
+            noSupabase: false,
+            rawRef: cAuth,
+          });
         }
         for (const c of dbCache.comercios) {
-          const codU = mapaUsuarioCodigo.get(c.id);
-          const codAuth = comAuthLocais.find((a) => a.id === c.id)?.codigoIndicacao;
-          const codMelhor = codU || codAuth;
-          if (ehCodigoIndValido(codMelhor)) {
-            if (c.codigoIndicacao !== codMelhor) {
-              c.codigoIndicacao = codMelhor;
-              alterouLocal = true;
-            }
-          } else if (!ehCodigoIndValido(c.codigoIndicacao)) {
-            const cachePrev = mapaCodigos[`usr:${c.id}`];
-            const novoCod = ehCodigoIndValido(cachePrev)
-              ? cachePrev
-              : gerarCodigoIndicacaoUnico(c.nome || 'Comercio', usados, 'C');
-            c.codigoIndicacao = novoCod;
-            mapaCodigos[`usr:${c.id}`] = novoCod;
-            alterouLocal = true;
-            if (supabaseAtivo() && usuariosSupa.some((u) => u.id === c.id)) {
-              await atualizarUsuarioSupabaseResultado(c.id, { codigo_indicacao: novoCod }).catch(
-                () => {}
-              );
-            }
-          }
+          if (idsUsrSupa.has(c.id)) continue;
+          if (comAuthLocais.some((a) => a.id === c.id)) continue;
+          nodes.push({
+            origem: 'com_loc',
+            id: c.id,
+            usuarioId: c.id,
+            nome: c.nome || 'Comercio',
+            login: c.loginCriado || undefined,
+            whatsapp: c.whatsapp || undefined,
+            fallbackLetra: 'C',
+            prioridadeBase: 1,
+            ts: parseTs(c.criadoEm),
+            codigoAtual: String(c.codigoIndicacao || '').trim().toUpperCase() || undefined,
+            codigoCache: mapaCodigos[`usr:${c.id}`],
+            noSupabase: false,
+            rawRef: c,
+          });
         }
 
-        // 3) Serviços (Supabase + local)
-        const idsServicosVistos = new Set<string>();
+        const idsSrvSupa = new Set<string>();
         for (const s of servicosSupa) {
-          idsServicosVistos.add(s.id);
-          const codSrv = String(s.codigo_indicacao || '').trim().toUpperCase();
+          idsSrvSupa.add(s.id);
           const sLoc = servLocais.find((x) => x.id === s.id);
-          const cachePrev = mapaCodigos[`srv:${s.id}`];
-          const melhorCod = ehCodigoIndValido(codSrv)
-            ? codSrv
-            : ehCodigoIndValido(sLoc?.codigoIndicacao)
-              ? String(sLoc!.codigoIndicacao).trim().toUpperCase()
-              : ehCodigoIndValido(cachePrev)
-                ? cachePrev
-                : gerarCodigoIndicacaoUnico(s.nome || 'Servico', usados, 'S');
-          if (mapaCodigos[`srv:${s.id}`] !== melhorCod) {
-            mapaCodigos[`srv:${s.id}`] = melhorCod;
-            alterouLocal = true;
-          }
-          if (sLoc && sLoc.codigoIndicacao !== melhorCod) {
-            sLoc.codigoIndicacao = melhorCod;
-            alterouLocal = true;
-          }
-          if (!ehCodigoIndValido(codSrv)) {
-            await atualizarServicoSupabase(s.id, { codigo_indicacao: melhorCod }).catch(() => {});
-          }
+          nodes.push({
+            origem: 'srv',
+            id: s.id,
+            usuarioId: s.usuario_id || sLoc?.usuarioId || undefined,
+            nome: s.nome || 'Servico',
+            whatsapp: s.whatsapp || undefined,
+            fallbackLetra: 'S',
+            prioridadeBase: 2,
+            ts: parseTs(s.criado_em || sLoc?.criadoEm),
+            codigoAtual: String(s.codigo_indicacao || sLoc?.codigoIndicacao || '').trim().toUpperCase() || undefined,
+            codigoCache: mapaCodigos[`srv:${s.id}`],
+            noSupabase: true,
+            rawRef: s,
+          });
         }
         for (const sLoc of servLocais) {
-          if (idsServicosVistos.has(sLoc.id)) continue;
-          if (!ehCodigoIndValido(sLoc.codigoIndicacao)) {
-            const cachePrev = mapaCodigos[`srv:${sLoc.id}`];
-            const novoCod = ehCodigoIndValido(cachePrev)
-              ? cachePrev
-              : gerarCodigoIndicacaoUnico(sLoc.nome || 'Servico', usados, 'S');
-            sLoc.codigoIndicacao = novoCod;
-            mapaCodigos[`srv:${sLoc.id}`] = novoCod;
-            alterouLocal = true;
+          if (idsSrvSupa.has(sLoc.id)) continue;
+          nodes.push({
+            origem: 'srv',
+            id: sLoc.id,
+            usuarioId: sLoc.usuarioId || undefined,
+            nome: sLoc.nome || 'Servico',
+            whatsapp: sLoc.whatsapp || undefined,
+            fallbackLetra: 'S',
+            prioridadeBase: 2,
+            ts: parseTs(sLoc.criadoEm),
+            codigoAtual: String(sLoc.codigoIndicacao || '').trim().toUpperCase() || undefined,
+            codigoCache: mapaCodigos[`srv:${sLoc.id}`],
+            noSupabase: false,
+            rawRef: sLoc,
+          });
+        }
+
+        const idsRepSupa = new Set<string>();
+        for (const r of repsSupa) {
+          const rid = String(r.id || '');
+          if (rid) idsRepSupa.add(rid);
+          const rLoc = repLocais.find((x) => x.id === rid || x.codigo === r.codigo);
+          nodes.push({
+            origem: 'rep',
+            id: rid || r.codigo,
+            usuarioId: String(r.usuario_id || rLoc?.usuarioId || '').trim() || undefined,
+            nome: r.nome || 'Representante',
+            login: r.login || rLoc?.login || undefined,
+            email: r.email || rLoc?.email || undefined,
+            whatsapp: r.whatsapp || rLoc?.whatsapp || undefined,
+            fallbackLetra: 'R',
+            prioridadeBase: 3,
+            ts: parseTs(r.criado_em || rLoc?.criadoEm),
+            codigoAtual: String(r.codigo_indicacao || rLoc?.codigoIndicacao || '').trim().toUpperCase() || undefined,
+            codigoCache: (rid ? mapaCodigos[`rep:${rid}`] : undefined),
+            noSupabase: true,
+            rawRef: r,
+          });
+        }
+        for (const rLoc of repLocais) {
+          if (idsRepSupa.has(rLoc.id)) continue;
+          nodes.push({
+            origem: 'rep',
+            id: rLoc.id,
+            usuarioId: rLoc.usuarioId || undefined,
+            nome: rLoc.nome || 'Representante',
+            login: rLoc.login || undefined,
+            email: rLoc.email || undefined,
+            whatsapp: rLoc.whatsapp || undefined,
+            fallbackLetra: 'R',
+            prioridadeBase: 3,
+            ts: parseTs(rLoc.criadoEm),
+            codigoAtual: String(rLoc.codigoIndicacao || '').trim().toUpperCase() || undefined,
+            codigoCache: mapaCodigos[`rep:${rLoc.id}`],
+            noSupabase: false,
+            rawRef: rLoc,
+          });
+        }
+
+        const idsEspSupa = new Set<string>();
+        for (const e of espsSupa) {
+          idsEspSupa.add(e.id);
+          const eLoc = espLocais.find((x) => x.id === e.id);
+          nodes.push({
+            origem: 'esp',
+            id: e.id,
+            nome: e.nome || 'Especialista',
+            email: e.email || undefined,
+            whatsapp: e.whatsapp || undefined,
+            fallbackLetra: 'E',
+            prioridadeBase: 4,
+            ts: parseTs(e.criadoEm || eLoc?.criadoEm),
+            codigoAtual: String(e.codigoIndicacao || eLoc?.codigoIndicacao || '').trim().toUpperCase() || undefined,
+            codigoCache: mapaCodigos[`esp:${e.id}`],
+            noSupabase: true,
+            rawRef: e,
+          });
+        }
+        for (const eLoc of espLocais) {
+          if (idsEspSupa.has(eLoc.id)) continue;
+          nodes.push({
+            origem: 'esp',
+            id: eLoc.id,
+            nome: eLoc.nome || 'Especialista',
+            email: eLoc.email || undefined,
+            whatsapp: eLoc.whatsapp || undefined,
+            fallbackLetra: 'E',
+            prioridadeBase: 4,
+            ts: parseTs(eLoc.criadoEm),
+            codigoAtual: String(eLoc.codigoIndicacao || '').trim().toUpperCase() || undefined,
+            codigoCache: mapaCodigos[`esp:${eLoc.id}`],
+            noSupabase: false,
+            rawRef: eLoc,
+          });
+        }
+
+        // Union-Find para agrupar todos os papéis da mesma pessoa sem mesclar logins/emails conflitantes
+        const parent = nodes.map((_, i) => i);
+        const find = (i: number): number => {
+          while (parent[i] !== i) {
+            parent[i] = parent[parent[i]];
+            i = parent[i];
+          }
+          return i;
+        };
+        const membrosPorRaiz = (raizesMap: Map<number, number[]>, r: number): number[] =>
+          raizesMap.get(r) || [r];
+
+        const gruposMap = new Map<number, number[]>();
+        for (let i = 0; i < nodes.length; i++) gruposMap.set(i, [i]);
+
+        const tentarUnir = (i: number, j: number, exigirSemConflito: boolean) => {
+          const ri = find(i);
+          const rj = find(j);
+          if (ri === rj) return;
+          if (exigirSemConflito) {
+            const mi = membrosPorRaiz(gruposMap, ri);
+            const mj = membrosPorRaiz(gruposMap, rj);
+            for (const ai of mi) {
+              for (const bi of mj) {
+                if (emailsOuLoginsConflitam(nodes[ai], nodes[bi])) return;
+              }
+            }
+          }
+          parent[rj] = ri;
+          gruposMap.set(ri, [...membrosPorRaiz(gruposMap, ri), ...membrosPorRaiz(gruposMap, rj)]);
+          gruposMap.delete(rj);
+        };
+
+        // Pass 1: vínculos fortes (id / usuarioId / login / email)
+        for (let i = 0; i < nodes.length; i++) {
+          for (let j = i + 1; j < nodes.length; j++) {
+            const a = nodes[i];
+            const b = nodes[j];
+            const mesmoUid =
+              (a.usuarioId && b.usuarioId && a.usuarioId === b.usuarioId) ||
+              (a.origem === 'usr' && b.usuarioId && b.usuarioId === a.id) ||
+              (b.origem === 'usr' && a.usuarioId && a.usuarioId === b.id);
+            const la = String(a.login || '').trim().toLowerCase();
+            const lb = String(b.login || '').trim().toLowerCase();
+            const ea = String(a.email || '').trim().toLowerCase();
+            const eb = String(b.email || '').trim().toLowerCase();
+            const mesmoLoginOuEmail =
+              (la && lb && la === lb) ||
+              (ea && eb && ea === eb) ||
+              (la && eb && la === eb) ||
+              (ea && lb && ea === lb);
+            if (mesmoUid || mesmoLoginOuEmail) {
+              tentarUnir(i, j, false);
+            }
+          }
+        }
+        // Pass 2: WhatsApp idêntico quando não houver conflito de login ou email
+        for (let i = 0; i < nodes.length; i++) {
+          for (let j = i + 1; j < nodes.length; j++) {
+            const wa = normalizarWhatsappChavePessoa(nodes[i].whatsapp);
+            const wb = normalizarWhatsappChavePessoa(nodes[j].whatsapp);
+            if (wa && wb && wa.slice(-10) === wb.slice(-10)) {
+              tentarUnir(i, j, true);
+            }
           }
         }
 
-        // 4) Representantes (Supabase + local + usuário vinculado)
-        for (const r of repsSupa) {
-          const rid = String(r.id || '');
-          const rLoc = repLocais.find((x) => x.id === rid || x.codigo === r.codigo);
-          const uId = String(r.usuario_id || rLoc?.usuarioId || '').trim();
-          const codRep = String(r.codigo_indicacao || '').trim().toUpperCase();
-          const codUsr = uId ? mapaUsuarioCodigo.get(uId) : undefined;
-          const cachePrev = mapaCodigos[`rep:${rid}`] || (uId ? mapaCodigos[`usr:${uId}`] : '');
-          const melhorCod = ehCodigoIndValido(codRep)
-            ? codRep
-            : ehCodigoIndValido(codUsr)
-              ? codUsr!
-              : ehCodigoIndValido(rLoc?.codigoIndicacao)
-                ? String(rLoc!.codigoIndicacao).trim().toUpperCase()
-                : ehCodigoIndValido(cachePrev)
-                  ? cachePrev
-                  : gerarCodigoIndicacaoUnico(r.nome || 'Representante', usados, 'R');
-          if (rid && mapaCodigos[`rep:${rid}`] !== melhorCod) {
-            mapaCodigos[`rep:${rid}`] = melhorCod;
-            alterouLocal = true;
+        const gruposFinais = new Map<number, NodePessoa[]>();
+        for (let i = 0; i < nodes.length; i++) {
+          const r = find(i);
+          const arr = gruposFinais.get(r) || [];
+          arr.push(nodes[i]);
+          gruposFinais.set(r, arr);
+        }
+
+        const codigosDesativadosParaMigrar: Array<{
+          antigo: string;
+          canonico: string;
+          indicadorIdCanonico?: string;
+        }> = [];
+
+        for (const grupo of gruposFinais.values()) {
+          // Escolhe o código IND mais antigo do primeiro cadastro da pessoa
+          const candidatosCod: Array<{
+            cod: string;
+            ts: number;
+            prioridade: number;
+            indicadorId?: string;
+          }> = [];
+          for (const n of grupo) {
+            const addCand = (raw?: string | null, prioExtra = 0) => {
+              const cod = String(raw || '').trim().toUpperCase();
+              if (!ehCodigoIndValido(cod)) return;
+              candidatosCod.push({
+                cod,
+                ts: n.ts,
+                prioridade: n.prioridadeBase + prioExtra,
+                indicadorId: n.usuarioId || n.id,
+              });
+            };
+            addCand(n.codigoAtual, 0);
+            addCand(n.codigoCache, 10);
           }
-          if (uId && mapaCodigos[`usr:${uId}`] !== melhorCod) {
-            mapaCodigos[`usr:${uId}`] = melhorCod;
-            alterouLocal = true;
-          }
-          if (rLoc && rLoc.codigoIndicacao !== melhorCod) {
-            rLoc.codigoIndicacao = melhorCod;
-            alterouLocal = true;
-          }
-          if (!ehCodigoIndValido(codRep)) {
-            await atualizarRepresentanteSupabase(
-              { id: rid || undefined, codigo: r.codigo, usuarioId: uId || undefined },
-              { codigo_indicacao: melhorCod }
-            ).catch(() => {});
-          }
-          if (uId && !ehCodigoIndValido(codUsr)) {
-            await atualizarUsuarioSupabaseResultado(uId, { codigo_indicacao: melhorCod }).catch(
-              () => {}
+
+          const candidatosAtivos = candidatosCod.filter((c) => !aliasMap[c.cod]);
+          const pool = candidatosAtivos.length > 0 ? candidatosAtivos : candidatosCod;
+          pool.sort((a, b) => {
+            if (a.ts !== b.ts) return a.ts - b.ts;
+            if (a.prioridade !== b.prioridade) return a.prioridade - b.prioridade;
+            return a.cod.localeCompare(b.cod);
+          });
+
+          const primeiroNode = [...grupo].sort((a, b) => {
+            if (a.ts !== b.ts) return a.ts - b.ts;
+            return a.prioridadeBase - b.prioridadeBase;
+          })[0];
+
+          const codigoCanonico =
+            pool[0]?.cod ||
+            gerarCodigoIndicacaoUnico(
+              primeiroNode.nome || 'Portal',
+              usados,
+              primeiroNode.fallbackLetra
             );
-            const mShadow = monLocais.find((m) => m.id === uId);
-            if (mShadow) mShadow.codigoIndicacao = melhorCod;
+
+          if (aliasMap[codigoCanonico]) {
+            delete aliasMap[codigoCanonico];
+            alterouLocal = true;
+          }
+
+          const usrCanonico =
+            grupo.find((n) => n.origem === 'usr' && n.prioridadeBase === 0) ||
+            grupo.find((n) => n.origem === 'usr') ||
+            grupo.find((n) => Boolean(n.usuarioId)) ||
+            primeiroNode;
+          const indicadorIdCanonico = usrCanonico.usuarioId || usrCanonico.id;
+
+          // Desativa códigos IND duplicados do mesmo grupo e migra tudo para o código mais antigo
+          const codigosUnicosGrupo = new Set<string>(candidatosCod.map((c) => c.cod));
+          for (const codDup of codigosUnicosGrupo) {
+            if (codDup === codigoCanonico) continue;
+            if (aliasMap[codDup] !== codigoCanonico) {
+              aliasMap[codDup] = codigoCanonico;
+              alterouLocal = true;
+            }
+            for (const [k, v] of Object.entries(aliasMap)) {
+              if (v === codDup && k !== codigoCanonico) {
+                aliasMap[k] = codigoCanonico;
+                alterouLocal = true;
+              }
+            }
+            codigosDesativadosParaMigrar.push({
+              antigo: codDup,
+              canonico: codigoCanonico,
+              indicadorIdCanonico,
+            });
+          }
+
+          // Propaga o único código IND canônico para todos os papéis da pessoa
+          for (const n of grupo) {
+            if (n.origem === 'usr') {
+              if (mapaCodigos[`usr:${n.id}`] !== codigoCanonico) {
+                mapaCodigos[`usr:${n.id}`] = codigoCanonico;
+                alterouLocal = true;
+              }
+              if (n.codigoAtual !== codigoCanonico && supabaseAtivo()) {
+                await atualizarUsuarioSupabaseResultado(n.id, {
+                  codigo_indicacao: codigoCanonico,
+                }).catch(() => {});
+              }
+              const mLoc = monLocais.find((m) => m.id === n.id);
+              if (mLoc && mLoc.codigoIndicacao !== codigoCanonico) {
+                mLoc.codigoIndicacao = codigoCanonico;
+                alterouLocal = true;
+              }
+              const cAuth = comAuthLocais.find((c) => c.id === n.id);
+              if (cAuth && cAuth.codigoIndicacao !== codigoCanonico) {
+                cAuth.codigoIndicacao = codigoCanonico;
+                alterouLocal = true;
+              }
+              const cLoc = dbCache.comercios.find((c) => c.id === n.id);
+              if (cLoc && cLoc.codigoIndicacao !== codigoCanonico) {
+                cLoc.codigoIndicacao = codigoCanonico;
+                alterouLocal = true;
+              }
+            } else if (n.origem === 'mon_loc') {
+              if (mapaCodigos[`usr:${n.id}`] !== codigoCanonico) {
+                mapaCodigos[`usr:${n.id}`] = codigoCanonico;
+                alterouLocal = true;
+              }
+              const mLoc = n.rawRef as MonetizadorArmazenado;
+              if (mLoc.codigoIndicacao !== codigoCanonico) {
+                mLoc.codigoIndicacao = codigoCanonico;
+                alterouLocal = true;
+              }
+            } else if (n.origem === 'com_auth') {
+              if (mapaCodigos[`usr:${n.id}`] !== codigoCanonico) {
+                mapaCodigos[`usr:${n.id}`] = codigoCanonico;
+                alterouLocal = true;
+              }
+              const cAuth = n.rawRef as ComercioAuthArmazenado;
+              if (cAuth.codigoIndicacao !== codigoCanonico) {
+                cAuth.codigoIndicacao = codigoCanonico;
+                alterouLocal = true;
+              }
+              const cLoc = dbCache.comercios.find((c) => c.id === n.id);
+              if (cLoc && cLoc.codigoIndicacao !== codigoCanonico) {
+                cLoc.codigoIndicacao = codigoCanonico;
+                alterouLocal = true;
+              }
+            } else if (n.origem === 'com_loc') {
+              if (mapaCodigos[`usr:${n.id}`] !== codigoCanonico) {
+                mapaCodigos[`usr:${n.id}`] = codigoCanonico;
+                alterouLocal = true;
+              }
+              const cLoc = n.rawRef as Comercio;
+              if (cLoc.codigoIndicacao !== codigoCanonico) {
+                cLoc.codigoIndicacao = codigoCanonico;
+                alterouLocal = true;
+              }
+            } else if (n.origem === 'srv') {
+              if (mapaCodigos[`srv:${n.id}`] !== codigoCanonico) {
+                mapaCodigos[`srv:${n.id}`] = codigoCanonico;
+                alterouLocal = true;
+              }
+              const sLoc = servLocais.find((x) => x.id === n.id);
+              if (sLoc && sLoc.codigoIndicacao !== codigoCanonico) {
+                sLoc.codigoIndicacao = codigoCanonico;
+                alterouLocal = true;
+              }
+              if (n.noSupabase && n.codigoAtual !== codigoCanonico) {
+                await atualizarServicoSupabase(n.id, {
+                  codigo_indicacao: codigoCanonico,
+                }).catch(() => {});
+              }
+            } else if (n.origem === 'rep') {
+              if (mapaCodigos[`rep:${n.id}`] !== codigoCanonico) {
+                mapaCodigos[`rep:${n.id}`] = codigoCanonico;
+                alterouLocal = true;
+              }
+              const rLoc = repLocais.find((x) => x.id === n.id);
+              if (rLoc && rLoc.codigoIndicacao !== codigoCanonico) {
+                rLoc.codigoIndicacao = codigoCanonico;
+                alterouLocal = true;
+              }
+              if (n.noSupabase && n.codigoAtual !== codigoCanonico) {
+                const rawRep = n.rawRef as RepresentanteSupabaseRow;
+                await atualizarRepresentanteSupabase(
+                  { id: n.id, codigo: rawRep.codigo, usuarioId: n.usuarioId },
+                  { codigo_indicacao: codigoCanonico }
+                ).catch(() => {});
+              }
+            } else if (n.origem === 'esp') {
+              if (mapaCodigos[`esp:${n.id}`] !== codigoCanonico) {
+                mapaCodigos[`esp:${n.id}`] = codigoCanonico;
+                alterouLocal = true;
+              }
+              const eLoc = espLocais.find((x) => x.id === n.id);
+              if (eLoc && eLoc.codigoIndicacao !== codigoCanonico) {
+                eLoc.codigoIndicacao = codigoCanonico;
+                alterouLocal = true;
+              }
+              if (n.noSupabase && n.codigoAtual !== codigoCanonico) {
+                const rawEsp = n.rawRef as EspecialistaSupabaseRecord;
+                await salvarEspecialistaSupabase({
+                  ...rawEsp,
+                  codigoIndicacao: codigoCanonico,
+                }).catch(() => {});
+              }
+            }
           }
         }
-        for (const rLoc of repLocais) {
-          if (!ehCodigoIndValido(rLoc.codigoIndicacao)) {
-            const cachePrev = mapaCodigos[`rep:${rLoc.id}`];
-            const novoCod = ehCodigoIndValido(cachePrev)
-              ? cachePrev
-              : gerarCodigoIndicacaoUnico(rLoc.nome || 'Representante', usados, 'R');
-            rLoc.codigoIndicacao = novoCod;
-            mapaCodigos[`rep:${rLoc.id}`] = novoCod;
-            alterouLocal = true;
+
+        // Migra todas as referências de códigos desativados no Supabase e no cache local
+        for (const mig of codigosDesativadosParaMigrar) {
+          if (supabaseAtivo()) {
+            await migrarCodigoIndicadorSupabase(
+              mig.antigo,
+              mig.canonico,
+              mig.indicadorIdCanonico
+            ).catch(() => {});
+          }
+          for (const m of monLocais) {
+            if ((m.indicadoPor || '').toUpperCase() === mig.antigo) {
+              m.indicadoPor = mig.canonico;
+              alterouLocal = true;
+            }
+          }
+          for (const c of dbCache.comercios) {
+            if ((c.indicadoPor || '').toUpperCase() === mig.antigo) {
+              c.indicadoPor = mig.canonico;
+              alterouLocal = true;
+            }
+          }
+          for (const s of servLocais) {
+            if ((s.indicadoPor || '').toUpperCase() === mig.antigo) {
+              s.indicadoPor = mig.canonico;
+              alterouLocal = true;
+            }
+          }
+          for (const r of repLocais) {
+            if ((r.indicadoPor || '').toUpperCase() === mig.antigo) {
+              r.indicadoPor = mig.canonico;
+              alterouLocal = true;
+            }
+          }
+          for (const e of espLocais) {
+            if ((e.indicadoPor || '').toUpperCase() === mig.antigo) {
+              e.indicadoPor = mig.canonico;
+              alterouLocal = true;
+            }
+          }
+          const regBonus = dbCache as unknown as {
+            bonusComercio?: BonusComercioRegistro[];
+          };
+          for (const b of regBonus.bonusComercio || []) {
+            if ((b.indicadorCodigo || '').toUpperCase() === mig.antigo) {
+              b.indicadorCodigo = mig.canonico;
+              if (mig.indicadorIdCanonico) b.indicadorId = mig.indicadorIdCanonico;
+              alterouLocal = true;
+            }
           }
         }
 
@@ -1072,7 +1563,7 @@ async function startServer() {
         }
         ultimoBackfillCodigosMs = Date.now();
       } catch (err) {
-        console.warn('[indicacoes] Erro no backfill não-destrutivo de códigos:', err);
+        console.warn('[indicacoes] Erro no backfill/unificação de códigos:', err);
       } finally {
         backfillCodigosPromessa = null;
       }
@@ -2239,8 +2730,10 @@ async function startServer() {
       criado_em?: string | null;
     } | null
   ): boolean => {
+    const papelMonReg = obterMapaPapeisMonetizador()[m.id];
+    if (papelMonReg && papelMonReg.solicitado === false) return true;
     if (!rep) return false;
-    if (obterMapaPapeisMonetizador()[m.id]?.solicitado) return false;
+    if (papelMonReg?.solicitado) return false;
     const cod = String(m.codigoIndicacao ?? m.codigo_indicacao ?? '').trim().toUpperCase();
     if (cod.startsWith('REPUSR-') || cod.startsWith('IND-REP')) return true;
     const missoes = m.missoesConcluidasHoje ?? m.missoes_concluidas_hoje ?? [];
@@ -4511,7 +5004,7 @@ async function startServer() {
       }
     | { ok: false; erro: string; campo: 'codigoIndicador' | 'representanteCodigo' }
   > => {
-    const refLimpa =
+    const refLimpaRaw =
       typeof params.codigoIndicadorRaw === 'string'
         ? params.codigoIndicadorRaw.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 30)
         : '';
@@ -4522,88 +5015,135 @@ async function startServer() {
 
     let codigoIndicadorFinal: string | undefined;
     let indicadorIdFinal: string | undefined;
-    if (refLimpa) {
-      if (
-        !/^[A-Z0-9_-]{4,30}$/.test(refLimpa) ||
-        (params.autoCodigoProibido && refLimpa === params.autoCodigoProibido.toUpperCase())
-      ) {
+    if (refLimpaRaw) {
+      if (!/^[A-Z0-9_-]{4,30}$/.test(refLimpaRaw)) {
         return { ok: false, erro: 'Código não encontrado', campo: 'codigoIndicador' };
       }
       await garantirCodigosIndicacaoExistentes();
+      const refLimpa = resolverCodigoIndicacaoCanonico(refLimpaRaw);
+      const autoProibidoCanon = params.autoCodigoProibido
+        ? resolverCodigoIndicacaoCanonico(params.autoCodigoProibido)
+        : '';
+      if (autoProibidoCanon && refLimpa === autoProibidoCanon) {
+        return { ok: false, erro: 'Código não encontrado', campo: 'codigoIndicador' };
+      }
       const listaMon = obterListaMonetizadores();
       const listaCom = obterListaComerciosAuth();
       const listaSrvLocal = obterListaServicosLocal();
       const listaRepLocal = obterRepresentantesLocal();
+      const regEspVal = dbCache as unknown as { especialistas?: EspecialistaSupabaseRecord[] };
+      const listaEspLocal = Array.isArray(regEspVal.especialistas) ? regEspVal.especialistas : [];
       const mapaCodigos = obterMapaCodigosIndicacaoCache();
 
       const indicadorSupa = supabaseAtivo()
         ? await buscarUsuarioPorCodigoIndicacaoSupabase(refLimpa)
         : null;
       const indicadorLocal =
-        listaMon.find((m) => (m.codigoIndicacao || '').toUpperCase() === refLimpa) ||
-        listaCom.find((c) => (c.codigoIndicacao || '').toUpperCase() === refLimpa) ||
-        dbCache.comercios.find((c) => (c.codigoIndicacao || '').toUpperCase() === refLimpa);
+        listaMon.find((m) => resolverCodigoIndicacaoCanonico(m.codigoIndicacao) === refLimpa) ||
+        listaCom.find((c) => resolverCodigoIndicacaoCanonico(c.codigoIndicacao) === refLimpa) ||
+        dbCache.comercios.find((c) => resolverCodigoIndicacaoCanonico(c.codigoIndicacao) === refLimpa);
 
       const servicoLocal = listaSrvLocal.find(
         (s) =>
-          (s.codigoIndicacao || '').toUpperCase() === refLimpa ||
-          (mapaCodigos[`srv:${s.id}`] || '').toUpperCase() === refLimpa
+          resolverCodigoIndicacaoCanonico(s.codigoIndicacao) === refLimpa ||
+          resolverCodigoIndicacaoCanonico(mapaCodigos[`srv:${s.id}`]) === refLimpa
       );
       const repLocalInd = listaRepLocal.find(
         (r) =>
-          (r.codigoIndicacao || '').toUpperCase() === refLimpa ||
-          (mapaCodigos[`rep:${r.id}`] || '').toUpperCase() === refLimpa
+          resolverCodigoIndicacaoCanonico(r.codigoIndicacao) === refLimpa ||
+          resolverCodigoIndicacaoCanonico(mapaCodigos[`rep:${r.id}`]) === refLimpa
+      );
+      const espLocalInd = listaEspLocal.find(
+        (e) =>
+          resolverCodigoIndicacaoCanonico(e.codigoIndicacao) === refLimpa ||
+          resolverCodigoIndicacaoCanonico(mapaCodigos[`esp:${e.id}`]) === refLimpa
       );
 
       let servicoSupaRow: ServicoSupabaseRow | null = null;
       let repSupaRow: RepresentanteSupabaseRow | null = null;
-      if (!indicadorSupa && !indicadorLocal && !servicoLocal && !repLocalInd && supabaseAtivo()) {
-        const [srvsSupa, repsSupa] = await Promise.all([
+      let espSupaRow: EspecialistaSupabaseRecord | null = null;
+      if (
+        !indicadorSupa &&
+        !indicadorLocal &&
+        !servicoLocal &&
+        !repLocalInd &&
+        !espLocalInd &&
+        supabaseAtivo()
+      ) {
+        const [srvsSupa, repsSupa, espsSupa] = await Promise.all([
           listarServicosSupabase().catch(() => null),
           listarRepresentantesSupabase().catch(() => null),
+          listarEspecialistasSupabase().catch(() => null),
         ]);
         servicoSupaRow =
           (srvsSupa || []).find(
             (s) =>
-              String(s.codigo_indicacao || '').trim().toUpperCase() === refLimpa ||
-              (mapaCodigos[`srv:${s.id}`] || '').toUpperCase() === refLimpa
+              resolverCodigoIndicacaoCanonico(s.codigo_indicacao) === refLimpa ||
+              resolverCodigoIndicacaoCanonico(mapaCodigos[`srv:${s.id}`]) === refLimpa
           ) || null;
         repSupaRow =
           (repsSupa || []).find(
             (r) =>
-              String(r.codigo_indicacao || '').trim().toUpperCase() === refLimpa ||
-              (r.id ? (mapaCodigos[`rep:${r.id}`] || '').toUpperCase() === refLimpa : false)
+              resolverCodigoIndicacaoCanonico(r.codigo_indicacao) === refLimpa ||
+              (r.id ? resolverCodigoIndicacaoCanonico(mapaCodigos[`rep:${r.id}`]) === refLimpa : false)
+          ) || null;
+        espSupaRow =
+          (espsSupa || []).find(
+            (e) =>
+              resolverCodigoIndicacaoCanonico(e.codigoIndicacao) === refLimpa ||
+              resolverCodigoIndicacaoCanonico(mapaCodigos[`esp:${e.id}`]) === refLimpa
           ) || null;
       }
 
-      if (!indicadorSupa && !indicadorLocal && !servicoLocal && !repLocalInd && !servicoSupaRow && !repSupaRow) {
+      if (
+        !indicadorSupa &&
+        !indicadorLocal &&
+        !servicoLocal &&
+        !repLocalInd &&
+        !espLocalInd &&
+        !servicoSupaRow &&
+        !repSupaRow &&
+        !espSupaRow
+      ) {
         const entradaCache = Object.entries(mapaCodigos).find(
-          ([, v]) => String(v || '').trim().toUpperCase() === refLimpa
+          ([, v]) => resolverCodigoIndicacaoCanonico(v) === refLimpa
         );
         if (entradaCache) {
           codigoIndicadorFinal = refLimpa;
-          indicadorIdFinal = entradaCache[0].replace(/^(usr|srv|rep):/, '');
+          indicadorIdFinal = entradaCache[0].replace(/^(usr|srv|rep|esp):/, '');
         }
       }
 
       codigoIndicadorFinal =
         codigoIndicadorFinal ||
-        indicadorSupa?.codigo_indicacao?.toUpperCase() ||
-        indicadorLocal?.codigoIndicacao?.toUpperCase() ||
-        servicoLocal?.codigoIndicacao?.toUpperCase() ||
-        (servicoSupaRow ? mapaCodigos[`srv:${servicoSupaRow.id}`] || servicoSupaRow.codigo_indicacao?.toUpperCase() : undefined) ||
-        repLocalInd?.codigoIndicacao?.toUpperCase() ||
-        (repSupaRow?.id ? mapaCodigos[`rep:${repSupaRow.id}`] || repSupaRow.codigo_indicacao?.toUpperCase() : undefined);
+        resolverCodigoIndicacaoCanonico(indicadorSupa?.codigo_indicacao) ||
+        resolverCodigoIndicacaoCanonico(indicadorLocal?.codigoIndicacao) ||
+        resolverCodigoIndicacaoCanonico(servicoLocal?.codigoIndicacao) ||
+        (servicoSupaRow
+          ? resolverCodigoIndicacaoCanonico(mapaCodigos[`srv:${servicoSupaRow.id}`] || servicoSupaRow.codigo_indicacao)
+          : undefined) ||
+        resolverCodigoIndicacaoCanonico(repLocalInd?.codigoIndicacao) ||
+        (repSupaRow?.id
+          ? resolverCodigoIndicacaoCanonico(mapaCodigos[`rep:${repSupaRow.id}`] || repSupaRow.codigo_indicacao)
+          : undefined) ||
+        resolverCodigoIndicacaoCanonico(espLocalInd?.codigoIndicacao) ||
+        (espSupaRow
+          ? resolverCodigoIndicacaoCanonico(mapaCodigos[`esp:${espSupaRow.id}`] || espSupaRow.codigoIndicacao)
+          : undefined);
       indicadorIdFinal =
         indicadorIdFinal ||
         indicadorSupa?.id ||
         indicadorLocal?.id ||
+        servicoLocal?.usuarioId ||
         servicoLocal?.id ||
+        servicoSupaRow?.usuario_id ||
         servicoSupaRow?.id ||
         repLocalInd?.usuarioId ||
         repLocalInd?.id ||
         repSupaRow?.usuario_id ||
         repSupaRow?.id ||
+        espLocalInd?.id ||
+        espSupaRow?.id ||
         undefined;
       if (!codigoIndicadorFinal || !indicadorIdFinal) {
         return { ok: false, erro: 'Código não encontrado', campo: 'codigoIndicador' };
@@ -4834,9 +5374,18 @@ async function startServer() {
         });
       }
 
+      const codEspExistente = await buscarCodigoIndicacaoExistenteDaPessoa({
+        email,
+        whatsapp,
+      });
+      const usadosEsp = codEspExistente ? new Set<string>() : await coletarCodigosIndicacaoUsadosAsync();
+      const codigoIndicacaoEsp =
+        codEspExistente || gerarCodigoIndicacaoUnico(nome, usadosEsp, 'E');
+
       const codigosRes = await validarCodigosIndicacaoERep({
         codigoIndicadorRaw: body.codigoIndicador ?? body.indicadoPor,
         representanteCodigoRaw: body.representanteCodigo,
+        autoCodigoProibido: codigoIndicacaoEsp,
       });
       if (!codigosRes.ok) {
         return res.status(400).json({ erro: codigosRes.erro, campo: codigosRes.campo });
@@ -4857,11 +5406,13 @@ async function startServer() {
         statusAprovacao: 'pendente',
         pagamentoConfirmado: false,
         videoIaCriado: false,
+        codigoIndicacao: codigoIndicacaoEsp,
         indicadoPor: codigosRes.codigoIndicador,
         representanteCodigo: codigosRes.representanteCodigo,
         senhaHash: hashSenha(senha),
         criadoEm: agora,
       };
+      obterMapaCodigosIndicacaoCache()[`esp:${novo.id}`] = codigoIndicacaoEsp;
 
       const salvo = await persistirEspecialista(novo);
       if (!salvo.ok) {
@@ -5868,8 +6419,13 @@ async function startServer() {
       return res.status(400).json({ erro: videoRes.erro });
     }
 
-    const usadosSrv = await coletarCodigosIndicacaoUsadosAsync();
-    const codigoIndicacaoSrv = gerarCodigoIndicacaoUnico(nomeLimpo, usadosSrv, 'S');
+    const codSrvExistente = await buscarCodigoIndicacaoExistenteDaPessoa({
+      usuarioId: sessao?.usuarioId || undefined,
+      whatsapp: whatsLimpo,
+    });
+    const usadosSrv = codSrvExistente ? new Set<string>() : await coletarCodigosIndicacaoUsadosAsync();
+    const codigoIndicacaoSrv =
+      codSrvExistente || gerarCodigoIndicacaoUnico(nomeLimpo, usadosSrv, 'S');
     const senhaHash = hashSenha(senhaStr);
 
     const novo: ServicoAutonomo = {
@@ -6884,8 +7440,14 @@ async function startServer() {
     const comercioId = `com-${Date.now()}`;
     const criadoEm = new Date().toISOString();
 
-    const usadosCom = await coletarCodigosIndicacaoUsadosAsync();
-    const codigoIndicacao = gerarCodigoIndicacaoUnico(nomeLimpo, usadosCom, 'C');
+    const codComExistente = await buscarCodigoIndicacaoExistenteDaPessoa({
+      login: loginLimpo,
+      email: emailLimpo,
+      whatsapp: whatsappLimpo,
+    });
+    const usadosCom = codComExistente ? new Set<string>() : await coletarCodigosIndicacaoUsadosAsync();
+    const codigoIndicacao =
+      codComExistente || gerarCodigoIndicacaoUnico(nomeLimpo, usadosCom, 'C');
     obterMapaCodigosIndicacaoCache()[`usr:${comercioId}`] = codigoIndicacao;
 
     const fotoLimpa = validacaoFoto.valor || '';
@@ -14019,8 +14581,14 @@ Regras obrigatórias:
         return res.status(400).json({ erro: 'A confirmação de senha não confere com a senha.' });
       }
 
-      const usadosPlano = await coletarCodigosIndicacaoUsadosAsync();
-      const codigoIndicacao = gerarCodigoIndicacaoUnico(nomeLimpo, usadosPlano, 'C');
+      const codPlanoExistente = await buscarCodigoIndicacaoExistenteDaPessoa({
+        login: parsedLogin.login,
+        email: parsedLogin.email,
+        whatsapp: whatsappLimpo,
+      });
+      const usadosPlano = codPlanoExistente ? new Set<string>() : await coletarCodigosIndicacaoUsadosAsync();
+      const codigoIndicacao =
+        codPlanoExistente || gerarCodigoIndicacaoUnico(nomeLimpo, usadosPlano, 'C');
 
       const codigosRes = await validarCodigosIndicacaoERep({
         codigoIndicadorRaw: codigoIndicador ?? indicadoPor,
@@ -14529,11 +15097,20 @@ Regras obrigatórias:
               String(repSupa.senha).includes(':')
                 ? String(repSupa.senha)
                 : hashSenha(senhaStr);
-            const usadosRepShadow = await coletarCodigosIndicacaoUsadosAsync();
+            const codRepExistenteShadow = await buscarCodigoIndicacaoExistenteDaPessoa({
+              usuarioId: usuarioVinculadoId,
+              login: loginRep,
+              email: emailRep,
+              whatsapp: repConvertido.whatsapp,
+            });
+            const usadosRepShadow = codRepExistenteShadow
+              ? new Set<string>()
+              : await coletarCodigosIndicacaoUsadosAsync();
             const codRepShadow =
-              repConvertido.codigoIndicacao && ehCodigoIndValido(repConvertido.codigoIndicacao)
+              codRepExistenteShadow ||
+              (repConvertido.codigoIndicacao && ehCodigoIndValido(repConvertido.codigoIndicacao)
                 ? repConvertido.codigoIndicacao
-                : gerarCodigoIndicacaoUnico(repConvertido.nome || 'Representante', usadosRepShadow, 'R');
+                : gerarCodigoIndicacaoUnico(repConvertido.nome || 'Representante', usadosRepShadow, 'R'));
             const resCriaUser = await salvarUsuarioSupabase({
               id: novoUserId,
               nome: repConvertido.nome,
@@ -15277,16 +15854,26 @@ Regras obrigatórias:
         });
       }
 
-      const usadosMonVinc = await coletarCodigosIndicacaoUsadosAsync();
+      const codMonVincExistente = await buscarCodigoIndicacaoExistenteDaPessoa({
+        usuarioId: existente.id,
+        login: existente.login || loginLimpo,
+        email: existente.email || emailLimpo,
+        whatsapp: existente.whatsapp || whatsappLimpo,
+      });
+      const usadosMonVinc = codMonVincExistente
+        ? new Set<string>()
+        : await coletarCodigosIndicacaoUsadosAsync();
       const codRepStr =
         'codigo_indicacao' in repExistente
           ? String(repExistente.codigo_indicacao || '')
           : String((repExistente as RepresentantePerfil).codigoIndicacao || '');
-      const codigoIndicacaoFinal = ehCodigoIndValido(existente.codigoIndicacao)
-        ? String(existente.codigoIndicacao).trim().toUpperCase()
-        : ehCodigoIndValido(codRepStr)
-          ? codRepStr.trim().toUpperCase()
-          : gerarCodigoIndicacaoUnico(existente.nome || nomeLimpo, usadosMonVinc, 'M');
+      const codigoIndicacaoFinal =
+        codMonVincExistente ||
+        (ehCodigoIndValido(existente.codigoIndicacao)
+          ? resolverCodigoIndicacaoCanonico(existente.codigoIndicacao)
+          : ehCodigoIndValido(codRepStr)
+            ? resolverCodigoIndicacaoCanonico(codRepStr)
+            : gerarCodigoIndicacaoUnico(existente.nome || nomeLimpo, usadosMonVinc, 'M'));
 
       const codigosResVinc = await validarCodigosIndicacaoERep({
         codigoIndicadorRaw: codigoIndicador ?? indicadoPor,
@@ -15407,8 +15994,16 @@ Regras obrigatórias:
       return res.status(409).json({ erro: dupSupa.erro });
     }
 
-    const usadosMon = await coletarCodigosIndicacaoUsadosAsync();
-    const codigoIndicacao = gerarCodigoIndicacaoUnico(nomeLimpo, usadosMon, 'X');
+    const codMonNovoExistente = await buscarCodigoIndicacaoExistenteDaPessoa({
+      login: loginLimpo,
+      email: emailLimpo,
+      whatsapp: whatsappLimpo,
+    });
+    const usadosMon = codMonNovoExistente
+      ? new Set<string>()
+      : await coletarCodigosIndicacaoUsadosAsync();
+    const codigoIndicacao =
+      codMonNovoExistente || gerarCodigoIndicacaoUnico(nomeLimpo, usadosMon, 'X');
 
     const codigosRes = await validarCodigosIndicacaoERep({
       codigoIndicadorRaw: codigoIndicador ?? indicadoPor,
@@ -18947,6 +19542,25 @@ Regras obrigatórias:
         return res.json(await montarResumoAdm());
       }
 
+      if (tipo === 'especialista') {
+        const esp = await buscarEspecialistaPorId(id);
+        if (!esp) {
+          return res.status(404).json({ erro: 'Especialista não encontrado.' });
+        }
+        const atualizado: EspecialistaSupabaseRecord = {
+          ...esp,
+          statusAprovacao: status,
+          pagamentoConfirmado: status === 'aprovado',
+          aprovadoEm: status === 'aprovado' ? new Date().toISOString() : undefined,
+          recusadoEm: status === 'rejeitado' ? new Date().toISOString() : undefined,
+        };
+        const salvo = await persistirEspecialista(atualizado);
+        if (!salvo.ok) {
+          return res.status(500).json({ erro: salvo.erro || 'Falha ao atualizar especialista.' });
+        }
+        return res.json(await montarResumoAdm());
+      }
+
       return res.status(400).json({ erro: 'Tipo de cadastro inválido.' });
     } catch (err) {
       return res.status(500).json({
@@ -18999,12 +19613,24 @@ Regras obrigatórias:
             (s) => s.repId !== id && (!codUpper || s.codigo.toUpperCase() !== codUpper)
           );
         }
+        delete obterMapaCodigosIndicacaoCache()[`rep:${id}`];
         saveDb(dbCache);
         return res.json(await montarResumoAdm());
       }
 
       if (tipo === 'comercio') {
-        if (supabaseAtivo()) {
+        const repsVinculadosCom = await listarTodosRepresentantesSincronizados().catch(() => []);
+        const comAlvo = dbCache.comercios.find((c) => c.id === id);
+        const temOutroPapelCom = repsVinculadosCom.some(
+          (r) =>
+            (r.usuarioId && r.usuarioId === id) ||
+            (comAlvo &&
+              saoMesmaPessoaCriterios(
+                { ids: [comAlvo.id], login: comAlvo.loginCriado, whatsapp: comAlvo.whatsapp },
+                { ids: [r.usuarioId, r.id], login: r.login, email: r.email, whatsapp: r.whatsapp }
+              ))
+        );
+        if (supabaseAtivo() && !temOutroPapelCom) {
           const resDel = await excluirUsuarioSupabase(id);
           if (!resDel.ok) {
             return res.status(400).json({ erro: resDel.erro || 'Erro ao excluir comércio.' });
@@ -19032,11 +19658,13 @@ Regras obrigatórias:
             (p) => p.id !== id && p.comercioId !== id && p.usuarioId !== id
           );
         }
-        if (Array.isArray(reg.sessoesUsuarios)) {
-          reg.sessoesUsuarios = reg.sessoesUsuarios.filter((s) => s.usuarioId !== id);
-        }
-        if (Array.isArray(reg.servicos)) {
-          reg.servicos = reg.servicos.filter((s) => s.usuarioId !== id);
+        if (!temOutroPapelCom) {
+          if (Array.isArray(reg.sessoesUsuarios)) {
+            reg.sessoesUsuarios = reg.sessoesUsuarios.filter((s) => s.usuarioId !== id);
+          }
+          if (Array.isArray(reg.servicos)) {
+            reg.servicos = reg.servicos.filter((s) => s.usuarioId !== id);
+          }
         }
         invalidarCacheReconciliacaoPontos();
         saveDb(dbCache);
@@ -19044,6 +19672,45 @@ Regras obrigatórias:
       }
 
       if (tipo === 'monetizador') {
+        const lista = obterListaMonetizadores();
+        const monAlvo = lista.find((m) => m.id === id);
+        const [repsVinculadosMon, srvsVinculadosMon] = await Promise.all([
+          listarTodosRepresentantesSincronizados().catch(() => []),
+          supabaseAtivo()
+            ? listarServicosSupabase().catch(() => null).then((r) => r || [])
+            : Promise.resolve([]),
+        ]);
+        const userSupaMon = supabaseAtivo()
+          ? await buscarUsuarioPorIdSupabase(id).catch(() => null)
+          : null;
+        const identidadeMon = {
+          ids: [id],
+          login: monAlvo?.login || userSupaMon?.login || login || undefined,
+          email: monAlvo?.email || userSupaMon?.email || undefined,
+          whatsapp: monAlvo?.whatsapp || userSupaMon?.whatsapp || undefined,
+        };
+        const temRepVinculado = repsVinculadosMon.some((r) =>
+          saoMesmaPessoaCriterios(identidadeMon, {
+            ids: [r.usuarioId, r.id],
+            login: r.login,
+            email: r.email,
+            whatsapp: r.whatsapp,
+          })
+        );
+        const temSrvVinculado =
+          obterListaServicosLocal().some((s) => s.usuarioId === id) ||
+          srvsVinculadosMon.some((s) => s.usuario_id === id);
+
+        if (temRepVinculado || temSrvVinculado) {
+          // Mantém a conta da pessoa intacta para os outros papéis e oculta apenas o papel Monetizador
+          obterMapaPapeisMonetizador()[id] = {
+            solicitado: false,
+            criadoEm: monAlvo?.criadoEm || userSupaMon?.data_cadastro || new Date().toISOString(),
+          };
+          saveDb(dbCache);
+          return res.json(await montarResumoAdm());
+        }
+
         if (supabaseAtivo()) {
           const resDel = await excluirUsuarioSupabase(id);
           if (!resDel.ok) {
@@ -19056,7 +19723,6 @@ Regras obrigatórias:
           sessoesUsuarios?: SessaoPersistenteUsuario[];
           servicos?: ServicoAutonomo[];
         };
-        const lista = obterListaMonetizadores();
         reg.monetizadores = lista.filter((m) => m.id !== id);
         dbCache.publicacoes = dbCache.publicacoes.filter((p) => p.usuarioId !== id);
         if (Array.isArray(reg.pedidosPlanos)) {
@@ -19067,9 +19733,8 @@ Regras obrigatórias:
         if (Array.isArray(reg.sessoesUsuarios)) {
           reg.sessoesUsuarios = reg.sessoesUsuarios.filter((s) => s.usuarioId !== id);
         }
-        if (Array.isArray(reg.servicos)) {
-          reg.servicos = reg.servicos.filter((s) => s.usuarioId !== id);
-        }
+        delete obterMapaPapeisMonetizador()[id];
+        delete obterMapaCodigosIndicacaoCache()[`usr:${id}`];
         invalidarCacheReconciliacaoPontos();
         saveDb(dbCache);
         return res.json(await montarResumoAdm());
@@ -19083,6 +19748,22 @@ Regras obrigatórias:
         }
         if (supabaseAtivo()) {
           await excluirServicoSupabase(id);
+        }
+        delete obterMapaCodigosIndicacaoCache()[`srv:${id}`];
+        return res.json(await montarResumoAdm());
+      }
+
+      if (tipo === 'especialista') {
+        const listaEsp = obterListaEspecialistasDbCache();
+        const regEsp = dbCache as unknown as { especialistas?: EspecialistaSupabaseRecord[] };
+        regEsp.especialistas = listaEsp.filter((e) => e.id !== id);
+        delete obterMapaCodigosIndicacaoCache()[`esp:${id}`];
+        saveDb(dbCache);
+        if (supabaseAtivo()) {
+          const resDel = await excluirEspecialistaSupabase(id);
+          if (!resDel.ok) {
+            return res.status(400).json({ erro: resDel.erro || 'Erro ao excluir especialista.' });
+          }
         }
         return res.json(await montarResumoAdm());
       }
@@ -19730,12 +20411,18 @@ Regras obrigatórias:
             emailParaSalvar = `${loginLimpo}-${Date.now().toString(36)}@comercio.portalindaiatuba.local`;
           }
 
-          const usadosAdmCom = await coletarCodigosIndicacaoUsadosAsync();
-          const codigoIndicacao = gerarCodigoIndicacaoUnico(
-            nomeFinal || loginLimpo,
-            usadosAdmCom,
-            'C'
-          );
+          const codAdmComExistente = await buscarCodigoIndicacaoExistenteDaPessoa({
+            usuarioId: monetizadorVinculado?.id || targetId,
+            login: loginLimpo,
+            email: emailParaSalvar,
+            whatsapp: whatsComercioFinal,
+          });
+          const usadosAdmCom = codAdmComExistente
+            ? new Set<string>()
+            : await coletarCodigosIndicacaoUsadosAsync();
+          const codigoIndicacao =
+            codAdmComExistente ||
+            gerarCodigoIndicacaoUnico(nomeFinal || loginLimpo, usadosAdmCom, 'C');
           obterMapaCodigosIndicacaoCache()[`usr:${targetId}`] = codigoIndicacao;
 
           const novaLinha: UsuarioSupabaseRow = {
@@ -19828,10 +20515,19 @@ Regras obrigatórias:
           authLocalExistente.email = usuarioAlvo?.email || emailPadrao;
         }
       } else {
-        const usadosLocalAdm = await coletarCodigosIndicacaoUsadosAsync();
+        const codAdmLocalExistente = await buscarCodigoIndicacaoExistenteDaPessoa({
+          usuarioId: targetId,
+          login: loginLimpo,
+          email: usuarioAlvo?.email || emailPadrao,
+          whatsapp: whatsComercioFinal,
+        });
+        const usadosLocalAdm = codAdmLocalExistente
+          ? new Set<string>()
+          : await coletarCodigosIndicacaoUsadosAsync();
         const codLocalResolvido =
+          codAdmLocalExistente ||
           (usuarioAlvo?.codigo_indicacao && ehCodigoIndValido(usuarioAlvo.codigo_indicacao)
-            ? usuarioAlvo.codigo_indicacao
+            ? resolverCodigoIndicacaoCanonico(usuarioAlvo.codigo_indicacao)
             : undefined) ||
           obterMapaCodigosIndicacaoCache()[`usr:${targetId}`] ||
           gerarCodigoIndicacaoUnico(nomeFinal || loginLimpo, usadosLocalAdm, 'C');
@@ -23245,10 +23941,20 @@ Regras obrigatórias:
         });
       }
 
-      const usadosRepVinc = await coletarCodigosIndicacaoUsadosAsync();
-      const codigoIndicacaoReaproveitado = ehCodigoIndValido(monExistente.codigoIndicacao)
-        ? String(monExistente.codigoIndicacao).trim().toUpperCase()
-        : gerarCodigoIndicacaoUnico(monExistente.nome || nomeLimpo, usadosRepVinc, 'M');
+      const codRepVincExistente = await buscarCodigoIndicacaoExistenteDaPessoa({
+        usuarioId: monExistente.id,
+        login: monExistente.login || parsedLogin.login,
+        email: monExistente.email || parsedLogin.email,
+        whatsapp: monExistente.whatsapp || whatsappLimpo,
+      });
+      const usadosRepVinc = codRepVincExistente
+        ? new Set<string>()
+        : await coletarCodigosIndicacaoUsadosAsync();
+      const codigoIndicacaoReaproveitado =
+        codRepVincExistente ||
+        (ehCodigoIndValido(monExistente.codigoIndicacao)
+          ? resolverCodigoIndicacaoCanonico(monExistente.codigoIndicacao)
+          : gerarCodigoIndicacaoUnico(monExistente.nome || nomeLimpo, usadosRepVinc, 'M'));
 
       if (!ehCodigoIndValido(monExistente.codigoIndicacao)) {
         await atualizarUsuarioSupabaseResultado(monExistente.id, {
@@ -23334,8 +24040,16 @@ Regras obrigatórias:
       });
     }
 
-    const usadosRep = await coletarCodigosIndicacaoUsadosAsync();
-    const codigoIndicacao = gerarCodigoIndicacaoUnico(nomeLimpo, usadosRep, 'R');
+    const codRepNovoExistente = await buscarCodigoIndicacaoExistenteDaPessoa({
+      login: parsedLogin.login,
+      email: parsedLogin.email,
+      whatsapp: whatsappLimpo,
+    });
+    const usadosRep = codRepNovoExistente
+      ? new Set<string>()
+      : await coletarCodigosIndicacaoUsadosAsync();
+    const codigoIndicacao =
+      codRepNovoExistente || gerarCodigoIndicacaoUnico(nomeLimpo, usadosRep, 'R');
     const senhaHash = hashSenha(senhaStr);
     const userUuid = crypto.randomUUID();
     obterMapaCodigosIndicacaoCache()[`usr:${userUuid}`] = codigoIndicacao;
@@ -24192,14 +24906,14 @@ Regras obrigatórias:
     pedidoPlanoId?: string;
     plano: 'ouro' | 'rubi';
   }): Promise<BonusComercioRegistro | null> => {
-    const codigoLimpo = params.indicadorCodigo.trim().toUpperCase();
+    const codigoLimpo = resolverCodigoIndicacaoCanonico(params.indicadorCodigo);
     if (!codigoLimpo) return null;
 
     // Encontra o usuário dono do código de indicação
     let indicadorId = '';
     let indicadorNome = '';
     const monLocal = obterListaMonetizadores().find(
-      (m) => (m.codigoIndicacao || '').trim().toUpperCase() === codigoLimpo
+      (m) => resolverCodigoIndicacaoCanonico(m.codigoIndicacao) === codigoLimpo
     );
     if (monLocal) {
       indicadorId = monLocal.id;
@@ -24207,7 +24921,7 @@ Regras obrigatórias:
     } else if (supabaseAtivo()) {
       const usuariosSupa = await listarUsuariosSupabase();
       const dono = (usuariosSupa || []).find(
-        (u) => (u.codigo_indicacao || '').trim().toUpperCase() === codigoLimpo
+        (u) => resolverCodigoIndicacaoCanonico(u.codigo_indicacao) === codigoLimpo
       );
       if (dono) {
         indicadorId = dono.id;

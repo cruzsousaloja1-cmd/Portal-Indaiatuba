@@ -871,6 +871,73 @@ export async function listarIndicacoesSupabase(): Promise<IndicacaoSupabaseRow[]
   }
 }
 
+export async function migrarCodigoIndicadorSupabase(
+  codigoAntigo: string,
+  codigoCanonico: string,
+  indicadorIdCanonico?: string
+): Promise<{ ok: boolean }> {
+  if (!supabaseAdmin) return { ok: false };
+  const antigo = String(codigoAntigo || '').trim().toUpperCase();
+  const canonico = String(codigoCanonico || '').trim().toUpperCase();
+  if (!antigo || !canonico || antigo === canonico) return { ok: true };
+
+  try {
+    // 1) Migra registros em indicacoes (preserva pontos e bonificações)
+    const patchInd: Record<string, unknown> = { indicador_codigo: canonico };
+    if (indicadorIdCanonico) patchInd.indicador_id = indicadorIdCanonico;
+    await supabaseAdmin
+      .from('indicacoes')
+      .update(patchInd)
+      .ilike('indicador_codigo', antigo);
+
+    // 2) Atualiza indicado_por em usuarios, representantes e servicos
+    await supabaseAdmin
+      .from('usuarios')
+      .update({ indicado_por: canonico })
+      .ilike('indicado_por', antigo);
+    await supabaseAdmin
+      .from('representantes')
+      .update({ indicado_por: canonico })
+      .ilike('indicado_por', antigo);
+    try {
+      const { error: errSrv } = await supabaseAdmin
+        .from('servicos')
+        .update({ indicado_por: canonico })
+        .ilike('indicado_por', antigo);
+      if (errSrv && erroTabelaServicosAusente(errSrv.message)) {
+        const srvs = await listarServicosSupabase();
+        for (const s of srvs || []) {
+          if (String(s.indicado_por || '').trim().toUpperCase() === antigo) {
+            await atualizarServicoSupabase(s.id, { indicado_por: canonico });
+          }
+        }
+      }
+    } catch {
+      // ignora se coluna indicado_por não existir em servicos
+    }
+
+    // 3) Migra bonus_comercio se a tabela existir
+    try {
+      const patchBonus: Record<string, unknown> = { indicador_codigo: canonico };
+      if (indicadorIdCanonico) patchBonus.indicador_id = indicadorIdCanonico;
+      await supabaseAdmin
+        .from('bonus_comercio')
+        .update(patchBonus)
+        .ilike('indicador_codigo', antigo);
+    } catch {
+      // ignora se tabela bonus_comercio não existir
+    }
+
+    return { ok: true };
+  } catch (err) {
+    registrarAvisoSupabase(
+      'migrarCodigoIndicador',
+      err instanceof Error ? err.message : String(err)
+    );
+    return { ok: false };
+  }
+}
+
 export interface MetaVideoPublicacao {
   __metaVideo?: boolean;
   status_video?: StatusVideoPortal;
@@ -4510,6 +4577,33 @@ export async function salvarEspecialistaSupabase(
     return {
       ok: false,
       erro: err instanceof Error ? err.message : 'Falha ao salvar especialista no Supabase.',
+    };
+  }
+}
+
+export async function excluirEspecialistaSupabase(
+  id: string
+): Promise<{ ok: boolean; erro?: string }> {
+  if (!supabaseAdmin) {
+    return { ok: false, erro: 'Supabase sem chave de administração.' };
+  }
+  const limpo = String(id || '').trim();
+  if (!limpo) return { ok: false, erro: 'ID de especialista inválido.' };
+  try {
+    const { error } = await supabaseAdmin
+      .from('publicacoes')
+      .delete()
+      .eq('id', limpo)
+      .eq('tipo', 'especialista_perfil');
+    if (error) {
+      registrarAvisoSupabase('excluirEspecialista', error.message);
+      return { ok: false, erro: traduzirErroSupabase(error.message) };
+    }
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      erro: err instanceof Error ? err.message : 'Falha ao excluir especialista no Supabase.',
     };
   }
 }

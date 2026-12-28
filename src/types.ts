@@ -1105,6 +1105,7 @@ export interface EspecialistaPerfil {
   videoIaTitulo?: string;
   videoIaRoteiro?: string[];
   videoIaCriadoEm?: string;
+  codigoIndicacao?: string;
   indicadoPor?: string;
   representanteCodigo?: string;
   criadoEm: string;
