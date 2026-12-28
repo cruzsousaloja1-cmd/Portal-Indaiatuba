@@ -120,6 +120,13 @@ export function ehComercioPagoConfirmado(c: Comercio): boolean {
   if (ehContaPortalOuAdm({ id: c.id, nome: c.nome, login: c.loginCriado })) return false;
   if (c.statusAprovacao !== 'aprovado') return false;
   if (c.planoPagoConfirmado !== true) return false;
+  if (c.statusCicloComercio === 'vencido' || c.statusCicloComercio === 'aguardando_pagamento' || c.statusCicloComercio === 'pendente_aprovacao') {
+    return false;
+  }
+  if (c.planoVencimentoEm) {
+    const vencMs = Date.parse(c.planoVencimentoEm);
+    if (Number.isFinite(vencMs) && vencMs <= Date.now()) return false;
+  }
   return c.planoDestaque === 'rubi' || c.planoDestaque === 'ouro';
 }
 
@@ -723,6 +730,9 @@ export interface Comercio {
   anuncioPreco?: string;
   planoDestaque?: 'ouro' | 'rubi';
   planoPagoConfirmado?: boolean;
+  statusCicloComercio?: StatusComercioCiclo;
+  planoInicioEm?: string;
+  planoVencimentoEm?: string;
   catalogo?: CatalogoItem[];
   videoRubi?: VideoRubiGerado | null;
   indicadoPor?: string;
@@ -858,10 +868,44 @@ export interface PlanoConfigItem {
 export type StatusPedidoPlano =
   | 'aguardando_pagamento'
   | 'ativo'
+  | 'vencido'
   | 'recusado'
   | 'pendente'
   | 'pago'
   | 'cancelado';
+
+export type StatusComercioCiclo =
+  | 'pendente_aprovacao'
+  | 'aguardando_pagamento'
+  | 'pago_ativo'
+  | 'vencido';
+
+export const PRECOS_PLANOS_ASAAS = {
+  ouro: {
+    id: 'ouro' as const,
+    nome: 'PLANO OURO',
+    rotulo: 'Plano Ouro',
+    valorPix: 299.4,
+    valorTotal: 299.4,
+    parcelas: 6,
+    valorParcela: 49.9,
+    mesesValidade: 6,
+    textoPix: 'R$ 299,40',
+    textoCartao: '6x de R$ 49,90',
+  },
+  rubi: {
+    id: 'rubi' as const,
+    nome: 'PLANO RUBI',
+    rotulo: 'Plano Rubi',
+    valorPix: 598.8,
+    valorTotal: 598.8,
+    parcelas: 12,
+    valorParcela: 49.9,
+    mesesValidade: 12,
+    textoPix: 'R$ 598,80',
+    textoCartao: '12x de R$ 49,90',
+  },
+} as const;
 
 export interface CatalogoItem {
   id: string;
@@ -956,13 +1000,30 @@ export interface PedidoPlano {
   ativadoEm?: string;
   vencimentoEm?: string;
   atualizadoEm?: string;
+  asaasPaymentId?: string;
+  asaasCustomerId?: string;
+  asaasStatus?: string;
+  parcelas?: number;
+  valorParcela?: number;
+  valorNumerico?: number;
+  pixCopiaECola?: string;
+  pixQrCode?: string;
+  cobrancaVencimentoEm?: string;
+  comissaoValor?: number;
+  confirmadoPor?: string;
+  confirmadoEm?: string;
+  origemConfirmacao?: 'webhook_asaas' | 'manual_adm';
 }
 
 export interface MeuPlanoStatus {
   pedidoAtual: PedidoPlano | null;
   planoAtivo: 'ouro' | 'rubi' | null;
+  statusCicloComercio?: StatusComercioCiclo;
   dataInicio?: string;
   dataVencimento?: string;
+  diasParaVencer?: number | null;
+  vencendoEm7Dias?: boolean;
+  asaasConfigurado?: boolean;
   catalogo: CatalogoItem[];
   videoGerado?: VideoRubiGerado | null;
   rascunhosVideos?: VideoRubiGerado[];
@@ -972,6 +1033,33 @@ export interface MeuPlanoStatus {
   bannersNoMes?: number;
   limiteBannersMes?: number;
   bannersRestantes?: number;
+}
+
+export interface PagamentoPlanoAdmItem {
+  id: string;
+  comercioId?: string;
+  comercioNome: string;
+  whatsapp: string;
+  plano: 'ouro' | 'rubi';
+  planoRotulo: string;
+  valor: string;
+  valorNumerico: number;
+  formaPagamento: 'pix' | 'cartao';
+  parcelas: number;
+  valorParcela?: number;
+  status: StatusPedidoPlano;
+  statusRotulo: string;
+  pago: boolean;
+  dataCriacao: string;
+  dataInicio?: string;
+  dataVencimento?: string;
+  representanteCodigo?: string;
+  comissaoValor: number;
+  asaasPaymentId?: string;
+  asaasStatus?: string;
+  confirmadoPor?: string;
+  confirmadoEm?: string;
+  origemConfirmacao?: 'webhook_asaas' | 'manual_adm';
 }
 
 export interface PagamentoMonetizador {

@@ -34,6 +34,7 @@ import {
   X,
 } from 'lucide-react';
 import { SecaoVagasComercioModal } from './SecaoVagasComercio';
+import { PagamentoAsaasPanel } from './PagamentoAsaasPanel';
 import {
   CATEGORIAS_COMERCIO,
   STATUS_VIDEO_PUBLICADO,
@@ -995,21 +996,6 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
       );
     } finally {
       setWizEnviando(false);
-    }
-  };
-
-  const gerarCodigoPixPorPlano = (planoId: 'ouro' | 'rubi') =>
-    planoId === 'rubi'
-      ? '00020126580014BR.GOV.BCB.PIX0136portalindaiatuba-rubi5204000053039865406598.805802BR5925PORTAL COMERCIAL INDAIATUBA6304RUBI'
-      : '00020126580014BR.GOV.BCB.PIX0136portalindaiatuba-ouro5204000053039865406299.405802BR5925PORTAL COMERCIAL INDAIATUBA6304OURO';
-
-  const copiarPixWizard = async () => {
-    try {
-      await navigator.clipboard.writeText(gerarCodigoPixPorPlano(wizPlanoId));
-      setWizPixCopiado(true);
-      window.setTimeout(() => setWizPixCopiado(false), 2500);
-    } catch {
-      // ignora
     }
   };
 
@@ -2117,20 +2103,6 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
     }
   };
 
-  const codigoPixCopiaECola =
-    pagamentoAberto?.plano.id === 'rubi'
-      ? '00020126580014BR.GOV.BCB.PIX0136portalindaiatuba-rubi5204000053039865406598.805802BR5925PORTAL COMERCIAL INDAIATUBA6304RUBI'
-      : '00020126580014BR.GOV.BCB.PIX0136portalindaiatuba-ouro5204000053039865406299.405802BR5925PORTAL COMERCIAL INDAIATUBA6304OURO';
-
-  const copiarPix = async () => {
-    try {
-      await navigator.clipboard.writeText(codigoPixCopiaECola);
-      setPixCopiado(true);
-      window.setTimeout(() => setPixCopiado(false), 2500);
-    } catch {
-      // ignora
-    }
-  };
 
   return (
     <div className="space-y-5 pb-24">
@@ -2392,7 +2364,6 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
           const vencPrevistoTexto = meuPlano.pedidoAtual.vencimentoEm
             ? new Date(meuPlano.pedidoAtual.vencimentoEm).toLocaleDateString('pt-BR')
             : '';
-          const codigoPixInline = gerarCodigoPixPorPlano(planoPendenteObj.id);
           return (
             <div className="rounded-3xl bg-white border-2 border-amber-500 p-5 sm:p-6 shadow-md space-y-4">
               <div className="flex flex-wrap items-start justify-between gap-3">
@@ -2402,7 +2373,7 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                   </div>
                   <div className="space-y-1">
                     <p className="text-base sm:text-lg font-black text-slate-950">
-                      Cadastro salvo! Conclua o pagamento do {planoPendenteObj.nome}
+                      Conclua o pagamento do {planoPendenteObj.nome}
                     </p>
                     <p className="text-xs sm:text-sm font-bold text-slate-800">
                       {ehRubiPendente
@@ -2410,108 +2381,26 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                         : 'Plano Ouro · 6 meses · 6x de R$ 49,90 no cartão ou R$ 299,40 no Pix'}
                     </p>
                     <p className="text-xs font-bold text-amber-900">
-                      Status: Aguardando pagamento / confirmação do ADM
+                      Status: Aguardando pagamento pela Asaas
                       {vencPrevistoTexto ? ` · Vencimento previsto: ${vencPrevistoTexto}` : ''}
                     </p>
                   </div>
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPagInlineForma('pix');
-                    setPagInlineErro('');
-                  }}
-                  className={`min-h-[54px] px-4 py-2.5 rounded-2xl text-sm sm:text-base font-black inline-flex items-center justify-center gap-2 cursor-pointer transition-colors ${
-                    pagInlineForma === 'pix'
-                      ? 'bg-emerald-700 text-white shadow-md'
-                      : 'bg-emerald-50 border-2 border-emerald-600 text-emerald-950 hover:bg-emerald-100'
-                  }`}
-                >
-                  <QrCode className="w-5 h-5 shrink-0" />
-                  <span>Pagar com Pix ({planoPendenteObj.valorPix})</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPagInlineForma('cartao');
-                    setPagInlineErro('');
-                  }}
-                  className={`min-h-[54px] px-4 py-2.5 rounded-2xl text-sm sm:text-base font-black inline-flex items-center justify-center gap-2 cursor-pointer transition-colors ${
-                    pagInlineForma === 'cartao'
-                      ? 'bg-slate-900 text-amber-300 shadow-md'
-                      : 'bg-slate-100 border-2 border-slate-400 text-slate-950 hover:bg-slate-200'
-                  }`}
-                >
-                  <CreditCard className="w-5 h-5 shrink-0" />
-                  <span>Pagar com Cartão ({planoPendenteObj.parcelado})</span>
-                </button>
-              </div>
-
-              {pagInlineForma === 'pix' ? (
-                <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-4 space-y-2.5">
-                  <p className="text-sm font-black text-emerald-950">
-                    Código Pix Copia e Cola ({planoPendenteObj.valorPix}):
-                  </p>
-                  <p className="text-xs font-mono bg-white p-2.5 rounded-xl border border-emerald-200 break-all text-slate-800">
-                    {codigoPixInline}
-                  </p>
-                  <div className="flex flex-col sm:flex-row gap-2.5">
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        try {
-                          await navigator.clipboard.writeText(codigoPixInline);
-                          setPagInlinePixCopiado(true);
-                          window.setTimeout(() => setPagInlinePixCopiado(false), 2500);
-                        } catch {
-                          // ignora
-                        }
-                      }}
-                      className="flex-1 min-h-[46px] px-4 rounded-xl bg-white hover:bg-emerald-100 border-2 border-emerald-600 text-emerald-950 text-sm font-black inline-flex items-center justify-center gap-2 cursor-pointer"
-                    >
-                      {pagInlinePixCopiado ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-                      <span>{pagInlinePixCopiado ? 'Código Pix Copiado!' : 'Copiar Código Pix'}</span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={pagInlineEnviando}
-                      onClick={() => void confirmarPagamentoInline(planoPendenteObj, 'pix')}
-                      className="flex-1 min-h-[46px] px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-black cursor-pointer disabled:opacity-60"
-                    >
-                      {pagInlineEnviando ? 'Registrando...' : `Confirmar Pix (${planoPendenteObj.valorPix})`}
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <div className="rounded-2xl bg-slate-50 border border-slate-200 p-4 space-y-3">
-                  <p className="text-sm font-black text-slate-950">
-                    Parcelamento no Cartão: {planoPendenteObj.parcelado}
-                  </p>
-                  <p className="text-xs sm:text-sm text-slate-700 font-medium">
-                    Ao confirmar abaixo, sua opção por Cartão ({planoPendenteObj.parcelado}) fica registrada no pedido para o ADM enviar o link e liberar seus recursos após a confirmação do pagamento.
-                  </p>
-                  <button
-                    type="button"
-                    disabled={pagInlineEnviando}
-                    onClick={() => void confirmarPagamentoInline(planoPendenteObj, 'cartao')}
-                    className="w-full min-h-[48px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm sm:text-base font-black cursor-pointer disabled:opacity-60"
-                  >
-                    {pagInlineEnviando ? 'Registrando...' : `Confirmar Cartão (${planoPendenteObj.parcelado})`}
-                  </button>
-                </div>
-              )}
-
-              {pagInlineConfirmado && (
-                <div className="rounded-xl bg-amber-50 border border-amber-400 p-3 text-xs sm:text-sm font-bold text-slate-950">
-                  Forma de pagamento registrada! Assim que o ADM confirmar o pagamento, Criar Anúncio, Vídeo e Catálogo serão liberados automaticamente.
-                </div>
-              )}
-              {pagInlineErro && (
-                <p className="text-sm font-bold text-red-700">{pagInlineErro}</p>
-              )}
+              <PagamentoAsaasPanel
+                planoInicial={planoPendenteObj.id}
+                permitirTrocarPlano
+                nomeComercio={meuPlano.pedidoAtual.nomeComercio || contaAtiva?.nome || 'Comércio'}
+                whatsappInicial={meuPlano.pedidoAtual.whatsapp || contaAtiva?.whatsapp || ''}
+                tokenUsuario={tokenUsuario}
+                pedidoAtual={meuPlano.pedidoAtual}
+                onCobrancaCriada={() => onPedidoCriado?.()}
+                onPagamentoConfirmado={() => {
+                  void verificarPlanoServidor();
+                  onPedidoCriado?.();
+                }}
+              />
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
                 {['Criar Anúncio', 'Criar Vídeo', 'Criar Catálogo'].map((rotulo) => (
@@ -4463,82 +4352,25 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                 </div>
               )}
 
-              <div className="rounded-2xl bg-amber-50 border border-amber-300 p-4 flex items-center justify-between gap-2">
-                <div>
-                  <p className="text-sm font-bold text-slate-700">{pagamentoAberto.plano.duracao}</p>
-                  <p className="text-2xl font-black text-emerald-800 tabular-nums">
-                    {pagamentoAberto.forma === 'pix'
-                      ? `${pagamentoAberto.plano.valorPix} no Pix`
-                      : `${pagamentoAberto.plano.parcelado} no Cartão`}
-                  </p>
-                </div>
-              </div>
-
-              {pagamentoAberto.forma === 'pix' && (
-                <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3.5 space-y-2.5">
-                  <p className="text-sm font-extrabold text-slate-900">
-                    Código Pix Copia e Cola do Portal:
-                  </p>
-                  <p className="text-xs font-mono bg-white p-2.5 rounded-xl border border-slate-200 break-all text-slate-800">
-                    {codigoPixCopiaECola}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={copiarPix}
-                    className="w-full min-h-[44px] rounded-xl bg-white hover:bg-emerald-50 border border-emerald-500 text-emerald-900 text-sm sm:text-base font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer"
-                  >
-                    {pixCopiado ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-                    <span>{pixCopiado ? 'Código Pix Copiado!' : 'Copiar Código Pix'}</span>
-                  </button>
-                </div>
-              )}
-
-              {pagConfirmado ? (
-                <div className="rounded-2xl bg-amber-50 border-2 border-amber-500 p-4 space-y-3">
-                  <div className="flex items-center gap-2 text-slate-950 font-black text-base">
-                    <Clock className="w-6 h-6 text-amber-700 shrink-0" />
-                    <span>Pedido registrado para {pagNomeComercio} ({pagamentoAberto.plano.nome})</span>
-                  </div>
-                  <p className="text-sm sm:text-base font-bold text-slate-900">
-                    Pedido registrado, pague e aguarde confirmação do ADM para liberar a criação.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => setPagamentoAberto(null)}
-                    className="w-full min-h-[46px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm sm:text-base font-extrabold cursor-pointer"
-                  >
-                    Entendi, fechar
-                  </button>
-                </div>
+              {ehComercioSessao ? (
+                <PagamentoAsaasPanel
+                  planoInicial={pagamentoAberto.plano.id}
+                  permitirTrocarPlano={false}
+                  nomeComercio={pagNomeComercio || contaAtiva?.nome || 'Comércio'}
+                  whatsappInicial={pagWhatsapp || contaAtiva?.whatsapp || ''}
+                  tokenUsuario={tokenUsuario}
+                  pedidoAtual={meuPlano?.pedidoAtual}
+                  onCobrancaCriada={() => onPedidoCriado?.()}
+                  onPagamentoConfirmado={() => {
+                    void verificarPlanoServidor();
+                    onPedidoCriado?.();
+                    setPagamentoAberto(null);
+                  }}
+                />
               ) : (
-                <form onSubmit={confirmarPedidoPlano} className="space-y-3">
-                  <input
-                    type="text"
-                    value={pagNomeComercio}
-                    onChange={(e) => setPagNomeComercio(e.target.value)}
-                    placeholder="Nome do seu comércio *"
-                    className="w-full min-h-[46px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
-                  />
-                  <input
-                    type="tel"
-                    value={pagWhatsapp}
-                    onChange={(e) => setPagWhatsapp(e.target.value)}
-                    placeholder="Seu WhatsApp com DDD *"
-                    className="w-full min-h-[46px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
-                  />
-                  {pagErro && <p className="text-sm font-bold text-red-700">{pagErro}</p>}
-                  <button
-                    type="submit"
-                    disabled={pagEnviando}
-                    className="w-full min-h-[48px] rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-base font-black cursor-pointer disabled:opacity-60"
-                  >
-                    {pagEnviando
-                      ? 'Confirmando...'
-                      : pagamentoAberto.forma === 'pix'
-                      ? `Confirmar Pix (${pagamentoAberto.plano.valorPix})`
-                      : `Confirmar Cartão (${pagamentoAberto.plano.parcelado})`}
-                  </button>
-                </form>
+                <div className="rounded-2xl bg-amber-50 border-2 border-amber-300 p-4 space-y-2 text-sm font-bold text-slate-900">
+                  <p>Entre na sua conta de Comércio para gerar o pagamento seguro (Pix ou Cartão) pela Asaas.</p>
+                </div>
               )}
             </div>
           </div>
@@ -4778,7 +4610,6 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
             listaPlanosWizard.find((p) => p.id === wizPlanoId) ||
             listaPlanosWizard[0] ||
             PLANOS[0];
-          const codigoPixWizard = gerarCodigoPixPorPlano(planoWizardAtual.id);
           const ocupadoWizard = wizValidandoLogin || wizEnviando;
 
           return (
@@ -5217,31 +5048,13 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                     </div>
 
                     {wizFormaPagamento === 'pix' ? (
-                      <div className="rounded-2xl bg-emerald-50/70 border border-emerald-200 p-4 space-y-2.5">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-sm font-black text-emerald-950">
-                            Valor no Pix: {planoWizardAtual.valorPix}
-                          </span>
-                        </div>
+                      <div className="rounded-2xl bg-emerald-50/70 border border-emerald-200 p-4 space-y-1.5">
+                        <span className="text-sm font-black text-emerald-950 block">
+                          Valor no Pix: {planoWizardAtual.valorPix}
+                        </span>
                         <p className="text-xs text-emerald-900 font-medium">
-                          Copie o código Pix abaixo para pagar após concluir o registro do pedido:
+                          Ao concluir o cadastro abaixo, entre na sua conta para gerar o QR Code e o código Pix copia e cola direto pela Asaas.
                         </p>
-                        <div className="flex items-center gap-2">
-                          <input
-                            type="text"
-                            readOnly
-                            value={codigoPixWizard}
-                            className="flex-1 min-w-0 min-h-[40px] px-3 rounded-xl border border-emerald-300 bg-white text-xs text-slate-800 font-mono"
-                          />
-                          <button
-                            type="button"
-                            onClick={copiarPixWizard}
-                            className="min-h-[40px] px-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-black inline-flex items-center gap-1.5 cursor-pointer shrink-0"
-                          >
-                            <Copy className="w-3.5 h-3.5" />
-                            <span>{wizPixCopiado ? 'Copiado!' : 'Copiar'}</span>
-                          </button>
-                        </div>
                       </div>
                     ) : (
                       <div className="rounded-2xl bg-slate-50 border border-slate-200 p-4 space-y-1.5">
@@ -5249,7 +5062,7 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                           Cartão: {planoWizardAtual.parcelado}
                         </p>
                         <p className="text-xs text-slate-700 font-medium">
-                          Ao confirmar o pedido abaixo, seu cadastro será criado com status Pendente e o ADM enviará o link de pagamento no seu WhatsApp para confirmação e liberação do plano.
+                          Ao concluir o cadastro abaixo, entre na sua conta para pagar no cartão com segurança direto pela Asaas.
                         </p>
                       </div>
                     )}
@@ -5343,27 +5156,14 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                       </p>
                     </div>
 
-                    {wizPedidoInfo?.forma === 'pix' && (
-                      <div className="rounded-2xl bg-emerald-50/70 border border-emerald-200 p-3.5 space-y-2">
+                    {wizPedidoInfo && (
+                      <div className="rounded-2xl bg-emerald-50/70 border border-emerald-200 p-3.5 space-y-1">
                         <p className="text-xs font-black text-emerald-950">
-                          Código Pix Copia e Cola ({wizPedidoInfo.valor})
+                          Próximo passo: gerar pagamento seguro na Asaas ({wizPedidoInfo.valor})
                         </p>
-                        <div className="flex items-center gap-2">
-                          <input
-                            type="text"
-                            readOnly
-                            value={codigoPixWizard}
-                            className="flex-1 min-w-0 min-h-[38px] px-3 rounded-xl border border-emerald-300 bg-white text-xs text-slate-800 font-mono"
-                          />
-                          <button
-                            type="button"
-                            onClick={copiarPixWizard}
-                            className="min-h-[38px] px-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-black inline-flex items-center gap-1.5 cursor-pointer shrink-0"
-                          >
-                            <Copy className="w-3.5 h-3.5" />
-                            <span>{wizPixCopiado ? 'Copiado!' : 'Copiar'}</span>
-                          </button>
-                        </div>
+                        <p className="text-xs text-emerald-900 font-medium">
+                          Entre com seu login e senha na aba Cadastro / Minha Conta para pagar via Pix (QR Code + copia e cola) ou Cartão de crédito ({wizPedidoInfo.planoNome}).
+                        </p>
                       </div>
                     )}
 

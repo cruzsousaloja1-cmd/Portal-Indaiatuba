@@ -72,6 +72,7 @@ import { SecaoAdmEmpregos } from './SecaoAdmEmpregos';
 import { SecaoAdmNoticias, SecaoAdmCapaInicio } from './SecaoAdmNoticias';
 import { CriadorVideoPortal } from './CriadorVideoPortal';
 import { SecaoAdmVideosRubi } from './SecaoAdmVideosRubi';
+import { SecaoAdmPagamentosPlanos } from './SecaoAdmPagamentosPlanos';
 import { BarraVoltar } from './SecoesInternas';
 import {
   AvatarProfissional,
@@ -149,6 +150,7 @@ type AbaAdm =
   | 'bonus_comercio'
   | 'usuarios'
   | 'pagamentos'
+  | 'pagamentos_planos'
   | 'indicacoes'
   | 'planos'
   | 'criar_video'
@@ -2227,6 +2229,20 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
     },
     { id: 'usuarios', rotulo: 'Todos os Usuários' },
     { id: 'pagamentos', rotulo: 'Saldo e Pagamentos' },
+    {
+      id: 'pagamentos_planos',
+      rotulo: `Pagamentos${
+        (resumo?.pedidosPlanos || []).filter(
+          (p) => p.status === 'aguardando_pagamento' || p.status === 'pendente'
+        ).length > 0
+          ? ` (${
+              (resumo?.pedidosPlanos || []).filter(
+                (p) => p.status === 'aguardando_pagamento' || p.status === 'pendente'
+              ).length
+            })`
+          : ''
+      }`,
+    },
     { id: 'indicacoes', rotulo: 'Indicações' },
     {
       id: 'planos',
@@ -2393,11 +2409,25 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                       ? 'Erro ao carregar Capa do Início'
                       : abaAtiva === 'destaques'
                         ? 'Erro ao carregar Destaques'
-                        : 'Erro ao carregar esta seção do ADM'
+                        : abaAtiva === 'pagamentos_planos'
+                          ? 'Erro ao carregar Pagamentos'
+                          : 'Erro ao carregar esta seção do ADM'
             }
             onTentarDeNovo={() => void carregarResumo(tokenAdm)}
             onVoltar={() => setAbaAtiva('visitas')}
           >
+            {/* PAGAMENTOS DE PLANOS (ASAAS) */}
+            {abaAtiva === 'pagamentos_planos' && (
+              <SecaoAdmPagamentosPlanos
+                tokenAdm={tokenAdm}
+                onTokenInvalido={handleTokenAdmInvalido}
+                onPagamentoConfirmado={() => {
+                  void carregarResumo(tokenAdm);
+                  onPortalAtualizado();
+                }}
+              />
+            )}
+
             {/* 1. VISITAS E RESUMO */}
             {abaAtiva === 'visitas' && (
               <div className="space-y-5">

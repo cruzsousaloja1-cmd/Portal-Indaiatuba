@@ -3925,6 +3925,19 @@ export interface PedidoPlanoSupabaseRow {
   ativado_em?: string | null;
   vencimento_em?: string | null;
   atualizado_em?: string | null;
+  asaas_payment_id?: string | null;
+  asaas_customer_id?: string | null;
+  asaas_status?: string | null;
+  parcelas?: number | null;
+  valor_parcela?: number | null;
+  valor_numerico?: number | null;
+  pix_copia_e_cola?: string | null;
+  pix_qr_code?: string | null;
+  cobranca_vencimento_em?: string | null;
+  comissao_valor?: number | null;
+  confirmado_por?: string | null;
+  confirmado_em?: string | null;
+  origem_confirmacao?: 'webhook_asaas' | 'manual_adm' | null;
 }
 
 const COLUNAS_OPCIONAIS_PEDIDOS_PLANOS = new Set([
@@ -3935,6 +3948,19 @@ const COLUNAS_OPCIONAIS_PEDIDOS_PLANOS = new Set([
   'indicado_por',
   'representante_codigo',
   'plano_tipo',
+  'asaas_payment_id',
+  'asaas_customer_id',
+  'asaas_status',
+  'parcelas',
+  'valor_parcela',
+  'valor_numerico',
+  'pix_copia_e_cola',
+  'pix_qr_code',
+  'cobranca_vencimento_em',
+  'comissao_valor',
+  'confirmado_por',
+  'confirmado_em',
+  'origem_confirmacao',
 ]);
 
 function extrairColunaAusentePedidosPlanos(mensagem?: string): string | null {
@@ -3957,7 +3983,7 @@ export async function salvarPedidoPlanoSupabase(
   if (!supabaseAdmin) return { ok: false, erro: 'Supabase sem chave de administração.' };
   try {
     const payload: Record<string, unknown> = { ...(row as unknown as Record<string, unknown>) };
-    for (let tentativa = 0; tentativa < 6; tentativa++) {
+    for (let tentativa = 0; tentativa < 25; tentativa++) {
       const { error } = await supabaseAdmin
         .from('pedidos_planos')
         .upsert(payload, { onConflict: 'id' });
@@ -3986,7 +4012,7 @@ export async function atualizarPedidoPlanoSupabase(
   if (!supabaseAdmin) return { ok: false, linhas: 0, erro: 'Supabase sem chave de administração.' };
   try {
     const payload: Record<string, unknown> = { ...(campos as Record<string, unknown>) };
-    for (let tentativa = 0; tentativa < 6; tentativa++) {
+    for (let tentativa = 0; tentativa < 25; tentativa++) {
       if (Object.keys(payload).length === 0) {
         return { ok: true, linhas: 1 };
       }
@@ -4018,6 +4044,23 @@ export async function atualizarPedidoPlanoSupabase(
 
 export const excluirPedidoPlanoSupabase = (id: string) =>
   excluirTabelaGenericaSupabase('pedidos_planos', id);
+
+export async function buscarPedidoPlanoPorAsaasIdSupabase(
+  asaasPaymentId: string
+): Promise<PedidoPlanoSupabaseRow | null> {
+  if (!supabaseAdmin || !asaasPaymentId.trim()) return null;
+  try {
+    const { data, error } = await supabaseAdmin
+      .from('pedidos_planos')
+      .select('*')
+      .eq('asaas_payment_id', asaasPaymentId.trim())
+      .limit(1);
+    if (error || !Array.isArray(data) || data.length === 0) return null;
+    return data[0] as PedidoPlanoSupabaseRow;
+  } catch {
+    return null;
+  }
+}
 
 export interface SobrouRegistroZerarSupabase {
   tabela: string;

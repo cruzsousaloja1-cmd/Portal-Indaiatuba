@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowLeft,
   BookOpen,
   Briefcase,
@@ -41,6 +42,7 @@ import { SecaoOferecerServico } from './SecaoServicos';
 import { SecaoPainelRepresentante } from './SecaoRepresentantes';
 import { SecaoEspecialistaCadastro } from './SecaoEspecialistaCadastro';
 import { EmpresaFotoOuIniciais } from './EmpresaFotoOuIniciais';
+import { PagamentoAsaasPanel } from './PagamentoAsaasPanel';
 import {
   CATEGORIAS_COMERCIO,
   corrigirMarcaIndaiaNews,
@@ -1290,6 +1292,7 @@ export const TelaCadastro: React.FC<{
   const [sucesso, setSucesso] = useState(false);
   const [loginSucessoNome, setLoginSucessoNome] = useState('');
   const [mostrarCriadorVideoConta, setMostrarCriadorVideoConta] = useState(false);
+  const [mostrarRenovacaoAsaas, setMostrarRenovacaoAsaas] = useState(false);
   const [avisoBloqueioVideoConta, setAvisoBloqueioVideoConta] = useState(false);
   const [copiouLinkIndicacao, setCopiouLinkIndicacao] = useState(false);
 
@@ -1494,10 +1497,6 @@ export const TelaCadastro: React.FC<{
         planoEscolhido: planoSelecionado,
       });
       setSucesso(true);
-      setFormaPagamentoPendente('pix');
-      setPagPendenteConfirmado(false);
-      setPagPendenteErro('');
-      setPixPendenteCopiado(false);
       setPlanoSelecionado(null);
       setNome('');
       setLogin('');
@@ -1722,7 +1721,7 @@ export const TelaCadastro: React.FC<{
               </div>
             )}
 
-            {meuPlano?.planoAtivo ? (() => {
+            {meuPlano?.planoAtivo && meuPlano?.statusCicloComercio !== 'vencido' ? (() => {
               const ehRubiAtivo = meuPlano.planoAtivo === 'rubi';
               const dataInicioIso =
                 meuPlano.dataInicio ||
@@ -1748,6 +1747,7 @@ export const TelaCadastro: React.FC<{
               const limiteMes = Number(meuPlano.limiteVideosMes ?? 30);
               const bannersMes = Number(meuPlano.bannersNoMes ?? 0);
               const limiteBanners = Number(meuPlano.limiteBannersMes ?? (ehRubiAtivo ? 30 : 10));
+              const vencendoEm7 = Boolean(meuPlano.vencendoEm7Dias);
               return (
                 <div className="p-4 rounded-2xl bg-white border-2 border-emerald-500 space-y-3.5 shadow-xs">
                   <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1763,12 +1763,12 @@ export const TelaCadastro: React.FC<{
                               : 'Meu plano: Plano Ouro'}
                           </p>
                           <span className="px-2 py-0.5 rounded-md text-[11px] font-black uppercase bg-emerald-700 text-white">
-                            Ativo
+                            Pago e ativo
                           </span>
                         </div>
                         <p className="text-xs sm:text-sm text-emerald-900 font-bold">
                           {validadeTexto
-                            ? `Vencimento: ${validadeTexto}`
+                            ? `Plano ativo até ${validadeTexto}`
                             : ehRubiAtivo
                             ? 'Validade: 12 meses a partir da ativação'
                             : 'Validade: 6 meses a partir da ativação'}
@@ -1779,17 +1779,52 @@ export const TelaCadastro: React.FC<{
                       </div>
                     </div>
 
-                    {onAbrirPlanos && (
+                    <button
+                      type="button"
+                      onClick={() => setMostrarRenovacaoAsaas((v) => !v)}
+                      className="min-h-[44px] px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-black inline-flex items-center gap-1.5 shadow-xs cursor-pointer"
+                    >
+                      <RefreshCw className="w-4 h-4 shrink-0" />
+                      <span>{mostrarRenovacaoAsaas ? 'Fechar renovação' : 'Renovar'}</span>
+                    </button>
+                  </div>
+
+                  {vencendoEm7 && (
+                    <div className="rounded-xl bg-amber-50 border-2 border-amber-400 p-3 flex flex-wrap items-center justify-between gap-2.5">
+                      <div className="flex items-start gap-2">
+                        <AlertTriangle className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+                        <p className="text-xs sm:text-sm font-bold text-amber-950">
+                          {typeof meuPlano.diasParaVencer === 'number'
+                            ? `Atenção: seu plano vence em ${meuPlano.diasParaVencer} ${meuPlano.diasParaVencer === 1 ? 'dia' : 'dias'}${validadeTexto ? ` (${validadeTexto})` : ''}. Renove agora para manter sua empresa ativa.`
+                            : `Atenção: seu plano está próximo do vencimento${validadeTexto ? ` (${validadeTexto})` : ''}. Renove agora.`}
+                        </p>
+                      </div>
                       <button
                         type="button"
-                        onClick={() => onAbrirPlanos(ehRubiAtivo ? 'rubi' : 'ouro', true)}
-                        className="min-h-[44px] px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-black inline-flex items-center gap-1.5 shadow-xs cursor-pointer"
+                        onClick={() => setMostrarRenovacaoAsaas(true)}
+                        className="min-h-[40px] px-4 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 text-xs sm:text-sm font-black cursor-pointer"
                       >
-                        <RefreshCw className="w-4 h-4 shrink-0" />
-                        <span>Renovar plano</span>
+                        Renovar agora
                       </button>
-                    )}
-                  </div>
+                    </div>
+                  )}
+
+                  {mostrarRenovacaoAsaas && (
+                    <PagamentoAsaasPanel
+                      planoInicial={ehRubiAtivo ? 'rubi' : 'ouro'}
+                      permitirTrocarPlano
+                      nomeComercio={meuPlano.pedidoAtual?.nomeComercio || comercioLogado.nome}
+                      whatsappInicial={meuPlano.pedidoAtual?.whatsapp || comercioLogado.whatsapp || ''}
+                      tokenUsuario={tokenUsuario}
+                      titulo="Renovar plano via Asaas"
+                      subtitulo="Escolha Pix ou Cartão para gerar uma nova cobrança de renovação."
+                      onCobrancaCriada={() => onPedidoCriado?.()}
+                      onPagamentoConfirmado={() => {
+                        setMostrarRenovacaoAsaas(false);
+                        onPedidoCriado?.();
+                      }}
+                    />
+                  )}
 
                   {ehRubiAtivo ? (
                     <div className="space-y-2.5">
@@ -1882,136 +1917,86 @@ export const TelaCadastro: React.FC<{
                   Verificando status do seu plano...
                 </p>
               </div>
-            ) : meuPlano?.pedidoAtual &&
+            ) : meuPlano?.statusCicloComercio === 'vencido' ||
+              meuPlano?.pedidoAtual?.status === 'vencido' ? (() => {
+              const ehRubiVenc =
+                meuPlano?.pedidoAtual?.planoTipo === 'rubi' ||
+                (meuPlano?.pedidoAtual?.plano || '').toLowerCase().includes('rubi');
+              return (
+                <div className="p-4 sm:p-5 rounded-2xl bg-red-50 border-2 border-red-400 space-y-4">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="px-2.5 py-0.5 rounded-md text-[11px] font-black uppercase bg-red-700 text-white">
+                      Vencido
+                    </span>
+                    <p className="text-sm sm:text-base font-black text-red-950">
+                      Seu plano venceu. Renove abaixo para voltar a aparecer no Portal e usar anúncio, vídeo e catálogo.
+                    </p>
+                  </div>
+                  <PagamentoAsaasPanel
+                    planoInicial={ehRubiVenc ? 'rubi' : 'ouro'}
+                    permitirTrocarPlano
+                    nomeComercio={meuPlano?.pedidoAtual?.nomeComercio || comercioLogado.nome}
+                    whatsappInicial={meuPlano?.pedidoAtual?.whatsapp || comercioLogado.whatsapp || ''}
+                    tokenUsuario={tokenUsuario}
+                    titulo="Renovar plano via Asaas"
+                    onCobrancaCriada={() => onPedidoCriado?.()}
+                    onPagamentoConfirmado={() => onPedidoCriado?.()}
+                  />
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    {['Criar Anúncio', 'Criar Vídeo', 'Criar Catálogo'].map((rotulo) => (
+                      <div
+                        key={rotulo}
+                        className="min-h-[42px] px-3 py-2 rounded-xl bg-white/80 border border-red-200 text-slate-600 text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-1.5"
+                      >
+                        <Lock className="w-3.5 h-3.5 shrink-0 text-red-700" />
+                        <span>{rotulo} · Bloqueado</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              );
+            })() : meuPlano?.pedidoAtual &&
               (meuPlano.pedidoAtual.status === 'aguardando_pagamento' ||
                 meuPlano.pedidoAtual.status === 'pendente') ? (() => {
               const ehRubiPedido =
                 meuPlano.pedidoAtual.planoTipo === 'rubi' ||
                 meuPlano.pedidoAtual.plano.toLowerCase().includes('rubi');
               const planoIdPedido: 'ouro' | 'rubi' = ehRubiPedido ? 'rubi' : 'ouro';
-              const valorPixPedido = ehRubiPedido ? 'R$ 598,80' : 'R$ 299,40';
-              const valorCartaoPedido = ehRubiPedido ? '12x de R$ 49,90' : '6x de R$ 49,90';
-              const vencPrevistoTexto = meuPlano.pedidoAtual.vencimentoEm
-                ? new Date(meuPlano.pedidoAtual.vencimentoEm).toLocaleDateString('pt-BR')
-                : '';
-              const codigoPixConta = ehRubiPedido
-                ? '00020126580014BR.GOV.BCB.PIX0136portalindaiatuba-rubi5204000053039865406598.805802BR5925PORTAL COMERCIAL INDAIATUBA6304RUBI'
-                : '00020126580014BR.GOV.BCB.PIX0136portalindaiatuba-ouro5204000053039865406299.405802BR5925PORTAL COMERCIAL INDAIATUBA6304OURO';
+              const statusCicloRotulo =
+                comercioLogado.statusAprovacao === 'pendente'
+                  ? 'Pendente de aprovação'
+                  : 'Aprovado aguardando pagamento';
               return (
                 <div className="p-4 sm:p-5 rounded-2xl bg-white border-2 border-amber-400 space-y-4 shadow-xs">
                   <div className="flex items-start gap-2.5">
                     <Clock className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
                     <div className="space-y-1">
-                      <p className="text-sm sm:text-base font-black text-slate-950">
-                        {ehRubiPedido
-                          ? 'Plano Rubi escolhido · 12 meses'
-                          : 'Plano Ouro escolhido · 6 meses'}
-                      </p>
-                      <p className="text-xs sm:text-sm font-bold text-slate-800">
-                        Valor: {valorCartaoPedido} no cartão ou {valorPixPedido} no Pix
-                      </p>
-                      <p className="text-xs font-bold text-amber-900">
-                        Status do pagamento: Pendente (aguardando pagamento / confirmação do ADM)
-                        {vencPrevistoTexto ? ` · Vencimento previsto: ${vencPrevistoTexto}` : ''}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setFormaPagamentoPendente('pix');
-                        setPagPendenteErro('');
-                      }}
-                      className={`min-h-[50px] px-4 py-2.5 rounded-xl text-sm font-black inline-flex items-center justify-center gap-2 cursor-pointer transition-colors ${
-                        formaPagamentoPendente === 'pix'
-                          ? 'bg-emerald-700 text-white shadow-sm'
-                          : 'bg-emerald-50 border-2 border-emerald-600 text-emerald-950 hover:bg-emerald-100'
-                      }`}
-                    >
-                      <QrCode className="w-4 h-4 shrink-0" />
-                      <span>Pagar com Pix ({valorPixPedido})</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setFormaPagamentoPendente('cartao');
-                        setPagPendenteErro('');
-                      }}
-                      className={`min-h-[50px] px-4 py-2.5 rounded-xl text-sm font-black inline-flex items-center justify-center gap-2 cursor-pointer transition-colors ${
-                        formaPagamentoPendente === 'cartao'
-                          ? 'bg-slate-900 text-amber-300 shadow-sm'
-                          : 'bg-slate-100 border-2 border-slate-400 text-slate-950 hover:bg-slate-200'
-                      }`}
-                    >
-                      <CreditCard className="w-4 h-4 shrink-0" />
-                      <span>Pagar com Cartão ({valorCartaoPedido})</span>
-                    </button>
-                  </div>
-
-                  {formaPagamentoPendente === 'pix' ? (
-                    <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3.5 space-y-2.5">
-                      <p className="text-xs sm:text-sm font-black text-emerald-950">
-                        Código Pix Copia e Cola ({valorPixPedido}):
-                      </p>
-                      <p className="text-xs font-mono bg-white p-2.5 rounded-xl border border-emerald-200 break-all text-slate-800">
-                        {codigoPixConta}
-                      </p>
-                      <div className="flex flex-col sm:flex-row gap-2">
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            try {
-                              await navigator.clipboard.writeText(codigoPixConta);
-                              setPixPendenteCopiado(true);
-                              window.setTimeout(() => setPixPendenteCopiado(false), 2500);
-                            } catch {
-                              // ignora
-                            }
-                          }}
-                          className="flex-1 min-h-[44px] px-3.5 rounded-xl bg-white hover:bg-emerald-100 border-2 border-emerald-600 text-emerald-950 text-xs sm:text-sm font-black inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                        >
-                          {pixPendenteCopiado ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-                          <span>{pixPendenteCopiado ? 'Código Pix Copiado!' : 'Copiar Código Pix'}</span>
-                        </button>
-                        <button
-                          type="button"
-                          disabled={pagPendenteEnviando}
-                          onClick={() => void confirmarPagamentoPendente(planoIdPedido, 'pix')}
-                          className="flex-1 min-h-[44px] px-3.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-black cursor-pointer disabled:opacity-60"
-                        >
-                          {pagPendenteEnviando ? 'Registrando...' : `Confirmar Pix (${valorPixPedido})`}
-                        </button>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="text-sm sm:text-base font-black text-slate-950">
+                          {ehRubiPedido
+                            ? 'Plano Rubi escolhido · 12 meses'
+                            : 'Plano Ouro escolhido · 6 meses'}
+                        </p>
+                        <span className="px-2.5 py-0.5 rounded-md text-[11px] font-black uppercase bg-amber-400 text-slate-950">
+                          {statusCicloRotulo}
+                        </span>
                       </div>
-                    </div>
-                  ) : (
-                    <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-2.5">
-                      <p className="text-xs sm:text-sm font-black text-slate-950">
-                        Cartão: {valorCartaoPedido}
+                      <p className="text-xs sm:text-sm font-medium text-slate-700">
+                        Sua empresa só aparece no Portal e libera anúncio, vídeo e catálogo depois que o pagamento for confirmado pela Asaas (ou manualmente pelo ADM).
                       </p>
-                      <p className="text-xs text-slate-700 font-medium">
-                        Confirme abaixo sua escolha por Cartão para o ADM enviar o link e liberar seus recursos após a confirmação.
-                      </p>
-                      <button
-                        type="button"
-                        disabled={pagPendenteEnviando}
-                        onClick={() => void confirmarPagamentoPendente(planoIdPedido, 'cartao')}
-                        className="w-full min-h-[44px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-black cursor-pointer disabled:opacity-60"
-                      >
-                        {pagPendenteEnviando ? 'Registrando...' : `Confirmar Cartão (${valorCartaoPedido})`}
-                      </button>
                     </div>
-                  )}
+                  </div>
 
-                  {pagPendenteConfirmado && (
-                    <div className="rounded-xl bg-amber-50 border border-amber-400 p-3 text-xs sm:text-sm font-bold text-slate-950">
-                      Pagamento registrado! Assim que o ADM confirmar, Criar Anúncio, Vídeo e Catálogo serão liberados automaticamente.
-                    </div>
-                  )}
-                  {pagPendenteErro && (
-                    <p className="text-xs sm:text-sm font-bold text-red-700">{pagPendenteErro}</p>
-                  )}
+                  <PagamentoAsaasPanel
+                    planoInicial={planoIdPedido}
+                    permitirTrocarPlano
+                    nomeComercio={meuPlano.pedidoAtual.nomeComercio || comercioLogado.nome}
+                    whatsappInicial={meuPlano.pedidoAtual.whatsapp || comercioLogado.whatsapp || ''}
+                    tokenUsuario={tokenUsuario}
+                    pedidoAtual={meuPlano.pedidoAtual}
+                    onCobrancaCriada={() => onPedidoCriado?.()}
+                    onPagamentoConfirmado={() => onPedidoCriado?.()}
+                  />
 
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                     {['Criar Anúncio', 'Criar Vídeo', 'Criar Catálogo'].map((rotulo) => (
@@ -2032,41 +2017,48 @@ export const TelaCadastro: React.FC<{
             })() : meuPlano?.pedidoAtual &&
               (meuPlano.pedidoAtual.status === 'recusado' ||
                 meuPlano.pedidoAtual.status === 'cancelado') ? (
-              <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 flex flex-wrap items-center justify-between gap-2">
+              <div className="p-4 rounded-xl bg-red-50 border border-red-200 space-y-3">
                 <p className="text-xs sm:text-sm font-bold text-red-800">
-                  Pedido do plano recusado pelo ADM. Você pode fazer um novo pedido quando quiser.
+                  Pagamento anterior recusado ou cancelado. Você pode tentar novamente com outro cartão ou pagar no Pix abaixo.
                 </p>
-                {onAbrirPlanos && (
-                  <button
-                    type="button"
-                    onClick={() => onAbrirPlanos()}
-                    className="min-h-[38px] px-3.5 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 text-xs sm:text-sm font-black cursor-pointer"
-                  >
-                    Ver Planos Ouro e Rubi
-                  </button>
-                )}
+                <PagamentoAsaasPanel
+                  planoInicial={
+                    meuPlano.pedidoAtual.planoTipo === 'rubi' ? 'rubi' : 'ouro'
+                  }
+                  permitirTrocarPlano
+                  nomeComercio={meuPlano.pedidoAtual.nomeComercio || comercioLogado.nome}
+                  whatsappInicial={meuPlano.pedidoAtual.whatsapp || comercioLogado.whatsapp || ''}
+                  tokenUsuario={tokenUsuario}
+                  onCobrancaCriada={() => onPedidoCriado?.()}
+                  onPagamentoConfirmado={() => onPedidoCriado?.()}
+                />
               </div>
             ) : (
               <div className="p-4 rounded-xl bg-amber-50 border-2 border-amber-300 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <p className="text-sm font-black text-slate-950">
-                      Plano ainda não confirmado pelo ADM
-                    </p>
-                    <p className="text-xs sm:text-sm font-medium text-slate-700">
-                      Escolha e pague o Plano Ouro ou Plano Rubi. O acesso libera após a confirmação do pagamento pelo ADM.
-                    </p>
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="px-2.5 py-0.5 rounded-md text-[11px] font-black uppercase bg-amber-400 text-slate-950">
+                      {comercioLogado.statusAprovacao === 'pendente'
+                        ? 'Pendente de aprovação'
+                        : 'Aprovado aguardando pagamento'}
+                    </span>
                   </div>
-                  {onAbrirPlanos && (
-                    <button
-                      type="button"
-                      onClick={() => onAbrirPlanos()}
-                      className="min-h-[40px] px-4 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 text-xs sm:text-sm font-black cursor-pointer"
-                    >
-                      Pagar Plano Ouro ou Rubi
-                    </button>
-                  )}
+                  <p className="text-sm font-black text-slate-950">
+                    Escolha e pague o Plano Ouro ou Plano Rubi
+                  </p>
+                  <p className="text-xs sm:text-sm font-medium text-slate-700">
+                    O acesso às ferramentas e a exibição da empresa no Portal liberam após a confirmação automática do pagamento.
+                  </p>
                 </div>
+                <PagamentoAsaasPanel
+                  planoInicial="ouro"
+                  permitirTrocarPlano
+                  nomeComercio={comercioLogado.nome}
+                  whatsappInicial={comercioLogado.whatsapp || ''}
+                  tokenUsuario={tokenUsuario}
+                  onCobrancaCriada={() => onPedidoCriado?.()}
+                  onPagamentoConfirmado={() => onPedidoCriado?.()}
+                />
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   {['Criar Anúncio', 'Criar Vídeo', 'Criar Catálogo'].map((rotulo) => (
                     <div
@@ -2074,7 +2066,7 @@ export const TelaCadastro: React.FC<{
                       className="min-h-[42px] px-3 py-2 rounded-xl bg-slate-200/80 border border-slate-300 text-slate-600 text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-1.5"
                     >
                       <Lock className="w-3.5 h-3.5 shrink-0 text-amber-700" />
-                      <span>{rotulo}</span>
+                      <span>{rotulo} · Bloqueado</span>
                     </div>
                   ))}
                 </div>

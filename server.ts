@@ -114,6 +114,7 @@ import {
   salvarEnvioTarefaSupabase,
   salvarPedidoCriadorSupabase,
   atualizarPedidoPlanoSupabase,
+  buscarPedidoPlanoPorAsaasIdSupabase,
   excluirPedidoPlanoSupabase,
   listarPedidosPlanosSupabase,
   salvarPedidoPlanoSupabase,
@@ -171,6 +172,15 @@ import {
   type CacheVagasPublicasSupabase,
   type CurriculoRegistroServidor,
 } from './server/supabase.ts';
+import {
+  asaasEstaConfigurado,
+  criarCobrancaCartaoAsaas,
+  criarCobrancaPixAsaas,
+  criarOuBuscarClienteAsaas,
+  obterStatusConfigAsaas,
+  validarCpfOuCnpjBasico,
+  validarTokenWebhookAsaas,
+} from './server/asaas.ts';
 import {
   FONTES_NOTICIAS_CONFIANCA,
   INTERVALO_ATUALIZACAO_NOTICIAS_MS,
@@ -4672,6 +4682,7 @@ async function startServer() {
       );
       const ativos = pedidosDaEmpresa.filter((p) => {
         if (normalizarStatusPedidoPlano(p.status) !== 'ativo') return false;
+        if (p.pago !== true) return false;
         if (p.vencimentoEm) {
           const vencMs = Date.parse(p.vencimentoEm);
           if (Number.isFinite(vencMs) && vencMs <= agoraMs) return false;
@@ -4683,17 +4694,98 @@ async function startServer() {
           (p) => ehTextoPlanoRubi(p.planoTipo) || ehTextoPlanoRubi(p.plano)
         );
         mapa.set(c.id, temRubi ? 'rubi' : 'ouro');
-        continue;
-      }
-      const temPedidoPendenteOuRecusado = pedidosDaEmpresa.length > 0;
-      if (
-        !temPedidoPendenteOuRecusado &&
-        (c.planoDestaque === 'rubi' || c.planoDestaque === 'ouro')
-      ) {
-        mapa.set(c.id, c.planoDestaque);
       }
     }
     return mapa;
+  };
+
+  const calcularStatusCicloComercio = (params: {
+    statusAprovacao?: string;
+    pedidosDaEmpresa: PedidoPlano[];
+  }): {
+    statusCiclo: 'pendente_aprovacao' | 'aguardando_pagamento' | 'pago_ativo' | 'vencido';
+    planoAtivo: 'ouro' | 'rubi' | null;
+    dataInicio?: string;
+    dataVencimento?: string;
+    diasParaVencer: number | null;
+    vencendoEm7Dias: boolean;
+  } => {
+    if (params.statusAprovacao !== 'aprovado') {
+      return {
+        statusCiclo: 'pendente_aprovacao',
+        planoAtivo: null,
+        diasParaVencer: null,
+        vencendoEm7Dias: false,
+      };
+    }
+    const agoraMs = Date.now();
+    const pagos = params.pedidosDaEmpresa.filter(
+      (p) => normalizarStatusPedidoPlano(p.status) === 'ativo' && p.pago === true
+    );
+    const vigentes = pagos.filter((p) => {
+      if (!p.vencimentoEm) return true;
+      const vMs = Date.parse(p.vencimentoEm);
+      return !Number.isFinite(vMs) || vMs > agoraMs;
+    });
+    if (vigentes.length > 0) {
+      const rubi = vigentes.find(
+        (p) => ehTextoPlanoRubi(p.planoTipo) || ehTextoPlanoRubi(p.plano)
+      );
+      const escolhido = rubi || vigentes[0];
+      const planoAtivo: 'ouro' | 'rubi' = rubi ? 'rubi' : 'ouro';
+      const dataInicio = escolhido.ativadoEm || escolhido.criadoEm;
+      const dataVencimento =
+        escolhido.vencimentoEm || calcularVencimentoPlanoIso(dataInicio, planoAtivo);
+      const vMs = Date.parse(dataVencimento);
+      const diasParaVencer = Number.isFinite(vMs)
+        ? Math.max(0, Math.ceil((vMs - agoraMs) / (1000 * 60 * 60 * 24)))
+        : null;
+      return {
+        statusCiclo: 'pago_ativo',
+        planoAtivo,
+        dataInicio,
+        dataVencimento,
+        diasParaVencer,
+        vencendoEm7Dias: diasParaVencer !== null && diasParaVencer <= 7,
+      };
+    }
+    const tevePagoVencido =
+      pagos.length > 0 ||
+      params.pedidosDaEmpresa.some((p) => String(p.status || '').toLowerCase() === 'vencido');
+    if (tevePagoVencido) {
+      const ultimoPago = pagos[0] || params.pedidosDaEmpresa[0];
+      return {
+        statusCiclo: 'vencido',
+        planoAtivo: null,
+        dataInicio: ultimoPago?.ativadoEm,
+        dataVencimento: ultimoPago?.vencimentoEm,
+        diasParaVencer: 0,
+        vencendoEm7Dias: true,
+      };
+    }
+    return {
+      statusCiclo: 'aguardando_pagamento',
+      planoAtivo: null,
+      diasParaVencer: null,
+      vencendoEm7Dias: false,
+    };
+  };
+
+  const calcularValorNumericoPlano = (
+    planoTipo: 'ouro' | 'rubi',
+    valorTexto?: string | null
+  ): number => {
+    const padrao = planoTipo === 'rubi' ? 598.8 : 299.4;
+    if (!valorTexto) return padrao;
+    const lower = valorTexto.toLowerCase();
+    if (lower.includes('12x')) return 598.8;
+    if (lower.includes('6x')) return 299.4;
+    const match = valorTexto.replace(/\./g, '').match(/(\d+(?:,\d{1,2})?)/);
+    if (match?.[1]) {
+      const num = Number(match[1].replace(',', '.'));
+      if (Number.isFinite(num) && num >= 10) return Number(num.toFixed(2));
+    }
+    return padrao;
   };
 
   const obterTopEmpresasSemana = (
@@ -5724,9 +5816,19 @@ async function startServer() {
       pedidosTodosPlanos
     );
     const comerciosPortal = comerciosAprovados.map((c) => {
-      const base = {
+      const pedidosEmpresa = pedidosTodosPlanos.filter(
+        (p) => p.comercioId === c.id || p.usuarioId === c.id
+      );
+      const ciclo = calcularStatusCicloComercio({
+        statusAprovacao: c.statusAprovacao,
+        pedidosDaEmpresa: pedidosEmpresa,
+      });
+      const base: Comercio = {
         ...c,
         planoPagoConfirmado: planosConfirmados.has(c.id),
+        statusCicloComercio: ehNomeIndaNews(c.nome) ? 'pago_ativo' : ciclo.statusCiclo,
+        ...(ciclo.dataInicio ? { planoInicioEm: ciclo.dataInicio } : {}),
+        ...(ciclo.dataVencimento ? { planoVencimentoEm: ciclo.dataVencimento } : {}),
       };
       if (!base.videoRubi) return base;
       const vPortal = sanitizarVideoParaPortal(base.id, base.videoRubi);
@@ -9644,19 +9746,31 @@ Regras obrigatórias:
       const digitosBody = normalizarDigitsWhatsapp(whatsapp);
       const nomeLower = comercioNome.trim().toLowerCase();
 
+      const agoraMsAnuncio = Date.now();
       const pedidoAtivoMatch =
-        todosPedidos.find(
-          (p) =>
-            normalizarStatusPedidoPlano(p.status) === 'ativo' &&
-            ((sessao?.usuarioId &&
+        todosPedidos.find((p) => {
+          if (normalizarStatusPedidoPlano(p.status) !== 'ativo' || p.pago !== true) return false;
+          if (p.vencimentoEm) {
+            const vMs = Date.parse(p.vencimentoEm);
+            if (Number.isFinite(vMs) && vMs <= agoraMsAnuncio) return false;
+          }
+          return (
+            (sessao?.usuarioId &&
               (p.usuarioId === sessao.usuarioId || p.comercioId === sessao.usuarioId)) ||
-              (digitosBody.length >= 8 && normalizarDigitsWhatsapp(p.whatsapp) === digitosBody) ||
-              (nomeLower && p.nomeComercio.trim().toLowerCase() === nomeLower))
-        ) || null;
+            (digitosBody.length >= 8 && normalizarDigitsWhatsapp(p.whatsapp) === digitosBody) ||
+            (nomeLower && p.nomeComercio.trim().toLowerCase() === nomeLower)
+          );
+        }) || null;
+
+      if (!pedidoAtivoMatch && !ehNomeIndaNews(comercioNome)) {
+        return res.status(403).json({
+          erro: 'Seu plano precisa estar Pago e ativo para criar ou publicar anúncios. Conclua o pagamento via Pix ou Cartão.',
+        });
+      }
 
       if (!sessao?.usuarioId && !pedidoAtivoMatch) {
         return res.status(401).json({
-          erro: 'Nenhum plano ativo encontrado para este comércio e sua sessão não está conectada. Entre na sua conta ou informe exatamente o nome do comércio com plano ativo (ex: RACE).',
+          erro: 'Entre na sua conta com plano Pago e ativo para publicar anúncios.',
         });
       }
 
@@ -9963,6 +10077,19 @@ Regras obrigatórias:
       ativadoEm: ativadoEmFinal || undefined,
       vencimentoEm: vencimentoEmFinal || undefined,
       atualizadoEm: row.atualizado_em || undefined,
+      asaasPaymentId: row.asaas_payment_id || undefined,
+      asaasCustomerId: row.asaas_customer_id || undefined,
+      asaasStatus: row.asaas_status || undefined,
+      parcelas: typeof row.parcelas === 'number' ? row.parcelas : undefined,
+      valorParcela: typeof row.valor_parcela === 'number' ? row.valor_parcela : undefined,
+      valorNumerico: typeof row.valor_numerico === 'number' ? row.valor_numerico : undefined,
+      pixCopiaECola: row.pix_copia_e_cola || undefined,
+      pixQrCode: row.pix_qr_code || undefined,
+      cobrancaVencimentoEm: row.cobranca_vencimento_em || undefined,
+      comissaoValor: typeof row.comissao_valor === 'number' ? row.comissao_valor : undefined,
+      confirmadoPor: row.confirmado_por || undefined,
+      confirmadoEm: row.confirmado_em || undefined,
+      origemConfirmacao: row.origem_confirmacao || undefined,
     };
   };
 
@@ -10023,7 +10150,15 @@ Regras obrigatórias:
       return { pedidoAtual: null, planoAtivo: null, catalogo: [], videoGerado: null };
     }
 
-    const ativos = meus.filter((p) => normalizarStatusPedidoPlano(p.status) === 'ativo');
+    const agoraMsMeu = Date.now();
+    const ativos = meus.filter((p) => {
+      if (normalizarStatusPedidoPlano(p.status) !== 'ativo' || p.pago !== true) return false;
+      if (p.vencimentoEm) {
+        const vMs = Date.parse(p.vencimentoEm);
+        if (Number.isFinite(vMs) && vMs <= agoraMsMeu) return false;
+      }
+      return true;
+    });
     const ativoRubi = ativos.find(
       (p) => ehTextoPlanoRubi(p.planoTipo) || ehTextoPlanoRubi(p.plano)
     );
@@ -10037,6 +10172,10 @@ Regras obrigatórias:
         ativoMaisRecente.ativadoEm || ativoMaisRecente.atualizadoEm || ativoMaisRecente.criadoEm;
       const dataVencimento =
         ativoMaisRecente.vencimentoEm || calcularVencimentoPlanoIso(dataInicio, planoAtivo);
+      const vMs = Date.parse(dataVencimento);
+      const diasParaVencer = Number.isFinite(vMs)
+        ? Math.max(0, Math.ceil((vMs - agoraMsMeu) / (1000 * 60 * 60 * 24)))
+        : null;
       const pedidoNormalizado: PedidoPlano = {
         ...ativoMaisRecente,
         status: 'ativo',
@@ -10502,7 +10641,7 @@ Regras obrigatórias:
                   p.usuarioId === entry.id ||
                   ehNomeIndaNews(p.nomeComercio))
             );
-          if (temPendente || indaNewsSemRubiAtivo) {
+          if (indaNewsSemRubiAtivo) {
             await ativarPlanosParaComercioAprovado({
               comercioId: entry.id,
               usuarioRow: entry.usuarioRow,
@@ -10550,7 +10689,9 @@ Regras obrigatórias:
         }
       }
 
-      if (statusAprovacaoConta === 'aprovado') {
+      // Regra Asaas: aprovação pelo ADM NÃO ativa plano pago automaticamente.
+      // Somente webhook Asaas ou confirmação manual do ADM liberam o plano (exceto conta interna INDAIÁ NEWS).
+      if (statusAprovacaoConta === 'aprovado' && ehNomeIndaNews(nomeUsuario)) {
         await ativarPlanosParaComercioAprovado({
           comercioId: sessao.usuarioId,
           usuarioRow: usuarioSupaRow,
@@ -10566,6 +10707,23 @@ Regras obrigatórias:
         nomeComercio: nomeUsuario,
       });
 
+      const todosPedidosConta = await listarTodosPedidosPlanosSincronizados();
+      const pedidosDaConta = todosPedidosConta.filter(
+        (p) => p.usuarioId === sessao.usuarioId || p.comercioId === sessao.usuarioId
+      );
+      const cicloConta = calcularStatusCicloComercio({
+        statusAprovacao: statusAprovacaoConta || 'pendente',
+        pedidosDaEmpresa: pedidosDaConta,
+      });
+      status.statusCicloComercio = ehNomeIndaNews(nomeUsuario)
+        ? 'pago_ativo'
+        : cicloConta.statusCiclo;
+      status.diasParaVencer = cicloConta.diasParaVencer;
+      status.vencendoEm7Dias = cicloConta.vencendoEm7Dias;
+      status.asaasConfigurado = asaasEstaConfigurado();
+      if (cicloConta.dataInicio) status.dataInicio = cicloConta.dataInicio;
+      if (cicloConta.dataVencimento) status.dataVencimento = cicloConta.dataVencimento;
+
       // Quem ainda não foi aprovado pelo ADM (pendente ou recusado) continua estritamente trancado
       if (statusAprovacaoConta === 'pendente' || statusAprovacaoConta === 'rejeitado') {
         const pedidoSeguro =
@@ -10579,46 +10737,22 @@ Regras obrigatórias:
         return res.json({
           pedidoAtual: pedidoSeguro,
           planoAtivo: null,
+          statusCicloComercio: 'pendente_aprovacao',
+          diasParaVencer: null,
+          vencendoEm7Dias: false,
+          asaasConfigurado: asaasEstaConfigurado(),
           catalogo: [],
           videoGerado: null,
         });
       }
 
-      const statusPedidoAtual = status.pedidoAtual
-        ? normalizarStatusPedidoPlano(status.pedidoAtual.status)
-        : '';
-      const pedidoPendente = statusPedidoAtual === 'aguardando_pagamento';
-
-      // Busca comércio aprovado no Supabase EXCLUSIVAMENTE pelo ID da conta logada (nunca por WhatsApp/nome)
-      if ((!status.planoAtivo || status.planoAtivo === 'ouro') && !pedidoPendente && supabaseAtivo()) {
-        const comerciosAprovados = await listarComerciosAprovadosSupabase();
-        const comAprov = comerciosAprovados.find((c) => c.id === sessao.usuarioId);
-        if (comAprov) {
-          comLocal = comLocal ? { ...comLocal, ...comAprov } : comAprov;
-          statusAprovacaoConta = comAprov.statusAprovacao || 'aprovado';
-        }
+      if (ehNomeIndaNews(nomeUsuario) && !status.planoAtivo) {
+        status.planoAtivo = 'rubi';
       }
 
-      // Apenas comércio explicitamente aprovado E sem pedido pendente pode herdar planoDestaque do próprio registro
-      const ehComercioAprovado =
-        Boolean(comLocal && comLocal.id === sessao.usuarioId) &&
-        (comLocal?.statusAprovacao === 'aprovado' || statusAprovacaoConta === 'aprovado') &&
-        !pedidoPendente;
-
-      if (ehComercioAprovado && comLocal) {
-        const planoComercio =
-          ehNomeIndaNews(comLocal.nome || nomeUsuario)
-            ? 'rubi'
-            : comLocal.planoDestaque === 'rubi' || comLocal.planoDestaque === 'ouro'
-            ? comLocal.planoDestaque
-            : null;
-        const planoResolvido = escolherMaiorPlano(
-          status.planoAtivo || undefined,
-          planoComercio || undefined
-        );
-        if (planoResolvido && planoResolvido !== status.planoAtivo) {
-          status.planoAtivo = planoResolvido;
-        }
+      // Se o plano não está Pago e ativo (ex: aguardando_pagamento ou vencido), não libera recursos
+      if (status.statusCicloComercio !== 'pago_ativo') {
+        status.planoAtivo = null;
       }
 
       if (status.planoAtivo === 'rubi') {
@@ -10970,10 +11104,23 @@ Regras obrigatórias:
         }
       }
 
-      if (!sessao?.usuarioId && !nomeBase) {
-        return res
-          .status(400)
-          .json({ erro: 'Informe o nome do comércio para salvar o catálogo no Supabase.' });
+      if (!sessao?.usuarioId && !ehNomeIndaNews(nomeBase)) {
+        return res.status(401).json({
+          erro: 'Entre na sua conta com Plano Rubi Pago e ativo para editar o catálogo.',
+        });
+      }
+
+      if (sessao?.usuarioId && !ehNomeIndaNews(nomeBase)) {
+        const meuPlanoCat = await obterMeuPlanoUsuario({
+          usuarioId: sessao.usuarioId,
+          whatsapp: whatsBase,
+          nomeComercio: nomeBase,
+        });
+        if (meuPlanoCat.planoAtivo !== 'rubi') {
+          return res.status(403).json({
+            erro: 'Criar catálogo é liberado somente com Plano Rubi Pago e ativo.',
+          });
+        }
       }
 
       const { pedidoAlvo, comercioIdPublico } = await localizarOuCriarPedidoRubiComercio({
@@ -12635,11 +12782,10 @@ Regras obrigatórias:
       const comLocalVideo = dbCache.comercios.find((c) => c.id === sessao.usuarioId);
       const ehRubiPermitido =
         meuPlanoVideo.planoAtivo === 'rubi' ||
-        (stAprovVideo === 'aprovado' &&
-          (comLocalVideo?.planoDestaque === 'rubi' || ehNomeIndaNews(comLocalVideo?.nome)));
+        ehNomeIndaNews(comLocalVideo?.nome || comercioNome);
       if (!ehRubiPermitido) {
         return res.status(403).json({
-          erro: 'Criar vídeo é benefício do Plano Rubi.',
+          erro: 'Criar vídeo é liberado somente com Plano Rubi Pago e ativo.',
         });
       }
 
@@ -19846,6 +19992,699 @@ Regras obrigatórias:
     return res.json(await montarResumoAdm());
   });
 
+  const ativarPedidoPlanoConfirmado = async (params: {
+    pedidoId: string;
+    origemConfirmacao: 'webhook_asaas' | 'manual_adm';
+    confirmadoPor: string;
+    asaasStatus?: string;
+    asaasPaymentId?: string;
+  }): Promise<{ ok: boolean; erro?: string; pedido?: PedidoPlano }> => {
+    const todos = await listarTodosPedidosPlanosSincronizados();
+    const pedido = todos.find((p) => p.id === params.pedidoId);
+    if (!pedido) {
+      return { ok: false, erro: 'Pedido não encontrado.' };
+    }
+
+    const agoraIso = new Date().toISOString();
+    const planoNormPed = identificarPlanoTipo(pedido.plano);
+    const jaEstavaAtivoPago =
+      normalizarStatusPedidoPlano(pedido.status) === 'ativo' && pedido.pago === true;
+    const vencimentoIso =
+      jaEstavaAtivoPago && pedido.vencimentoEm && Date.parse(pedido.vencimentoEm) > Date.now()
+        ? pedido.vencimentoEm
+        : calcularVencimentoPlanoIso(agoraIso, planoNormPed);
+    const valorNumerico = calcularValorNumericoPlano(planoNormPed, pedido.valor);
+    const comissaoValor = Number((valorNumerico * 0.4).toFixed(2));
+    const confirmadoPorLimpo = params.confirmadoPor.trim().slice(0, 120) || 'ADM';
+
+    if (supabaseAtivo()) {
+      const camposUpdate: Partial<PedidoPlanoSupabaseRow> = {
+        status: 'ativo',
+        pago: true,
+        ativado_em: jaEstavaAtivoPago && pedido.ativadoEm ? pedido.ativadoEm : agoraIso,
+        vencimento_em: vencimentoIso,
+        atualizado_em: agoraIso,
+        valor_numerico: valorNumerico,
+        comissao_valor: comissaoValor,
+        confirmado_por: confirmadoPorLimpo,
+        confirmado_em: agoraIso,
+        origem_confirmacao: params.origemConfirmacao,
+        ...(params.asaasStatus ? { asaas_status: params.asaasStatus } : {}),
+        ...(params.asaasPaymentId ? { asaas_payment_id: params.asaasPaymentId } : {}),
+      };
+      const resSupa = await atualizarPedidoPlanoSupabase(pedido.id, camposUpdate);
+      if (!resSupa.ok) {
+        return {
+          ok: false,
+          erro: resSupa.erro || 'Erro ao atualizar pedido de plano no Supabase.',
+        };
+      }
+      if ((resSupa.linhas ?? 0) === 0) {
+        const linhaCompleta: PedidoPlanoSupabaseRow = {
+          id: pedido.id,
+          comercio_id: pedido.comercioId || null,
+          usuario_id: pedido.usuarioId || null,
+          nome_comercio: pedido.nomeComercio,
+          whatsapp: pedido.whatsapp,
+          plano: pedido.plano,
+          plano_tipo: pedido.planoTipo || planoNormPed,
+          valor: pedido.valor,
+          valor_numerico: valorNumerico,
+          forma_pagamento: pedido.formaPagamento,
+          parcelas: pedido.parcelas || (pedido.formaPagamento === 'cartao' ? (planoNormPed === 'rubi' ? 12 : 6) : 1),
+          valor_parcela: pedido.valorParcela || (pedido.formaPagamento === 'cartao' ? 49.9 : valorNumerico),
+          indicado_por: pedido.indicadoPor || null,
+          representante_codigo: pedido.representanteCodigo || null,
+          status: 'ativo',
+          pago: true,
+          catalogo: pedido.catalogo || [],
+          criado_em: pedido.criadoEm,
+          ativado_em: agoraIso,
+          vencimento_em: vencimentoIso,
+          atualizado_em: agoraIso,
+          asaas_payment_id: params.asaasPaymentId || pedido.asaasPaymentId || null,
+          asaas_status: params.asaasStatus || pedido.asaasStatus || null,
+          comissao_valor: comissaoValor,
+          confirmado_por: confirmadoPorLimpo,
+          confirmado_em: agoraIso,
+          origem_confirmacao: params.origemConfirmacao,
+        };
+        const reSave = await salvarPedidoPlanoSupabase(linhaCompleta);
+        if (!reSave.ok) {
+          return {
+            ok: false,
+            erro: reSave.erro || 'Não foi possível salvar atualização do pedido no Supabase.',
+          };
+        }
+      }
+    }
+
+    const reg = dbCache as unknown as { pedidosPlanos?: PedidoPlano[] };
+    if (!Array.isArray(reg.pedidosPlanos)) {
+      reg.pedidosPlanos = [];
+    }
+    let pedidoLocal = reg.pedidosPlanos.find((p) => p.id === pedido.id);
+    if (!pedidoLocal) {
+      pedidoLocal = { ...pedido };
+      reg.pedidosPlanos.unshift(pedidoLocal);
+    }
+    pedidoLocal.status = 'ativo';
+    pedidoLocal.pago = true;
+    pedidoLocal.atualizadoEm = agoraIso;
+    pedidoLocal.ativadoEm = jaEstavaAtivoPago && pedidoLocal.ativadoEm ? pedidoLocal.ativadoEm : agoraIso;
+    pedidoLocal.vencimentoEm = vencimentoIso;
+    pedidoLocal.valorNumerico = valorNumerico;
+    pedidoLocal.comissaoValor = comissaoValor;
+    pedidoLocal.confirmadoPor = confirmadoPorLimpo;
+    pedidoLocal.confirmadoEm = agoraIso;
+    pedidoLocal.origemConfirmacao = params.origemConfirmacao;
+    if (params.asaasStatus) pedidoLocal.asaasStatus = params.asaasStatus;
+    if (params.asaasPaymentId) pedidoLocal.asaasPaymentId = params.asaasPaymentId;
+
+    let repCodigo = pedidoLocal.representanteCodigo;
+    let comId = pedidoLocal.comercioId || pedidoLocal.usuarioId;
+    let indicadoPorCodigo: string | undefined = pedidoLocal.indicadoPor;
+    const digitos = normalizarDigitsWhatsapp(pedidoLocal.whatsapp);
+    const comLocal = dbCache.comercios.find(
+      (c) =>
+        (comId && c.id === comId) ||
+        (digitos.length >= 8 && normalizarDigitsWhatsapp(c.whatsapp) === digitos)
+    );
+    if (comLocal) {
+      comId = comId || comLocal.id;
+      repCodigo = repCodigo || comLocal.representanteCodigo || undefined;
+      pedidoLocal.comercioId = pedidoLocal.comercioId || comLocal.id;
+      comLocal.statusAprovacao = 'aprovado';
+      comLocal.planoDestaque = escolherMaiorPlano(comLocal.planoDestaque, planoNormPed);
+    }
+    if (supabaseAtivo()) {
+      const usuariosSupa = await listarUsuariosSupabase();
+      const encontrado = (usuariosSupa || []).find(
+        (u) =>
+          (comId && u.id === comId) ||
+          (digitos.length >= 8 && normalizarDigitsWhatsapp(u.whatsapp) === digitos)
+      );
+      if (encontrado) {
+        comId = comId || encontrado.id;
+        repCodigo = repCodigo || encontrado.representante_codigo || undefined;
+        indicadoPorCodigo = indicadoPorCodigo || encontrado.indicado_por || undefined;
+        if (!pedidoLocal.comercioId && (encontrado.tipo === 'Comercio' || encontrado.tipo === 'Colunista')) {
+          pedidoLocal.comercioId = encontrado.id;
+        }
+        if (!pedidoLocal.usuarioId) {
+          pedidoLocal.usuarioId = encontrado.id;
+        }
+        if (
+          (encontrado.tipo === 'Comercio' || encontrado.tipo === 'Colunista') &&
+          encontrado.status_aprovacao !== 'aprovado'
+        ) {
+          await atualizarUsuarioSupabaseResultado(encontrado.id, {
+            status_aprovacao: 'aprovado',
+          });
+        }
+        await atualizarPedidoPlanoSupabase(pedido.id, {
+          comercio_id: pedidoLocal.comercioId || null,
+          usuario_id: pedidoLocal.usuarioId || null,
+        });
+      }
+    }
+    saveDb(dbCache);
+    if (!jaEstavaAtivoPago) {
+      addTempoReal(
+        `${planoNormPed === 'rubi' ? 'Plano Rubi' : 'Plano Ouro'} pago e ativado para ${pedidoLocal.nomeComercio}!`
+      );
+    }
+
+    let comissaoRepGerada = false;
+    const repCodigoNorm = String(repCodigo || '').trim().toUpperCase();
+    if (repCodigoNorm && repCodigoNorm.startsWith('REP-')) {
+      const todasComExist = await listarTodasComissoesSincronizadas();
+      if (todasComExist.some((c) => c.pedidoPlanoId === pedidoLocal!.id)) {
+        comissaoRepGerada = true;
+      } else {
+        const comissaoRep = await gerarComissaoParaVendaPlano({
+          representanteCodigo: repCodigoNorm,
+          comercioId: comId || pedidoLocal.id,
+          comercioNome: pedidoLocal.nomeComercio,
+          pedidoPlanoId: pedidoLocal.id,
+          plano: planoNormPed,
+        });
+        comissaoRepGerada = Boolean(comissaoRep);
+      }
+    }
+    if (!comissaoRepGerada && indicadoPorCodigo) {
+      await gerarBonusComercioPorIndicacao({
+        indicadorCodigo: indicadoPorCodigo,
+        comercioId: comId || pedidoLocal.id,
+        comercioNome: pedidoLocal.nomeComercio,
+        pedidoPlanoId: pedidoLocal.id,
+        plano: planoNormPed,
+      });
+    }
+
+    return { ok: true, pedido: pedidoLocal };
+  };
+
+  // --- Rotas Asaas (Pix e Cartão de crédito) ---
+  app.get('/api/asaas/status', (_req, res) => {
+    const status = obterStatusConfigAsaas();
+    return res.json({
+      ...status,
+      ...(status.configurado
+        ? {}
+        : { aviso: 'Pagamento em configuração, fale com o ADM.' }),
+    });
+  });
+
+  app.post('/api/asaas/cobranca', async (req, res) => {
+    try {
+      const sessao = extrairSessaoUsuario(req);
+      if (!sessao?.usuarioId) {
+        return res.status(401).json({ erro: 'Entre na sua conta para gerar a cobrança.' });
+      }
+      if (!asaasEstaConfigurado()) {
+        return res.status(503).json({
+          ok: false,
+          configurado: false,
+          erro: 'Pagamento em configuração, fale com o ADM.',
+        });
+      }
+
+      const body = req.body ?? {};
+      const planoId: 'ouro' | 'rubi' = body.plano === 'rubi' ? 'rubi' : 'ouro';
+      const formaPagamento: 'pix' | 'cartao' = body.formaPagamento === 'cartao' ? 'cartao' : 'pix';
+      const cpfCnpj = String(body.cpfCnpj || body.cartao?.cpfCnpj || '').replace(/\D/g, '');
+      if (!validarCpfOuCnpjBasico(cpfCnpj)) {
+        return res.status(400).json({ erro: 'CPF ou CNPJ inválido. Confira os números digitados.' });
+      }
+
+      // Preços e parcelas travados exclusivamente no servidor
+      const planoConfig =
+        planoId === 'rubi'
+          ? { nome: 'PLANO RUBI', valorTotal: 598.8, parcelas: 12, valorParcela: 49.9, textoPix: 'R$ 598,80', textoCartao: '12x de R$ 49,90' }
+          : { nome: 'PLANO OURO', valorTotal: 299.4, parcelas: 6, valorParcela: 49.9, textoPix: 'R$ 299,40', textoCartao: '6x de R$ 49,90' };
+
+      const comLocal = dbCache.comercios.find((c) => c.id === sessao.usuarioId);
+      let nomeFinal = String(body.nomeComercio || comLocal?.nome || '').trim().slice(0, 120);
+      let emailFinal = String(body.email || body.cartao?.email || '').trim().slice(0, 120);
+      let whatsFinal = String(body.whatsapp || comLocal?.whatsapp || '').trim().slice(0, 30);
+      let repCodFinal = comLocal?.representanteCodigo;
+      let indicadoPorFinal = comLocal?.indicadoPor;
+
+      if (supabaseAtivo()) {
+        const uSupa = await buscarUsuarioPorIdSupabase(sessao.usuarioId);
+        if (uSupa) {
+          nomeFinal = nomeFinal || uSupa.nome || '';
+          emailFinal = emailFinal || uSupa.email || '';
+          whatsFinal = whatsFinal || uSupa.whatsapp || '';
+          repCodFinal = repCodFinal || uSupa.representante_codigo || undefined;
+          indicadoPorFinal = indicadoPorFinal || uSupa.indicado_por || undefined;
+        }
+      }
+      if (!nomeFinal) nomeFinal = 'Comércio Indaiatuba';
+
+      const listaPedidos = await listarTodosPedidosPlanosSincronizados();
+      const pedidoPendente = listaPedidos.find(
+        (p) =>
+          (p.comercioId === sessao.usuarioId || p.usuarioId === sessao.usuarioId) &&
+          (p.status === 'aguardando_pagamento' || p.status === 'pendente') &&
+          !p.pago
+      );
+      const pedidoId = pedidoPendente?.id || `ped-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
+      const agoraIso = new Date().toISOString();
+      const vencimentoPlanoPrevisto = calcularVencimentoPlanoIso(agoraIso, planoId);
+
+      const cliente = await criarOuBuscarClienteAsaas({
+        nome: nomeFinal,
+        cpfCnpj,
+        email: emailFinal,
+        telefone: whatsFinal,
+        externalReference: sessao.usuarioId,
+      });
+      if (!cliente.ok) {
+        return res.status(cliente.status).json({ ok: false, erro: cliente.erro });
+      }
+
+      const descricao = `${planoConfig.nome} — ${nomeFinal} (INDAIÁ NEWS)`;
+      const comissaoPrevista = Number((planoConfig.valorTotal * 0.4).toFixed(2));
+
+      if (formaPagamento === 'pix') {
+        const cobranca = await criarCobrancaPixAsaas({
+          customerId: cliente.customerId,
+          valor: planoConfig.valorTotal,
+          descricao,
+          externalReference: pedidoId,
+          diasVencimento: 2,
+        });
+        if (!cobranca.ok) {
+          return res.status(cobranca.status).json({ ok: false, erro: cobranca.erro });
+        }
+
+        const pedidoObj: PedidoPlano = {
+          id: pedidoId,
+          plano: planoConfig.nome,
+          planoTipo: planoId,
+          formaPagamento: 'pix',
+          valor: planoConfig.textoPix,
+          valorNumerico: planoConfig.valorTotal,
+          parcelas: 1,
+          valorParcela: planoConfig.valorTotal,
+          nomeComercio: nomeFinal,
+          whatsapp: whatsFinal || 'Não informado',
+          comercioId: sessao.usuarioId,
+          usuarioId: sessao.usuarioId,
+          indicadoPor: indicadoPorFinal || pedidoPendente?.indicadoPor,
+          representanteCodigo: repCodFinal || pedidoPendente?.representanteCodigo,
+          status: 'aguardando_pagamento',
+          pago: false,
+          catalogo: pedidoPendente?.catalogo || [],
+          criadoEm: pedidoPendente?.criadoEm || agoraIso,
+          vencimentoEm: vencimentoPlanoPrevisto,
+          atualizadoEm: agoraIso,
+          asaasPaymentId: cobranca.data.id,
+          asaasCustomerId: cobranca.data.customerId,
+          asaasStatus: cobranca.data.status,
+          pixCopiaECola: cobranca.data.pixCopiaECola,
+          pixQrCode: cobranca.data.pixQrCodeBase64,
+          cobrancaVencimentoEm: cobranca.data.vencimento,
+          comissaoValor: comissaoPrevista,
+        };
+
+        if (supabaseAtivo()) {
+          await salvarPedidoPlanoSupabase({
+            id: pedidoObj.id,
+            comercio_id: sessao.usuarioId,
+            usuario_id: sessao.usuarioId,
+            nome_comercio: pedidoObj.nomeComercio,
+            whatsapp: pedidoObj.whatsapp,
+            plano: pedidoObj.plano,
+            plano_tipo: planoId,
+            valor: pedidoObj.valor,
+            valor_numerico: planoConfig.valorTotal,
+            forma_pagamento: 'pix',
+            parcelas: 1,
+            valor_parcela: planoConfig.valorTotal,
+            indicado_por: pedidoObj.indicadoPor || null,
+            representante_codigo: pedidoObj.representanteCodigo || null,
+            status: 'aguardando_pagamento',
+            pago: false,
+            catalogo: pedidoObj.catalogo || [],
+            criado_em: pedidoObj.criadoEm,
+            ativado_em: null,
+            vencimento_em: vencimentoPlanoPrevisto,
+            atualizado_em: agoraIso,
+            asaas_payment_id: cobranca.data.id,
+            asaas_customer_id: cobranca.data.customerId,
+            asaas_status: cobranca.data.status,
+            pix_copia_e_cola: cobranca.data.pixCopiaECola,
+            pix_qr_code: cobranca.data.pixQrCodeBase64,
+            cobranca_vencimento_em: cobranca.data.vencimento,
+            comissao_valor: comissaoPrevista,
+          });
+        }
+
+        const regPeds = dbCache as unknown as { pedidosPlanos?: PedidoPlano[] };
+        if (!Array.isArray(regPeds.pedidosPlanos)) regPeds.pedidosPlanos = [];
+        regPeds.pedidosPlanos = [
+          pedidoObj,
+          ...regPeds.pedidosPlanos.filter((p) => p.id !== pedidoObj.id),
+        ].slice(0, 200);
+        saveDb(dbCache);
+
+        return res.status(201).json({
+          ok: true,
+          formaPagamento: 'pix',
+          pedidoId: pedidoObj.id,
+          asaasPaymentId: cobranca.data.id,
+          status: cobranca.data.status,
+          valor: cobranca.data.valor,
+          valorTexto: planoConfig.textoPix,
+          vencimento: cobranca.data.vencimento,
+          pixQrCodeBase64: cobranca.data.pixQrCodeBase64,
+          pixCopiaECola: cobranca.data.pixCopiaECola,
+        });
+      }
+
+      // Cartão de crédito (repassa dados diretamente para Asaas, NUNCA grava em banco ou cache)
+      const cartaoBody = body.cartao || {};
+      const cobrancaCartao = await criarCobrancaCartaoAsaas({
+        customerId: cliente.customerId,
+        valorTotal: planoConfig.valorTotal,
+        parcelas: planoConfig.parcelas,
+        valorParcela: planoConfig.valorParcela,
+        descricao,
+        externalReference: pedidoId,
+        cartao: {
+          holderName: String(cartaoBody.holderName || nomeFinal),
+          number: String(cartaoBody.number || ''),
+          expiryMonth: String(cartaoBody.expiryMonth || ''),
+          expiryYear: String(cartaoBody.expiryYear || ''),
+          ccv: String(cartaoBody.ccv || ''),
+          cpfCnpj,
+          email: emailFinal || String(cartaoBody.email || 'contato@portal.local'),
+          phone: whatsFinal || String(cartaoBody.phone || ''),
+          postalCode: String(cartaoBody.postalCode || ''),
+          addressNumber: String(cartaoBody.addressNumber || 'S/N'),
+          remoteIp: String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '')
+            .split(',')[0]
+            .trim(),
+        },
+      });
+      if (!cobrancaCartao.ok) {
+        return res.status(cobrancaCartao.status).json({ ok: false, erro: cobrancaCartao.erro });
+      }
+
+      const pedidoObj: PedidoPlano = {
+        id: pedidoId,
+        plano: planoConfig.nome,
+        planoTipo: planoId,
+        formaPagamento: 'cartao',
+        valor: planoConfig.textoCartao,
+        valorNumerico: planoConfig.valorTotal,
+        parcelas: planoConfig.parcelas,
+        valorParcela: planoConfig.valorParcela,
+        nomeComercio: nomeFinal,
+        whatsapp: whatsFinal || 'Não informado',
+        comercioId: sessao.usuarioId,
+        usuarioId: sessao.usuarioId,
+        indicadoPor: indicadoPorFinal || pedidoPendente?.indicadoPor,
+        representanteCodigo: repCodFinal || pedidoPendente?.representanteCodigo,
+        status: 'aguardando_pagamento',
+        pago: false,
+        catalogo: pedidoPendente?.catalogo || [],
+        criadoEm: pedidoPendente?.criadoEm || agoraIso,
+        vencimentoEm: vencimentoPlanoPrevisto,
+        atualizadoEm: agoraIso,
+        asaasPaymentId: cobrancaCartao.data.id,
+        asaasCustomerId: cobrancaCartao.data.customerId,
+        asaasStatus: cobrancaCartao.data.status,
+        cobrancaVencimentoEm: cobrancaCartao.data.vencimento,
+        comissaoValor: comissaoPrevista,
+      };
+
+      if (supabaseAtivo()) {
+        await salvarPedidoPlanoSupabase({
+          id: pedidoObj.id,
+          comercio_id: sessao.usuarioId,
+          usuario_id: sessao.usuarioId,
+          nome_comercio: pedidoObj.nomeComercio,
+          whatsapp: pedidoObj.whatsapp,
+          plano: pedidoObj.plano,
+          plano_tipo: planoId,
+          valor: pedidoObj.valor,
+          valor_numerico: planoConfig.valorTotal,
+          forma_pagamento: 'cartao',
+          parcelas: planoConfig.parcelas,
+          valor_parcela: planoConfig.valorParcela,
+          indicado_por: pedidoObj.indicadoPor || null,
+          representante_codigo: pedidoObj.representanteCodigo || null,
+          status: 'aguardando_pagamento',
+          pago: false,
+          catalogo: pedidoObj.catalogo || [],
+          criado_em: pedidoObj.criadoEm,
+          ativado_em: null,
+          vencimento_em: vencimentoPlanoPrevisto,
+          atualizado_em: agoraIso,
+          asaas_payment_id: cobrancaCartao.data.id,
+          asaas_customer_id: cobrancaCartao.data.customerId,
+          asaas_status: cobrancaCartao.data.status,
+          cobranca_vencimento_em: cobrancaCartao.data.vencimento,
+          comissao_valor: comissaoPrevista,
+        });
+      }
+
+      const regPeds = dbCache as unknown as { pedidosPlanos?: PedidoPlano[] };
+      if (!Array.isArray(regPeds.pedidosPlanos)) regPeds.pedidosPlanos = [];
+      regPeds.pedidosPlanos = [
+        pedidoObj,
+        ...regPeds.pedidosPlanos.filter((p) => p.id !== pedidoObj.id),
+      ].slice(0, 200);
+      saveDb(dbCache);
+
+      return res.status(201).json({
+        ok: true,
+        formaPagamento: 'cartao',
+        pedidoId: pedidoObj.id,
+        asaasPaymentId: cobrancaCartao.data.id,
+        status: cobrancaCartao.data.status,
+        parcelas: planoConfig.parcelas,
+        valorParcela: planoConfig.valorParcela,
+        valorTexto: planoConfig.textoCartao,
+        aprovadoNaAsaas: cobrancaCartao.data.aprovadoImediatamente,
+        aguardandoWebhook: true,
+        mensagem: cobrancaCartao.data.aprovadoImediatamente
+          ? 'Pagamento no cartão aprovado! Seu plano será liberado automaticamente assim que a Asaas enviar a confirmação.'
+          : 'Cobrança criada no cartão. Aguardando confirmação da operadora para liberar o plano.',
+      });
+    } catch (err) {
+      return res.status(500).json({
+        ok: false,
+        erro: err instanceof Error ? err.message : 'Erro ao gerar cobrança na Asaas.',
+      });
+    }
+  });
+
+  app.post('/api/asaas/webhook', async (req, res) => {
+    try {
+      const tokenRecebido = String(req.headers['asaas-access-token'] || '');
+      if (!validarTokenWebhookAsaas(tokenRecebido)) {
+        return res.status(401).json({ erro: 'Token de webhook Asaas inválido.' });
+      }
+
+      const body = req.body ?? {};
+      const evento = String(body.event || '').trim().toUpperCase();
+      const payment = (body.payment && typeof body.payment === 'object') ? body.payment : {};
+      const asaasPaymentId = String(payment.id || '').trim();
+      const externalRef = String(payment.externalReference || '').trim();
+      const asaasStatus = String(payment.status || evento || '').trim().toUpperCase();
+
+      if (!asaasPaymentId && !externalRef) {
+        return res.status(200).json({ ok: true, ignorado: true });
+      }
+
+      let pedidoIdAlvo = '';
+      const todos = await listarTodosPedidosPlanosSincronizados();
+      const encontradoLocal = todos.find(
+        (p) =>
+          (asaasPaymentId && p.asaasPaymentId === asaasPaymentId) ||
+          (externalRef && p.id === externalRef)
+      );
+      if (encontradoLocal) {
+        pedidoIdAlvo = encontradoLocal.id;
+      } else if (supabaseAtivo() && asaasPaymentId) {
+        const remoto = await buscarPedidoPlanoPorAsaasIdSupabase(asaasPaymentId);
+        if (remoto?.id) pedidoIdAlvo = remoto.id;
+      }
+
+      if (!pedidoIdAlvo) {
+        return res.status(200).json({ ok: true, naoEncontrado: true });
+      }
+
+      if (
+        evento === 'PAYMENT_RECEIVED' ||
+        evento === 'PAYMENT_CONFIRMED' ||
+        evento === 'PAYMENT_CREDIT_CARD_CAPTURED'
+      ) {
+        const ativ = await ativarPedidoPlanoConfirmado({
+          pedidoId: pedidoIdAlvo,
+          origemConfirmacao: 'webhook_asaas',
+          confirmadoPor: 'Webhook Asaas',
+          asaasStatus,
+          asaasPaymentId: asaasPaymentId || undefined,
+        });
+        if (!ativ.ok) {
+          return res.status(500).json({ erro: ativ.erro || 'Erro ao ativar plano.' });
+        }
+        return res.status(200).json({ ok: true, ativado: true, pedidoId: pedidoIdAlvo });
+      }
+
+      if (
+        evento === 'PAYMENT_OVERDUE' ||
+        evento === 'PAYMENT_DELETED' ||
+        evento === 'PAYMENT_REFUNDED' ||
+        evento === 'PAYMENT_CREDIT_CARD_CAPTURE_REFUSED'
+      ) {
+        const novoStatus =
+          evento === 'PAYMENT_OVERDUE'
+            ? 'vencido'
+            : evento === 'PAYMENT_CREDIT_CARD_CAPTURE_REFUSED'
+              ? 'recusado'
+              : 'cancelado';
+        const agoraIso = new Date().toISOString();
+        if (supabaseAtivo()) {
+          await atualizarPedidoPlanoSupabase(pedidoIdAlvo, {
+            status: novoStatus,
+            pago: false,
+            asaas_status: asaasStatus,
+            atualizado_em: agoraIso,
+          });
+        }
+        const regPeds = dbCache as unknown as { pedidosPlanos?: PedidoPlano[] };
+        const pedLocal = (regPeds.pedidosPlanos || []).find((p) => p.id === pedidoIdAlvo);
+        if (pedLocal) {
+          pedLocal.status = novoStatus;
+          pedLocal.pago = false;
+          pedLocal.asaasStatus = asaasStatus;
+          pedLocal.atualizadoEm = agoraIso;
+          saveDb(dbCache);
+        }
+        return res.status(200).json({ ok: true, status: novoStatus, pedidoId: pedidoIdAlvo });
+      }
+
+      return res.status(200).json({ ok: true, evento });
+    } catch (err) {
+      return res.status(500).json({
+        erro: err instanceof Error ? err.message : 'Erro no webhook Asaas.',
+      });
+    }
+  });
+
+  app.get('/api/adm/pagamentos-planos', exigirAdmin, async (_req, res) => {
+    try {
+      const todos = await listarTodosPedidosPlanosSincronizados();
+      const agoraMs = Date.now();
+      const rotuloStatus = (p: PedidoPlano): { st: PedidoPlano['status']; rotulo: string } => {
+        const raw = String(p.status || '').toLowerCase();
+        if (raw === 'vencido') return { st: 'vencido', rotulo: 'Vencido' };
+        if (raw === 'recusado') return { st: 'recusado', rotulo: 'Recusado' };
+        if (raw === 'cancelado') return { st: 'cancelado', rotulo: 'Cancelado' };
+        if (normalizarStatusPedidoPlano(p.status) === 'ativo' && p.pago === true) {
+          if (p.vencimentoEm && Date.parse(p.vencimentoEm) <= agoraMs) {
+            return { st: 'vencido', rotulo: 'Vencido' };
+          }
+          return { st: 'ativo', rotulo: 'Pago e ativo' };
+        }
+        return { st: 'aguardando_pagamento', rotulo: 'Aguardando pagamento' };
+      };
+
+      const itens = todos.map((p) => {
+        const planoTipo: 'ouro' | 'rubi' =
+          p.planoTipo === 'rubi' || ehTextoPlanoRubi(p.plano) ? 'rubi' : 'ouro';
+        const valorNumerico =
+          typeof p.valorNumerico === 'number' && p.valorNumerico > 0
+            ? p.valorNumerico
+            : calcularValorNumericoPlano(planoTipo, p.valor);
+        const parcelas =
+          typeof p.parcelas === 'number' && p.parcelas > 0
+            ? p.parcelas
+            : p.formaPagamento === 'cartao'
+              ? planoTipo === 'rubi'
+                ? 12
+                : 6
+              : 1;
+        const comissaoValor = p.representanteCodigo
+          ? typeof p.comissaoValor === 'number' && p.comissaoValor > 0
+            ? p.comissaoValor
+            : Number((valorNumerico * 0.4).toFixed(2))
+          : 0;
+        const stInfo = rotuloStatus(p);
+        return {
+          id: p.id,
+          comercioId: p.comercioId,
+          comercioNome: p.nomeComercio,
+          whatsapp: p.whatsapp,
+          plano: planoTipo,
+          planoRotulo: planoTipo === 'rubi' ? 'Plano Rubi' : 'Plano Ouro',
+          valor: p.valor,
+          valorNumerico,
+          formaPagamento: p.formaPagamento,
+          parcelas,
+          valorParcela:
+            typeof p.valorParcela === 'number'
+              ? p.valorParcela
+              : Number((valorNumerico / parcelas).toFixed(2)),
+          status: stInfo.st,
+          statusRotulo: stInfo.rotulo,
+          pago: stInfo.st === 'ativo',
+          dataCriacao: p.criadoEm,
+          dataInicio: p.ativadoEm,
+          dataVencimento: p.vencimentoEm,
+          representanteCodigo: p.representanteCodigo,
+          comissaoValor,
+          asaasPaymentId: p.asaasPaymentId,
+          asaasStatus: p.asaasStatus,
+          confirmadoPor: p.confirmadoPor,
+          confirmadoEm: p.confirmadoEm,
+          origemConfirmacao: p.origemConfirmacao,
+        };
+      });
+
+      return res.json({
+        asaas: obterStatusConfigAsaas(),
+        itens,
+      });
+    } catch (err) {
+      return res.status(500).json({
+        erro: err instanceof Error ? err.message : 'Erro ao listar pagamentos de planos.',
+      });
+    }
+  });
+
+  app.post('/api/adm/pagamentos-planos/:id/confirmar-manual', exigirAdmin, async (req, res) => {
+    try {
+      const id = String(req.params.id || '').trim();
+      const confirmadoPor = String(req.body?.confirmadoPor || 'ADM').trim().slice(0, 120) || 'ADM';
+      const ativ = await ativarPedidoPlanoConfirmado({
+        pedidoId: id,
+        origemConfirmacao: 'manual_adm',
+        confirmadoPor,
+        asaasStatus: 'MANUAL_ADM',
+      });
+      if (!ativ.ok) {
+        return res.status(400).json({ erro: ativ.erro || 'Não foi possível confirmar pagamento.' });
+      }
+      return res.json({
+        ok: true,
+        pedido: ativ.pedido,
+        resumo: await montarResumoAdm(),
+      });
+    } catch (err) {
+      return res.status(500).json({
+        erro: err instanceof Error ? err.message : 'Erro ao confirmar pagamento manualmente.',
+      });
+    }
+  });
+
   app.post('/api/adm/pedidos-planos/:id/status', exigirAdmin, async (req, res) => {
     try {
       const id = String(req.params.id || '').trim();
@@ -19876,13 +20715,24 @@ Regras obrigatórias:
       const statusBanco =
         status === 'cancelado' ? 'cancelado' : statusNorm;
       const pagoBanco = statusNorm === 'ativo';
+      const valorNumPed = calcularValorNumericoPlano(planoNormPed, pedido.valor);
+      const comissaoCalcPed = pedido.representanteCodigo
+        ? Number((valorNumPed * 0.4).toFixed(2))
+        : 0;
       if (supabaseAtivo()) {
         const camposUpdate: Partial<PedidoPlanoSupabaseRow> = {
           status: statusBanco,
           pago: pagoBanco,
           atualizado_em: agoraIso,
           ...(statusNorm === 'ativo'
-            ? { ativado_em: agoraIso, vencimento_em: vencimentoIso }
+            ? {
+                ativado_em: agoraIso,
+                vencimento_em: vencimentoIso,
+                confirmado_por: 'ADM',
+                confirmado_em: agoraIso,
+                origem_confirmacao: 'manual_adm',
+                comissao_valor: comissaoCalcPed,
+              }
             : {}),
         };
         const resSupa = await atualizarPedidoPlanoSupabase(id, camposUpdate);
@@ -19910,6 +20760,14 @@ Regras obrigatórias:
             ativado_em: statusNorm === 'ativo' ? agoraIso : pedido.ativadoEm || null,
             vencimento_em: statusNorm === 'ativo' ? vencimentoIso : pedido.vencimentoEm || null,
             atualizado_em: agoraIso,
+            ...(statusNorm === 'ativo'
+              ? {
+                  confirmado_por: 'ADM',
+                  confirmado_em: agoraIso,
+                  origem_confirmacao: 'manual_adm',
+                  comissao_valor: comissaoCalcPed,
+                }
+              : {}),
           };
           const reSave = await salvarPedidoPlanoSupabase(linhaCompleta);
           if (!reSave.ok) {
@@ -19934,6 +20792,10 @@ Regras obrigatórias:
       pedidoLocal.atualizadoEm = agoraIso;
       if (statusNorm === 'ativo') {
         pedidoLocal.ativadoEm = agoraIso;
+        pedidoLocal.confirmadoPor = 'ADM';
+        pedidoLocal.confirmadoEm = agoraIso;
+        pedidoLocal.origemConfirmacao = 'manual_adm';
+        pedidoLocal.comissaoValor = comissaoCalcPed;
         pedidoLocal.vencimentoEm = vencimentoIso || undefined;
       } else {
         pedidoLocal.vencimentoEm = undefined;
