@@ -434,25 +434,15 @@ const CardSlideDestaque: React.FC<CardSlideDestaqueProps> = ({
           className="absolute inset-0 w-full h-full object-cover pointer-events-none"
         />
       ) : imgExibir ? (
-        <div className="absolute inset-0 w-full h-full bg-[#0B3D24] overflow-hidden">
+        <div className="absolute inset-0 w-full h-full bg-slate-900 overflow-hidden">
           <img
             src={imgExibir}
-            alt=""
-            aria-hidden="true"
+            alt={item.titulo || item.nomeEmpresa}
             draggable={false}
             referrerPolicy="no-referrer"
-            className="absolute inset-0 w-full h-full object-cover scale-110 blur-md opacity-45 pointer-events-none"
+            onError={() => setErroImagem(true)}
+            className="w-full h-full object-cover object-center pointer-events-none block"
           />
-          <div className="relative z-10 w-full h-full px-4 py-12 sm:px-8 sm:py-12 flex items-center justify-center">
-            <img
-              src={imgExibir}
-              alt={item.titulo || item.nomeEmpresa}
-              draggable={false}
-              referrerPolicy="no-referrer"
-              onError={() => setErroImagem(true)}
-              className="w-full h-full object-contain pointer-events-none drop-shadow-md"
-            />
-          </div>
         </div>
       ) : (
         <div className="absolute inset-0 w-full h-full">

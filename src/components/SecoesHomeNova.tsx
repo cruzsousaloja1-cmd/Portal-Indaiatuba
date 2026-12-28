@@ -1440,26 +1440,16 @@ export const CarrosselComerciosHome: React.FC<CarrosselComerciosHomeProps> = ({
                     modo="card"
                   />
                 ) : temFoto ? (
-                  <>
-                    <img
-                      src={fotoLimpa}
-                      alt=""
-                      aria-hidden="true"
-                      draggable={false}
-                      referrerPolicy="no-referrer"
-                      className="absolute inset-0 w-full h-full object-cover scale-110 blur-md opacity-45 pointer-events-none"
-                    />
-                    <img
-                      src={item.foto}
-                      alt={item.nome}
-                      draggable={false}
-                      referrerPolicy="no-referrer"
-                      onError={() =>
-                        setErrosFoto((prev) => ({ ...prev, [chaveErro]: true }))
-                      }
-                      className="relative z-10 w-full h-full object-contain"
-                    />
-                  </>
+                  <img
+                    src={item.foto}
+                    alt={item.nome}
+                    draggable={false}
+                    referrerPolicy="no-referrer"
+                    onError={() =>
+                      setErrosFoto((prev) => ({ ...prev, [chaveErro]: true }))
+                    }
+                    className="w-full h-full object-cover object-center block"
+                  />
                 ) : (
                   <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-[#123366] to-[#1D4E89] text-amber-200">
                     <Wrench className="w-10 h-10" />

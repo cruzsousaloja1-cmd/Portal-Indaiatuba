@@ -21,6 +21,7 @@ import {
 import { lerImagemComprimida } from '../utils/midiaHelper';
 import { AvatarUsuario } from './AvatarUsuario';
 import { BarraVoltar } from './SecoesInternas';
+import { CampoFotoFullBleed } from './AjustadorFotoModal';
 
 export interface DadosEditarPerfilForm {
   nome: string;
@@ -167,43 +168,22 @@ export const SecaoEditarCadastro: React.FC<SecaoEditarCadastroProps> = ({
           onSubmit={handleSubmit}
           className="bg-white border-2 border-emerald-600 rounded-3xl p-5 sm:p-6 shadow-md space-y-5"
         >
-          {/* Foto ou logo */}
-          <div className="flex flex-col sm:flex-row items-center gap-4 pb-4 border-b border-slate-200">
-            <AvatarUsuario
-              nome={nome || usuario.nome}
+          {/* Foto ou logo preenchida em retângulo grande */}
+          <div className="pb-4 border-b border-slate-200">
+            <CampoFotoFullBleed
+              label={ehComercio ? 'Foto ou logo da empresa' : 'Foto de perfil'}
+              sublabel="Preenche todo o card sem bordas vazias · arraste e use zoom ao enviar"
               foto={foto}
-              tamanho="xl"
-              className="w-24 h-24 text-3xl border-4"
+              onChange={(nova) => {
+                setFoto(nova);
+                setFotoAlterada(true);
+                setErro('');
+              }}
+              aspecto={16 / 10}
+              larguraSaida={1280}
+              textoBotaoVazio={ehComercio ? 'Enviar foto ou logo da empresa' : 'Enviar foto de perfil'}
+              onErro={setErro}
             />
-
-            <div className="space-y-2 text-center sm:text-left">
-              <p className="text-base font-black text-slate-950">
-                {ehComercio ? 'Foto ou logo da empresa' : 'Foto de perfil'}
-              </p>
-              <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
-                <label className="min-h-[44px] px-4 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-400 text-emerald-950 text-sm font-extrabold inline-flex items-center gap-2 cursor-pointer">
-                  <Camera className="w-4 h-4 text-emerald-700" />
-                  <span>{foto ? 'Trocar foto' : 'Enviar foto'}</span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    onChange={selecionarFoto}
-                    className="hidden"
-                  />
-                </label>
-
-                {foto && (
-                  <button
-                    type="button"
-                    onClick={removerFoto}
-                    className="min-h-[44px] px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-800 text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                    <span>Remover</span>
-                  </button>
-                )}
-              </div>
-            </div>
           </div>
 
           {/* Nome */}

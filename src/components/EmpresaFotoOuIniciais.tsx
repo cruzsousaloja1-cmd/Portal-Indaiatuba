@@ -83,35 +83,16 @@ export const EmpresaFotoOuIniciais: React.FC<EmpresaFotoOuIniciaisProps> = ({
   }, [fotoLimpa]);
 
   if (podeMostrarFoto) {
-    const paddingModo =
-      modo === 'avatar'
-        ? 'p-1.5'
-        : modo === 'hero'
-          ? 'p-3 sm:p-5'
-          : 'p-1.5 sm:p-2';
-
     return (
-      <div className={`relative w-full h-full overflow-hidden bg-[#0B3D24] ${className}`}>
+      <div className={`relative w-full h-full overflow-hidden bg-slate-900 ${className}`}>
         <img
           src={fotoLimpa}
-          alt=""
-          aria-hidden="true"
+          alt={nome}
           draggable={false}
           referrerPolicy="no-referrer"
-          className="absolute inset-0 w-full h-full object-cover scale-110 blur-md opacity-40 pointer-events-none"
+          onError={() => setErroImagem(true)}
+          className={`w-full h-full object-cover object-center block ${imgClassName}`}
         />
-        <div
-          className={`relative z-10 w-full h-full flex items-center justify-center ${paddingModo}`}
-        >
-          <img
-            src={fotoLimpa}
-            alt={nome}
-            draggable={false}
-            referrerPolicy="no-referrer"
-            onError={() => setErroImagem(true)}
-            className={`w-full h-full object-contain ${imgClassName}`}
-          />
-        </div>
       </div>
     );
   }

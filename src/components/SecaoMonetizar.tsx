@@ -38,6 +38,7 @@ import {
 } from '../types';
 import { lerImagemComprimida } from '../utils/midiaHelper';
 import { AvatarUsuario } from './AvatarUsuario';
+import { CampoFotoFullBleed } from './AjustadorFotoModal';
 import {
   CamposCodigosIndicacaoRep,
   limparCodigoIndicacaoOuRep,
@@ -439,37 +440,20 @@ export const SecaoMonetizar: React.FC<SecaoMonetizarProps> = ({
               </div>
             ) : (
               <div className="space-y-3">
-                {/* Foto de perfil (opcional) com prévia redonda */}
-                <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row items-center gap-3.5">
-                  <AvatarUsuario nome={nome || 'M'} foto={foto} tamanho="xl" />
-                  <div className="space-y-2 text-center sm:text-left">
-                    <p className="text-sm font-extrabold text-slate-900">
-                      Foto de perfil (opcional)
-                    </p>
-                    <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
-                      <label className="min-h-[42px] px-4 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-400 text-emerald-950 text-sm font-extrabold inline-flex items-center gap-2 cursor-pointer">
-                        <Camera className="w-4 h-4 text-emerald-700" />
-                        <span>{foto ? 'Trocar foto da galeria' : 'Escolher foto da galeria'}</span>
-                        <input
-                          type="file"
-                          accept="image/*"
-                          onChange={selecionarFoto}
-                          className="hidden"
-                        />
-                      </label>
-                      {foto && (
-                        <button
-                          type="button"
-                          onClick={() => setFoto('')}
-                          className="min-h-[42px] px-3 py-2 rounded-xl bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                          <span>Remover</span>
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                </div>
+                {/* Foto de perfil preenchida em retângulo grande */}
+                <CampoFotoFullBleed
+                  label="Foto de perfil (opcional)"
+                  sublabel="Preenche todo o espaço · arraste e use zoom ao enviar"
+                  foto={foto}
+                  onChange={(nova) => {
+                    setFoto(nova);
+                    setErro('');
+                  }}
+                  aspecto={16 / 10}
+                  larguraSaida={1080}
+                  textoBotaoVazio="Enviar foto de perfil"
+                  onErro={setErro}
+                />
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>

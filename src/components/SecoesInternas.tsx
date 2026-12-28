@@ -43,6 +43,7 @@ import { SecaoPainelRepresentante } from './SecaoRepresentantes';
 import { SecaoEspecialistaCadastro } from './SecaoEspecialistaCadastro';
 import { EmpresaFotoOuIniciais } from './EmpresaFotoOuIniciais';
 import { PagamentoAsaasPanel } from './PagamentoAsaasPanel';
+import { CampoFotoFullBleed } from './AjustadorFotoModal';
 import {
   CATEGORIAS_COMERCIO,
   corrigirMarcaIndaiaNews,
@@ -1059,7 +1060,7 @@ export const SecaoVozDoPovo: React.FC<
                       <img
                         src={foto}
                         alt="Prévia da foto"
-                        className="w-full h-48 object-contain bg-[#0B3D24] block"
+                        className="w-full h-48 object-cover object-center bg-slate-900 block"
                       />
                       <button
                         type="button"
@@ -2390,34 +2391,19 @@ export const TelaCadastro: React.FC<{
                 </p>
               </div>
 
-              <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row items-center gap-3.5">
-                <AvatarUsuario nome={nome || 'M'} foto={foto} tamanho="xl" />
-                <div className="space-y-2 text-center sm:text-left">
-                  <p className="text-sm font-bold text-slate-800">Sua foto (opcional)</p>
-                  <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
-                    <label className="min-h-[44px] px-4 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-400 text-emerald-950 text-sm font-bold inline-flex items-center gap-2 cursor-pointer">
-                      <Camera className="w-4 h-4 text-emerald-700" />
-                      <span>{foto ? 'Trocar foto da galeria' : 'Escolher foto da galeria'}</span>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        onChange={aoSelecionarFoto}
-                        className="hidden"
-                      />
-                    </label>
-                    {foto && (
-                      <button
-                        type="button"
-                        onClick={() => setFoto('')}
-                        className="min-h-[44px] px-3 py-2 rounded-xl bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                        <span>Remover</span>
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </div>
+              <CampoFotoFullBleed
+                label="Sua foto (opcional)"
+                sublabel="Preenche todo o espaço · arraste e use zoom ao enviar"
+                foto={foto}
+                onChange={(nova) => {
+                  setFoto(nova);
+                  setErro('');
+                }}
+                aspecto={16 / 10}
+                larguraSaida={1080}
+                textoBotaoVazio="Enviar foto de perfil"
+                onErro={setErro}
+              />
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
@@ -2635,34 +2621,19 @@ export const TelaCadastro: React.FC<{
                 </button>
               </div>
 
-              <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row items-center gap-3.5">
-                <AvatarUsuario nome={nome || 'C'} foto={foto} tamanho="xl" />
-                <div className="space-y-2 text-center sm:text-left">
-                  <p className="text-sm font-bold text-slate-800">Foto de perfil (opcional)</p>
-                  <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
-                    <label className="min-h-[44px] px-4 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-400 text-emerald-950 text-sm font-bold inline-flex items-center gap-2 cursor-pointer">
-                      <Camera className="w-4 h-4 text-emerald-700" />
-                      <span>{foto ? 'Trocar foto da galeria' : 'Escolher foto da galeria'}</span>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        onChange={aoSelecionarFoto}
-                        className="hidden"
-                      />
-                    </label>
-                    {foto && (
-                      <button
-                        type="button"
-                        onClick={() => setFoto('')}
-                        className="min-h-[44px] px-3 py-2 rounded-xl bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                        <span>Remover</span>
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </div>
+              <CampoFotoFullBleed
+                label="Foto ou logo da empresa (opcional)"
+                sublabel="Preenche todo o card sem bordas vazias · arraste e use zoom ao enviar"
+                foto={foto}
+                onChange={(nova) => {
+                  setFoto(nova);
+                  setErro('');
+                }}
+                aspecto={16 / 10}
+                larguraSaida={1280}
+                textoBotaoVazio="Enviar foto ou logo da empresa"
+                onErro={setErro}
+              />
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
@@ -3410,7 +3381,7 @@ export const TelaAnuncio: React.FC<{
                     <img
                       src={pubMidiaUrl}
                       alt="Prévia da publicação"
-                      className="w-full max-h-72 object-contain bg-[#0B3D24] rounded-2xl border border-slate-200"
+                      className="w-full aspect-[16/10] object-cover object-center bg-slate-900 rounded-2xl border border-slate-200 block"
                     />
                   ) : (
                     <video
@@ -3709,7 +3680,7 @@ export const TelaAnuncio: React.FC<{
                     <img
                       src={comMidiaUrl}
                       alt="Prévia do anúncio"
-                      className="w-full max-h-64 object-contain bg-[#0B3D24] rounded-2xl border border-slate-200"
+                      className="w-full aspect-[16/10] object-cover object-center bg-slate-900 rounded-2xl border border-slate-200 block"
                     />
                   ) : (
                     <video
@@ -3810,7 +3781,7 @@ export const TelaAnuncio: React.FC<{
                     <img
                       src={bannerPreviewUrl}
                       alt="Prévia do Banner gerado com IA"
-                      className="w-full max-h-[380px] object-contain rounded-2xl"
+                      className="w-full aspect-[16/10] object-cover object-center rounded-2xl block"
                     />
                   </div>
 

@@ -7,6 +7,7 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
+import { CampoFotoFullBleed } from './AjustadorFotoModal';
 
 export const MAX_FOTOS_SERVICO = 4;
 export const MAX_VIDEO_SEGUNDOS = 60;
@@ -251,26 +252,16 @@ export const AvatarProfissional: React.FC<AvatarProfissionalProps> = ({
   if (temFoto) {
     return (
       <div
-        className={`${classesTamanho} relative rounded-full overflow-hidden border-2 border-white shadow-sm shrink-0 bg-[#0B3D24] flex items-center justify-center ${className}`}
+        className={`${classesTamanho} relative rounded-full overflow-hidden border-2 border-white shadow-sm shrink-0 bg-slate-900 ${className}`}
       >
         <img
           src={foto}
-          alt=""
-          aria-hidden="true"
-          draggable={false}
+          alt={`Foto de ${nome || 'profissional'}`}
           referrerPolicy="no-referrer"
-          className="absolute inset-0 w-full h-full object-cover scale-110 blur-md opacity-35 pointer-events-none"
+          draggable={false}
+          onError={() => setErroFoto(true)}
+          className="w-full h-full object-cover object-center block"
         />
-        <div className="relative z-10 w-full h-full p-[14%] flex items-center justify-center">
-          <img
-            src={foto}
-            alt={`Foto de ${nome || 'profissional'}`}
-            referrerPolicy="no-referrer"
-            draggable={false}
-            onError={() => setErroFoto(true)}
-            className="w-full h-full object-contain"
-          />
-        </div>
       </div>
     );
   }
@@ -295,103 +286,26 @@ interface EditorFotoProfissionalProps {
 export const EditorFotoProfissional: React.FC<EditorFotoProfissionalProps> = ({
   foto,
   onChange,
-  nome,
   desabilitado = false,
 }) => {
-  const inputRef = useRef<HTMLInputElement | null>(null);
-  const [processando, setProcessando] = useState(false);
   const [erro, setErro] = useState('');
 
-  const aoSelecionar = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    setErro('');
-    setProcessando(true);
-    try {
-      const comprimida = await comprimirFotoProfissional(file);
-      onChange(comprimida);
-    } catch (err) {
-      setErro(
-        err instanceof Error ? err.message : 'Não foi possível carregar a foto.'
-      );
-    } finally {
-      setProcessando(false);
-    }
-  };
-
   return (
-    <div className="space-y-2.5 pb-4 border-b border-slate-200">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-sm font-black text-slate-900">
-          Foto do profissional (opcional)
-        </span>
-        <span className="text-xs font-bold text-slate-600">
-          1 foto redonda (rosto ou logo)
-        </span>
-      </div>
-
-      <div className="flex flex-wrap items-center gap-4">
-        <AvatarProfissional
-          key={foto || 'sem-foto'}
-          nome={nome}
-          foto={foto || undefined}
-          tamanho="xl"
-          className="ring-2 ring-slate-200"
-        />
-
-        <div className="flex flex-col gap-2 min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <input
-              ref={inputRef}
-              type="file"
-              accept="image/*"
-              disabled={desabilitado || processando}
-              onChange={(e) => void aoSelecionar(e)}
-              className="sr-only"
-            />
-            <button
-              type="button"
-              disabled={desabilitado || processando}
-              onClick={() => inputRef.current?.click()}
-              className="min-h-[42px] px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-900 text-sm font-black inline-flex items-center gap-2 cursor-pointer disabled:opacity-50"
-            >
-              {processando ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>Processando...</span>
-                </>
-              ) : (
-                <>
-                  <Camera className="w-4 h-4" />
-                  <span>
-                    {foto ? 'Trocar' : 'Adicionar foto do rosto ou logo'}
-                  </span>
-                </>
-              )}
-            </button>
-
-            {foto && (
-              <button
-                type="button"
-                disabled={desabilitado || processando}
-                onClick={() => {
-                  setErro('');
-                  onChange('');
-                }}
-                className="min-h-[42px] px-3.5 py-2 rounded-xl bg-red-50 hover:bg-red-100 border border-red-200 text-red-700 text-sm font-black inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-              >
-                <Trash2 className="w-4 h-4" />
-                <span>Remover</span>
-              </button>
-            )}
-          </div>
-          <p className="text-xs text-slate-600 leading-snug">
-            Separada das fotos do trabalho. Sem foto, aparece a inicial do seu nome em um círculo colorido.
-          </p>
-        </div>
-      </div>
-
+    <div className="space-y-2 pb-4 border-b border-slate-200">
+      <CampoFotoFullBleed
+        label="Foto do profissional ou logo (opcional)"
+        sublabel="Preenche todo o card sem bordas vazias · arraste e use zoom ao enviar"
+        foto={foto}
+        onChange={(nova) => {
+          setErro('');
+          onChange(nova);
+        }}
+        aspecto={16 / 10}
+        larguraSaida={1080}
+        textoBotaoVazio="Enviar foto do profissional ou logo"
+        desabilitado={desabilitado}
+        onErro={setErro}
+      />
       {erro && (
         <div
           role="alert"

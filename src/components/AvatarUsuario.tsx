@@ -33,26 +33,16 @@ export const AvatarUsuario: React.FC<AvatarUsuarioProps> = ({
   if (fotoValida) {
     return (
       <div
-        className={`${tamanhoClasse} relative rounded-full overflow-hidden border-2 border-emerald-600 shadow-sm shrink-0 bg-[#0B3D24] flex items-center justify-center ${className}`}
+        className={`${tamanhoClasse} relative rounded-full overflow-hidden border-2 border-emerald-600 shadow-sm shrink-0 bg-slate-900 ${className}`}
       >
         <img
           src={foto.trim()}
-          alt=""
-          aria-hidden="true"
+          alt={nome ? `Foto de ${nome}` : 'Foto de perfil'}
           draggable={false}
+          onError={() => setErroImagem(true)}
           referrerPolicy="no-referrer"
-          className="absolute inset-0 w-full h-full object-cover scale-110 blur-md opacity-35 pointer-events-none"
+          className="w-full h-full object-cover object-center block"
         />
-        <div className="relative z-10 w-full h-full p-[14%] flex items-center justify-center">
-          <img
-            src={foto.trim()}
-            alt={nome ? `Foto de ${nome}` : 'Foto de perfil'}
-            draggable={false}
-            onError={() => setErroImagem(true)}
-            referrerPolicy="no-referrer"
-            className="w-full h-full object-contain"
-          />
-        </div>
       </div>
     );
   }

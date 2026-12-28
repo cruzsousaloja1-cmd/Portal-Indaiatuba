@@ -21,6 +21,7 @@ import {
   type EspecialistaPerfil,
 } from '../types';
 import { lerImagemComprimida, lerVideoComoDataUrl } from '../utils/midiaHelper';
+import { CampoFotoFullBleed } from './AjustadorFotoModal';
 import {
   CamposCodigosIndicacaoRep,
   limparCodigoIndicacaoOuRep,
@@ -785,24 +786,20 @@ export const SecaoEspecialistaCadastro: React.FC<SecaoEspecialistaCadastroProps>
                 className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm sm:text-base text-slate-950"
               />
             </div>
-            <div className="flex flex-wrap items-center gap-3">
-              <label className="min-h-[42px] px-3.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-900 text-sm font-bold inline-flex items-center gap-2 cursor-pointer">
-                <Camera className="w-4 h-4" />
-                <span>{fotoPost ? 'Trocar foto' : 'Adicionar foto (opcional)'}</span>
-                <input
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={(e) => void selecionarFoto(e, 'post')}
-                />
-              </label>
-              {fotoPost && (
-                <img
-                  src={fotoPost}
-                  alt="Prévia"
-                  className="w-12 h-12 rounded-lg object-cover border border-slate-300"
-                />
-              )}
+            <div>
+              <CampoFotoFullBleed
+                label="Foto da publicação (opcional)"
+                sublabel="Preenche todo o espaço · arraste e use zoom ao enviar"
+                foto={fotoPost}
+                onChange={(nova) => {
+                  setFotoPost(nova);
+                  setErroPost('');
+                }}
+                aspecto={16 / 10}
+                larguraSaida={1080}
+                textoBotaoVazio="Enviar foto para publicação"
+                onErro={setErroPost}
+              />
             </div>
             <button
               type="submit"
@@ -884,28 +881,19 @@ export const SecaoEspecialistaCadastro: React.FC<SecaoEspecialistaCadastroProps>
             )}
 
             <div>
-              <label className="block text-sm font-bold text-slate-800 mb-1.5">
-                Foto de perfil
-              </label>
-              <div className="flex flex-wrap items-center gap-3">
-                <label className="min-h-[44px] px-4 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-900 text-sm font-bold inline-flex items-center gap-2 cursor-pointer">
-                  <Camera className="w-4 h-4" />
-                  <span>{editFoto ? 'Trocar foto de perfil' : 'Escolher foto de perfil'}</span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    className="hidden"
-                    onChange={(e) => void selecionarFoto(e, 'editar')}
-                  />
-                </label>
-                {editFoto && (
-                  <img
-                    src={editFoto}
-                    alt="Foto de perfil"
-                    className="w-14 h-14 rounded-full object-cover border-2 border-purple-400"
-                  />
-                )}
-              </div>
+              <CampoFotoFullBleed
+                label="Foto de perfil"
+                sublabel="Preenche todo o espaço · arraste e use zoom ao enviar"
+                foto={editFoto}
+                onChange={(nova) => {
+                  setEditFoto(nova);
+                  setErroEdicao('');
+                }}
+                aspecto={16 / 10}
+                larguraSaida={1080}
+                textoBotaoVazio="Enviar foto de perfil"
+                onErro={setErroEdicao}
+              />
             </div>
 
             <div>
@@ -1228,26 +1216,19 @@ export const SecaoEspecialistaCadastro: React.FC<SecaoEspecialistaCadastroProps>
         </div>
 
         <div>
-          <label className="block text-sm font-bold text-slate-800 mb-1.5">Foto de perfil</label>
-          <div className="flex flex-wrap items-center gap-3">
-            <label className="min-h-[46px] px-4 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-900 text-sm font-bold inline-flex items-center gap-2 cursor-pointer">
-              <Camera className="w-4 h-4" />
-              <span>{foto ? 'Trocar foto de perfil' : 'Escolher foto de perfil'}</span>
-              <input
-                type="file"
-                accept="image/*"
-                className="hidden"
-                onChange={(e) => void selecionarFoto(e, 'perfil')}
-              />
-            </label>
-            {foto && (
-              <img
-                src={foto}
-                alt="Prévia da foto de perfil"
-                className="w-14 h-14 rounded-full object-cover border-2 border-purple-400"
-              />
-            )}
-          </div>
+          <CampoFotoFullBleed
+            label="Foto de perfil"
+            sublabel="Preenche todo o espaço · arraste e use zoom ao enviar"
+            foto={foto}
+            onChange={(nova) => {
+              setFoto(nova);
+              setErro('');
+            }}
+            aspecto={16 / 10}
+            larguraSaida={1080}
+            textoBotaoVazio="Enviar foto de perfil"
+            onErro={setErro}
+          />
         </div>
 
         <div>

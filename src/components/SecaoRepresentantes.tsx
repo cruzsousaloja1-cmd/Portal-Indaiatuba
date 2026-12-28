@@ -35,6 +35,7 @@ import {
 } from '../types';
 import { lerImagemComprimida } from '../utils/midiaHelper';
 import { AvatarUsuario } from './AvatarUsuario';
+import { CampoFotoFullBleed } from './AjustadorFotoModal';
 import { IndaNewsLogo } from './IndaNewsLogo';
 import { MaterialRepresentante } from './MaterialRepresentante';
 import {
@@ -930,31 +931,21 @@ export const SecaoPainelRepresentante: React.FC<SecaoPainelRepresentanteProps> =
               onSubmit={salvarPerfilRep}
               className="mt-4 text-left bg-white border-2 border-emerald-600 rounded-2xl p-4 sm:p-5 space-y-4 shadow-md"
             >
-              <div className="flex flex-col sm:flex-row items-center gap-3 pb-3 border-b border-slate-200">
-                <AvatarUsuario nome={repNomeEdit || rep.nome} foto={repFotoEdit} tamanho="xl" />
-                <div className="space-y-1.5 text-center sm:text-left">
-                  <p className="text-sm font-black text-slate-950">Foto de perfil</p>
-                  <div className="flex flex-wrap justify-center sm:justify-start gap-2">
-                    <label className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-400 text-emerald-950 text-xs sm:text-sm font-extrabold inline-flex items-center gap-1.5 cursor-pointer">
-                      <Camera className="w-4 h-4 text-emerald-700" />
-                      <span>{repFotoEdit ? 'Trocar foto' : 'Enviar foto'}</span>
-                      <input type="file" accept="image/*" onChange={selecionarFotoRep} className="hidden" />
-                    </label>
-                    {repFotoEdit && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setRepFotoEdit('');
-                          setRepFotoAlterada(true);
-                        }}
-                        className="min-h-[40px] px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        <span>Remover</span>
-                      </button>
-                    )}
-                  </div>
-                </div>
+              <div className="pb-3 border-b border-slate-200">
+                <CampoFotoFullBleed
+                  label="Foto de perfil"
+                  sublabel="Preenche todo o espaço · arraste e use zoom ao enviar"
+                  foto={repFotoEdit}
+                  onChange={(nova) => {
+                    setRepFotoEdit(nova);
+                    setRepFotoAlterada(true);
+                    setRepErroEdit('');
+                  }}
+                  aspecto={16 / 10}
+                  larguraSaida={1080}
+                  textoBotaoVazio="Enviar foto de perfil"
+                  onErro={setRepErroEdit}
+                />
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
@@ -1057,31 +1048,21 @@ export const SecaoPainelRepresentante: React.FC<SecaoPainelRepresentanteProps> =
                 onSubmit={salvarPerfilRep}
                 className="bg-white border-2 border-emerald-600 rounded-2xl p-4 sm:p-5 space-y-4 shadow-md"
               >
-                <div className="flex flex-col sm:flex-row items-center gap-3 pb-3 border-b border-slate-200">
-                  <AvatarUsuario nome={repNomeEdit || rep.nome} foto={repFotoEdit} tamanho="xl" />
-                  <div className="space-y-1.5 text-center sm:text-left">
-                    <p className="text-sm font-black text-slate-950">Foto de perfil</p>
-                    <div className="flex flex-wrap justify-center sm:justify-start gap-2">
-                      <label className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-400 text-emerald-950 text-xs sm:text-sm font-extrabold inline-flex items-center gap-1.5 cursor-pointer">
-                        <Camera className="w-4 h-4 text-emerald-700" />
-                        <span>{repFotoEdit ? 'Trocar foto' : 'Enviar foto'}</span>
-                        <input type="file" accept="image/*" onChange={selecionarFotoRep} className="hidden" />
-                      </label>
-                      {repFotoEdit && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setRepFotoEdit('');
-                            setRepFotoAlterada(true);
-                          }}
-                          className="min-h-[40px] px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                          <span>Remover</span>
-                        </button>
-                      )}
-                    </div>
-                  </div>
+                <div className="pb-3 border-b border-slate-200">
+                  <CampoFotoFullBleed
+                    label="Foto de perfil"
+                    sublabel="Preenche todo o espaço · arraste e use zoom ao enviar"
+                    foto={repFotoEdit}
+                    onChange={(nova) => {
+                      setRepFotoEdit(nova);
+                      setRepFotoAlterada(true);
+                      setRepErroEdit('');
+                    }}
+                    aspecto={16 / 10}
+                    larguraSaida={1080}
+                    textoBotaoVazio="Enviar foto de perfil"
+                    onErro={setRepErroEdit}
+                  />
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
