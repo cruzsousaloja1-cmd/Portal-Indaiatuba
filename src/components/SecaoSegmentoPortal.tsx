@@ -6,8 +6,10 @@ import {
   ChevronRight,
   Clock,
   Copy,
+  Crown,
   Dumbbell,
   ExternalLink,
+  Gem,
   Globe,
   GraduationCap,
   Landmark,
@@ -30,14 +32,18 @@ import imgMuseuFerroviario from '../assets/images/turismo_museu_ferroviario_1798
 import imgPracaPrudente from '../assets/images/turismo_praca_prudente_1798334211927.jpg';
 import {
   MAPA_SEGMENTOS_PORTAL,
+  type SegmentoEmpresaId,
   type SegmentoPortalId,
 } from '../config/segmentosPortal';
 import {
   CATEGORIAS_SERVICO,
   corrigirMarcaIndaiaNews,
+  ehComercioPagoConfirmado,
   ehContaPortalOuAdm,
   formatarWhatsappLink,
   mapearCategoriaOrcamento,
+  normalizarCategoriaComercioSegmento,
+  type CategoriaComercio,
   type Comercio,
   type CupomEmpresa,
   type EspecialistaPerfil,
@@ -119,7 +125,7 @@ const BannerCarrosselSegmento: React.FC<{
     () =>
       comercios.filter(
         (c) =>
-          (c.planoDestaque === 'rubi' || c.planoDestaque === 'ouro') &&
+          ehComercioPagoConfirmado(c) &&
           typeof c.foto === 'string' &&
           (c.foto.startsWith('http') || c.foto.startsWith('data:image/') || c.foto.startsWith('/'))
       ),
@@ -1211,13 +1217,15 @@ export const SecaoSegmentoEspecialistas: React.FC<SecaoSegmentoEspecialistasProp
     }
 
     for (const c of comercios) {
+      if (!ehComercioPagoConfirmado(c)) continue;
       const base = `${c.categoria} ${c.nome} ${c.descricao}`;
       const cat = classificar(base);
+      const catUnificada = normalizarCategoriaComercioSegmento(c.categoria);
       if (
         cat !== 'Outros' ||
-        c.categoria === 'Salões de Beleza' ||
-        c.categoria === 'Barbearias' ||
-        c.categoria === 'Profissionais Liberais'
+        catUnificada === 'Salão de Beleza' ||
+        catUnificada === 'Barbearia' ||
+        catUnificada === 'Clínica e Saúde'
       ) {
         lista.push({
           id: `com-${c.id}`,
@@ -1707,42 +1715,6 @@ const PONTOS_TURISTICOS_INDAIATUBA: PontoTuristicoItem[] = [
     siteRotulo: 'Site',
     siteUrl: 'https://indaiatuba.sesisp.org.br/',
   },
-  {
-    id: 'bar-do-bode',
-    nome: 'Bar do Bode',
-    categoria: 'Gastronomia e Hospedagem',
-    endereco: 'Av. Higienópolis, 421 – Jardim Paulista II, Indaiatuba - SP',
-    telefone: '(19) 3394-3212',
-    descricao: 'Bar e comida nordestina tradicional em Indaiatuba.',
-    fonteNome: 'Guia da cidade',
-  },
-  {
-    id: 'pezao-bar',
-    nome: 'Pezão Bar',
-    categoria: 'Gastronomia e Hospedagem',
-    endereco: 'Av. Presidente Kennedy, 1569 – Indaiatuba - SP',
-    telefone: '(19) 3835-6508',
-    descricao: 'Bar e restaurante tradicional, porções e bebidas.',
-    fonteNome: 'Guia da cidade',
-  },
-  {
-    id: 'tradicao-e-brasa-grill',
-    nome: 'Tradição e Brasa Grill Churrascaria',
-    categoria: 'Gastronomia e Hospedagem',
-    endereco: 'Av. Eng. Fábio Roberto Barnabé, 2752 – Indaiatuba - SP',
-    telefone: '(19) 3199-7327',
-    descricao: 'Churrascaria, carnes nobres e buffet completo.',
-    fonteNome: 'Guia da cidade',
-  },
-  {
-    id: 'toca-do-indio',
-    nome: 'Toca do Índio',
-    categoria: 'Gastronomia e Hospedagem',
-    endereco: 'Rua Onze de Junho, 418 – Centro, Indaiatuba - SP',
-    telefone: '(19) 3811-0000',
-    descricao: 'Bar e restaurante no Centro de Indaiatuba.',
-    fonteNome: 'Guia da cidade',
-  },
 ];
 
 export const SecaoSegmentoTurismo: React.FC<SecaoSegmentoTurismoProps> = ({
@@ -1776,9 +1748,10 @@ export const SecaoSegmentoTurismo: React.FC<SecaoSegmentoTurismoProps> = ({
   const comerciosTurismo = useMemo(() => {
     const q = busca.trim().toLowerCase();
     const lista = comercios.filter((c) => {
+      if (!ehComercioPagoConfirmado(c)) return false;
       const txt = `${c.categoria} ${c.nome} ${c.descricao} ${c.anuncioTitulo || ''}`.toLowerCase();
       const ehTurismo =
-        /restaurante|pizzaria|lanchonete|lanche|hotel|hospedagem|pousada|bar|sorvete|cafe|café|parque|passeio|turismo/.test(
+        /restaurante|pizzaria|lanchonete|lanche|hotel|hospedagem|pousada|bar|sorvete|cafe|café|parque|passeio|turismo|adega/.test(
           txt
         );
       if (!ehTurismo) return false;
@@ -1791,7 +1764,12 @@ export const SecaoSegmentoTurismo: React.FC<SecaoSegmentoTurismoProps> = ({
       if (!q) return true;
       return txt.includes(q) || (c.bairro || '').toLowerCase().includes(q);
     });
-    return lista;
+    return [...lista].sort((a, b) => {
+      const pesoA = a.planoDestaque === 'rubi' ? 0 : 1;
+      const pesoB = b.planoDestaque === 'rubi' ? 0 : 1;
+      if (pesoA !== pesoB) return pesoA - pesoB;
+      return (a.nome || '').localeCompare(b.nome || '', 'pt-BR');
+    });
   }, [comercios, busca, categoria]);
 
   const noticiasTurismo = useMemo(() => {
@@ -2010,43 +1988,75 @@ export const SecaoSegmentoTurismo: React.FC<SecaoSegmentoTurismoProps> = ({
           </div>
         )}
 
-        {comerciosTurismo.length > 0 && (
+        {comerciosTurismo.length > 0 ? (
           <div className="space-y-2.5">
             <h2 className="text-base sm:text-lg font-black text-slate-950">
               Gastronomia, lazer e hospedagem cadastrados
             </h2>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {comerciosTurismo.map((c) => (
-                <article
-                  key={c.id}
-                  className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs flex flex-col"
-                >
-                  <div className="w-full h-36 overflow-hidden">
-                    <EmpresaFotoOuIniciais foto={c.foto} nome={c.nome} modo="card" />
-                  </div>
-                  <div className="p-4 flex-1 flex flex-col gap-2">
-                    <span className="self-start px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 text-[10px] font-black uppercase">
-                      {c.categoria}
-                    </span>
-                    <h3 className="text-base font-black text-slate-950">
-                      {corrigirMarcaIndaiaNews(c.nome)}
-                    </h3>
-                    <p className="text-xs text-slate-600 line-clamp-2 flex-1">
-                      {corrigirMarcaIndaiaNews(c.anuncioTitulo || c.descricao || c.bairro)}
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => onVerComercio(c)}
-                      className="min-h-[40px] px-3 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs sm:text-sm font-black cursor-pointer"
-                    >
-                      Ver detalhes
-                    </button>
-                  </div>
-                </article>
-              ))}
+              {comerciosTurismo.map((c) => {
+                const ehRubi = c.planoDestaque === 'rubi';
+                return (
+                  <article
+                    key={c.id}
+                    className={`bg-white rounded-2xl overflow-hidden shadow-xs flex flex-col border-2 ${
+                      ehRubi ? 'border-rose-500' : 'border-amber-400'
+                    }`}
+                  >
+                    <div className="w-full h-36 overflow-hidden relative">
+                      <EmpresaFotoOuIniciais foto={c.foto} nome={c.nome} modo="card" />
+                      <span
+                        className={`absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-md text-[11px] font-black uppercase shadow-xs inline-flex items-center gap-1 ${
+                          ehRubi ? 'bg-rose-600 text-white' : 'bg-amber-400 text-slate-950'
+                        }`}
+                      >
+                        {ehRubi ? <Gem className="w-3 h-3" /> : <Crown className="w-3 h-3" />}
+                        <span>{ehRubi ? 'Plano Rubi' : 'Plano Ouro'}</span>
+                      </span>
+                    </div>
+                    <div className="p-4 flex-1 flex flex-col gap-2">
+                      <span className="self-start px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 text-[10px] font-black uppercase">
+                        {c.categoria}
+                      </span>
+                      <h3 className="text-base font-black text-slate-950">
+                        {corrigirMarcaIndaiaNews(c.nome)}
+                      </h3>
+                      <p className="text-xs text-slate-600 line-clamp-2 flex-1">
+                        {corrigirMarcaIndaiaNews(c.anuncioTitulo || c.descricao || c.bairro)}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => onVerComercio(c)}
+                        className="min-h-[40px] px-3 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs sm:text-sm font-black cursor-pointer"
+                      >
+                        Ver detalhes
+                      </button>
+                    </div>
+                  </article>
+                );
+              })}
             </div>
           </div>
-        )}
+        ) : categoria === 'Gastronomia e Hospedagem' ? (
+          <div className="bg-white border border-slate-200 rounded-2xl p-6 text-center space-y-3 shadow-xs">
+            <p className="text-base font-black text-slate-950">
+              Ainda não há empresas pagantes de gastronomia ou hospedagem cadastradas.
+            </p>
+            <p className="text-sm text-slate-600 max-w-md mx-auto">
+              Somente empresas aprovadas com plano Ouro ou Rubi pago e confirmado aparecem no Portal.
+            </p>
+            {onCadastrarComercio && (
+              <button
+                type="button"
+                onClick={onCadastrarComercio}
+                className="min-h-[46px] px-6 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-sm font-black inline-flex items-center gap-2 cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Cadastrar minha empresa</span>
+              </button>
+            )}
+          </div>
+        ) : null}
 
         {noticiasTurismo.length > 0 ? (
           <div className="space-y-2.5">
@@ -2189,10 +2199,7 @@ export const SecaoSegmentoOrcamentos: React.FC<SecaoSegmentoOrcamentosProps> = (
 
     // 3. Comércios aprovados somente com plano Ouro ou Rubi pago e confirmado (exclui Portal/ADM)
     for (const c of comercios) {
-      if (c.statusAprovacao !== 'aprovado') continue;
-      if (c.planoDestaque !== 'ouro' && c.planoDestaque !== 'rubi') continue;
-      if (c.planoPagoConfirmado !== true) continue;
-      if (ehContaPortalOuAdm({ id: c.id, nome: c.nome, login: c.loginCriado })) continue;
+      if (!ehComercioPagoConfirmado(c)) continue;
       const categoriaMapeada = mapearCategoriaOrcamento(
         c.categoria,
         `${c.nome || ''} ${c.anuncioTitulo || ''} ${c.descricao || ''}`
@@ -2479,157 +2486,255 @@ export const SecaoSegmentoOrcamentos: React.FC<SecaoSegmentoOrcamentosProps> = (
   );
 };
 
-interface SecaoSegmentoAcademiaProps {
-  comercios: Comercio[];
-  onVerComercio: (comercio: Comercio) => void;
-  onCadastrarAcademia: () => void;
+function normalizarBuscaSemAcento(valor?: string | null): string {
+  return String(valor || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
 }
 
-export const SecaoSegmentoAcademia: React.FC<SecaoSegmentoAcademiaProps> = ({
-  comercios,
-  onVerComercio,
-  onCadastrarAcademia,
-}) => {
-  const seg = MAPA_SEGMENTOS_PORTAL.academia;
-  const [busca, setBusca] = useState('');
+const REGEX_NOTICIA_PROIBIDA_EMPRESA =
+  /\b(transito|meio ambiente|ambiental|desmatamento|queimada|semaforo|seguranca|policia|policial|politica|crime|criminal|furto|roubo|acidente|assalto|homicidio|trafico|delegacia|boletim de ocorrencia)\b/i;
 
-  const academias = useMemo(() => {
-    const q = busca.trim().toLowerCase();
-    const regexAcademia =
-      /academia|fitness|crossfit|pilates|muscula[cç][aã]o|treino|gin[aá]stica|funcional|lutas|jiu|muay|boxe|nata[cç][aã]o/i;
+export interface SecaoSegmentoEmpresaProps {
+  segmentoId: SegmentoEmpresaId;
+  comercios: Comercio[];
+  noticias?: NoticiaRealItem[];
+  onVerComercio: (comercio: Comercio) => void;
+  onCadastrarEmpresa: (categoria: CategoriaComercio) => void;
+}
+
+export const SecaoSegmentoEmpresa: React.FC<SecaoSegmentoEmpresaProps> = ({
+  segmentoId,
+  comercios,
+  noticias = [],
+  onVerComercio,
+  onCadastrarEmpresa,
+}) => {
+  const seg = MAPA_SEGMENTOS_PORTAL[segmentoId];
+  const Icone = seg.icone;
+  const [busca, setBusca] = useState('');
+  const categoriaSegmento = (seg.categoriaComercio || 'Restaurantes') as CategoriaComercio;
+  const nomeSingular = seg.nomeSingularVenda || seg.rotulo.toLowerCase();
+  const textoBotao = seg.textoBotaoCadastrar || `Cadastrar meu ${seg.rotulo}`;
+
+  const empresasFiltradas = useMemo(() => {
+    const q = normalizarBuscaSemAcento(busca.trim());
+    const regexExtra = seg.regexEmpresaExtra ? new RegExp(seg.regexEmpresaExtra, 'i') : null;
 
     const filtradas = comercios.filter((c) => {
-      if (c.statusAprovacao === 'pendente' || c.statusAprovacao === 'rejeitado') return false;
-      const texto = `${c.nome || ''} ${c.categoria || ''} ${c.descricao || ''} ${c.anuncioTitulo || ''} ${c.anuncioTexto || ''}`;
-      if (!regexAcademia.test(texto)) return false;
+      if (!ehComercioPagoConfirmado(c)) return false;
+
+      const catNormalizada = normalizarCategoriaComercioSegmento(c.categoria);
+      let pertenceAoSegmento = false;
+      if (catNormalizada) {
+        pertenceAoSegmento = catNormalizada === categoriaSegmento;
+      } else if (regexExtra) {
+        const textoEmpresa = `${c.nome || ''} ${c.categoria || ''} ${c.descricao || ''} ${c.anuncioTitulo || ''}`;
+        pertenceAoSegmento = regexExtra.test(textoEmpresa);
+      }
+
+      if (!pertenceAoSegmento) return false;
       if (!q) return true;
-      return `${c.nome || ''} ${c.bairro || ''} ${c.descricao || ''} ${c.endereco || ''}`
-        .toLowerCase()
-        .includes(q);
+      return normalizarBuscaSemAcento(
+        `${c.nome || ''} ${c.bairro || ''} ${c.descricao || ''} ${c.endereco || ''}`
+      ).includes(q);
     });
 
-    const pesoPlano = (c: Comercio) => {
-      if (c.planoDestaque === 'rubi') return 0;
-      if (c.planoDestaque === 'ouro') return 1;
-      return 2;
-    };
-
+    const pesoPlano = (c: Comercio) => (c.planoDestaque === 'rubi' ? 0 : 1);
     return [...filtradas].sort((a, b) => {
       const diff = pesoPlano(a) - pesoPlano(b);
       if (diff !== 0) return diff;
       return (a.nome || '').localeCompare(b.nome || '', 'pt-BR');
     });
-  }, [comercios, busca]);
+  }, [comercios, busca, categoriaSegmento, seg.regexEmpresaExtra]);
+
+  const noticiasRelacionadas = useMemo(() => {
+    const palavras = (seg.palavrasChaveNoticias || []).map((p) => normalizarBuscaSemAcento(p));
+    if (palavras.length === 0 || noticias.length === 0) return [];
+    const q = normalizarBuscaSemAcento(busca.trim());
+
+    return noticias.filter((n) => {
+      const txtNorm = normalizarBuscaSemAcento(
+        `${n.titulo || ''} ${n.resumo || ''} ${n.categoria || ''}`
+      );
+      if (REGEX_NOTICIA_PROIBIDA_EMPRESA.test(txtNorm)) return false;
+      const batePalavra = palavras.some((kw) => kw && txtNorm.includes(kw));
+      if (!batePalavra) return false;
+      if (!q) return true;
+      return txtNorm.includes(q);
+    });
+  }, [noticias, busca, seg.palavrasChaveNoticias]);
+
+  const abrirCadastroTravado = () => {
+    onCadastrarEmpresa(categoriaSegmento);
+  };
 
   return (
     <div className="space-y-4 pb-28">
-      <CabecalhoSegmentoPortal segmentoId="academia" onAnunciar={onCadastrarAcademia} />
+      <CabecalhoSegmentoPortal segmentoId={segmentoId} onAnunciar={abrirCadastroTravado} />
 
       <div className="max-w-6xl mx-auto px-3.5 sm:px-6 space-y-4">
         <div className="relative flex items-center">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3.5" />
+          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
           <input
             type="search"
             value={busca}
             onChange={(e) => setBusca(e.target.value)}
             placeholder={seg.placeholderBusca}
-            className="w-full h-11 pl-10 pr-10 rounded-xl bg-white border border-slate-200 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-green-600 shadow-xs"
+            className="w-full h-11 pl-10 pr-10 rounded-xl bg-white border border-slate-200 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-500 shadow-xs"
           />
           {busca && (
             <button
               type="button"
               onClick={() => setBusca('')}
               aria-label="Limpar busca"
-              className="absolute right-2.5 p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
           )}
         </div>
 
-        {academias.length === 0 ? (
-          <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center space-y-4 shadow-xs">
-            <div className="w-14 h-14 rounded-2xl bg-green-100 text-green-800 flex items-center justify-center mx-auto">
-              <Dumbbell className="w-8 h-8" />
+        {empresasFiltradas.length === 0 ? (
+          <div className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 text-center space-y-5 shadow-xs">
+            <div
+              className="w-14 h-14 rounded-2xl flex items-center justify-center mx-auto text-white shadow-sm"
+              style={{ backgroundColor: seg.corHex }}
+            >
+              <Icone className="w-8 h-8" />
             </div>
-            <p className="text-base sm:text-lg font-black text-slate-950">
-              Ainda não há academias cadastradas no Portal.
-            </p>
-            <p className="text-sm sm:text-base text-slate-600 max-w-md mx-auto">
-              Tem academia, estúdio de pilates, funcional ou crossfit em Indaiatuba? Cadastre sua
-              academia e apareça para quem procura treinar na cidade.
-            </p>
+            <div className="space-y-2 max-w-lg mx-auto">
+              <p className="text-base sm:text-xl font-black text-slate-950">
+                Ainda não há {nomeSingular} cadastrado no Portal.
+              </p>
+              <p className="text-sm sm:text-base text-slate-600">
+                Tem {nomeSingular} em Indaiatuba? Cadastre e apareça para quem procura, quem entrar primeiro aparece sozinho.
+              </p>
+            </div>
+
             <button
               type="button"
-              onClick={onCadastrarAcademia}
-              className="min-h-[50px] px-7 rounded-2xl bg-green-700 hover:bg-green-800 text-white text-sm sm:text-base font-black inline-flex items-center gap-2 cursor-pointer shadow-sm transition-colors"
+              onClick={abrirCadastroTravado}
+              className="min-h-[50px] px-7 rounded-2xl text-white text-sm sm:text-base font-black inline-flex items-center gap-2 cursor-pointer shadow-sm transition-opacity hover:opacity-95"
+              style={{ backgroundColor: seg.corHex }}
             >
               <Plus className="w-5 h-5" />
-              <span>Cadastrar minha academia</span>
+              <span>{textoBotao}</span>
             </button>
+
+            <div className="grid gap-3 sm:grid-cols-2 max-w-2xl mx-auto text-left pt-2">
+              <div className="rounded-2xl border-2 border-amber-400 bg-amber-50/60 p-4 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-sm font-black text-slate-950">
+                    <Crown className="w-4 h-4 text-amber-600" />
+                    <span>Plano Ouro</span>
+                  </span>
+                  <span className="text-[11px] font-black uppercase px-2 py-0.5 rounded bg-amber-300 text-slate-950">
+                    Destaque
+                  </span>
+                </div>
+                <p className="text-lg font-black text-slate-950 tabular-nums">6x de R$ 49,90</p>
+                <p className="text-xs font-bold text-slate-700 tabular-nums">
+                  ou R$ 299,40 no Pix
+                </p>
+                <p className="text-xs text-slate-700 pt-1">
+                  Foto, WhatsApp direto e banner em destaque no Portal.
+                </p>
+              </div>
+
+              <div className="rounded-2xl border-2 border-rose-500 bg-rose-50/60 p-4 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-sm font-black text-slate-950">
+                    <Gem className="w-4 h-4 text-rose-600" />
+                    <span>Plano Rubi</span>
+                  </span>
+                  <span className="text-[11px] font-black uppercase px-2 py-0.5 rounded bg-rose-600 text-white">
+                    1º da lista
+                  </span>
+                </div>
+                <p className="text-lg font-black text-slate-950 tabular-nums">12x de R$ 49,90</p>
+                <p className="text-xs font-bold text-slate-700 tabular-nums">
+                  ou R$ 598,80 no Pix
+                </p>
+                <p className="text-xs text-slate-700 pt-1">
+                  Foto, WhatsApp, banner, <strong>vídeo e catálogo</strong> com destaque máximo antes do Ouro.
+                </p>
+              </div>
+            </div>
           </div>
         ) : (
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {academias.map((c) => {
+            {empresasFiltradas.map((c) => {
               const ehRubi = c.planoDestaque === 'rubi';
-              const ehOuro = c.planoDestaque === 'ouro';
-              const precoPlano = (c.anuncioPreco || '').trim();
+              const preco = (c.anuncioPreco || '').trim();
               const horario = (c.horarioFuncionamento || '').trim();
               return (
                 <article
                   key={c.id}
                   className={`bg-white rounded-2xl overflow-hidden shadow-xs flex flex-col border-2 ${
-                    ehRubi
-                      ? 'border-rose-500'
-                      : ehOuro
-                        ? 'border-amber-400'
-                        : 'border-slate-200'
+                    ehRubi ? 'border-rose-500 ring-1 ring-rose-200' : 'border-amber-400'
                   }`}
                 >
                   <div className="w-full h-44 relative overflow-hidden bg-slate-100">
                     <EmpresaFotoOuIniciais foto={c.foto} nome={c.nome} modo="card" />
-                    {(ehRubi || ehOuro) && (
-                      <span
-                        className={`absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-md text-[11px] font-black uppercase shadow-xs ${
-                          ehRubi ? 'bg-rose-600 text-white' : 'bg-amber-400 text-slate-950'
-                        }`}
-                      >
-                        {ehRubi ? 'Plano Rubi' : 'Plano Ouro'}
-                      </span>
-                    )}
+                    <span
+                      className={`absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-md text-[11px] font-black uppercase shadow-xs inline-flex items-center gap-1 ${
+                        ehRubi ? 'bg-rose-600 text-white' : 'bg-amber-400 text-slate-950'
+                      }`}
+                    >
+                      {ehRubi ? <Gem className="w-3 h-3" /> : <Crown className="w-3 h-3" />}
+                      <span>{ehRubi ? 'Plano Rubi · Destaque' : 'Plano Ouro'}</span>
+                    </span>
                   </div>
                   <div className="p-4 flex flex-col gap-2.5 flex-1">
-                    <h2 className="text-base sm:text-lg font-black text-slate-950 leading-snug">
-                      {corrigirMarcaIndaiaNews(c.nome)}
-                    </h2>
+                    <div className="space-y-0.5">
+                      <span
+                        className={`inline-block px-2 py-0.5 rounded-md text-[10px] font-black uppercase ${seg.badgeBg} ${seg.badgeTexto}`}
+                      >
+                        {categoriaSegmento}
+                      </span>
+                      <h2 className="text-base sm:text-lg font-black text-slate-950 leading-snug">
+                        {corrigirMarcaIndaiaNews(c.nome)}
+                      </h2>
+                    </div>
+
                     <div className="space-y-1 text-xs sm:text-sm text-slate-700 flex-1">
                       {c.bairro && (
                         <p className="flex items-center gap-1.5 font-semibold">
-                          <MapPin className="w-4 h-4 text-green-700 shrink-0" />
+                          <MapPin className="w-4 h-4 text-emerald-700 shrink-0" />
                           <span>{c.bairro}</span>
                         </p>
                       )}
-                      <p className="flex items-center gap-1.5">
-                        <Clock className="w-4 h-4 text-amber-700 shrink-0" />
-                        <span>{horario || 'Consulte o horário no WhatsApp'}</span>
-                      </p>
-                      <p className="text-sm font-black text-green-800 pt-0.5">
-                        {precoPlano || 'Consulte o valor do plano'}
-                      </p>
+                      {horario && (
+                        <p className="flex items-center gap-1.5">
+                          <Clock className="w-4 h-4 text-amber-700 shrink-0" />
+                          <span className="truncate">{horario}</span>
+                        </p>
+                      )}
+                      {(c.anuncioTitulo || c.descricao) && (
+                        <p className="text-xs sm:text-sm text-slate-600 line-clamp-2 pt-0.5">
+                          {corrigirMarcaIndaiaNews(c.anuncioTitulo || c.descricao || '')}
+                        </p>
+                      )}
+                      {preco && (
+                        <p className="text-sm font-black text-emerald-800 pt-0.5">{preco}</p>
+                      )}
                     </div>
-                    <div className="flex items-center gap-2 pt-1 mt-auto">
+
+                    <div className="flex items-center gap-2 pt-2 border-t border-slate-100 mt-auto">
                       <button
                         type="button"
                         onClick={() => onVerComercio(c)}
                         className="min-h-[42px] px-3.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-900 text-xs sm:text-sm font-bold cursor-pointer"
                       >
-                        Ver
+                        Ver detalhes
                       </button>
                       {c.whatsapp && (
                         <a
                           href={formatarWhatsappLink(
                             c.whatsapp,
-                            `Olá ${c.nome}! Vi sua academia no INDAIÁ NEWS — Portal de Indaiatuba.`
+                            `Olá ${c.nome}! Vi sua empresa em ${seg.rotulo} no INDAIÁ NEWS — Portal de Indaiatuba.`
                           )}
                           target="_blank"
                           rel="noopener noreferrer"
@@ -2646,10 +2751,68 @@ export const SecaoSegmentoAcademia: React.FC<SecaoSegmentoAcademiaProps> = ({
             })}
           </div>
         )}
+
+        {noticiasRelacionadas.length > 0 && (
+          <div className="space-y-2.5 pt-4">
+            <h2 className="text-base sm:text-lg font-black text-slate-950">
+              Notícias relacionadas a {seg.rotulo}
+            </h2>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {noticiasRelacionadas.slice(0, 4).map((n) => (
+                <article
+                  key={n.id}
+                  className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs flex flex-col gap-2"
+                >
+                  <div className="flex items-center justify-between text-[11px] font-bold text-slate-500">
+                    <span className="uppercase" style={{ color: seg.corHex }}>
+                      {n.categoria}
+                    </span>
+                    <span>{n.dataHoraFormatada}</span>
+                  </div>
+                  <h3 className="text-sm sm:text-base font-black text-slate-950 line-clamp-2">
+                    {n.titulo}
+                  </h3>
+                  <a
+                    href={n.linkOriginal}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-xs font-black inline-flex items-center gap-1 mt-auto hover:underline"
+                    style={{ color: seg.corHex }}
+                  >
+                    <span>Ler na fonte</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                </article>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
 };
+
+interface SecaoSegmentoAcademiaProps {
+  comercios: Comercio[];
+  noticias?: NoticiaRealItem[];
+  onVerComercio: (comercio: Comercio) => void;
+  onCadastrarAcademia: () => void;
+}
+
+export const SecaoSegmentoAcademia: React.FC<SecaoSegmentoAcademiaProps> = ({
+  comercios,
+  noticias,
+  onVerComercio,
+  onCadastrarAcademia,
+}) => (
+  <SecaoSegmentoEmpresa
+    segmentoId="academia"
+    comercios={comercios}
+    noticias={noticias}
+    onVerComercio={onVerComercio}
+    onCadastrarEmpresa={() => onCadastrarAcademia()}
+  />
+);
 
 interface ServicoPublicoItem {
   id: string;
@@ -3261,226 +3424,14 @@ export const SecaoSegmentoPizzarias: React.FC<SecaoSegmentoPizzariasProps> = ({
   noticias,
   onVerComercio,
   onCadastrarPizzaria,
-}) => {
-  const seg = MAPA_SEGMENTOS_PORTAL.pizzarias;
-  const [busca, setBusca] = useState('');
-
-  const pizzarias = useMemo(() => {
-    const q = busca.trim().toLowerCase();
-    const regexPizza = /pizzaria|pizza/i;
-
-    const filtradas = comercios.filter((c) => {
-      if (c.statusAprovacao === 'pendente' || c.statusAprovacao === 'rejeitado') return false;
-      if (c.planoDestaque !== 'ouro' && c.planoDestaque !== 'rubi') return false;
-      const texto = `${c.nome || ''} ${c.categoria || ''} ${c.descricao || ''} ${c.anuncioTitulo || ''} ${c.anuncioTexto || ''}`;
-      if (!regexPizza.test(texto)) return false;
-      if (!q) return true;
-      return `${c.nome || ''} ${c.bairro || ''} ${c.descricao || ''} ${c.endereco || ''}`
-        .toLowerCase()
-        .includes(q);
-    });
-
-    const pesoPlano = (c: Comercio) => {
-      if (c.planoDestaque === 'rubi') return 0;
-      if (c.planoDestaque === 'ouro') return 1;
-      return 2;
-    };
-
-    return [...filtradas].sort((a, b) => {
-      const diff = pesoPlano(a) - pesoPlano(b);
-      if (diff !== 0) return diff;
-      return (a.nome || '').localeCompare(b.nome || '', 'pt-BR');
-    });
-  }, [comercios, busca]);
-
-  const noticiasPizzarias = useMemo(() => {
-    const q = busca.trim().toLowerCase();
-    return noticias.filter((n) => {
-      const txt = `${n.titulo || ''} ${n.resumo || ''} ${n.categoria || ''}`.toLowerCase();
-      const proibido = /tr[aâ]nsito|pol[ií]cia|seguran[cç][aã]o|pol[ií]tica|crime|furto|roubo|acidente/i.test(
-        txt
-      );
-      if (proibido) return false;
-
-      const bate = /pizza|pizzaria|gastronomia|restaurante|comida|culin[aá]ria|massas|refei[cç][aã]o/.test(
-        txt
-      );
-      if (!bate) return false;
-
-      if (!q) return true;
-      return txt.includes(q);
-    });
-  }, [noticias, busca]);
-
-  return (
-    <div className="space-y-4 pb-28">
-      <CabecalhoSegmentoPortal segmentoId="pizzarias" onAnunciar={onCadastrarPizzaria} />
-
-      <div className="max-w-6xl mx-auto px-3.5 sm:px-6 space-y-4">
-        <div className="relative flex items-center">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-          <input
-            type="search"
-            value={busca}
-            onChange={(e) => setBusca(e.target.value)}
-            placeholder={seg.placeholderBusca}
-            className="w-full h-11 pl-10 pr-10 rounded-xl bg-white border border-slate-200 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-red-600 shadow-xs"
-          />
-          {busca && (
-            <button
-              type="button"
-              onClick={() => setBusca('')}
-              aria-label="Limpar busca"
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          )}
-        </div>
-
-        {pizzarias.length === 0 ? (
-          <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center space-y-4 shadow-xs">
-            <div className="w-14 h-14 rounded-2xl bg-red-100 text-red-800 flex items-center justify-center mx-auto">
-              <Utensils className="w-8 h-8" />
-            </div>
-            <p className="text-base sm:text-lg font-black text-slate-950">
-              Ainda não há pizzarias cadastradas no Portal.
-            </p>
-            <p className="text-sm sm:text-base text-slate-600 max-w-md mx-auto">
-              Tem pizzaria em Indaiatuba? Cadastre sua pizzaria e apareça para quem procura pizza na cidade.
-            </p>
-            <button
-              type="button"
-              onClick={onCadastrarPizzaria}
-              className="min-h-[50px] px-7 rounded-2xl bg-red-700 hover:bg-red-800 text-white text-sm sm:text-base font-black inline-flex items-center gap-2 cursor-pointer shadow-sm transition-colors"
-            >
-              <Plus className="w-5 h-5" />
-              <span>Cadastrar minha pizzaria</span>
-            </button>
-          </div>
-        ) : (
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {pizzarias.map((c) => {
-              const ehRubi = c.planoDestaque === 'rubi';
-              const ehOuro = c.planoDestaque === 'ouro';
-              const precoPlano = (c.anuncioPreco || '').trim();
-              const horario = (c.horarioFuncionamento || '').trim();
-              return (
-                <article
-                  key={c.id}
-                  className={`bg-white rounded-2xl overflow-hidden shadow-xs flex flex-col border-2 ${
-                    ehRubi
-                      ? 'border-rose-500'
-                      : ehOuro
-                        ? 'border-amber-400'
-                        : 'border-slate-200'
-                  }`}
-                >
-                  <div className="w-full h-44 relative overflow-hidden bg-slate-100">
-                    <EmpresaFotoOuIniciais foto={c.foto} nome={c.nome} modo="card" />
-                    {(ehRubi || ehOuro) && (
-                      <span
-                        className={`absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-md text-[11px] font-black uppercase shadow-xs ${
-                          ehRubi ? 'bg-rose-600 text-white' : 'bg-amber-400 text-slate-950'
-                        }`}
-                      >
-                        {ehRubi ? 'Plano Rubi' : 'Plano Ouro'}
-                      </span>
-                    )}
-                  </div>
-                  <div className="p-4 flex-1 flex flex-col gap-2.5">
-                    <div className="space-y-0.5">
-                      <span className="inline-block px-2 py-0.5 rounded-md bg-red-50 text-red-800 text-[10px] font-black uppercase">
-                        {c.categoria || 'Pizzaria'}
-                      </span>
-                      <h3 className="text-base sm:text-lg font-black text-slate-950 leading-snug">
-                        {corrigirMarcaIndaiaNews(c.nome)}
-                      </h3>
-                      {c.bairro && (
-                        <p className="text-xs font-bold text-slate-500">{c.bairro}</p>
-                      )}
-                    </div>
-
-                    <p className="text-xs sm:text-sm text-slate-600 line-clamp-2 flex-1">
-                      {corrigirMarcaIndaiaNews(c.anuncioTitulo || c.descricao || '')}
-                    </p>
-
-                    {precoPlano && (
-                      <div className="rounded-xl bg-red-50 border border-red-200 p-2.5 flex items-center justify-between text-xs font-black text-red-900">
-                        <span>Plano / Preço:</span>
-                        <span className="text-sm">{precoPlano}</span>
-                      </div>
-                    )}
-
-                    {horario && (
-                      <p className="text-xs font-semibold text-slate-700 flex items-center gap-1">
-                        <Clock className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                        <span className="truncate">{horario}</span>
-                      </p>
-                    )}
-
-                    <div className="flex items-center gap-2 pt-2 border-t border-slate-100 mt-auto">
-                      <button
-                        type="button"
-                        onClick={() => onVerComercio(c)}
-                        className="flex-1 min-h-[42px] px-3 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs sm:text-sm font-black cursor-pointer transition-colors shadow-xs"
-                      >
-                        Ver cardápio
-                      </button>
-                      {c.whatsapp && (
-                        <a
-                          href={formatarWhatsappLink(c.whatsapp, `Olá! Vi sua pizzaria no INDAIÁ NEWS e gostaria de pedir uma pizza.`)}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="min-h-[42px] px-3.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-black inline-flex items-center justify-center gap-1.5 transition-colors shadow-xs"
-                        >
-                          <Phone className="w-4 h-4 shrink-0" />
-                          <span>WhatsApp</span>
-                        </a>
-                      )}
-                    </div>
-                  </div>
-                </article>
-              );
-            })}
-          </div>
-        )}
-
-        {noticiasPizzarias.length > 0 && (
-          <div className="space-y-2.5 pt-4">
-            <h2 className="text-base sm:text-lg font-black text-slate-950">
-              Notícias de gastronomia e pizzarias
-            </h2>
-            <div className="grid gap-3 sm:grid-cols-2">
-              {noticiasPizzarias.slice(0, 4).map((n) => (
-                <article
-                  key={n.id}
-                  className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs flex flex-col gap-2"
-                >
-                  <div className="flex items-center justify-between text-[11px] font-bold text-slate-500">
-                    <span className="text-red-700 uppercase">{n.categoria}</span>
-                    <span>{n.dataHoraFormatada}</span>
-                  </div>
-                  <h3 className="text-sm sm:text-base font-black text-slate-950 line-clamp-2">
-                    {n.titulo}
-                  </h3>
-                  <a
-                    href={n.linkOriginal}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-xs font-black text-red-700 hover:text-red-800 inline-flex items-center gap-1 mt-auto"
-                  >
-                    <span>Ler na fonte</span>
-                    <ExternalLink className="w-3.5 h-3.5" />
-                  </a>
-                </article>
-              ))}
-            </div>
-          </div>
-        )}
-      </div>
-    </div>
-  );
-};
+}) => (
+  <SecaoSegmentoEmpresa
+    segmentoId="pizzarias"
+    comercios={comercios}
+    noticias={noticias}
+    onVerComercio={onVerComercio}
+    onCadastrarEmpresa={() => onCadastrarPizzaria()}
+  />
+);
 
 

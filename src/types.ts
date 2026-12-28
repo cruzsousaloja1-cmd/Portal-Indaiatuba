@@ -1,15 +1,26 @@
 export const CATEGORIAS_COMERCIO = [
+  'Pizzaria',
   'Restaurantes',
   'Lanchonetes',
-  'Pizzarias',
-  'Lanches',
-  'Marmitas',
-  'Salões de Beleza',
-  'Barbearias',
-  'Oficinas',
-  'Lojas',
-  'Serviços',
-  'Profissionais Liberais',
+  'Bares',
+  'Academia',
+  'Mercado e Mercearia',
+  'Padaria',
+  'Farmácia',
+  'Pet Shop',
+  'Salão de Beleza',
+  'Barbearia',
+  'Oficina e Autopeças',
+  'Loja de Roupas',
+  'Calçados',
+  'Móveis e Eletro',
+  'Material de Construção',
+  'Imobiliária',
+  'Escola Particular',
+  'Clínica e Saúde',
+  'Hotel e Pousada',
+  'Adega e Bebidas',
+  'Lanche e Delivery',
 ] as const;
 
 export type CategoriaComercio = (typeof CATEGORIAS_COMERCIO)[number];
@@ -103,6 +114,94 @@ export function ehContaPortalOuAdm(info: {
     return true;
   }
   return false;
+}
+
+export function ehComercioPagoConfirmado(c: Comercio): boolean {
+  if (ehContaPortalOuAdm({ id: c.id, nome: c.nome, login: c.loginCriado })) return false;
+  if (c.statusAprovacao !== 'aprovado') return false;
+  if (c.planoPagoConfirmado !== true) return false;
+  return c.planoDestaque === 'rubi' || c.planoDestaque === 'ouro';
+}
+
+export function normalizarCategoriaComercioSegmento(
+  categoriaBruta?: string | null
+): CategoriaComercio | null {
+  const catNorm = normalizarTextoCategoria(categoriaBruta);
+  if (!catNorm) return null;
+
+  for (const cat of CATEGORIAS_COMERCIO) {
+    if (normalizarTextoCategoria(cat) === catNorm) {
+      return cat;
+    }
+  }
+
+  const mapaLegado: Record<string, CategoriaComercio> = {
+    pizzaria: 'Pizzaria',
+    pizzarias: 'Pizzaria',
+    restaurante: 'Restaurantes',
+    restaurantes: 'Restaurantes',
+    marmita: 'Restaurantes',
+    marmitas: 'Restaurantes',
+    churrascaria: 'Restaurantes',
+    lanchonete: 'Lanchonetes',
+    lanchonetes: 'Lanchonetes',
+    lanche: 'Lanche e Delivery',
+    lanches: 'Lanche e Delivery',
+    delivery: 'Lanche e Delivery',
+    'lanche e delivery': 'Lanche e Delivery',
+    bar: 'Bares',
+    bares: 'Bares',
+    boteco: 'Bares',
+    academia: 'Academia',
+    academias: 'Academia',
+    fitness: 'Academia',
+    mercado: 'Mercado e Mercearia',
+    mercados: 'Mercado e Mercearia',
+    supermercado: 'Mercado e Mercearia',
+    mercearia: 'Mercado e Mercearia',
+    padaria: 'Padaria',
+    panificadora: 'Padaria',
+    farmacia: 'Farmácia',
+    drogaria: 'Farmácia',
+    'pet shop': 'Pet Shop',
+    petshop: 'Pet Shop',
+    veterinaria: 'Pet Shop',
+    'salao de beleza': 'Salão de Beleza',
+    'saloes de beleza': 'Salão de Beleza',
+    salao: 'Salão de Beleza',
+    barbearia: 'Barbearia',
+    barbearias: 'Barbearia',
+    oficina: 'Oficina e Autopeças',
+    oficinas: 'Oficina e Autopeças',
+    autopecas: 'Oficina e Autopeças',
+    mecanica: 'Oficina e Autopeças',
+    'loja de roupas': 'Loja de Roupas',
+    roupas: 'Loja de Roupas',
+    moda: 'Loja de Roupas',
+    calcados: 'Calçados',
+    calcado: 'Calçados',
+    sapataria: 'Calçados',
+    'moveis e eletro': 'Móveis e Eletro',
+    moveis: 'Móveis e Eletro',
+    eletro: 'Móveis e Eletro',
+    'material de construcao': 'Material de Construção',
+    construcao: 'Material de Construção',
+    imobiliaria: 'Imobiliária',
+    imobiliarias: 'Imobiliária',
+    'escola particular': 'Escola Particular',
+    colegio: 'Escola Particular',
+    'clinica e saude': 'Clínica e Saúde',
+    clinica: 'Clínica e Saúde',
+    saude: 'Clínica e Saúde',
+    'hotel e pousada': 'Hotel e Pousada',
+    hotel: 'Hotel e Pousada',
+    pousada: 'Hotel e Pousada',
+    'adega e bebidas': 'Adega e Bebidas',
+    adega: 'Adega e Bebidas',
+    bebidas: 'Adega e Bebidas',
+  };
+
+  return mapaLegado[catNorm] || null;
 }
 
 export function mapearCategoriaOrcamento(
@@ -367,12 +466,34 @@ export type SecaoAtiva =
   | 'especialistas'
   | 'classificados'
   | 'turismo'
-  | 'orcamentos'
-  | 'imoveis'
   | 'academia'
   | 'servicos_publicos'
   | 'escolas'
   | 'pizzarias'
+  | 'restaurantes'
+  | 'lanchonetes'
+  | 'bares'
+  | 'mercado'
+  | 'padaria'
+  | 'farmacia'
+  | 'pet_shop'
+  | 'salao_beleza'
+  | 'barbearia'
+  | 'oficina'
+  | 'loja_roupas'
+  | 'calcados'
+  | 'moveis_eletro'
+  | 'material_construcao'
+  | 'imobiliaria'
+  | 'escola_particular'
+  | 'clinica_saude'
+  | 'hotel_pousada'
+  | 'adega_bebidas'
+  | 'lanche_delivery'
+  | 'orcamentos'
+  | 'servicos'
+  | 'imoveis'
+  | 'voz_do_povo'
   | 'adm';
 
 export type StatusRepresentante = 'pendente' | 'aprovado' | 'rejeitado';

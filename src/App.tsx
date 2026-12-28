@@ -94,25 +94,26 @@ import { RelogioClimaTopo } from './components/ClimaIndaiatubaCompacto';
 import { SecaoImoveis } from './components/SecaoImoveis';
 import {
   CabecalhoSegmentoPortal,
-  SecaoSegmentoAcademia,
   SecaoSegmentoClassificados,
   SecaoSegmentoCupons,
+  SecaoSegmentoEmpresa,
   SecaoSegmentoEscolas,
   SecaoSegmentoEspecialistas,
   SecaoSegmentoEventos,
   SecaoSegmentoOrcamentos,
   SecaoSegmentoServicosPublicos,
   SecaoSegmentoTurismo,
-  SecaoSegmentoPizzarias,
 } from './components/SecaoSegmentoPortal';
 import { TelaTransicaoSegmento } from './components/TelaTransicaoSegmento';
 import {
+  ehSegmentoEmpresaId,
   MAPA_SEGMENTOS_PORTAL,
   type SegmentoPortalId,
 } from './config/segmentosPortal';
 import { DADOS_INICIAIS } from './data/seedData';
 import {
   corrigirMarcaIndaiaNews,
+  ehComercioPagoConfirmado,
   formatarMoedaBRL,
   type AtualizacaoTempoRealIA,
   type CapaInicioConfig,
@@ -409,6 +410,8 @@ export default function App() {
   >(() => (refInicial.current?.veioDaUrl && !repInicial.current?.veioDaUrl ? 'monetizador' : 'comercio'));
   const [abaCadastroNonce, setAbaCadastroNonce] = useState(0);
   const [categoriaServicoInicial, setCategoriaServicoInicial] = useState<string>('');
+  const [categoriaComercioInicial, setCategoriaComercioInicial] = useState<string>('');
+  const [categoriaComercioTravada, setCategoriaComercioTravada] = useState<boolean>(false);
   const [modoEspecialistaInicial, setModoEspecialistaInicial] = useState<'cadastro' | 'login'>('cadastro');
   const [participandoSorteio, setParticipandoSorteio] = useState<boolean>(() => {
     try {
@@ -1671,6 +1674,10 @@ export default function App() {
     setMenuTresPontosAberto(false);
     setMensagemSucessoConta('');
     setPublicacaoEditando(null);
+    if (secao !== 'cadastro') {
+      setCategoriaComercioTravada(false);
+      setCategoriaComercioInicial('');
+    }
     if (secao !== 'catalogo_comercio') {
       try {
         const urlAtual = new URL(window.location.href);
@@ -2138,13 +2145,6 @@ export default function App() {
   }, [dados.publicacoes, buscaPortal]);
 
   const empresasDestaque = useMemo(() => {
-    const categoriasServicos = new Set([
-      'Serviços',
-      'Oficinas',
-      'Profissionais Liberais',
-      'Barbearias',
-      'Salões de Beleza',
-    ]);
 
     const normDig = (w?: string) => {
       const d = (w || '').replace(/\D/g, '');
@@ -2235,7 +2235,7 @@ export default function App() {
     const indice = new Map<string, string>();
 
     for (const c of todos) {
-      if (!c) continue;
+      if (!c || !ehComercioPagoConfirmado(c)) continue;
       const dig = normDig(c.whatsapp);
       const nomeL = (c.nome || '').trim().toLowerCase();
       const chaves = [
@@ -2311,9 +2311,7 @@ export default function App() {
       }
     }
 
-    const unicos = Array.from(mapa.values());
-    const empresas = unicos.filter((c) => !categoriasServicos.has(c.categoria));
-    const listaFinal = empresas.length > 0 ? empresas : unicos;
+    const listaFinal = Array.from(mapa.values());
     return listaFinal.sort((a, b) => {
       const va = ehVideoObjetoValido(a.videoRubi);
       const vb = ehVideoObjetoValido(b.videoRubi);
@@ -2387,8 +2385,7 @@ export default function App() {
     if (secaoAtiva === 'especialistas') return 'especialistas';
     if (secaoAtiva === 'classificados') return 'classificados';
     if (secaoAtiva === 'turismo') return 'turismo';
-    if (secaoAtiva === 'academia') return 'academia';
-    if (secaoAtiva === 'pizzarias') return 'pizzarias';
+    if (ehSegmentoEmpresaId(secaoAtiva)) return secaoAtiva;
     if (secaoAtiva === 'servicos_publicos') return 'servicos_publicos';
     if (secaoAtiva === 'escolas') return 'escolas';
     if (secaoAtiva === 'orcamentos') return 'orcamentos';
@@ -2459,14 +2456,6 @@ export default function App() {
           setBuscaPortal('');
           abrirSecao('turismo');
           break;
-        case 'academia':
-          setBuscaPortal('');
-          abrirSecao('academia');
-          break;
-        case 'pizzarias':
-          setBuscaPortal('');
-          abrirSecao('pizzarias');
-          break;
         case 'servicos_publicos':
           setBuscaPortal('');
           abrirSecao('servicos_publicos');
@@ -2485,6 +2474,12 @@ export default function App() {
           break;
         case 'voz_do_povo':
           abrirSecao('voz_do_povo');
+          break;
+        default:
+          if (ehSegmentoEmpresaId(categoria)) {
+            setBuscaPortal('');
+            abrirSecao(categoria);
+          }
           break;
       }
     },
@@ -3296,7 +3291,13 @@ export default function App() {
               onVerCatalogo={(comercio) => {
                 void abrirPaginaCatalogo(comercio, comercio.catalogo);
               }}
-              onIrCadastro={() => abrirSecao('cadastro')}
+              onIrCadastro={() => {
+                setCategoriaComercioTravada(false);
+                setCategoriaComercioInicial('');
+                setAbaInicialCadastro('comercio');
+                setAbaCadastroNonce(Date.now());
+                abrirSecao('cadastro');
+              }}
               onIrPlanos={() => abrirSecao('planos')}
               comercioLogado={tokenUsuario ? comercioLogado : null}
               planoAtivo={meuPlano?.planoAtivo || null}
@@ -3463,24 +3464,19 @@ export default function App() {
           />
         )}
 
-        {secaoAtiva === 'pizzarias' && (
-          <SecaoSegmentoPizzarias
+        {ehSegmentoEmpresaId(secaoAtiva) && (
+          <SecaoSegmentoEmpresa
+            segmentoId={secaoAtiva}
             comercios={dados.comercios}
             noticias={noticiasReais?.noticias || []}
             onVerComercio={(comercio) => setComercioModal(comercio)}
-            onCadastrarPizzaria={() => {
+            onCadastrarEmpresa={(categoriaSegmento) => {
+              setCategoriaComercioInicial(categoriaSegmento);
+              setCategoriaComercioTravada(true);
               setAbaInicialCadastro('comercio');
               setAbaCadastroNonce(Date.now());
               abrirSecao('cadastro');
             }}
-          />
-        )}
-
-        {secaoAtiva === 'academia' && (
-          <SecaoSegmentoAcademia
-            comercios={dados.comercios}
-            onVerComercio={(comercio) => setComercioModal(comercio)}
-            onCadastrarAcademia={() => abrirSecao('cadastro')}
           />
         )}
 
@@ -4017,6 +4013,8 @@ export default function App() {
             abaInicialCadastro={abaInicialCadastro}
             abaCadastroNonce={abaCadastroNonce}
             categoriaServicoInicial={categoriaServicoInicial}
+            categoriaComercioInicial={categoriaComercioInicial}
+            categoriaComercioTravada={categoriaComercioTravada}
             modoEspecialistaInicial={modoEspecialistaInicial}
             onIrCriarAnuncio={() => abrirSecao('anuncio')}
             onPedidoCriado={() => {

@@ -16,7 +16,7 @@ import {
   ShieldCheck,
   Store,
 } from 'lucide-react';
-import { type Comercio, formatarWhatsappLink } from '../types';
+import { type Comercio, ehComercioPagoConfirmado, formatarWhatsappLink } from '../types';
 import { BarraVoltar } from './SecoesInternas';
 
 interface NoticiaImovelOficial {
@@ -220,8 +220,7 @@ export const SecaoImoveis: React.FC<SecaoImoveisProps> = ({
   const empresasImoveisPagantes = useMemo(
     () =>
       comercios.filter((c) => {
-        const temPlanoPago = c.planoDestaque === 'ouro' || c.planoDestaque === 'rubi';
-        if (!temPlanoPago) return false;
+        if (!ehComercioPagoConfirmado(c)) return false;
         const texto = `${c.categoria || ''} ${c.nome || ''} ${c.descricao || ''}`;
         return /(im[oó]v|imobili|corretor|construtor|loteament|incorporador|apartamento|casa)/i.test(
           texto

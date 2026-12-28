@@ -44,9 +44,11 @@ import { EmpresaFotoOuIniciais } from './EmpresaFotoOuIniciais';
 import {
   CATEGORIAS_COMERCIO,
   corrigirMarcaIndaiaNews,
+  ehComercioPagoConfirmado,
   formatarMoedaBRL,
   formatarWhatsappLink,
   montarLinkIndicacaoPublico,
+  normalizarCategoriaComercioSegmento,
   type AtualizacaoTempoRealIA,
   type CatalogoItem,
   type CategoriaComercio,
@@ -241,10 +243,25 @@ export const SecaoComercios: React.FC<{
       .replace(/[\u0300-\u036f]/g, '')
       .toLowerCase();
 
+  const comerciosPagos = useMemo(
+    () =>
+      comercios
+        .filter((c) => ehComercioPagoConfirmado(c))
+        .sort((a, b) => {
+          const pesoA = a.planoDestaque === 'rubi' ? 0 : 1;
+          const pesoB = b.planoDestaque === 'rubi' ? 0 : 1;
+          if (pesoA !== pesoB) return pesoA - pesoB;
+          return (a.nome || '').localeCompare(b.nome || '', 'pt-BR');
+        }),
+    [comercios]
+  );
+
   const filtrados = useMemo(() => {
     const termo = normTexto(busca.trim());
-    return comercios.filter((c) => {
-      const bateCat = categoria === 'Todas' || c.categoria === categoria;
+    return comerciosPagos.filter((c) => {
+      const catNorm = normalizarCategoriaComercioSegmento(c.categoria);
+      const bateCat =
+        categoria === 'Todas' || c.categoria === categoria || catNorm === categoria;
       const textoEmpresa = normTexto(
         `${c.nome} ${c.categoria} ${c.endereco} ${c.bairro} ${c.anuncioTitulo || ''} ${c.anuncioTexto || ''} ${c.descricao || ''} ${c.planoDestaque ? `plano ${c.planoDestaque}` : ''}`
       );
@@ -254,14 +271,14 @@ export const SecaoComercios: React.FC<{
       const bateBusca = !termo || textoEmpresa.includes(termo);
       return bateCat && bateGuia && bateBusca;
     });
-  }, [comercios, busca, categoria, filtroGuiaInicial]);
+  }, [comerciosPagos, busca, categoria, filtroGuiaInicial]);
 
   return (
     <div className="space-y-4 pb-24">
       <BarraVoltar
         titulo={filtroGuiaInicial ? `Empresas · ${filtroGuiaInicial.rotulo}` : 'Empresas de Indaiatuba'}
-        subtitulo={`${comercios.length} ${
-          comercios.length === 1
+        subtitulo={`${comerciosPagos.length} ${
+          comerciosPagos.length === 1
             ? 'estabelecimento cadastrado'
             : 'estabelecimentos cadastrados'
         }`}
@@ -383,8 +400,8 @@ export const SecaoComercios: React.FC<{
             </h3>
           </div>
           <span className="text-xs sm:text-sm font-bold text-slate-600 tabular-nums">
-            Mostrando {filtrados.length} de {comercios.length}{' '}
-            {comercios.length === 1 ? 'empresa' : 'empresas'}
+            Mostrando {filtrados.length} de {comerciosPagos.length}{' '}
+            {comerciosPagos.length === 1 ? 'empresa' : 'empresas'}
           </span>
         </div>
 
@@ -394,7 +411,7 @@ export const SecaoComercios: React.FC<{
               <Megaphone className="w-6 h-6" />
             </div>
             <h3 className="text-lg sm:text-xl font-black text-slate-950">
-              {comercios.length === 0
+              {comerciosPagos.length === 0
                 ? 'Seu comércio aqui - Anuncie no Portal'
                 : filtroGuiaInicial
                   ? `Nenhuma empresa cadastrada em "${filtroGuiaInicial.rotulo}" ainda.`
@@ -1184,6 +1201,8 @@ export const TelaCadastro: React.FC<{
   abaInicialCadastro?: 'comercio' | 'monetizador' | 'servicos' | 'representante' | 'especialista';
   abaCadastroNonce?: number;
   categoriaServicoInicial?: string;
+  categoriaComercioInicial?: string;
+  categoriaComercioTravada?: boolean;
   modoEspecialistaInicial?: 'cadastro' | 'login';
 }> = ({
   onVoltar,
@@ -1221,19 +1240,26 @@ export const TelaCadastro: React.FC<{
   abaInicialCadastro = 'comercio',
   abaCadastroNonce = 0,
   categoriaServicoInicial = '',
+  categoriaComercioInicial = '',
+  categoriaComercioTravada = false,
   modoEspecialistaInicial = 'cadastro',
 }) => {
   const [tipoContaAba, setTipoContaAba] = useState<
     'comercio' | 'monetizador' | 'servicos' | 'representante' | 'especialista'
   >(abaInicialCadastro);
+  const resolverCategoriaInicial = (raw?: string): CategoriaComercio =>
+    normalizarCategoriaComercioSegmento(raw) || CATEGORIAS_COMERCIO[0];
   useEffect(() => {
     if (abaCadastroNonce > 0 && abaInicialCadastro) {
       setTipoContaAba(abaInicialCadastro);
       setModo('cadastro');
       setErro('');
       setLoginSucessoNome('');
+      if (abaInicialCadastro === 'comercio' && categoriaComercioInicial) {
+        setCategoria(resolverCategoriaInicial(categoriaComercioInicial));
+      }
     }
-  }, [abaInicialCadastro, abaCadastroNonce]);
+  }, [abaInicialCadastro, abaCadastroNonce, categoriaComercioInicial]);
   const [modo, setModo] = useState<'cadastro' | 'login'>('cadastro');
   const [planoSelecionado, setPlanoSelecionado] = useState<'ouro' | 'rubi' | null>(null);
   const [formaPagamentoPendente, setFormaPagamentoPendente] = useState<'pix' | 'cartao'>('pix');
@@ -1247,7 +1273,9 @@ export const TelaCadastro: React.FC<{
   const [whatsapp, setWhatsapp] = useState('');
   const [email, setEmail] = useState('');
   const [senha, setSenha] = useState('');
-  const [categoria, setCategoria] = useState<CategoriaComercio>('Restaurantes');
+  const [categoria, setCategoria] = useState<CategoriaComercio>(() =>
+    resolverCategoriaInicial(categoriaComercioInicial)
+  );
   const [endereco, setEndereco] = useState('');
   const [bairro, setBairro] = useState('');
   const [descricao, setDescricao] = useState('');
@@ -2684,11 +2712,28 @@ export const TelaCadastro: React.FC<{
                 </div>
 
                 <div>
-                  <label className="block text-sm font-bold text-slate-800 mb-1.5">Categoria *</label>
+                  <label className="block text-sm font-bold text-slate-800 mb-1.5 flex items-center gap-1.5">
+                    <span>Categoria *</span>
+                    {categoriaComercioTravada && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-100 text-amber-900 text-[10px] font-black uppercase">
+                        <Lock className="w-3 h-3" />
+                        <span>Travada</span>
+                      </span>
+                    )}
+                  </label>
                   <select
                     value={categoria}
-                    onChange={(e) => setCategoria(e.target.value as CategoriaComercio)}
-                    className="w-full min-h-[48px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950 bg-white"
+                    disabled={categoriaComercioTravada}
+                    onChange={(e) => {
+                      if (!categoriaComercioTravada) {
+                        setCategoria(e.target.value as CategoriaComercio);
+                      }
+                    }}
+                    className={`w-full min-h-[48px] px-3.5 rounded-xl border text-base text-slate-950 ${
+                      categoriaComercioTravada
+                        ? 'border-amber-400 bg-amber-50 font-bold cursor-not-allowed'
+                        : 'border-slate-300 bg-white'
+                    }`}
                   >
                     {CATEGORIAS_COMERCIO.map((cat) => (
                       <option key={cat} value={cat}>
@@ -2696,6 +2741,11 @@ export const TelaCadastro: React.FC<{
                       </option>
                     ))}
                   </select>
+                  {categoriaComercioTravada && (
+                    <p className="text-[11px] font-semibold text-amber-800 mt-1">
+                      Categoria definida pelo segmento escolhido para sua empresa cair no botão certo após aprovação e pagamento.
+                    </p>
+                  )}
                 </div>
               </div>
 
