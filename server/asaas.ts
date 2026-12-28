@@ -5,7 +5,11 @@ export type AsaasAmbiente = 'sandbox' | 'production';
 export interface AsaasConfigStatus {
   configurado: boolean;
   ambiente: AsaasAmbiente;
+  ambienteBruto: string;
+  urlApi: string;
+  tipoChave: 'prod' | 'hmlg' | 'nao_informada';
   webhookConfigurado: boolean;
+  avisoInconsistencia?: string;
 }
 
 export interface AsaasClienteInput {
@@ -57,7 +61,9 @@ const URL_BASE_SANDBOX = 'https://api-sandbox.asaas.com/v3';
 const URL_BASE_PRODUCAO = 'https://api.asaas.com/v3';
 
 export function obterAmbienteAsaas(): AsaasAmbiente {
-  const envRaw = String(process.env.ASAAS_ENV || 'sandbox')
+  const envRaw = String(process.env.ASAAS_ENV || '')
+    .trim()
+    .replace(/^["']|["']$/g, '')
     .trim()
     .toLowerCase();
   return envRaw === 'production' || envRaw === 'prod' || envRaw === 'producao'
@@ -66,18 +72,59 @@ export function obterAmbienteAsaas(): AsaasAmbiente {
 }
 
 function obterChaveAsaas(): string {
-  return String(process.env.ASAAS_API_KEY || '').trim();
+  return String(process.env.ASAAS_API_KEY || '').trim().replace(/^["']|["']$/g, '').trim();
 }
 
 function obterTokenWebhookAsaas(): string {
-  return String(process.env.ASAAS_WEBHOOK_TOKEN || '').trim();
+  return String(process.env.ASAAS_WEBHOOK_TOKEN || '').trim().replace(/^["']|["']$/g, '').trim();
 }
 
 export function obterStatusConfigAsaas(): AsaasConfigStatus {
+  const envDefinido = typeof process.env.ASAAS_ENV === 'string' && process.env.ASAAS_ENV.trim().length > 0;
+  const ambienteBruto = envDefinido
+    ? String(process.env.ASAAS_ENV).trim().replace(/^["']|["']$/g, '').trim()
+    : 'não definido (sandbox)';
+  const ambiente = obterAmbienteAsaas();
+  const apiKey = obterChaveAsaas();
+  const urlApi = ambiente === 'production' ? URL_BASE_PRODUCAO : URL_BASE_SANDBOX;
+
+  let tipoChave: 'prod' | 'hmlg' | 'nao_informada' = 'nao_informada';
+  if (apiKey) {
+    const low = apiKey.toLowerCase();
+    if (low.includes('hmlg') || low.includes('sandbox') || low.includes('test') || low.includes('teste')) {
+      tipoChave = 'hmlg';
+    } else {
+      const semPrefixo = apiKey.replace(/^\$aact_/, '');
+      try {
+        const dec = Buffer.from(semPrefixo, 'base64').toString('utf8').toLowerCase();
+        if (dec.includes('hmlg') || dec.includes('sandbox') || dec.includes('test')) {
+          tipoChave = 'hmlg';
+        } else {
+          tipoChave = 'prod';
+        }
+      } catch {
+        tipoChave = 'prod';
+      }
+    }
+  }
+
+  let avisoInconsistencia: string | undefined = undefined;
+  if (apiKey) {
+    if (ambiente === 'production' && tipoChave === 'hmlg') {
+      avisoInconsistencia = 'Chave de teste com ambiente de produção, troque a chave.';
+    } else if (ambiente === 'sandbox' && tipoChave === 'prod') {
+      avisoInconsistencia = 'Chave de produção com ambiente de teste (sandbox), troque a chave.';
+    }
+  }
+
   return {
-    configurado: Boolean(obterChaveAsaas()),
-    ambiente: obterAmbienteAsaas(),
+    configurado: Boolean(apiKey),
+    ambiente,
+    ambienteBruto,
+    urlApi,
+    tipoChave,
     webhookConfigurado: Boolean(obterTokenWebhookAsaas()),
+    avisoInconsistencia,
   };
 }
 

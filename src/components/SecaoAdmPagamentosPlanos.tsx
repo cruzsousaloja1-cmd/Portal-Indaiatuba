@@ -21,6 +21,11 @@ interface SecaoAdmPagamentosPlanosProps {
 interface AsaasConfigStatus {
   configurado: boolean;
   ambiente: 'sandbox' | 'production';
+  ambienteBruto?: string;
+  urlApi?: string;
+  tipoChave?: 'prod' | 'hmlg' | 'nao_informada';
+  webhookConfigurado?: boolean;
+  avisoInconsistencia?: string;
 }
 
 function formatarDataHoraBr(iso?: string): string {
@@ -67,8 +72,12 @@ export const SecaoAdmPagamentosPlanos: React.FC<SecaoAdmPagamentosPlanosProps> =
     setCarregando(true);
     setErro('');
     try {
-      const resp = await fetch('/api/adm/pagamentos-planos', {
-        headers: { Authorization: `Bearer ${tokenAdm}` },
+      const resp = await fetch(`/api/adm/pagamentos-planos?_t=${Date.now()}`, {
+        headers: {
+          Authorization: `Bearer ${tokenAdm}`,
+          'Cache-Control': 'no-cache, no-store, must-revalidate',
+          Pragma: 'no-cache',
+        },
         cache: 'no-store',
       });
       if (resp.status === 401) {
@@ -187,20 +196,105 @@ export const SecaoAdmPagamentosPlanos: React.FC<SecaoAdmPagamentosPlanosProps> =
 
         {/* Status da integração Asaas */}
         {asaas.configurado ? (
-          <div className="rounded-xl bg-emerald-50 border border-emerald-300 px-3.5 py-2.5 flex flex-wrap items-center gap-2 text-xs sm:text-sm font-bold text-emerald-950">
-            <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0" />
-            <span>
-              Asaas conectado no servidor ({asaas.ambiente === 'production' ? 'Produção' : 'Sandbox / Testes'}).
-            </span>
+          <div className="space-y-2.5">
+            <div className="rounded-2xl bg-emerald-50 border-2 border-emerald-400 p-4 space-y-3 text-emerald-950 shadow-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-200 pb-2.5">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-xl bg-emerald-700 text-white flex items-center justify-center shrink-0 shadow-xs">
+                    <ShieldCheck className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-base font-black text-emerald-950 leading-tight">
+                      Asaas Conectado
+                    </h3>
+                    <p className="text-xs font-bold text-emerald-800">
+                      Integração de pagamentos Pix e Cartão ativa no servidor
+                    </p>
+                  </div>
+                </div>
+                <span
+                  className={`px-3 py-1 rounded-xl text-xs font-black uppercase tracking-wide shadow-xs ${
+                    asaas.ambiente === 'production'
+                      ? 'bg-emerald-700 text-white'
+                      : 'bg-amber-400 text-slate-950'
+                  }`}
+                >
+                  {asaas.ambiente === 'production' ? 'Produção' : 'Sandbox'}
+                </span>
+              </div>
+
+              {/* Diagnóstico detalhado */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+                <div className="bg-white rounded-xl border border-emerald-300 p-3 space-y-1">
+                  <p className="text-[11px] font-black uppercase tracking-wider text-emerald-800">
+                    Ambiente lido do servidor
+                  </p>
+                  <p className="font-mono font-black text-slate-950 text-sm break-all">
+                    {asaas.ambiente === 'production' ? 'Produção' : 'Sandbox'}{' '}
+                    <span className="text-xs font-semibold text-slate-600">
+                      (ASAAS_ENV: "{asaas.ambienteBruto || asaas.ambiente}")
+                    </span>
+                  </p>
+                </div>
+
+                <div className="bg-white rounded-xl border border-emerald-300 p-3 space-y-1">
+                  <p className="text-[11px] font-black uppercase tracking-wider text-emerald-800">
+                    Tipo da chave
+                  </p>
+                  <p className="font-mono font-black text-slate-950 text-sm uppercase">
+                    {asaas.tipoChave || 'prod'}{' '}
+                    <span className="text-xs font-semibold text-slate-600">
+                      ({asaas.tipoChave === 'prod' ? 'Chave de produção' : 'Chave de teste/hmlg'})
+                    </span>
+                  </p>
+                </div>
+
+                <div className="bg-white rounded-xl border border-emerald-300 p-3 space-y-1">
+                  <p className="text-[11px] font-black uppercase tracking-wider text-emerald-800">
+                    URL da API usada
+                  </p>
+                  <p className="font-mono font-bold text-slate-950 text-xs break-all">
+                    {asaas.urlApi ||
+                      (asaas.ambiente === 'production'
+                        ? 'https://api.asaas.com/v3'
+                        : 'https://api-sandbox.asaas.com/v3')}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* Aviso vermelho de inconsistência se houver */}
+            {asaas.avisoInconsistencia && (
+              <div className="rounded-2xl bg-red-600 text-white p-4 flex items-start gap-3 text-sm font-black shadow-md border-2 border-red-700">
+                <AlertTriangle className="w-5 h-5 shrink-0 text-white mt-0.5" />
+                <div className="space-y-0.5">
+                  <p className="font-black text-base">Atenção na configuração do Asaas:</p>
+                  <p className="font-bold text-white/95">{asaas.avisoInconsistencia}</p>
+                </div>
+              </div>
+            )}
           </div>
         ) : (
-          <div className="rounded-xl bg-amber-50 border-2 border-amber-400 px-3.5 py-2.5 flex flex-wrap items-start gap-2 text-xs sm:text-sm font-bold text-amber-950">
-            <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
-            <span>
-              Pagamento em configuração: adicione <code className="font-mono">ASAAS_API_KEY</code>,{' '}
-              <code className="font-mono">ASAAS_ENV</code> e{' '}
-              <code className="font-mono">ASAAS_WEBHOOK_TOKEN</code> no ambiente do servidor. Enquanto isso, você pode confirmar pagamentos manualmente abaixo.
-            </span>
+          <div className="rounded-2xl bg-amber-50 border-2 border-amber-400 p-4 space-y-2 text-xs sm:text-sm font-bold text-amber-950">
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="w-5 h-5 text-amber-700 shrink-0" />
+              <span className="font-black text-sm">Pagamento Asaas em configuração</span>
+            </div>
+            <p>
+              Adicione as variáveis no ambiente do servidor:{' '}
+              <code className="font-mono bg-white px-1.5 py-0.5 rounded border border-amber-300 text-slate-950">
+                ASAAS_API_KEY
+              </code>
+              ,{' '}
+              <code className="font-mono bg-white px-1.5 py-0.5 rounded border border-amber-300 text-slate-950">
+                ASAAS_ENV
+              </code>{' '}
+              e{' '}
+              <code className="font-mono bg-white px-1.5 py-0.5 rounded border border-amber-300 text-slate-950">
+                ASAAS_WEBHOOK_TOKEN
+              </code>
+              . Enquanto isso, você pode confirmar pagamentos manualmente abaixo.
+            </p>
           </div>
         )}
 

@@ -20211,6 +20211,9 @@ Regras obrigatórias:
 
   // --- Rotas Asaas (Pix e Cartão de crédito) ---
   app.get('/api/asaas/status', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
     const status = obterStatusConfigAsaas();
     return res.json({
       ...status,
@@ -20604,6 +20607,9 @@ Regras obrigatórias:
   });
 
   app.get('/api/adm/pagamentos-planos', exigirAdmin, async (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
     try {
       const todos = await listarTodosPedidosPlanosSincronizados();
       const agoraMs = Date.now();

@@ -3473,9 +3473,7 @@ export default function App() {
             onCadastrarEmpresa={(categoriaSegmento) => {
               setCategoriaComercioInicial(categoriaSegmento);
               setCategoriaComercioTravada(true);
-              setAbaInicialCadastro('comercio');
-              setAbaCadastroNonce(Date.now());
-              abrirSecao('cadastro');
+              abrirSecao('planos');
             }}
           />
         )}
@@ -3760,6 +3758,8 @@ export default function App() {
             meuPlano={meuPlano}
             representanteCodigo={codigoRepUrl}
             codigoIndicadorInicial={codigoRefUrl}
+            categoriaInicial={categoriaComercioInicial}
+            categoriaTravada={categoriaComercioTravada}
             abaInicialRubi={abaInicialRubiModal}
             abrirCadastroInicial={abrirCadastroPlanoModal}
             onCadastroInicialConsumido={() => setAbrirCadastroPlanoModal(null)}

@@ -94,6 +94,7 @@ import {
   limparCodigoIndicacaoOuRep,
   validarCodigosManualmenteAntesDeEnviar,
 } from './CamposCodigosIndicacaoRep';
+import { CampoFotoFullBleed } from './AjustadorFotoModal';
 
 type PlanoId = 'ouro' | 'rubi';
 type FormaPagamento = 'pix' | 'cartao';
@@ -148,6 +149,8 @@ interface SecaoPlanosProps {
   meuPlano?: MeuPlanoStatus | null;
   representanteCodigo?: string;
   codigoIndicadorInicial?: string;
+  categoriaInicial?: string;
+  categoriaTravada?: boolean;
   onVoltar: () => void;
   onPedidoCriado?: () => void;
   onSalvarComercio?: (dados: {
@@ -227,6 +230,8 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
   meuPlano,
   representanteCodigo,
   codigoIndicadorInicial = '',
+  categoriaInicial,
+  categoriaTravada,
   onVoltar,
   onPedidoCriado,
   onSalvarComercio,
@@ -664,7 +669,11 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
   const [cadWhatsapp, setCadWhatsapp] = useState('');
   const [cadEmail, setCadEmail] = useState('');
   const [cadSenha, setCadSenha] = useState('');
-  const [cadCategoria, setCadCategoria] = useState<CategoriaComercio>('Restaurantes');
+  const [cadCategoria, setCadCategoria] = useState<CategoriaComercio>(
+    (categoriaInicial && CATEGORIAS_COMERCIO.includes(categoriaInicial as CategoriaComercio)
+      ? categoriaInicial
+      : CATEGORIAS_COMERCIO[0]) as CategoriaComercio
+  );
   const [cadEndereco, setCadEndereco] = useState('');
   const [cadBairro, setCadBairro] = useState('');
   const [cadDescricao, setCadDescricao] = useState('');
@@ -781,6 +790,7 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
         representanteCodigo: validacaoCodigos.representanteCodigo,
         planoEscolhido: planoIdSalvo,
       });
+      const planoInfo = planosExibidos.find((p) => p.id === planoIdSalvo) || PLANOS[0];
       setPlanoSelecionadoCadastro(null);
       setCadNome('');
       setCadLogin('');
@@ -791,12 +801,16 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
       setCadBairro('');
       setCadDescricao('');
       setCadFoto('');
-      setPagInlineForma('pix');
-      setPagInlineConfirmado(false);
-      setPagInlineErro('');
-      setPagInlinePixCopiado(false);
       onPedidoCriado?.();
       window.scrollTo({ top: 0, behavior: 'smooth' });
+
+      // Ao enviar o cadastro, abre na mesma hora a tela de pagamento Asaas com Pix e Cartão do plano escolhido
+      setPagamentoAberto({ plano: planoInfo, forma: 'pix' });
+      setPagNomeComercio(cadNome.trim());
+      setPagWhatsapp(cadWhatsapp.trim());
+      setPagConfirmado(false);
+      setPagErro('');
+      setPixCopiado(false);
     } catch (err) {
       setCadErro(err instanceof Error ? err.message : 'Erro ao salvar cadastro.');
     } finally {
@@ -2510,33 +2524,20 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
               </button>
             </div>
 
-            <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row items-center gap-3.5">
-              <AvatarUsuario nome={cadNome || 'C'} foto={cadFoto} tamanho="xl" />
-              <div className="space-y-2 text-center sm:text-left">
-                <p className="text-sm font-bold text-slate-800">Foto ou logo do comércio (opcional)</p>
-                <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
-                  <label className="min-h-[44px] px-4 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-400 text-emerald-950 text-sm font-bold inline-flex items-center gap-2 cursor-pointer">
-                    <Camera className="w-4 h-4 text-emerald-700" />
-                    <span>{cadFoto ? 'Trocar foto da galeria' : 'Escolher foto da galeria'}</span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      onChange={aoSelecionarFotoCadastro}
-                      className="hidden"
-                    />
-                  </label>
-                  {cadFoto && (
-                    <button
-                      type="button"
-                      onClick={() => setCadFoto('')}
-                      className="min-h-[44px] px-3 py-2 rounded-xl bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                      <span>Remover</span>
-                    </button>
-                  )}
-                </div>
-              </div>
+            <div className="pb-3 border-b border-slate-200">
+              <CampoFotoFullBleed
+                label="Foto ou logo do comércio (opcional)"
+                sublabel="Preenche todo o espaço · arraste e use zoom ao enviar"
+                foto={cadFoto}
+                onChange={(nova) => {
+                  setCadFoto(nova);
+                  setCadErro('');
+                }}
+                aspecto={16 / 10}
+                larguraSaida={1280}
+                textoBotaoVazio="Enviar foto ou logo do comércio"
+                onErro={setCadErro}
+              />
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -2578,11 +2579,14 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                 />
               </div>
               <div>
-                <label className="block text-sm font-bold text-slate-800 mb-1.5">Categoria *</label>
+                <label className="block text-sm font-bold text-slate-800 mb-1.5">
+                  Categoria {categoriaTravada ? '(fixada pelo segmento)' : '*'}
+                </label>
                 <select
                   value={cadCategoria}
+                  disabled={Boolean(categoriaTravada)}
                   onChange={(e) => setCadCategoria(e.target.value as CategoriaComercio)}
-                  className="w-full min-h-[48px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950 bg-white"
+                  className="w-full min-h-[48px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950 bg-white disabled:bg-slate-100 disabled:opacity-80"
                 >
                   {CATEGORIAS_COMERCIO.map((cat) => (
                     <option key={cat} value={cat}>
@@ -2590,6 +2594,11 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                     </option>
                   ))}
                 </select>
+                {categoriaTravada && (
+                  <p className="text-xs text-emerald-800 font-bold mt-1">
+                    Categoria definida automaticamente pelo segmento escolhido.
+                  </p>
+                )}
               </div>
             </div>
 
