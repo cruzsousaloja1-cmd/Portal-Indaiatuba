@@ -8,14 +8,38 @@ import {
   QrCode,
   RefreshCw,
   ShieldCheck,
+  Webhook,
   XCircle,
 } from 'lucide-react';
-import { formatarMoedaBRL, type PagamentoPlanoAdmItem } from '../types';
+import {
+  corrigirMarcaIndaiaNews,
+  formatarMoedaBRL,
+  type PagamentoPlanoAdmItem,
+} from '../types';
 
 interface SecaoAdmPagamentosPlanosProps {
   tokenAdm: string;
   onTokenInvalido: () => void;
   onPagamentoConfirmado?: () => void;
+}
+
+export interface WebhookDiagnosticoAdm {
+  configurado: boolean;
+  ativo: boolean;
+  url: string;
+  interrompido?: boolean;
+  ultimaConfirmacao: {
+    dataHoraFormatada?: string;
+    iso?: string;
+    evento?: string;
+    comercioNome?: string;
+    pedidoId?: string;
+  } | null;
+  ultimoResultadoConfiguracao?: {
+    sucesso: boolean;
+    mensagem: string;
+    dataHoraFormatada: string;
+  } | null;
 }
 
 interface AsaasConfigStatus {
@@ -26,6 +50,7 @@ interface AsaasConfigStatus {
   tipoChave?: 'prod' | 'hmlg' | 'nao_informada';
   webhookConfigurado?: boolean;
   avisoInconsistencia?: string;
+  webhookDiagnostico?: WebhookDiagnosticoAdm;
 }
 
 function formatarDataHoraBr(iso?: string): string {
@@ -66,6 +91,59 @@ export const SecaoAdmPagamentosPlanos: React.FC<SecaoAdmPagamentosPlanosProps> =
   );
   const [confirmarId, setConfirmarId] = useState<string | null>(null);
   const [processandoId, setProcessandoId] = useState<string | null>(null);
+  const [configurandoWebhook, setConfigurandoWebhook] = useState(false);
+  const [resultadoWebhook, setResultadoWebhook] = useState<{
+    sucesso: boolean;
+    mensagem: string;
+  } | null>(null);
+
+  const configurarWebhook = async () => {
+    setConfigurandoWebhook(true);
+    setResultadoWebhook(null);
+    try {
+      const resp = await fetch('/api/adm/asaas/configurar-webhook', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${tokenAdm}`,
+          'Content-Type': 'application/json',
+        },
+      });
+      const data = (await resp.json().catch(() => ({}))) as {
+        ok?: boolean;
+        mensagem?: string;
+        erro?: string;
+        webhook?: WebhookDiagnosticoAdm;
+      };
+      if (resp.status === 401 || resp.status === 403) {
+        onTokenInvalido();
+        return;
+      }
+      if (!resp.ok || !data.ok) {
+        setResultadoWebhook({
+          sucesso: false,
+          mensagem: data.mensagem || data.erro || 'Falha ao configurar webhook na Asaas.',
+        });
+      } else {
+        setResultadoWebhook({
+          sucesso: true,
+          mensagem: data.mensagem || 'Webhook configurado com sucesso na Asaas.',
+        });
+        if (data.webhook) {
+          setAsaas((prev) => ({
+            ...prev,
+            webhookDiagnostico: data.webhook,
+          }));
+        }
+      }
+    } catch (err) {
+      setResultadoWebhook({
+        sucesso: false,
+        mensagem: err instanceof Error ? err.message : 'Falha na comunicação com o servidor.',
+      });
+    } finally {
+      setConfigurandoWebhook(false);
+    }
+  };
 
   const carregar = useCallback(async () => {
     if (!tokenAdm) return;
@@ -298,6 +376,158 @@ export const SecaoAdmPagamentosPlanos: React.FC<SecaoAdmPagamentosPlanosProps> =
           </div>
         )}
 
+        {/* Bloco de Configuração do Webhook Asaas */}
+        <div className="rounded-2xl bg-white border-2 border-slate-300 p-4 sm:p-5 space-y-4 shadow-xs">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <div className="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                  <Webhook className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base sm:text-lg font-black text-slate-950 leading-tight">
+                    Webhook Asaas (Confirmação Automática)
+                  </h3>
+                  <p className="text-xs font-bold text-slate-600">
+                    Sincronização em tempo real de pagamentos Pix e Cartão
+                  </p>
+                </div>
+              </div>
+              <p className="text-xs text-slate-600 font-medium">
+                Cria ou atualiza automaticamente o webhook na Asaas para receber notificações de cobranças pagas, confirmadas, vencidas, estornadas e cartão aprovado ou recusado.
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => void configurarWebhook()}
+              disabled={configurandoWebhook}
+              className="min-h-[48px] px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white text-sm sm:text-base font-black inline-flex items-center justify-center gap-2.5 cursor-pointer shadow-md transition-all disabled:opacity-60 shrink-0"
+            >
+              {configurandoWebhook ? (
+                <>
+                  <Loader2 className="w-5 h-5 animate-spin" />
+                  <span>Configurando na Asaas...</span>
+                </>
+              ) : (
+                <>
+                  <Webhook className="w-5 h-5" />
+                  <span>Configurar webhook Asaas</span>
+                </>
+              )}
+            </button>
+          </div>
+
+          {/* Resultado da configuração */}
+          {(resultadoWebhook || asaas.webhookDiagnostico?.ultimoResultadoConfiguracao) && (
+            (() => {
+              const res = resultadoWebhook || asaas.webhookDiagnostico?.ultimoResultadoConfiguracao;
+              if (!res) return null;
+              return (
+                <div
+                  className={`rounded-xl p-3.5 flex items-start gap-3 text-xs sm:text-sm font-bold border-2 ${
+                    res.sucesso
+                      ? 'bg-emerald-50 border-emerald-500 text-emerald-950'
+                      : 'bg-red-50 border-red-500 text-red-950'
+                  }`}
+                >
+                  {res.sucesso ? (
+                    <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
+                  ) : (
+                    <AlertTriangle className="w-5 h-5 text-red-700 shrink-0 mt-0.5" />
+                  )}
+                  <div className="space-y-0.5">
+                    <p className="font-black text-sm">
+                      {res.sucesso ? 'Configuração concluída:' : 'Atenção ao configurar webhook:'}
+                    </p>
+                    <p>{res.mensagem}</p>
+                  </div>
+                </div>
+              );
+            })()
+          )}
+
+          {/* Estado do Webhook (3 cards) */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+            {/* Card 1: Configuração na Asaas */}
+            <div className="bg-slate-50 rounded-xl border border-slate-300 p-3 space-y-1">
+              <p className="text-[11px] font-black uppercase tracking-wider text-slate-500">
+                Configuração na Asaas
+              </p>
+              <div className="flex items-center gap-1.5 pt-0.5">
+                {asaas.webhookDiagnostico?.configurado ? (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-900 font-black text-xs">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700" />
+                    Configurado
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-100 text-amber-900 font-black text-xs">
+                    <Clock className="w-3.5 h-3.5 text-amber-700" />
+                    Pendente de configuração
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] font-mono text-slate-600 break-all pt-1">
+                {asaas.webhookDiagnostico?.url || 'https://portal-indaiatuba.onrender.com/api/asaas/webhook'}
+              </p>
+            </div>
+
+            {/* Card 2: Estado do Webhook */}
+            <div className="bg-slate-50 rounded-xl border border-slate-300 p-3 space-y-1">
+              <p className="text-[11px] font-black uppercase tracking-wider text-slate-500">
+                Estado do Webhook
+              </p>
+              <div className="flex items-center gap-1.5 pt-0.5">
+                {asaas.webhookDiagnostico?.interrompido ? (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-red-100 text-red-900 font-black text-xs">
+                    <AlertTriangle className="w-3.5 h-3.5 text-red-700" />
+                    Interrompido pela Asaas
+                  </span>
+                ) : asaas.webhookDiagnostico?.ativo ? (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-900 font-black text-xs">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700" />
+                    Ativo
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-200 text-slate-800 font-black text-xs">
+                    <Clock className="w-3.5 h-3.5 text-slate-600" />
+                    Inativo / Não disparado
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] font-semibold text-slate-600 pt-1">
+                Eventos: Pix pago, Cartão aprovado, Vencido e Estornado
+              </p>
+            </div>
+
+            {/* Card 3: Última confirmação recebida */}
+            <div className="bg-slate-50 rounded-xl border border-slate-300 p-3 space-y-1">
+              <p className="text-[11px] font-black uppercase tracking-wider text-slate-500">
+                Última confirmação recebida
+              </p>
+              <div className="pt-0.5">
+                {asaas.webhookDiagnostico?.ultimaConfirmacao?.dataHoraFormatada ? (
+                  <div className="space-y-0.5">
+                    <span className="inline-flex items-center gap-1 text-slate-950 font-black text-xs">
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                      {asaas.webhookDiagnostico.ultimaConfirmacao.dataHoraFormatada}
+                    </span>
+                    {asaas.webhookDiagnostico.ultimaConfirmacao.comercioNome && (
+                      <p className="text-[11px] font-semibold text-slate-600 truncate">
+                        {corrigirMarcaIndaiaNews(asaas.webhookDiagnostico.ultimaConfirmacao.comercioNome)}
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  <span className="text-xs font-bold text-slate-500">
+                    Nenhuma confirmação recebida ainda
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+
         {/* Resumo */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3.5">
@@ -394,7 +624,9 @@ export const SecaoAdmPagamentosPlanos: React.FC<SecaoAdmPagamentosPlanosProps> =
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="space-y-0.5">
                     <div className="flex flex-wrap items-center gap-2">
-                      <p className="text-base font-black text-slate-950">{item.comercioNome}</p>
+                      <p className="text-base font-black text-slate-950">
+                        {corrigirMarcaIndaiaNews(item.comercioNome)}
+                      </p>
                       <span
                         className={`px-2.5 py-0.5 rounded-md text-[11px] font-black uppercase ${classeBadgeStatus(item)}`}
                       >
@@ -464,21 +696,43 @@ export const SecaoAdmPagamentosPlanos: React.FC<SecaoAdmPagamentosPlanosProps> =
 
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                   <div className="text-xs font-semibold text-slate-700">
-                    {item.origemConfirmacao === 'webhook_asaas' ? (
-                      <span className="inline-flex items-center gap-1 text-emerald-900 font-bold">
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                        Confirmado via Webhook Asaas
-                        {item.confirmadoEm ? ` em ${formatarDataHoraBr(item.confirmadoEm)}` : ''}
-                      </span>
-                    ) : item.origemConfirmacao === 'manual_adm' ? (
-                      <span className="inline-flex items-center gap-1 text-sky-900 font-bold">
-                        <ShieldCheck className="w-3.5 h-3.5" />
-                        Confirmado manualmente por {item.confirmadoPor || 'ADM'}
-                        {item.confirmadoEm ? ` em ${formatarDataHoraBr(item.confirmadoEm)}` : ''}
-                      </span>
+                    {item.pago ? (
+                      item.origemConfirmacao === 'webhook_asaas' ? (
+                        <span className="inline-flex items-center gap-1 text-emerald-900 font-bold">
+                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700" />
+                          Confirmado via Webhook Asaas
+                          {item.confirmadoEm
+                            ? ` em ${formatarDataHoraBr(item.confirmadoEm)}`
+                            : item.dataInicio
+                              ? ` em ${formatarDataHoraBr(item.dataInicio)}`
+                              : ''}
+                        </span>
+                      ) : item.origemConfirmacao === 'manual_adm' ? (
+                        <span className="inline-flex items-center gap-1 text-sky-900 font-bold">
+                          <ShieldCheck className="w-3.5 h-3.5 text-sky-700" />
+                          Confirmado manualmente por {item.confirmadoPor || 'ADM'}
+                          {item.confirmadoEm
+                            ? ` em ${formatarDataHoraBr(item.confirmadoEm)}`
+                            : item.dataInicio
+                              ? ` em ${formatarDataHoraBr(item.dataInicio)}`
+                              : ''}
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 text-emerald-900 font-bold">
+                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700" />
+                          Pagamento confirmado
+                          {item.confirmadoEm
+                            ? ` em ${formatarDataHoraBr(item.confirmadoEm)}`
+                            : item.dataInicio
+                              ? ` em ${formatarDataHoraBr(item.dataInicio)}`
+                              : item.dataCriacao
+                                ? ` em ${formatarDataHoraBr(item.dataCriacao)}`
+                                : ''}
+                        </span>
+                      )
                     ) : (
                       <span className="inline-flex items-center gap-1 text-amber-900 font-bold">
-                        <Clock className="w-3.5 h-3.5" />
+                        <Clock className="w-3.5 h-3.5 text-amber-700" />
                         Aguardando confirmação automática (ou manual do ADM)
                       </span>
                     )}

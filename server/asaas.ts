@@ -2,6 +2,25 @@ import crypto from 'crypto';
 
 export type AsaasAmbiente = 'sandbox' | 'production';
 
+export interface WebhookDiagnostico {
+  configurado: boolean;
+  ativo: boolean;
+  url: string;
+  interrompido?: boolean;
+  ultimaConfirmacao: {
+    dataHoraFormatada?: string;
+    iso?: string;
+    evento?: string;
+    comercioNome?: string;
+    pedidoId?: string;
+  } | null;
+  ultimoResultadoConfiguracao?: {
+    sucesso: boolean;
+    mensagem: string;
+    dataHoraFormatada: string;
+  } | null;
+}
+
 export interface AsaasConfigStatus {
   configurado: boolean;
   ambiente: AsaasAmbiente;
@@ -10,6 +29,7 @@ export interface AsaasConfigStatus {
   tipoChave: 'prod' | 'hmlg' | 'nao_informada';
   webhookConfigurado: boolean;
   avisoInconsistencia?: string;
+  webhookDiagnostico?: WebhookDiagnostico;
 }
 
 export interface AsaasClienteInput {
@@ -125,6 +145,7 @@ export function obterStatusConfigAsaas(): AsaasConfigStatus {
     tipoChave,
     webhookConfigurado: Boolean(obterTokenWebhookAsaas()),
     avisoInconsistencia,
+    webhookDiagnostico: obterDiagnosticoWebhook(),
   };
 }
 
@@ -263,8 +284,8 @@ export function traduzirErroAsaas(
 
 async function requisitarAsaas<T>(
   caminho: string,
-  opcoes: { method?: 'GET' | 'POST'; body?: Record<string, unknown> } = {}
-): Promise<{ ok: true; data: T } | { ok: false; status: number; erro: string }> {
+  opcoes: { method?: 'GET' | 'POST' | 'PUT' | 'DELETE'; body?: Record<string, unknown> } = {}
+): Promise<{ ok: true; data: T } | { ok: false; status: number; erro: string; json?: unknown }> {
   const apiKey = obterChaveAsaas();
   if (!apiKey) {
     return {
@@ -302,6 +323,7 @@ async function requisitarAsaas<T>(
         ok: false,
         status: resp.status,
         erro: traduzirErroAsaas(resp.status, json),
+        json,
       };
     }
     return { ok: true, data: json as T };
@@ -522,3 +544,452 @@ export async function criarCobrancaCartaoAsaas(params: {
     },
   };
 }
+
+export const URL_WEBHOOK_OFICIAL = 'https://portal-indaiatuba.onrender.com/api/asaas/webhook';
+
+export const EVENTOS_WEBHOOK_PLANOS = [
+  'PAYMENT_CONFIRMED',
+  'PAYMENT_RECEIVED',
+  'PAYMENT_OVERDUE',
+  'PAYMENT_REFUNDED',
+  'PAYMENT_PARTIALLY_REFUNDED',
+  'PAYMENT_CREDIT_CARD_CAPTURE_REFUSED',
+  'PAYMENT_APPROVED_BY_RISK_ANALYSIS',
+  'PAYMENT_REPROVED_BY_RISK_ANALYSIS',
+  'PAYMENT_UPDATED',
+  'PAYMENT_RESTORED',
+  'PAYMENT_DELETED',
+  'PAYMENT_CHARGEBACK_REQUESTED',
+];
+
+export function formatarDataHoraSP(data?: Date | string | null): string {
+  if (!data) return '';
+  const d = typeof data === 'string' ? new Date(data) : data;
+  if (Number.isNaN(d.getTime())) return '';
+  try {
+    return new Intl.DateTimeFormat('pt-BR', {
+      timeZone: 'America/Sao_Paulo',
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    }).format(d).replace(',', ' às');
+  } catch {
+    return d.toLocaleString('pt-BR');
+  }
+}
+
+interface UltimaConfirmacaoWebhookInfo {
+  dataHoraFormatada: string;
+  iso: string;
+  evento: string;
+  pedidoId?: string;
+  comercioNome?: string;
+}
+
+let ultimaConfirmacaoWebhookMemoria: UltimaConfirmacaoWebhookInfo | null = null;
+
+let ultimoResultadoConfiguracaoMemoria: {
+  sucesso: boolean;
+  mensagem: string;
+  dataHoraFormatada: string;
+} | null = null;
+
+let webhookStatusAsaasConhecido: {
+  consultado: boolean;
+  configurado: boolean;
+  ativo: boolean;
+  url: string;
+  interrompido?: boolean;
+} | null = null;
+
+export function registrarConfirmacaoWebhookRecebida(info: {
+  evento: string;
+  pedidoId?: string;
+  comercioNome?: string;
+  dataIso?: string;
+}): void {
+  const iso = info.dataIso || new Date().toISOString();
+  ultimaConfirmacaoWebhookMemoria = {
+    dataHoraFormatada: formatarDataHoraSP(new Date(iso)),
+    iso,
+    evento: info.evento,
+    pedidoId: info.pedidoId,
+    comercioNome: info.comercioNome,
+  };
+}
+
+export function obterUltimaConfirmacaoWebhook(): UltimaConfirmacaoWebhookInfo | null {
+  return ultimaConfirmacaoWebhookMemoria;
+}
+
+export function extrairErroExatoAsaas(statusHttp: number, body: unknown): string {
+  if (body && typeof body === 'object') {
+    const b = body as {
+      errors?: Array<{ code?: string; description?: string }>;
+      message?: string;
+      error?: string;
+    };
+    if (Array.isArray(b.errors) && b.errors.length > 0) {
+      const msgs = b.errors
+        .map((e) => e.description || e.code)
+        .filter(Boolean)
+        .join('. ');
+      if (msgs) return msgs;
+    }
+    if (typeof b.message === 'string' && b.message.trim()) {
+      return b.message.trim();
+    }
+    if (typeof b.error === 'string' && b.error.trim()) {
+      return b.error.trim();
+    }
+  }
+  if (typeof body === 'string' && body.trim() && !body.includes('<html')) {
+    return body.trim().slice(0, 250);
+  }
+  if (statusHttp === 401) {
+    return 'Chave de API Asaas não autorizada ou inválida (HTTP 401).';
+  }
+  if (statusHttp === 403) {
+    return 'Acesso negado pela Asaas para gerenciar webhooks nesta conta (HTTP 403).';
+  }
+  if (statusHttp === 404) {
+    return 'Endpoint de webhook não encontrado na API da Asaas (HTTP 404).';
+  }
+  return `Erro HTTP ${statusHttp} retornado pela Asaas ao configurar o webhook.`;
+}
+
+export function obterDiagnosticoWebhook(fallbackUltimaConfirmacao?: string | null): WebhookDiagnostico {
+  const token = obterTokenWebhookAsaas();
+  const temChave = asaasEstaConfigurado();
+
+  const configurado = webhookStatusAsaasConhecido?.configurado ?? Boolean(temChave && token);
+  const ativo = webhookStatusAsaasConhecido?.ativo ?? Boolean(configurado && !webhookStatusAsaasConhecido?.interrompido);
+
+  let ultimaConfirmacao: WebhookDiagnostico['ultimaConfirmacao'] = null;
+  if (ultimaConfirmacaoWebhookMemoria) {
+    ultimaConfirmacao = ultimaConfirmacaoWebhookMemoria;
+  } else if (fallbackUltimaConfirmacao) {
+    ultimaConfirmacao = {
+      dataHoraFormatada: fallbackUltimaConfirmacao,
+      evento: 'PAYMENT_RECEIVED',
+    };
+  }
+
+  return {
+    configurado,
+    ativo,
+    url: URL_WEBHOOK_OFICIAL,
+    interrompido: webhookStatusAsaasConhecido?.interrompido,
+    ultimaConfirmacao,
+    ultimoResultadoConfiguracao: ultimoResultadoConfiguracaoMemoria,
+  };
+}
+
+export async function consultarWebhookAsaas(): Promise<{
+  ok: boolean;
+  configurado: boolean;
+  ativo: boolean;
+  url: string;
+  interrompido?: boolean;
+  erro?: string;
+}> {
+  if (!obterChaveAsaas()) {
+    return {
+      ok: false,
+      configurado: false,
+      ativo: false,
+      url: URL_WEBHOOK_OFICIAL,
+      erro: 'ASAAS_API_KEY ausente',
+    };
+  }
+
+  const urlWebhook = URL_WEBHOOK_OFICIAL;
+  try {
+    const listaResp = await requisitarAsaas<{
+      data?: Array<{ id?: string; url?: string; enabled?: boolean; interrupted?: boolean }>;
+    }>('/webhooks', { method: 'GET' });
+
+    if (listaResp.ok && Array.isArray(listaResp.data?.data)) {
+      const existente = listaResp.data.data.find(
+        (w) => String(w.url || '').trim().toLowerCase() === urlWebhook.toLowerCase()
+      );
+      if (existente) {
+        const ativo = Boolean(existente.enabled && !existente.interrupted);
+        const st = {
+          consultado: true,
+          configurado: true,
+          ativo,
+          url: urlWebhook,
+          interrompido: Boolean(existente.interrupted),
+        };
+        webhookStatusAsaasConhecido = st;
+        return { ok: true, configurado: true, ativo, url: urlWebhook, interrompido: Boolean(existente.interrupted) };
+      }
+      const st = {
+        consultado: true,
+        configurado: false,
+        ativo: false,
+        url: urlWebhook,
+        interrompido: false,
+      };
+      webhookStatusAsaasConhecido = st;
+      return { ok: true, configurado: false, ativo: false, url: urlWebhook };
+    }
+
+    const legResp = await requisitarAsaas<{
+      url?: string;
+      enabled?: boolean;
+      interrupted?: boolean;
+    }>('/webhook', { method: 'GET' });
+
+    if (legResp.ok && legResp.data?.url) {
+      const bateUrl = String(legResp.data.url).trim().toLowerCase() === urlWebhook.toLowerCase();
+      const ativo = Boolean(legResp.data.enabled && !legResp.data.interrupted);
+      const st = {
+        consultado: true,
+        configurado: bateUrl,
+        ativo: bateUrl && ativo,
+        url: urlWebhook,
+        interrompido: Boolean(legResp.data.interrupted),
+      };
+      webhookStatusAsaasConhecido = st;
+      return { ok: true, configurado: bateUrl, ativo: bateUrl && ativo, url: urlWebhook, interrompido: Boolean(legResp.data.interrupted) };
+    }
+
+    return {
+      ok: false,
+      configurado: false,
+      ativo: false,
+      url: urlWebhook,
+      erro: listaResp.ok ? undefined : listaResp.erro,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      configurado: false,
+      ativo: false,
+      url: urlWebhook,
+      erro: err instanceof Error ? err.message : 'Erro ao consultar webhook Asaas.',
+    };
+  }
+}
+
+export async function configurarWebhookAsaas(): Promise<{
+  ok: boolean;
+  mensagem: string;
+  detalhes?: {
+    id?: string;
+    url: string;
+    ativo: boolean;
+    dataHoraFormatada: string;
+    acao: 'criado' | 'atualizado';
+  };
+  erro?: string;
+}> {
+  const chave = obterChaveAsaas();
+  const agoraFormatada = formatarDataHoraSP(new Date());
+
+  if (!chave) {
+    const msgErro = 'Pagamento em configuração: variável ASAAS_API_KEY não encontrada no servidor.';
+    ultimoResultadoConfiguracaoMemoria = {
+      sucesso: false,
+      mensagem: msgErro,
+      dataHoraFormatada: agoraFormatada,
+    };
+    return { ok: false, mensagem: msgErro, erro: msgErro };
+  }
+
+  const urlWebhook = URL_WEBHOOK_OFICIAL;
+  const token = obterTokenWebhookAsaas();
+  const emailNotificacao = String(
+    process.env.ASAAS_WEBHOOK_EMAIL || process.env.ADMIN_EMAIL || 'contato@indaiatuba.sp.gov.br'
+  ).trim();
+
+  const payload: Record<string, unknown> = {
+    name: 'Portal Indaiatuba - Confirmação de Planos',
+    url: urlWebhook,
+    email: emailNotificacao,
+    enabled: true,
+    interrupted: false,
+    apiVersion: 3,
+    sendType: 'SEQUENTIALLY',
+    events: EVENTOS_WEBHOOK_PLANOS,
+    ...(token ? { authToken: token } : {}),
+  };
+
+  try {
+    const listaResp = await requisitarAsaas<{
+      data?: Array<{ id?: string; url?: string; enabled?: boolean; interrupted?: boolean }>;
+    }>('/webhooks', { method: 'GET' });
+
+    if (listaResp.ok && Array.isArray(listaResp.data?.data)) {
+      const existente = listaResp.data.data.find(
+        (w) => String(w.url || '').trim().toLowerCase() === urlWebhook.toLowerCase()
+      );
+
+      if (existente && existente.id) {
+        const atualizacao = await requisitarAsaas<{ id?: string; enabled?: boolean }>(
+          `/webhooks/${encodeURIComponent(existente.id)}`,
+          { method: 'PUT', body: payload }
+        );
+
+        if (atualizacao.ok) {
+          const msgSucesso = `Webhook configurado com sucesso em ${agoraFormatada}.`;
+          ultimoResultadoConfiguracaoMemoria = {
+            sucesso: true,
+            mensagem: msgSucesso,
+            dataHoraFormatada: agoraFormatada,
+          };
+          webhookStatusAsaasConhecido = {
+            consultado: true,
+            configurado: true,
+            ativo: true,
+            url: urlWebhook,
+            interrompido: false,
+          };
+          return {
+            ok: true,
+            mensagem: msgSucesso,
+            detalhes: {
+              id: existente.id,
+              url: urlWebhook,
+              ativo: true,
+              dataHoraFormatada: agoraFormatada,
+              acao: 'atualizado',
+            },
+          };
+        } else {
+          if (atualizacao.status === 404 || atualizacao.status === 405) {
+            const fallbackPost = await requisitarAsaas<{ id?: string }>(
+              `/webhooks/${encodeURIComponent(existente.id)}`,
+              { method: 'POST', body: payload }
+            );
+            if (fallbackPost.ok) {
+              const msgSucesso = `Webhook configurado com sucesso em ${agoraFormatada}.`;
+              ultimoResultadoConfiguracaoMemoria = {
+                sucesso: true,
+                mensagem: msgSucesso,
+                dataHoraFormatada: agoraFormatada,
+              };
+              webhookStatusAsaasConhecido = {
+                consultado: true,
+                configurado: true,
+                ativo: true,
+                url: urlWebhook,
+                interrompido: false,
+              };
+              return {
+                ok: true,
+                mensagem: msgSucesso,
+                detalhes: {
+                  id: existente.id,
+                  url: urlWebhook,
+                  ativo: true,
+                  dataHoraFormatada: agoraFormatada,
+                  acao: 'atualizado',
+                },
+              };
+            }
+          }
+          const erroMsg = extrairErroExatoAsaas(atualizacao.status, atualizacao.json || atualizacao.erro);
+          ultimoResultadoConfiguracaoMemoria = {
+            sucesso: false,
+            mensagem: erroMsg,
+            dataHoraFormatada: agoraFormatada,
+          };
+          return { ok: false, mensagem: erroMsg, erro: erroMsg };
+        }
+      } else {
+        const criacao = await requisitarAsaas<{ id?: string; enabled?: boolean }>('/webhooks', {
+          method: 'POST',
+          body: payload,
+        });
+
+        if (criacao.ok) {
+          const msgSucesso = `Webhook configurado com sucesso em ${agoraFormatada}.`;
+          ultimoResultadoConfiguracaoMemoria = {
+            sucesso: true,
+            mensagem: msgSucesso,
+            dataHoraFormatada: agoraFormatada,
+          };
+          webhookStatusAsaasConhecido = {
+            consultado: true,
+            configurado: true,
+            ativo: true,
+            url: urlWebhook,
+            interrompido: false,
+          };
+          return {
+            ok: true,
+            mensagem: msgSucesso,
+            detalhes: {
+              id: criacao.data?.id,
+              url: urlWebhook,
+              ativo: true,
+              dataHoraFormatada: agoraFormatada,
+              acao: 'criado',
+            },
+          };
+        } else {
+          const erroMsg = extrairErroExatoAsaas(criacao.status, criacao.json || criacao.erro);
+          ultimoResultadoConfiguracaoMemoria = {
+            sucesso: false,
+            mensagem: erroMsg,
+            dataHoraFormatada: agoraFormatada,
+          };
+          return { ok: false, mensagem: erroMsg, erro: erroMsg };
+        }
+      }
+    }
+
+    const endpointLegado = await requisitarAsaas<{ enabled?: boolean }>('/webhook', {
+      method: 'POST',
+      body: payload,
+    });
+
+    if (endpointLegado.ok) {
+      const msgSucesso = `Webhook configurado com sucesso em ${agoraFormatada}.`;
+      ultimoResultadoConfiguracaoMemoria = {
+        sucesso: true,
+        mensagem: msgSucesso,
+        dataHoraFormatada: agoraFormatada,
+      };
+      webhookStatusAsaasConhecido = {
+        consultado: true,
+        configurado: true,
+        ativo: true,
+        url: urlWebhook,
+        interrompido: false,
+      };
+      return {
+        ok: true,
+        mensagem: msgSucesso,
+        detalhes: {
+          url: urlWebhook,
+          ativo: true,
+          dataHoraFormatada: agoraFormatada,
+          acao: 'atualizado',
+        },
+      };
+    }
+
+    const erroMsg = extrairErroExatoAsaas(endpointLegado.status, endpointLegado.json || endpointLegado.erro);
+    ultimoResultadoConfiguracaoMemoria = {
+      sucesso: false,
+      mensagem: erroMsg,
+      dataHoraFormatada: agoraFormatada,
+    };
+    return { ok: false, mensagem: erroMsg, erro: erroMsg };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Falha inesperada ao configurar webhook na Asaas.';
+    ultimoResultadoConfiguracaoMemoria = {
+      sucesso: false,
+      mensagem: msg,
+      dataHoraFormatada: agoraFormatada,
+    };
+    return { ok: false, mensagem: msg, erro: msg };
+  }
+}
+

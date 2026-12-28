@@ -174,10 +174,15 @@ import {
 } from './server/supabase.ts';
 import {
   asaasEstaConfigurado,
+  configurarWebhookAsaas,
+  consultarWebhookAsaas,
   criarCobrancaCartaoAsaas,
   criarCobrancaPixAsaas,
   criarOuBuscarClienteAsaas,
+  formatarDataHoraSP,
+  obterDiagnosticoWebhook,
   obterStatusConfigAsaas,
+  registrarConfirmacaoWebhookRecebida,
   validarCpfOuCnpjBasico,
   validarTokenWebhookAsaas,
 } from './server/asaas.ts';
@@ -20562,6 +20567,12 @@ Regras obrigatórias:
         if (!ativ.ok) {
           return res.status(500).json({ erro: ativ.erro || 'Erro ao ativar plano.' });
         }
+        registrarConfirmacaoWebhookRecebida({
+          evento,
+          pedidoId: pedidoIdAlvo,
+          comercioNome: encontradoLocal?.nomeComercio,
+          dataIso: new Date().toISOString(),
+        });
         return res.status(200).json({ ok: true, ativado: true, pedidoId: pedidoIdAlvo });
       }
 
@@ -20651,7 +20662,7 @@ Regras obrigatórias:
         return {
           id: p.id,
           comercioId: p.comercioId,
-          comercioNome: p.nomeComercio,
+          comercioNome: corrigirMarcaIndaiaNews(p.nomeComercio || ''),
           whatsapp: p.whatsapp,
           plano: planoTipo,
           planoRotulo: planoTipo === 'rubi' ? 'Plano Rubi' : 'Plano Ouro',
@@ -20679,13 +20690,61 @@ Regras obrigatórias:
         };
       });
 
+      const confirmadosComData = todos
+        .filter((p) => p.pago && (p.confirmadoEm || p.ativadoEm))
+        .sort((a, b) => {
+          const da = Date.parse(a.confirmadoEm || a.ativadoEm || a.criadoEm || '0');
+          const db = Date.parse(b.confirmadoEm || b.ativadoEm || b.criadoEm || '0');
+          return db - da;
+        });
+      const maisRecente = confirmadosComData[0];
+      const dataFallback = maisRecente && (maisRecente.origemConfirmacao === 'webhook_asaas' || maisRecente.confirmadoEm)
+        ? formatarDataHoraSP(maisRecente.confirmadoEm || maisRecente.ativadoEm)
+        : null;
+
+      const asaasStatusObj = obterStatusConfigAsaas();
+      if (dataFallback && asaasStatusObj.webhookDiagnostico && !asaasStatusObj.webhookDiagnostico.ultimaConfirmacao) {
+        asaasStatusObj.webhookDiagnostico.ultimaConfirmacao = {
+          dataHoraFormatada: dataFallback,
+          evento: 'PAYMENT_RECEIVED',
+          comercioNome: corrigirMarcaIndaiaNews(maisRecente.nomeComercio || ''),
+        };
+      }
+
       return res.json({
-        asaas: obterStatusConfigAsaas(),
+        asaas: asaasStatusObj,
         itens,
       });
     } catch (err) {
       return res.status(500).json({
         erro: err instanceof Error ? err.message : 'Erro ao listar pagamentos de planos.',
+      });
+    }
+  });
+
+  app.post('/api/adm/asaas/configurar-webhook', exigirAdmin, async (_req, res) => {
+    try {
+      const resultado = await configurarWebhookAsaas();
+      if (!resultado.ok) {
+        return res.status(400).json({
+          ok: false,
+          mensagem: resultado.mensagem || resultado.erro || 'Falha ao configurar webhook na Asaas.',
+          erro: resultado.erro,
+          webhook: obterDiagnosticoWebhook(),
+        });
+      }
+      return res.json({
+        ok: true,
+        mensagem: resultado.mensagem,
+        detalhes: resultado.detalhes,
+        webhook: obterDiagnosticoWebhook(),
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Erro ao configurar webhook Asaas.';
+      return res.status(500).json({
+        ok: false,
+        mensagem: msg,
+        erro: msg,
       });
     }
   });
