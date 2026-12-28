@@ -5841,6 +5841,18 @@ async function startServer() {
 
     const destaquesAdmIds = await obterDestaquesAdmIdsAtual();
     const destaquesSet = new Set(destaquesAdmIds);
+    const videosAdmReg = (dbCache as unknown as { videosAdm?: VideoRubiGerado[] }).videosAdm || [];
+    const videosAdmIds = new Set<string>();
+    for (const v of videosAdmReg) {
+      if (v?.publicacaoId) videosAdmIds.add(v.publicacaoId);
+      if (v?.id) videosAdmIds.add(v.id);
+    }
+    const idsContaPortal = new Set<string>();
+    for (const c of comerciosAprovados) {
+      if (c?.id && ehNomeIndaNews(c.nome)) {
+        idsContaPortal.add(c.id);
+      }
+    }
     const publicacoesPortal = publicacoesEnriquecidas
       .filter((p) => {
         const ehVideo = p.tipo === 'video' || p.midiaTipo === 'video';
@@ -5849,7 +5861,19 @@ async function startServer() {
       })
       .map((p) => {
         const san = sanitizarPublicacaoParaPortal(p);
-        return destaquesSet.has(san.id) ? { ...san, destaqueAdm: true } : san;
+        const ehVideo = san.tipo === 'video' || san.midiaTipo === 'video' || Boolean(san.videoUrl);
+        const ehVideoAdmOuPortal =
+          ehVideo &&
+          (videosAdmIds.has(san.id) ||
+            san.comercioId === 'adm-portal' ||
+            san.usuarioId === 'adm-portal' ||
+            san.id.startsWith('pub-adm-') ||
+            (san.comercioId ? idsContaPortal.has(san.comercioId) : false) ||
+            (san.usuarioId ? idsContaPortal.has(san.usuarioId) : false) ||
+            ehNomeIndaNews(san.autorNome));
+        return destaquesSet.has(san.id) || ehVideoAdmOuPortal
+          ? { ...san, destaqueAdm: true }
+          : san;
       });
 
     res.json({

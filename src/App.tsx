@@ -2777,10 +2777,10 @@ export default function App() {
         />
 
         {secaoAtiva === 'inicio' && (
-          <div className="w-full space-y-4">
+          <div className="w-full">
             {/* Resultados unificados da busca do topo exibidos imediatamente ao digitar */}
             {buscaPortal.trim().length > 0 && (
-              <div className="max-w-6xl mx-auto px-3 sm:px-4 pt-3">
+              <div className="max-w-6xl mx-auto px-3 sm:px-4 pt-3 pb-2">
                 <div id="resultados-busca-portal" className="space-y-4 scroll-mt-24">
                   <div className="bg-white border border-emerald-200 rounded-2xl p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-2 shadow-xs">
                     <div>
@@ -3027,8 +3027,8 @@ export default function App() {
               onVisualizarEmpresa={registrarVisualizacaoEmpresa}
             />
 
-            {/* Novidades abaixo dos Destaques: Cupom do Dia, Achados de Indaiatuba e Top Empresas da Semana */}
-            <div className="max-w-6xl mx-auto px-3 sm:px-4 pt-4 space-y-5">
+            {/* Novidades logo abaixo dos Destaques (sobe sem espaço vazio se não houver vídeos) */}
+            <div className="max-w-6xl mx-auto px-3 sm:px-4 pt-3 space-y-5">
               <CupomDoDiaCard
                 cupomDoDia={dados.cupomDoDia || null}
                 comercios={dados.comercios}

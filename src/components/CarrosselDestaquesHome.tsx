@@ -54,6 +54,22 @@ function normDig(w?: string): string {
   return d.length > 11 && d.startsWith('55') ? d.slice(2) : d;
 }
 
+function ehAutorPortalIndaiaNews(nome?: string): boolean {
+  const n = (nome || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toLowerCase();
+  if (!n) return false;
+  return (
+    n.includes('indaia news') ||
+    n.includes('indanews') ||
+    n.includes('indaneuws') ||
+    n === 'adm' ||
+    n === 'portal indaiatuba'
+  );
+}
+
 function ehUrlImagemValida(url?: string): boolean {
   const u = (url || '').trim();
   if (!u) return false;
@@ -680,7 +696,8 @@ export const CarrosselDestaquesHome: React.FC<CarrosselDestaquesHomeProps> = ({
         (destaqueAdm ||
           pub.comercioId === 'adm-portal' ||
           pub.usuarioId === 'adm-portal' ||
-          pub.id.startsWith('pub-adm-'));
+          pub.id.startsWith('pub-adm-') ||
+          ehAutorPortalIndaiaNews(pub.autorNome));
       const ehVideoRubiPub =
         temVideoPub && (planoComercio === 'rubi' || ehVideoAdm);
       const ehBannerOuAnuncioPlano =
@@ -779,24 +796,25 @@ export const CarrosselDestaquesHome: React.FC<CarrosselDestaquesHomeProps> = ({
     const pesoPlano = (p: ItemDestaqueHome['plano']) =>
       p === 'rubi' ? 3 : p === 'ouro' ? 2 : 1;
 
-    return lista
-      .sort((a, b) => {
-        const aEhVideo = a.tipo === 'Vídeo';
-        const bEhVideo = b.tipo === 'Vídeo';
-        // Vídeos publicados aparecem sempre com prioridade nos Destaques
-        if (aEhVideo && !bEhVideo) return -1;
-        if (!aEhVideo && bEhVideo) return 1;
-        if (aEhVideo && bEhVideo) {
-          // Entre vídeos, o mais novo vem primeiro
-          return b.timestamp - a.timestamp;
-        }
-        // Para banners e anúncios: prioridade do plano (Rubi > Ouro) e recência
-        const pa = pesoPlano(a.plano);
-        const pb = pesoPlano(b.plano);
-        if (pa !== pb) return pb - pa;
+    const ordenados = lista.sort((a, b) => {
+      const aEhVideo = a.tipo === 'Vídeo';
+      const bEhVideo = b.tipo === 'Vídeo';
+      // Vídeos publicados aparecem sempre no topo dos Destaques, o mais novo primeiro
+      if (aEhVideo && !bEhVideo) return -1;
+      if (!aEhVideo && bEhVideo) return 1;
+      if (aEhVideo && bEhVideo) {
         return b.timestamp - a.timestamp;
-      })
-      .slice(0, 10);
+      }
+      // Para banners e anúncios: prioridade do plano (Rubi > Ouro) e recência
+      const pa = pesoPlano(a.plano);
+      const pb = pesoPlano(b.plano);
+      if (pa !== pb) return pb - pa;
+      return b.timestamp - a.timestamp;
+    });
+    // Nunca esconde vídeo publicado; limita apenas banners/anúncios extras
+    const videosOrdenados = ordenados.filter((item) => item.tipo === 'Vídeo');
+    const outrosOrdenados = ordenados.filter((item) => item.tipo !== 'Vídeo').slice(0, 10);
+    return [...videosOrdenados, ...outrosOrdenados];
   }, [comercios, publicacoes]);
 
   const total = itens.length;
