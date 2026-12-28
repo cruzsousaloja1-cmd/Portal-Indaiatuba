@@ -163,6 +163,9 @@ import {
   salvarEspecialistaSupabase,
   type EspecialistaSupabaseRecord,
   corrigirJsonNeuws,
+  atualizarStatusVideoPublicacaoSupabase,
+  listarVideosPublicacoesSupabase,
+  type MetaVideoPublicacao,
   type CacheVagasPublicasSupabase,
   type CurriculoRegistroServidor,
 } from './server/supabase.ts';
@@ -254,6 +257,10 @@ import {
   type TrilhaVideoRubi,
   type VideoRubiGerado,
   type VozVideoPortal,
+  normalizarStatusVideoPortal,
+  STATUS_VIDEO_PUBLICADO,
+  STATUS_VIDEO_RASCUNHO,
+  type StatusVideoPortal,
   AREAS_VAGA_EMPREGO,
   type AreaVagaEmprego,
   type CanalCandidatura,
@@ -2593,13 +2600,18 @@ async function startServer() {
     video?: VideoRubiGerado | null
   ): VideoRubiGerado | undefined => {
     if (!video) return undefined;
+    if (video.rascunho || video.statusVideo === STATUS_VIDEO_RASCUNHO) return undefined;
     if (!video.videoUrl && !video.streamUrl && !video.videoInvalido) return undefined;
     const normalizado = normalizarStreamVideoComercio(comercioId, video);
     if (normalizado.videoInvalido) return normalizado;
-    if (ehUrlVideoPublicaPermanente(normalizado.videoUrl)) return normalizado;
+    if (ehUrlVideoPublicaPermanente(normalizado.videoUrl)) {
+      return { ...normalizado, statusVideo: STATUS_VIDEO_PUBLICADO, rascunho: false };
+    }
     const urlBase = normalizado.streamUrl || normalizado.videoUrl;
     return {
       ...normalizado,
+      statusVideo: STATUS_VIDEO_PUBLICADO,
+      rascunho: false,
       videoUrl: urlBase,
     };
   };
@@ -2627,6 +2639,7 @@ async function startServer() {
       (typeof pubCorrigida.midiaUrl === 'string' &&
         pubCorrigida.midiaUrl.startsWith('data:video/'));
     if (!ehVideoDataUrl && !ehVideo) return pubCorrigida;
+    const statusVideoNorm = normalizarStatusVideoPortal(pubCorrigida.statusVideo, false);
     if (
       pubCorrigida.videoInvalido ||
       ehUrlVideoTemporaria(pubCorrigida.videoUrl) ||
@@ -2635,6 +2648,7 @@ async function startServer() {
       return {
         ...pubCorrigida,
         midiaTipo: 'video',
+        statusVideo: statusVideoNorm,
         videoUrl: '',
         midiaUrl: '',
         videoInvalido: true,
@@ -2645,6 +2659,7 @@ async function startServer() {
       return {
         ...pubCorrigida,
         midiaTipo: 'video',
+        statusVideo: statusVideoNorm,
         videoUrl: limpa,
         midiaUrl:
           ehImagemValidaCard(pubCorrigida.midiaUrl) &&
@@ -2658,6 +2673,7 @@ async function startServer() {
     return {
       ...pubCorrigida,
       midiaTipo: 'video',
+      statusVideo: statusVideoNorm,
       videoUrl:
         typeof pubCorrigida.videoUrl === 'string' &&
         pubCorrigida.videoUrl.trim() &&
@@ -2827,7 +2843,7 @@ async function startServer() {
           catalogoPorChave.set(ch, cat);
         }
       }
-      if (vid) {
+      if (vid && !vid.rascunho && vid.statusVideo !== STATUS_VIDEO_RASCUNHO) {
         registrarVideoMaisNovo(chaves, vid);
       }
     }
@@ -2836,6 +2852,7 @@ async function startServer() {
     for (const pub of publicacoesRows || []) {
       const ehVideo = pub.tipo === 'video' || pub.midiaTipo === 'video';
       if (!ehVideo) continue;
+      if (pub.statusVideo === STATUS_VIDEO_RASCUNHO) continue;
       const urlVideoPub =
         typeof pub.videoUrl === 'string' && pub.videoUrl.trim()
           ? pub.videoUrl.trim()
@@ -4659,10 +4676,16 @@ async function startServer() {
 
     const destaquesAdmIds = await obterDestaquesAdmIdsAtual();
     const destaquesSet = new Set(destaquesAdmIds);
-    const publicacoesPortal = publicacoesEnriquecidas.map((p) => {
-      const san = sanitizarPublicacaoParaPortal(p);
-      return destaquesSet.has(san.id) ? { ...san, destaqueAdm: true } : san;
-    });
+    const publicacoesPortal = publicacoesEnriquecidas
+      .filter((p) => {
+        const ehVideo = p.tipo === 'video' || p.midiaTipo === 'video';
+        if (ehVideo && p.statusVideo === STATUS_VIDEO_RASCUNHO) return false;
+        return true;
+      })
+      .map((p) => {
+        const san = sanitizarPublicacaoParaPortal(p);
+        return destaquesSet.has(san.id) ? { ...san, destaqueAdm: true } : san;
+      });
 
     res.json({
       comercios: comerciosPortal,
@@ -9545,13 +9568,66 @@ Regras obrigatórias:
             Array.isArray(p.rascunhosVideos) &&
             p.rascunhosVideos.length > 0
         );
-        if (pedComRascunhos?.rascunhosVideos) {
-          const mapaRasc = new Map<string, VideoRubiGerado>();
-          for (const v of [...(status.rascunhosVideos || []), ...pedComRascunhos.rascunhosVideos]) {
-            if (v?.id && !mapaRasc.has(v.id)) mapaRasc.set(v.id, v);
-          }
-          status.rascunhosVideos = Array.from(mapaRasc.values()).slice(0, 20);
+        const mapaRasc = new Map<string, VideoRubiGerado>();
+        for (const v of [
+          ...(status.rascunhosVideos || []),
+          ...(pedComRascunhos?.rascunhosVideos || []),
+        ]) {
+          if (v?.id && !mapaRasc.has(v.id)) mapaRasc.set(v.id, v);
         }
+        if (supabaseAtivo()) {
+          const pubsVideosSupa = await listarVideosPublicacoesSupabase().catch(() => null);
+          if (Array.isArray(pubsVideosSupa)) {
+            for (const { publicacao: pub, metaVideo } of pubsVideosSupa) {
+              const ehDoComercio =
+                pub.comercioId === sessao.usuarioId ||
+                pub.usuarioId === sessao.usuarioId ||
+                metaVideo?.comercioId === sessao.usuarioId;
+              if (!ehDoComercio) continue;
+              const vidId = String(metaVideo?.videoId || pub.id).trim();
+              if (!vidId || mapaRasc.has(vidId)) continue;
+              const stVid = normalizarStatusVideoPortal(
+                pub.statusVideo ?? metaVideo?.status_video,
+                Boolean(metaVideo?.rascunho)
+              );
+              const urlVid = pub.videoUrl || pub.midiaUrl || '';
+              if (!urlVid) continue;
+              mapaRasc.set(vidId, {
+                id: vidId,
+                publicacaoId: pub.id,
+                pedidoPlanoId: metaVideo?.pedidoPlanoId || status.pedidoAtual?.id,
+                comercioNome: metaVideo?.comercioNome || pub.autorNome || 'Comércio',
+                whatsapp: metaVideo?.whatsapp || pub.whatsapp || '',
+                titulo: pub.titulo || 'Vídeo Rubi',
+                preco: metaVideo?.preco || pub.precoPromocao || '',
+                texto: pub.texto || '',
+                logoFoto: metaVideo?.logoFoto || pub.autorFoto,
+                posterUrl: metaVideo?.posterUrl,
+                videoUrl: urlVid,
+                streamUrl: urlVid,
+                downloadUrl: `${urlVid}${urlVid.includes('?') ? '&' : '?'}download=1`,
+                mimeType: 'video/mp4',
+                extensao: 'mp4',
+                duracaoSegundos: 10,
+                largura: 540,
+                altura: 960,
+                tipoVideo: metaVideo?.tipoVideo,
+                voz: metaVideo?.voz,
+                trilhaAudio: metaVideo?.trilhaAudio,
+                comVoz: Boolean(metaVideo?.comVoz),
+                imagemConfirmada: true,
+                temAudioConfirmado: true,
+                criadoEm: metaVideo?.criadoEm || pub.criadoEm,
+                publicadoEm: stVid === STATUS_VIDEO_PUBLICADO ? metaVideo?.publicadoEm || pub.criadoEm : undefined,
+                rascunho: stVid === STATUS_VIDEO_RASCUNHO,
+                statusVideo: stVid,
+              });
+            }
+          }
+        }
+        status.rascunhosVideos = Array.from(mapaRasc.values())
+          .sort((a, b) => (Date.parse(b.criadoEm || '') || 0) - (Date.parse(a.criadoEm || '') || 0))
+          .slice(0, 40);
       } else {
         // Contas pendentes, sem plano ou Ouro nunca recebem catálogo nem vídeo Rubi
         status.catalogo = [];
@@ -10663,14 +10739,19 @@ Regras obrigatórias:
       ) {
         continue;
       }
-      const vid = ped.videoGerado;
-      if (!vid) continue;
-      if (Array.isArray(vid.historicoVideosMes)) {
-        for (const h of vid.historicoVideosMes) {
-          registrarId(h?.id, h?.criadoEm);
+      const candidatos = [
+        ...(ped.videoGerado ? [ped.videoGerado] : []),
+        ...(Array.isArray(ped.rascunhosVideos) ? ped.rascunhosVideos : []),
+      ];
+      for (const vid of candidatos) {
+        if (!vid) continue;
+        if (Array.isArray(vid.historicoVideosMes)) {
+          for (const h of vid.historicoVideosMes) {
+            registrarId(h?.id, h?.criadoEm);
+          }
         }
+        registrarId(vid.id || `ped-vid-${ped.id}`, vid.criadoEm || vid.publicadoEm || ped.atualizadoEm);
       }
-      registrarId(vid.id || `ped-vid-${ped.id}`, vid.criadoEm || vid.publicadoEm || ped.atualizadoEm);
     }
 
     for (const pub of params.publicacoes) {
@@ -10894,8 +10975,87 @@ Regras obrigatórias:
     const videoUrl = `data:video/mp4;base64,${render.mp4Buffer.toString('base64')}`;
 
     if (origemAdm) {
+      let urlAdmPersistente = urlLocalPersistente;
+      if (supabaseAtivo()) {
+        const resUploadAdm = await uploadVideoRubiStorageSupabase({
+          comercioId: 'adm-portal',
+          videoId: novoVideoId,
+          buffer: render.mp4Buffer,
+          mimeType: 'video/mp4',
+        });
+        if (resUploadAdm.ok && ehUrlVideoPublicaPermanente(resUploadAdm.publicUrl)) {
+          urlAdmPersistente = resUploadAdm.publicUrl;
+        }
+      }
+
+      const metaVideoAdm: MetaVideoPublicacao = {
+        videoId: novoVideoId,
+        status_video: STATUS_VIDEO_RASCUNHO,
+        rascunho: true,
+        destaque_adm: false,
+        origemAdm: true,
+        comercioId: 'adm-portal',
+        comercioNome: comercioNome || 'INDAIÁ NEWS',
+        whatsapp: whatsapp || '',
+        preco: preco || '',
+        tipoVideo,
+        voz: deveGerarVoz ? voz : 'sem_voz',
+        trilhaAudio: trilhaEfetiva,
+        comVoz: Boolean(vozAudioBuffer),
+        posterUrl: render.posterDataUrl,
+        logoFoto,
+        criadoEm: agoraIso,
+      };
+
+      const pubRascunhoAdm: Publicacao = {
+        id: novoVideoId,
+        tipo: 'video',
+        usuarioId: undefined,
+        comercioId: 'adm-portal',
+        autorNome: comercioNome || 'INDAIÁ NEWS',
+        autorFoto:
+          (ehImagemValidaCard(logoFoto) ? logoFoto : undefined) ||
+          (ehImagemValidaCard(render.posterDataUrl) ? render.posterDataUrl : undefined),
+        categoria: 'Comércios',
+        bairro: 'Centro',
+        whatsapp: whatsapp || undefined,
+        endereco: 'Indaiatuba - SP',
+        titulo: titulo || 'Vídeo INDAIÁ NEWS',
+        texto: texto || titulo || comercioNome || 'Vídeo INDAIÁ NEWS',
+        precoPromocao: preco || undefined,
+        midiaTipo: 'video',
+        midiaUrl: urlAdmPersistente,
+        videoUrl: urlAdmPersistente,
+        videoInvalido: false,
+        statusVideo: STATUS_VIDEO_RASCUNHO,
+        destaqueAdm: false,
+        curtidas: 0,
+        amei: 0,
+        apoiar: 0,
+        visualizacoes: 0,
+        blocos100ViewsCreditados: 0,
+        comentarios: [],
+        criadoEm: agoraIso,
+      };
+
+      let salvoNoSupabase = false;
+      let avisoSalvamento = '';
+      if (supabaseAtivo()) {
+        const resPubSupa = await salvarPublicacaoSupabaseResultado(
+          pubRascunhoAdm,
+          null,
+          metaVideoAdm
+        );
+        if (resPubSupa.ok) {
+          salvoNoSupabase = true;
+        } else {
+          avisoSalvamento = resPubSupa.erro || 'Não foi possível salvar o rascunho no Supabase.';
+        }
+      }
+
       const videoAdm: VideoRubiGerado = {
         id: novoVideoId,
+        publicacaoId: novoVideoId,
         comercioNome: comercioNome || 'INDAIÁ NEWS',
         whatsapp: whatsapp || '',
         titulo: titulo || 'Vídeo INDAIÁ NEWS',
@@ -10903,7 +11063,7 @@ Regras obrigatórias:
         texto,
         logoFoto,
         posterUrl: render.posterDataUrl,
-        videoUrl: urlLocalPersistente,
+        videoUrl: urlAdmPersistente,
         mimeType: 'video/mp4',
         extensao: 'mp4',
         duracaoSegundos: Math.round(render.duracaoSegundos || 10),
@@ -10917,22 +11077,40 @@ Regras obrigatórias:
         imagemConfirmada: render.imagemConfirmada,
         temAudioConfirmado: render.temAudioConfirmado,
         ...(avisoVoz ? { avisoVoz } : {}),
-        downloadUrl: `${urlLocalPersistente}?download=1`,
-        streamUrl: urlLocalPersistente,
+        downloadUrl: `${urlAdmPersistente}${urlAdmPersistente.includes('?') ? '&' : '?'}download=1`,
+        streamUrl: urlAdmPersistente,
         nomeArquivoDownload: cacheInfo.nomeArquivo,
         criadoEm: agoraIso,
         rascunho: true,
+        statusVideo: STATUS_VIDEO_RASCUNHO,
       };
-      const listaAdm = obterListaVideosAdm();
-      (dbCache as unknown as { videosAdm?: VideoRubiGerado[] }).videosAdm = [
+
+      let listaAdm = obterListaVideosAdm();
+      if (listaAdm.length === 0 && supabaseAtivo()) {
+        const remotos = await carregarVideosAdmSupabase();
+        if (Array.isArray(remotos) && remotos.length > 0) {
+          listaAdm = remotos;
+        }
+      }
+      const proxAdm = [
         videoAdm,
         ...listaAdm.filter((v) => v.id !== videoAdm.id),
-      ].slice(0, 60);
+      ].slice(0, 200);
+      (dbCache as unknown as { videosAdm?: VideoRubiGerado[] }).videosAdm = proxAdm;
+      dbCache.publicacoes = [
+        pubRascunhoAdm,
+        ...dbCache.publicacoes.filter((p) => p.id !== pubRascunhoAdm.id),
+      ];
+      if (supabaseAtivo()) {
+        const resLista = await salvarVideosAdmSupabase(proxAdm);
+        if (resLista.ok) salvoNoSupabase = true;
+      }
       saveDb(dbCache);
       return {
         ok: true,
         origemAdm: true,
-        salvoNoSupabase: true,
+        salvoNoSupabase,
+        ...(avisoSalvamento ? { avisoSalvamento } : {}),
         ...(avisoVoz ? { avisoVoz } : {}),
         videoGerado: videoAdm,
         maxVolumeDb: render.maxVolumeDb,
@@ -10947,6 +11125,19 @@ Regras obrigatórias:
       whatsapp,
     });
 
+    let urlRubiPersistente = urlLocalPersistente;
+    if (supabaseAtivo()) {
+      const resUploadRubi = await uploadVideoRubiStorageSupabase({
+        comercioId: comercioIdPublico,
+        videoId: novoVideoId,
+        buffer: render.mp4Buffer,
+        mimeType: 'video/mp4',
+      });
+      if (resUploadRubi.ok && ehUrlVideoPublicaPermanente(resUploadRubi.publicUrl)) {
+        urlRubiPersistente = resUploadRubi.publicUrl;
+      }
+    }
+
     const historicoAtual = (cotaAntes?.historico || []).filter((h) => h.id !== novoVideoId);
     const historicoAtualizado = [{ id: novoVideoId, criadoEm: agoraIso }, ...historicoAtual].slice(
       0,
@@ -10959,6 +11150,7 @@ Regras obrigatórias:
 
     const videoGerado: VideoRubiGerado = {
       id: novoVideoId,
+      publicacaoId: novoVideoId,
       comercioNome,
       whatsapp: whatsapp || pedidoAlvo.whatsapp || '',
       titulo,
@@ -10966,7 +11158,7 @@ Regras obrigatórias:
       texto,
       logoFoto,
       posterUrl: render.posterDataUrl,
-      videoUrl: urlLocalPersistente,
+      videoUrl: urlRubiPersistente,
       mimeType: 'video/mp4',
       extensao: 'mp4',
       duracaoSegundos: Math.round(render.duracaoSegundos || 10),
@@ -10979,13 +11171,14 @@ Regras obrigatórias:
       imagemConfirmada: render.imagemConfirmada,
       temAudioConfirmado: render.temAudioConfirmado,
       ...(avisoVoz ? { avisoVoz } : {}),
-      downloadUrl: `${urlLocalPersistente}?download=1`,
-      streamUrl: urlLocalPersistente,
+      downloadUrl: `${urlRubiPersistente}${urlRubiPersistente.includes('?') ? '&' : '?'}download=1`,
+      streamUrl: urlRubiPersistente,
       nomeArquivoDownload: cacheInfo.nomeArquivo,
       historicoVideosMes: historicoAtualizado,
       criadoEm: agoraIso,
       pedidoPlanoId: pedidoAlvo.id,
       rascunho: true,
+      statusVideo: STATUS_VIDEO_RASCUNHO,
     };
 
     const videoGeradoComDataUrl: VideoRubiGerado = {
@@ -10993,47 +11186,117 @@ Regras obrigatórias:
       videoUrl,
     };
 
+    const metaVideoRubi: MetaVideoPublicacao = {
+      videoId: novoVideoId,
+      status_video: STATUS_VIDEO_RASCUNHO,
+      rascunho: true,
+      destaque_adm: false,
+      origemAdm: false,
+      pedidoPlanoId: pedidoAlvo.id,
+      comercioId: comercioIdPublico,
+      comercioNome,
+      whatsapp: videoGerado.whatsapp,
+      preco,
+      tipoVideo,
+      voz: deveGerarVoz ? voz : 'sem_voz',
+      trilhaAudio: trilhaEfetiva,
+      comVoz: Boolean(vozAudioBuffer),
+      posterUrl: render.posterDataUrl,
+      logoFoto,
+      criadoEm: agoraIso,
+    };
+
+    const pubRascunhoRubi: Publicacao = {
+      id: novoVideoId,
+      tipo: 'video',
+      usuarioId: userMatch?.id || sessaoUsuarioId,
+      comercioId: comercioIdPublico,
+      autorNome: comercioNome,
+      autorFoto:
+        (ehImagemValidaCard(logoFoto) ? logoFoto : undefined) ||
+        (userMatch?.tipo === 'Comercio' && ehImagemValidaCard(userMatch?.foto) ? userMatch!.foto! : undefined),
+      categoria: (userMatch?.categoria || 'Comércios') as CategoriaComercio,
+      bairro: userMatch?.bairro || 'Centro',
+      whatsapp: videoGerado.whatsapp || undefined,
+      endereco: userMatch?.endereco || 'Indaiatuba - SP',
+      titulo,
+      texto: texto || titulo || comercioNome,
+      precoPromocao: preco || undefined,
+      midiaTipo: 'video',
+      midiaUrl: urlRubiPersistente,
+      videoUrl: urlRubiPersistente,
+      videoInvalido: false,
+      statusVideo: STATUS_VIDEO_RASCUNHO,
+      destaqueAdm: false,
+      curtidas: 0,
+      amei: 0,
+      apoiar: 0,
+      visualizacoes: 0,
+      blocos100ViewsCreditados: 0,
+      comentarios: [],
+      criadoEm: agoraIso,
+    };
+
     let salvoNoSupabase = false;
     let avisoSalvamento = '';
     if (supabaseAtivo()) {
-      const resDireto = await atualizarPedidoPlanoSupabase(pedidoAlvo.id, {
-        video_gerado: videoGerado as unknown as Record<string, unknown>,
-        atualizado_em: agoraIso,
-      });
-      if (resDireto.ok) {
+      const resPubRasc = await salvarPublicacaoSupabaseResultado(
+        pubRascunhoRubi,
+        userMatch?.id || sessaoUsuarioId || null,
+        metaVideoRubi
+      );
+      if (resPubRasc.ok) {
         salvoNoSupabase = true;
       } else {
-        const anuncioExistente =
-          pedidoAlvo.anuncioGerado && typeof pedidoAlvo.anuncioGerado === 'object'
-            ? { ...pedidoAlvo.anuncioGerado }
-            : {
-                titulo: videoGerado.titulo,
-                texto: videoGerado.texto,
-                precoPromocao: videoGerado.preco,
-                chamadaWhatsapp: `Chame ${comercioNome} no WhatsApp`,
-                comercioNome,
-                categoria: 'Comércios',
-                whatsapp: videoGerado.whatsapp,
-                plano: 'rubi' as const,
-                bannerEmpresas: '',
-                bannerStatus: '',
-                geradoEm: agoraIso,
-                pedidoPlanoId: pedidoAlvo.id,
-              };
-        const resFallback = await atualizarPedidoPlanoSupabase(pedidoAlvo.id, {
-          anuncio_gerado: {
-            ...anuncioExistente,
-            videoRubi: videoGerado,
-          } as unknown as Record<string, unknown>,
+        avisoSalvamento = resPubRasc.erro || '';
+      }
+
+      const jaTemVideoPublicadoNoPedido = Boolean(
+        pedidoAlvo.videoGerado &&
+          !pedidoAlvo.videoGerado.rascunho &&
+          pedidoAlvo.videoGerado.statusVideo !== STATUS_VIDEO_RASCUNHO
+      );
+      if (!jaTemVideoPublicadoNoPedido) {
+        const resDireto = await atualizarPedidoPlanoSupabase(pedidoAlvo.id, {
+          video_gerado: videoGerado as unknown as Record<string, unknown>,
           atualizado_em: agoraIso,
         });
-        if (resFallback.ok) {
+        if (resDireto.ok) {
           salvoNoSupabase = true;
         } else {
-          avisoSalvamento =
-            resDireto.erro ||
-            resFallback.erro ||
-            'Vídeo pronto para prévia e download, mas não foi possível salvar no painel agora.';
+          const anuncioExistente =
+            pedidoAlvo.anuncioGerado && typeof pedidoAlvo.anuncioGerado === 'object'
+              ? { ...pedidoAlvo.anuncioGerado }
+              : {
+                  titulo: videoGerado.titulo,
+                  texto: videoGerado.texto,
+                  precoPromocao: videoGerado.preco,
+                  chamadaWhatsapp: `Chame ${comercioNome} no WhatsApp`,
+                  comercioNome,
+                  categoria: 'Comércios',
+                  whatsapp: videoGerado.whatsapp,
+                  plano: 'rubi' as const,
+                  bannerEmpresas: '',
+                  bannerStatus: '',
+                  geradoEm: agoraIso,
+                  pedidoPlanoId: pedidoAlvo.id,
+                };
+          const resFallback = await atualizarPedidoPlanoSupabase(pedidoAlvo.id, {
+            anuncio_gerado: {
+              ...anuncioExistente,
+              videoRubi: videoGerado,
+            } as unknown as Record<string, unknown>,
+            atualizado_em: agoraIso,
+          });
+          if (resFallback.ok) {
+            salvoNoSupabase = true;
+          } else if (!salvoNoSupabase) {
+            avisoSalvamento =
+              avisoSalvamento ||
+              resDireto.erro ||
+              resFallback.erro ||
+              'Vídeo pronto para prévia e download, mas não foi possível salvar no painel agora.';
+          }
         }
       }
     }
@@ -11048,8 +11311,14 @@ Regras obrigatórias:
       localPed.rascunhosVideos = [
         videoGerado,
         ...rascExistentes.filter((rv) => rv.id !== videoGerado.id),
-      ].slice(0, 12);
-      localPed.videoGerado = videoGerado;
+      ].slice(0, 60);
+      if (
+        !localPed.videoGerado ||
+        localPed.videoGerado.rascunho ||
+        localPed.videoGerado.statusVideo === STATUS_VIDEO_RASCUNHO
+      ) {
+        localPed.videoGerado = videoGerado;
+      }
       localPed.atualizadoEm = agoraIso;
     } else {
       reg.pedidosPlanos.unshift({
@@ -11060,6 +11329,11 @@ Regras obrigatórias:
       });
       reg.pedidosPlanos = reg.pedidosPlanos.slice(0, 200);
     }
+
+    dbCache.publicacoes = [
+      pubRascunhoRubi,
+      ...dbCache.publicacoes.filter((p) => p.id !== pubRascunhoRubi.id),
+    ];
 
     const comerciosAtualizados = await listarComerciosAprovadosSupabase();
     if (comerciosAtualizados.length > 0) {
@@ -11390,10 +11664,18 @@ Regras obrigatórias:
       if (videoIdAlvo) {
         excluirVideoLocalPermanente(videoIdAlvo);
         if (ehAdm) {
-          const listaAdm = obterListaVideosAdm();
-          (dbCache as unknown as { videosAdm?: VideoRubiGerado[] }).videosAdm = listaAdm.filter(
-            (v) => v.id !== videoIdAlvo
+          let listaAdm = obterListaVideosAdm();
+          if (listaAdm.length === 0 && supabaseAtivo()) {
+            const rem = await carregarVideosAdmSupabase();
+            if (Array.isArray(rem)) listaAdm = rem;
+          }
+          const proxAdm = listaAdm.filter(
+            (v) => v.id !== videoIdAlvo && v.publicacaoId !== videoIdAlvo
           );
+          (dbCache as unknown as { videosAdm?: VideoRubiGerado[] }).videosAdm = proxAdm;
+          if (supabaseAtivo()) {
+            await salvarVideosAdmSupabase(proxAdm).catch(() => undefined);
+          }
         }
       }
 
@@ -11403,7 +11685,8 @@ Regras obrigatórias:
 
       const pedidosParaLimpar = todosPedidos.filter((p) => {
         if (videoIdAlvo) {
-          const temNoRasc = Array.isArray(p.rascunhosVideos) && p.rascunhosVideos.some((rv) => rv.id === videoIdAlvo);
+          const temNoRasc =
+            Array.isArray(p.rascunhosVideos) && p.rascunhosVideos.some((rv) => rv.id === videoIdAlvo);
           return p.videoGerado?.id === videoIdAlvo || temNoRasc;
         }
         if (pedidoPlanoIdBody && p.id === pedidoPlanoIdBody) return true;
@@ -11432,6 +11715,9 @@ Regras obrigatórias:
 
       const agoraIso = new Date().toISOString();
       const publicacoesParaExcluir = new Set<string>();
+      if (videoIdAlvo) {
+        publicacoesParaExcluir.add(videoIdAlvo);
+      }
       for (const ped of pedidosParaLimpar) {
         const limparPrincipal = !videoIdAlvo || ped.videoGerado?.id === videoIdAlvo;
         if (limparPrincipal) {
@@ -11497,7 +11783,7 @@ Regras obrigatórias:
         }
       }
 
-      // Remove publicação vinculada se o vídeo tiver sido publicado no feed
+      // Remove publicação vinculada se o vídeo tiver sido salvo no feed/Supabase
       if (body.publicacaoId && typeof body.publicacaoId === 'string') {
         publicacoesParaExcluir.add(body.publicacaoId);
       }
@@ -11646,13 +11932,12 @@ Regras obrigatórias:
         });
       }
 
-      const mesmoVideoJaPublicado =
-        Boolean(videoIn.publicacaoId) &&
-        Boolean(pedidoAlvo.videoGerado?.id) &&
-        videoIdEfetivo === pedidoAlvo.videoGerado?.id;
-      const pubId = mesmoVideoJaPublicado
-        ? videoIn.publicacaoId!
-        : `pub-vid-${Date.now()}`;
+      const pubExistenteId =
+        String(videoIn.publicacaoId || '').trim() ||
+        (supabaseAtivo() && (await buscarPublicacaoPorIdSupabase(videoIdEfetivo))
+          ? videoIdEfetivo
+          : '');
+      const pubId = pubExistenteId || videoIdEfetivo;
       const textoCompleto = [
         texto || `${comercioNome} — ${titulo}`,
         whatsapp ? `Chame no WhatsApp: ${whatsapp}` : '',
@@ -11683,6 +11968,8 @@ Regras obrigatórias:
         midiaUrl: urlPublicaPermanente,
         videoUrl: urlPublicaPermanente,
         videoInvalido: false,
+        statusVideo: STATUS_VIDEO_PUBLICADO,
+        destaqueAdm: false,
         curtidas: 0,
         amei: 0,
         apoiar: 0,
@@ -11692,14 +11979,37 @@ Regras obrigatórias:
         criadoEm: agoraIso,
       };
 
+      const metaVideoRubi: MetaVideoPublicacao = {
+        videoId: videoIdEfetivo,
+        status_video: STATUS_VIDEO_PUBLICADO,
+        rascunho: false,
+        destaque_adm: false,
+        origemAdm: false,
+        pedidoPlanoId: pedidoAlvo.id,
+        comercioId: comercioIdPublico,
+        comercioNome,
+        whatsapp: whatsapp || pedidoAlvo.whatsapp || '',
+        preco: preco || '',
+        tipoVideo: videoIn.tipoVideo,
+        voz: videoIn.voz,
+        trilhaAudio: videoIn.trilhaAudio,
+        comVoz: Boolean(videoIn.comVoz),
+        posterUrl,
+        logoFoto,
+        criadoEm: videoIn.criadoEm || agoraIso,
+        publicadoEm: agoraIso,
+      };
+
       if (supabaseAtivo()) {
         const resPub = await salvarPublicacaoSupabaseResultado(
           pubVideo,
-          userMatch?.id || sessao?.usuarioId
+          userMatch?.id || sessao?.usuarioId || null,
+          metaVideoRubi
         );
         if (!resPub.ok) {
           return res.status(502).json({
             erro: resPub.erro || 'Não foi possível salvar a publicação do vídeo no Supabase.',
+            codigo: resPub.codigo || 'SUPABASE_ERRO',
           });
         }
         if (userMatch?.id) {
@@ -11738,6 +12048,7 @@ Regras obrigatórias:
         publicadoEm: agoraIso,
         videoInvalido: false,
         rascunho: false,
+        statusVideo: STATUS_VIDEO_PUBLICADO,
         pedidoPlanoId: pedidoAlvo.id,
         criadoEm: videoIn.criadoEm || agoraIso,
       };
@@ -11783,11 +12094,11 @@ Regras obrigatórias:
       const localPed = reg.pedidosPlanos.find((p) => p.id === pedidoAlvo.id);
       if (localPed) {
         localPed.videoGerado = videoAtualizado;
-        if (Array.isArray(localPed.rascunhosVideos)) {
-          localPed.rascunhosVideos = localPed.rascunhosVideos.filter(
-            (rv) => rv.id !== videoAtualizado.id
-          );
-        }
+        const rascAtual = Array.isArray(localPed.rascunhosVideos) ? localPed.rascunhosVideos : [];
+        localPed.rascunhosVideos = [
+          videoAtualizado,
+          ...rascAtual.filter((rv) => rv.id !== videoAtualizado.id),
+        ].slice(0, 60);
         localPed.atualizadoEm = agoraIso;
       }
 
@@ -11851,6 +12162,8 @@ Regras obrigatórias:
 
       return res.status(201).json({
         ok: true,
+        status: STATUS_VIDEO_PUBLICADO,
+        mensagem: 'Vídeo publicado com sucesso',
         publicacao: sanitizarPublicacaoParaPortal(pubVideo),
         videoGerado: videoAtualizado,
         comercios: comerciosAtualizados.map((c) =>
@@ -18860,6 +19173,7 @@ Regras obrigatórias:
 
     const pubsParaExcluir = new Set<string>();
     if (publicacaoId) pubsParaExcluir.add(publicacaoId);
+    if (videoId) pubsParaExcluir.add(videoId);
 
     let pedidosLimpos = 0;
     for (const ped of pedidosAlvo) {
@@ -18898,12 +19212,22 @@ Regras obrigatórias:
     }
 
     const reg = dbCache as unknown as { pedidosPlanos?: PedidoPlano[]; videosAdm?: VideoRubiGerado[] };
+    if (supabaseAtivo() && (!Array.isArray(reg.videosAdm) || reg.videosAdm.length === 0)) {
+      const remotosAdm = await carregarVideosAdmSupabase();
+      if (Array.isArray(remotosAdm) && remotosAdm.length > 0) {
+        reg.videosAdm = remotosAdm;
+      }
+    }
     if (Array.isArray(reg.videosAdm)) {
+      const antesAdm = reg.videosAdm.length;
       reg.videosAdm = reg.videosAdm.filter((v) => {
         if (videoId && v.id === videoId) return false;
-        if (publicacaoId && v.publicacaoId === publicacaoId) return false;
+        if (publicacaoId && (v.publicacaoId === publicacaoId || v.id === publicacaoId)) return false;
         return true;
       });
+      if (reg.videosAdm.length !== antesAdm && supabaseAtivo()) {
+        await salvarVideosAdmSupabase(reg.videosAdm).catch(() => undefined);
+      }
     }
     if (Array.isArray(reg.pedidosPlanos)) {
       const idsLimpos = new Set(pedidosAlvo.map((p) => p.id));
@@ -19096,30 +19420,110 @@ Regras obrigatórias:
     try {
       const body = req.body ?? {};
       const videoIn = (body.videoGerado || body) as Partial<VideoRubiGerado>;
+      const videoIdEfetivo = String(videoIn.id || body.videoId || `vid-adm-${Date.now()}`).trim();
+      const pubIdRecebido = String(videoIn.publicacaoId || body.publicacaoId || '').trim();
+      const reqComercioId = String(
+        body.comercioId || (videoIn as { comercioId?: string }).comercioId || ''
+      ).trim();
+
+      let listaAdm = obterListaVideosAdm();
+      if (listaAdm.length === 0 && supabaseAtivo()) {
+        const remotos = await carregarVideosAdmSupabase();
+        if (Array.isArray(remotos) && remotos.length > 0) {
+          listaAdm = remotos;
+          (dbCache as unknown as { videosAdm?: VideoRubiGerado[] }).videosAdm = remotos;
+        }
+      }
+
+      const vidAdmExistente = listaAdm.find(
+        (v) =>
+          v.id === videoIdEfetivo ||
+          (pubIdRecebido && (v.publicacaoId === pubIdRecebido || v.id === pubIdRecebido))
+      );
+
+      let pubExistente: Publicacao | null = null;
+      if (supabaseAtivo()) {
+        if (pubIdRecebido) {
+          pubExistente = await buscarPublicacaoPorIdSupabase(pubIdRecebido);
+        }
+        if (!pubExistente && videoIdEfetivo) {
+          pubExistente = await buscarPublicacaoPorIdSupabase(videoIdEfetivo);
+        }
+      }
+      if (!pubExistente) {
+        pubExistente =
+          dbCache.publicacoes.find(
+            (p) =>
+              (pubIdRecebido && p.id === pubIdRecebido) ||
+              p.id === videoIdEfetivo
+          ) || null;
+      }
+
       const comercioNome =
-        sanitizarTextoPortuguesComAcento(String(videoIn.comercioNome || body.comercioNome || 'INDAIÁ NEWS')).trim().slice(0, 100) ||
-        'INDAIÁ NEWS';
-      const whatsapp = String(videoIn.whatsapp || body.whatsapp || '').trim().slice(0, 30);
+        sanitizarTextoPortuguesComAcento(
+          String(
+            videoIn.comercioNome ||
+              body.comercioNome ||
+              vidAdmExistente?.comercioNome ||
+              pubExistente?.autorNome ||
+              'INDAIÁ NEWS'
+          )
+        )
+          .trim()
+          .slice(0, 100) || 'INDAIÁ NEWS';
+      const whatsapp = String(
+        videoIn.whatsapp || body.whatsapp || vidAdmExistente?.whatsapp || pubExistente?.whatsapp || ''
+      )
+        .trim()
+        .slice(0, 30);
       const titulo = sanitizarTextoPortuguesComAcento(
-        String(videoIn.titulo || `${comercioNome}: Vídeo no Portal`)
-      ).trim().slice(0, 120);
-      const preco = sanitizarTextoPortuguesComAcento(String(videoIn.preco || '')).trim().slice(0, 50);
-      const texto = sanitizarTextoPortuguesComAcento(String(videoIn.texto || '')).trim().slice(0, 500);
-      const videoUrl = typeof videoIn.videoUrl === 'string' ? videoIn.videoUrl : '';
-      const posterUrl = typeof videoIn.posterUrl === 'string' ? videoIn.posterUrl : undefined;
+        String(
+          videoIn.titulo ||
+            vidAdmExistente?.titulo ||
+            pubExistente?.titulo ||
+            `${comercioNome}: Vídeo no Portal`
+        )
+      )
+        .trim()
+        .slice(0, 120);
+      const preco = sanitizarTextoPortuguesComAcento(
+        String(videoIn.preco || vidAdmExistente?.preco || pubExistente?.precoPromocao || '')
+      )
+        .trim()
+        .slice(0, 50);
+      const texto = sanitizarTextoPortuguesComAcento(
+        String(videoIn.texto || vidAdmExistente?.texto || pubExistente?.texto || '')
+      )
+        .trim()
+        .slice(0, 500);
+      const videoUrl = String(
+        (typeof videoIn.videoUrl === 'string' ? videoIn.videoUrl : '') ||
+          vidAdmExistente?.videoUrl ||
+          vidAdmExistente?.streamUrl ||
+          pubExistente?.videoUrl ||
+          pubExistente?.midiaUrl ||
+          ''
+      ).trim();
+      const posterUrl =
+        (typeof videoIn.posterUrl === 'string' ? videoIn.posterUrl : undefined) ||
+        vidAdmExistente?.posterUrl;
       const logoFoto =
         typeof videoIn.logoFoto === 'string' && ehImagemValidaCard(videoIn.logoFoto)
           ? videoIn.logoFoto
-          : undefined;
+          : vidAdmExistente?.logoFoto && ehImagemValidaCard(vidAdmExistente.logoFoto)
+            ? vidAdmExistente.logoFoto
+            : pubExistente?.autorFoto && ehImagemValidaCard(pubExistente.autorFoto)
+              ? pubExistente.autorFoto
+              : undefined;
 
-      if (!videoUrl || videoUrl.trim().toLowerCase().startsWith('blob:')) {
+      if (!videoUrl || videoUrl.toLowerCase().startsWith('blob:')) {
         return res.status(400).json({
           erro: 'Arquivo de vídeo MP4 indisponível ou expirado. Gere o vídeo novamente antes de publicar.',
+          codigo: 'VIDEO_URL_INVALIDA',
         });
       }
 
-      const videoIdEfetivo = String(videoIn.id || `vid-adm-${Date.now()}`).trim();
-      let urlPublicaPermanente = ehUrlVideoPublicaPermanente(videoUrl) ? videoUrl.trim() : '';
+      let urlPublicaPermanente = ehUrlVideoPublicaPermanente(videoUrl) ? videoUrl : '';
       let bufferMp4: Buffer | null = null;
       let mimeMp4 = videoIn.mimeType?.includes('webm') ? 'video/webm' : 'video/mp4';
 
@@ -19146,7 +19550,7 @@ Regras obrigatórias:
 
       if (bufferMp4 && supabaseAtivo()) {
         const resUpload = await uploadVideoRubiStorageSupabase({
-          comercioId: 'adm-portal',
+          comercioId: reqComercioId || 'adm-portal',
           videoId: videoIdEfetivo,
           buffer: bufferMp4,
           mimeType: mimeMp4,
@@ -19167,11 +19571,15 @@ Regras obrigatórias:
       if (!ehUrlVideoPublicaPermanente(urlPublicaPermanente)) {
         return res.status(400).json({
           erro: 'Arquivo de vídeo MP4 não encontrado para publicar. Gere o vídeo novamente.',
+          codigo: 'VIDEO_ARQUIVO_AUSENTE',
         });
       }
 
       const agoraIso = new Date().toISOString();
-      const pubId = videoIn.publicacaoId ? String(videoIn.publicacaoId) : `pub-adm-vid-${Date.now()}`;
+      const origemAdmVideo =
+        Boolean(videoIn.origemAdm ?? vidAdmExistente?.origemAdm) ||
+        (!videoIn.pedidoPlanoId && (!reqComercioId || reqComercioId === 'adm-portal'));
+      const pubId = pubExistente?.id || pubIdRecebido || videoIdEfetivo;
       const textoCompleto = [
         texto || `${comercioNome} — ${titulo}`,
         whatsapp ? `WhatsApp: ${whatsapp}` : '',
@@ -19182,7 +19590,8 @@ Regras obrigatórias:
       const pubVideo: Publicacao = {
         id: pubId,
         tipo: 'video',
-        usuarioId: undefined,
+        usuarioId: origemAdmVideo ? undefined : pubExistente?.usuarioId,
+        comercioId: origemAdmVideo ? 'adm-portal' : reqComercioId || pubExistente?.comercioId,
         autorNome: comercioNome,
         autorFoto: logoFoto || (ehImagemValidaCard(posterUrl) ? posterUrl : undefined),
         categoria: 'Comércios',
@@ -19196,26 +19605,53 @@ Regras obrigatórias:
         midiaUrl: urlPublicaPermanente,
         videoUrl: urlPublicaPermanente,
         videoInvalido: false,
+        statusVideo: STATUS_VIDEO_PUBLICADO,
         destaqueAdm: true,
-        curtidas: 0,
-        amei: 0,
-        apoiar: 0,
-        visualizacoes: 0,
-        blocos100ViewsCreditados: 0,
-        comentarios: [],
+        curtidas: pubExistente?.curtidas ?? 0,
+        amei: pubExistente?.amei ?? 0,
+        apoiar: pubExistente?.apoiar ?? 0,
+        visualizacoes: pubExistente?.visualizacoes ?? 0,
+        blocos100ViewsCreditados: pubExistente?.blocos100ViewsCreditados ?? 0,
+        comentarios: pubExistente?.comentarios ?? [],
         criadoEm: agoraIso,
       };
 
+      const metaVideoAdm: MetaVideoPublicacao = {
+        videoId: videoIdEfetivo,
+        status_video: STATUS_VIDEO_PUBLICADO,
+        rascunho: false,
+        destaque_adm: true,
+        origemAdm: origemAdmVideo,
+        pedidoPlanoId: videoIn.pedidoPlanoId || vidAdmExistente?.pedidoPlanoId,
+        comercioId: origemAdmVideo ? 'adm-portal' : reqComercioId || undefined,
+        comercioNome,
+        whatsapp,
+        preco,
+        tipoVideo: videoIn.tipoVideo || vidAdmExistente?.tipoVideo,
+        voz: videoIn.voz || vidAdmExistente?.voz,
+        trilhaAudio: videoIn.trilhaAudio || vidAdmExistente?.trilhaAudio,
+        comVoz: Boolean(videoIn.comVoz ?? vidAdmExistente?.comVoz),
+        posterUrl,
+        logoFoto,
+        criadoEm: videoIn.criadoEm || vidAdmExistente?.criadoEm || agoraIso,
+        publicadoEm: agoraIso,
+      };
+
       if (supabaseAtivo()) {
-        const resPub = await salvarPublicacaoSupabaseResultado(pubVideo, null);
+        const resPub = await salvarPublicacaoSupabaseResultado(
+          pubVideo,
+          pubVideo.usuarioId || null,
+          metaVideoAdm
+        );
         if (!resPub.ok) {
           return res.status(502).json({
             erro: resPub.erro || 'Não foi possível salvar o vídeo publicado no Supabase.',
+            codigo: resPub.codigo || 'SUPABASE_ERRO',
           });
         }
       }
 
-      // Adiciona aos destaques do Portal
+      // Adiciona aos destaques do Portal (mais novo primeiro)
       const atuaisDestaques = await obterDestaquesAdmIdsAtual();
       const novosDestaques = Array.from(new Set([pubId, ...atuaisDestaques])).slice(0, 100);
       if (supabaseAtivo()) {
@@ -19225,6 +19661,7 @@ Regras obrigatórias:
       (dbCache as PortalData & { destaquesAdmIds?: string[] }).destaquesAdmIds = novosDestaques;
 
       const videoAtualizado: VideoRubiGerado = {
+        ...(vidAdmExistente || {}),
         ...(videoIn as VideoRubiGerado),
         id: videoIdEfetivo,
         comercioNome,
@@ -19239,49 +19676,55 @@ Regras obrigatórias:
         downloadUrl: `${urlPublicaPermanente}${urlPublicaPermanente.includes('?') ? '&' : '?'}download=1`,
         mimeType: mimeMp4,
         extensao: mimeMp4.includes('webm') ? 'webm' : 'mp4',
-        duracaoSegundos: Number(videoIn.duracaoSegundos || 10),
-        largura: Number(videoIn.largura || 540),
-        altura: Number(videoIn.altura || 960),
-        origemAdm: Boolean(videoIn.origemAdm ?? true),
+        duracaoSegundos: Number(videoIn.duracaoSegundos || vidAdmExistente?.duracaoSegundos || 10),
+        largura: Number(videoIn.largura || vidAdmExistente?.largura || 540),
+        altura: Number(videoIn.altura || vidAdmExistente?.altura || 960),
+        origemAdm: origemAdmVideo,
         imagemConfirmada: true,
-        temAudioConfirmado: videoIn.temAudioConfirmado !== false,
+        temAudioConfirmado: (videoIn.temAudioConfirmado ?? vidAdmExistente?.temAudioConfirmado) !== false,
         publicacaoId: pubId,
         publicadoEm: agoraIso,
         videoInvalido: false,
         rascunho: false,
-        criadoEm: videoIn.criadoEm || agoraIso,
+        statusVideo: STATUS_VIDEO_PUBLICADO,
+        criadoEm: videoIn.criadoEm || vidAdmExistente?.criadoEm || agoraIso,
       };
 
-      // Atualiza lista do ADM
-      const listaAdm = obterListaVideosAdm();
-      const proxAdm = [
-        videoAtualizado,
-        ...listaAdm.filter((v) => v.id !== videoIdEfetivo),
-      ].slice(0, 60);
-      (dbCache as unknown as { videosAdm?: VideoRubiGerado[] }).videosAdm = proxAdm;
-      if (supabaseAtivo()) {
-        void salvarVideosAdmSupabase(proxAdm);
+      // Atualiza lista do ADM mantendo todos os vídeos anteriores
+      if (origemAdmVideo || vidAdmExistente) {
+        const proxAdm = [
+          videoAtualizado,
+          ...listaAdm.filter((v) => v.id !== videoIdEfetivo && v.publicacaoId !== pubId),
+        ].slice(0, 200);
+        (dbCache as unknown as { videosAdm?: VideoRubiGerado[] }).videosAdm = proxAdm;
+        if (supabaseAtivo()) {
+          await salvarVideosAdmSupabase(proxAdm).catch(() => undefined);
+        }
       }
 
-      // Se for vídeo de comércio vinculado a plano, atualiza também o pedido e o comércio
-      const reqComercioId = String(
-        body.comercioId || (videoIn as { comercioId?: string }).comercioId || ''
-      ).trim();
-      if (videoIn.pedidoPlanoId || reqComercioId) {
+      // Se for vídeo de comércio vinculado a plano (NÃO vídeo ADM), atualiza o pedido e o comércio
+      if (!origemAdmVideo && (videoIn.pedidoPlanoId || reqComercioId)) {
         const reg = dbCache as unknown as { pedidosPlanos?: PedidoPlano[] };
         if (Array.isArray(reg.pedidosPlanos)) {
           const ped = reg.pedidosPlanos.find(
             (p) =>
               (videoIn.pedidoPlanoId && p.id === videoIn.pedidoPlanoId) ||
-              (p.videoGerado && p.videoGerado.id === videoIdEfetivo)
+              (p.videoGerado && p.videoGerado.id === videoIdEfetivo) ||
+              (Array.isArray(p.rascunhosVideos) && p.rascunhosVideos.some((rv) => rv.id === videoIdEfetivo))
           );
           if (ped) {
             ped.videoGerado = videoAtualizado;
+            const rascAtual = Array.isArray(ped.rascunhosVideos) ? ped.rascunhosVideos : [];
+            ped.rascunhosVideos = [
+              videoAtualizado,
+              ...rascAtual.filter((rv) => rv.id !== videoIdEfetivo),
+            ].slice(0, 60);
+            ped.atualizadoEm = agoraIso;
             if (supabaseAtivo()) {
-              void atualizarPedidoPlanoSupabase(ped.id, {
+              await atualizarPedidoPlanoSupabase(ped.id, {
                 video_gerado: videoAtualizado as unknown as Record<string, unknown>,
                 atualizado_em: agoraIso,
-              });
+              }).catch(() => undefined);
             }
           }
         }
@@ -19306,6 +19749,8 @@ Regras obrigatórias:
 
       return res.status(201).json({
         ok: true,
+        status: STATUS_VIDEO_PUBLICADO,
+        mensagem: 'Vídeo publicado com sucesso',
         publicacao: sanitizarPublicacaoParaPortal(pubVideo),
         videoGerado: videoAtualizado,
         tempoReal: dbCache.tempoReal,
@@ -19314,6 +19759,7 @@ Regras obrigatórias:
     } catch (err) {
       return res.status(500).json({
         erro: err instanceof Error ? err.message : 'Erro ao publicar vídeo no Portal.',
+        codigo: 'ERRO_INTERNO',
       });
     }
   });
@@ -19327,95 +19773,135 @@ Regras obrigatórias:
       const comercioId = String(body.comercioId || '').trim();
 
       if (!videoId && !publicacaoId && !pedidoPlanoId) {
-        return res.status(400).json({ erro: 'Informe o ID do vídeo para despublicar.' });
+        return res.status(400).json({
+          erro: 'Informe o ID do vídeo para despublicar.',
+          codigo: 'ID_AUSENTE',
+        });
       }
 
-      // 1. Identifica a publicação associada
-      const listaAdm = obterListaVideosAdm();
+      let listaAdm = obterListaVideosAdm();
+      if (listaAdm.length === 0 && supabaseAtivo()) {
+        const remotos = await carregarVideosAdmSupabase();
+        if (Array.isArray(remotos) && remotos.length > 0) {
+          listaAdm = remotos;
+          (dbCache as unknown as { videosAdm?: VideoRubiGerado[] }).videosAdm = remotos;
+        }
+      }
+
       const vidAdm = listaAdm.find(
         (v) =>
           (videoId && v.id === videoId) ||
-          (publicacaoId && v.publicacaoId === publicacaoId)
+          (publicacaoId && (v.publicacaoId === publicacaoId || v.id === publicacaoId))
       );
-      const pubIdEfetivo = publicacaoId || vidAdm?.publicacaoId || '';
+      const pubIdEfetivo = publicacaoId || vidAdm?.publicacaoId || videoId;
+      const agoraIso = new Date().toISOString();
 
-      // 2. Remove do Supabase
+      // Mantém o vídeo no Supabase e apenas muda status_video para 'rascunho'
       if (pubIdEfetivo && supabaseAtivo()) {
-        const resExc = await excluirPublicacaoSupabaseResultado(pubIdEfetivo);
-        if (!resExc.ok) {
-          console.warn('[despublicar-video] Aviso ao excluir publicação no Supabase:', resExc.erro);
+        const resUnpub = await atualizarStatusVideoPublicacaoSupabase({
+          id: pubIdEfetivo,
+          statusVideo: STATUS_VIDEO_RASCUNHO,
+          destaqueAdm: false,
+          metaPatch: {
+            status_video: STATUS_VIDEO_RASCUNHO,
+            rascunho: true,
+            destaque_adm: false,
+            despublicadoEm: agoraIso,
+          },
+        });
+        if (!resUnpub.ok && resUnpub.codigo !== 'NAO_ENCONTRADO') {
+          return res.status(502).json({
+            erro: resUnpub.erro || 'Não foi possível despublicar o vídeo no Supabase.',
+            codigo: resUnpub.codigo || 'SUPABASE_ERRO',
+          });
         }
       }
 
-      // 3. Remove de destaquesAdmIds
-      if (pubIdEfetivo) {
-        const atuaisDestaques = await obterDestaquesAdmIdsAtual();
-        const proxDestaques = atuaisDestaques.filter((id) => id !== pubIdEfetivo);
-        if (supabaseAtivo()) {
-          await salvarDestaquesAdmSupabase(proxDestaques);
-        }
-        cacheDestaquesAdmIds = proxDestaques;
-        (dbCache as PortalData & { destaquesAdmIds?: string[] }).destaquesAdmIds = proxDestaques;
+      // Remove apenas de destaquesAdmIds
+      const idsRemoverDestaque = new Set([pubIdEfetivo, videoId].filter(Boolean));
+      const atuaisDestaques = await obterDestaquesAdmIdsAtual();
+      const proxDestaques = atuaisDestaques.filter((id) => !idsRemoverDestaque.has(id));
+      if (supabaseAtivo()) {
+        await salvarDestaquesAdmSupabase(proxDestaques);
       }
+      cacheDestaquesAdmIds = proxDestaques;
+      (dbCache as PortalData & { destaquesAdmIds?: string[] }).destaquesAdmIds = proxDestaques;
 
-      // 4. Remove de dbCache.publicacoes
-      if (pubIdEfetivo) {
-        dbCache.publicacoes = dbCache.publicacoes.filter((p) => p.id !== pubIdEfetivo);
-      }
+      // Atualiza status em dbCache.publicacoes sem remover o vídeo
+      dbCache.publicacoes = dbCache.publicacoes.map((p) =>
+        idsRemoverDestaque.has(p.id)
+          ? { ...p, statusVideo: STATUS_VIDEO_RASCUNHO, destaqueAdm: false }
+          : p
+      );
 
-      // 5. Atualiza nos vídeos do ADM (volta para rascunho)
+      // Atualiza nos vídeos do ADM (volta para rascunho preservando publicacaoId)
       let videoAtualizado: VideoRubiGerado | null = null;
       if (vidAdm) {
         videoAtualizado = {
           ...vidAdm,
           rascunho: true,
-          publicacaoId: undefined,
+          statusVideo: STATUS_VIDEO_RASCUNHO,
+          publicacaoId: pubIdEfetivo || vidAdm.publicacaoId,
           publicadoEm: undefined,
         };
         const proxAdm = listaAdm.map((v) => (v.id === vidAdm.id ? videoAtualizado! : v));
         (dbCache as unknown as { videosAdm?: VideoRubiGerado[] }).videosAdm = proxAdm;
         if (supabaseAtivo()) {
-          void salvarVideosAdmSupabase(proxAdm);
+          await salvarVideosAdmSupabase(proxAdm).catch(() => undefined);
         }
       }
 
-      // 6. Se vinculado a um comércio / pedido de plano, volta para rascunho e remove do perfil
+      // Se vinculado a um comércio / pedido de plano, volta para rascunho e remove do destaque do perfil
       if (pedidoPlanoId || comercioId || videoId) {
         const reg = dbCache as unknown as { pedidosPlanos?: PedidoPlano[] };
         if (Array.isArray(reg.pedidosPlanos)) {
           const ped = reg.pedidosPlanos.find(
             (p) =>
               (pedidoPlanoId && p.id === pedidoPlanoId) ||
-              (p.videoGerado && p.videoGerado.id === videoId)
+              (p.videoGerado && p.videoGerado.id === videoId) ||
+              (Array.isArray(p.rascunhosVideos) && p.rascunhosVideos.some((rv) => rv.id === videoId))
           );
-          if (ped && ped.videoGerado) {
-            ped.videoGerado = {
-              ...ped.videoGerado,
-              rascunho: true,
-              publicacaoId: undefined,
-              publicadoEm: undefined,
-            };
-            if (!videoAtualizado) videoAtualizado = ped.videoGerado;
-            if (supabaseAtivo()) {
-              void atualizarPedidoPlanoSupabase(ped.id, {
-                video_gerado: ped.videoGerado as unknown as Record<string, unknown>,
-              });
+          if (ped) {
+            if (ped.videoGerado && (!videoId || ped.videoGerado.id === videoId || ped.videoGerado.publicacaoId === pubIdEfetivo)) {
+              ped.videoGerado = {
+                ...ped.videoGerado,
+                rascunho: true,
+                statusVideo: STATUS_VIDEO_RASCUNHO,
+                publicacaoId: pubIdEfetivo || ped.videoGerado.publicacaoId,
+                publicadoEm: undefined,
+              };
+              if (!videoAtualizado) videoAtualizado = ped.videoGerado;
+              if (supabaseAtivo()) {
+                await atualizarPedidoPlanoSupabase(ped.id, {
+                  video_gerado: ped.videoGerado as unknown as Record<string, unknown>,
+                  atualizado_em: agoraIso,
+                }).catch(() => undefined);
+              }
+            }
+            if (Array.isArray(ped.rascunhosVideos)) {
+              ped.rascunhosVideos = ped.rascunhosVideos.map((rv) =>
+                rv.id === videoId || (pubIdEfetivo && rv.publicacaoId === pubIdEfetivo)
+                  ? {
+                      ...rv,
+                      rascunho: true,
+                      statusVideo: STATUS_VIDEO_RASCUNHO,
+                      publicacaoId: pubIdEfetivo || rv.publicacaoId,
+                      publicadoEm: undefined,
+                    }
+                  : rv
+              );
             }
           }
         }
-        if (comercioId || pedidoPlanoId || videoId) {
+        if (comercioId && comercioId !== 'adm-portal') {
           const com = (dbCache.comercios || []).find(
             (c) =>
-              (comercioId && c.id === comercioId) ||
-              (videoId && c.videoRubi?.id === videoId)
+              c.id === comercioId &&
+              c.videoRubi &&
+              (!videoId || c.videoRubi.id === videoId || c.videoRubi.publicacaoId === pubIdEfetivo)
           );
           if (com && com.videoRubi) {
             com.videoRubi = null;
-            if (supabaseAtivo()) {
-              void atualizarUsuarioSupabaseResultado(com.id, {
-                anuncio_titulo: com.anuncioTitulo || null,
-              });
-            }
           }
         }
       }
@@ -19426,12 +19912,14 @@ Regras obrigatórias:
         ok: true,
         videoId,
         publicacaoId: pubIdEfetivo || undefined,
-        status: 'rascunho',
+        status: STATUS_VIDEO_RASCUNHO,
+        mensagem: 'Vídeo despublicado e retornado para Rascunho.',
         videoGerado: videoAtualizado,
       });
     } catch (err) {
       return res.status(500).json({
         erro: err instanceof Error ? err.message : 'Erro ao despublicar vídeo.',
+        codigo: 'ERRO_INTERNO',
       });
     }
   });
@@ -19453,38 +19941,87 @@ Regras obrigatórias:
         whatsapp: String(body.whatsapp || ''),
       });
 
-      const pubIdEfetivo = publicacaoId || pedidoAlvo.videoGerado?.publicacaoId || '';
+      const pubIdEfetivo = publicacaoId || pedidoAlvo.videoGerado?.publicacaoId || videoId;
+      const agoraIso = new Date().toISOString();
 
       if (pubIdEfetivo && supabaseAtivo()) {
-        await excluirPublicacaoSupabaseResultado(pubIdEfetivo);
+        const resUnpub = await atualizarStatusVideoPublicacaoSupabase({
+          id: pubIdEfetivo,
+          statusVideo: STATUS_VIDEO_RASCUNHO,
+          destaqueAdm: false,
+          metaPatch: {
+            status_video: STATUS_VIDEO_RASCUNHO,
+            rascunho: true,
+            destaque_adm: false,
+            despublicadoEm: agoraIso,
+          },
+        });
+        if (!resUnpub.ok && resUnpub.codigo !== 'NAO_ENCONTRADO') {
+          return res.status(502).json({
+            erro: resUnpub.erro || 'Não foi possível despublicar o vídeo no Supabase.',
+            codigo: resUnpub.codigo || 'SUPABASE_ERRO',
+          });
+        }
       }
 
       if (pubIdEfetivo) {
         const atuaisDestaques = await obterDestaquesAdmIdsAtual();
-        const proxDestaques = atuaisDestaques.filter((id) => id !== pubIdEfetivo);
+        const proxDestaques = atuaisDestaques.filter((id) => id !== pubIdEfetivo && id !== videoId);
         if (supabaseAtivo()) {
           await salvarDestaquesAdmSupabase(proxDestaques);
         }
         cacheDestaquesAdmIds = proxDestaques;
         (dbCache as PortalData & { destaquesAdmIds?: string[] }).destaquesAdmIds = proxDestaques;
-        dbCache.publicacoes = dbCache.publicacoes.filter((p) => p.id !== pubIdEfetivo);
+        dbCache.publicacoes = dbCache.publicacoes.map((p) =>
+          p.id === pubIdEfetivo || (videoId && p.id === videoId)
+            ? { ...p, statusVideo: STATUS_VIDEO_RASCUNHO, destaqueAdm: false }
+            : p
+        );
       }
 
-      if (pedidoAlvo.videoGerado) {
+      if (pedidoAlvo.videoGerado && (!videoId || pedidoAlvo.videoGerado.id === videoId || pedidoAlvo.videoGerado.publicacaoId === pubIdEfetivo)) {
         pedidoAlvo.videoGerado = {
           ...pedidoAlvo.videoGerado,
           rascunho: true,
-          publicacaoId: undefined,
+          statusVideo: STATUS_VIDEO_RASCUNHO,
+          publicacaoId: pubIdEfetivo || pedidoAlvo.videoGerado.publicacaoId,
           publicadoEm: undefined,
         };
         if (supabaseAtivo()) {
           await atualizarPedidoPlanoSupabase(pedidoAlvo.id, {
             video_gerado: pedidoAlvo.videoGerado as unknown as Record<string, unknown>,
+            atualizado_em: agoraIso,
           });
         }
       }
 
-      const com = (dbCache.comercios || []).find((c) => c.id === comercioIdPublico);
+      const reg = dbCache as unknown as { pedidosPlanos?: PedidoPlano[] };
+      if (Array.isArray(reg.pedidosPlanos)) {
+        const localPed = reg.pedidosPlanos.find((p) => p.id === pedidoAlvo.id);
+        if (localPed) {
+          if (pedidoAlvo.videoGerado) localPed.videoGerado = pedidoAlvo.videoGerado;
+          if (Array.isArray(localPed.rascunhosVideos)) {
+            localPed.rascunhosVideos = localPed.rascunhosVideos.map((rv) =>
+              rv.id === videoId || (pubIdEfetivo && rv.publicacaoId === pubIdEfetivo)
+                ? {
+                    ...rv,
+                    rascunho: true,
+                    statusVideo: STATUS_VIDEO_RASCUNHO,
+                    publicacaoId: pubIdEfetivo || rv.publicacaoId,
+                    publicadoEm: undefined,
+                  }
+                : rv
+            );
+          }
+        }
+      }
+
+      const com = (dbCache.comercios || []).find(
+        (c) =>
+          c.id === comercioIdPublico &&
+          c.videoRubi &&
+          (!videoId || c.videoRubi.id === videoId || c.videoRubi.publicacaoId === pubIdEfetivo)
+      );
       if (com) {
         com.videoRubi = null;
       }
@@ -19494,28 +20031,59 @@ Regras obrigatórias:
       return res.json({
         ok: true,
         videoId,
-        status: 'rascunho',
+        publicacaoId: pubIdEfetivo || undefined,
+        status: STATUS_VIDEO_RASCUNHO,
+        mensagem: 'Vídeo despublicado e retornado para Rascunho.',
         pedidoPlanoId: pedidoAlvo.id,
       });
     } catch (err) {
       return res.status(500).json({
         erro: err instanceof Error ? err.message : 'Erro ao despublicar vídeo.',
+        codigo: 'ERRO_INTERNO',
       });
     }
   });
 
   app.get('/api/adm/videos-rubi', exigirAdmin, async (_req, res) => {
     try {
-      const [todosPedidos, publicacoes] = await Promise.all([
+      const [todosPedidos, pubsMetaSupa, vidsRemotosAdm] = await Promise.all([
         listarTodosPedidosPlanosSincronizados(),
-        supabaseAtivo() ? listarPublicacoesSupabase() : Promise.resolve(dbCache.publicacoes),
+        supabaseAtivo()
+          ? listarVideosPublicacoesSupabase()
+          : Promise.resolve(
+              (dbCache.publicacoes || [])
+                .filter((p) => p.tipo === 'video' || p.midiaTipo === 'video')
+                .map((p) => ({ publicacao: p, metaVideo: undefined as MetaVideoPublicacao | undefined }))
+            ),
+        supabaseAtivo() ? carregarVideosAdmSupabase() : Promise.resolve(null),
       ]);
 
-      const pubsVideo = (publicacoes || []).filter(
-        (p) => p.tipo === 'video' || p.midiaTipo === 'video'
-      );
+      const pubsMetaLista = Array.isArray(pubsMetaSupa)
+        ? pubsMetaSupa
+        : (dbCache.publicacoes || [])
+            .filter((p) => p.tipo === 'video' || p.midiaTipo === 'video')
+            .map((p) => ({ publicacao: p, metaVideo: undefined as MetaVideoPublicacao | undefined }));
+
       const pubsPorId = new Map<string, Publicacao>();
-      for (const p of pubsVideo) pubsPorId.set(p.id, p);
+      const metaPorPubId = new Map<string, MetaVideoPublicacao | undefined>();
+      for (const item of pubsMetaLista) {
+        pubsPorId.set(item.publicacao.id, item.publicacao);
+        metaPorPubId.set(item.publicacao.id, item.metaVideo || undefined);
+      }
+
+      if (Array.isArray(vidsRemotosAdm) && vidsRemotosAdm.length > 0) {
+        const atuaisMem = obterListaVideosAdm();
+        const porIdAdm = new Map<string, VideoRubiGerado>();
+        for (const v of atuaisMem) {
+          if (v?.id) porIdAdm.set(v.id, v);
+        }
+        for (const v of vidsRemotosAdm) {
+          if (v?.id && !porIdAdm.has(v.id)) porIdAdm.set(v.id, v);
+        }
+        (dbCache as unknown as { videosAdm?: VideoRubiGerado[] }).videosAdm = Array.from(
+          porIdAdm.values()
+        );
+      }
 
       interface ItemVideoAdm {
         id: string;
@@ -19535,6 +20103,7 @@ Regras obrigatórias:
         trilhaAudio?: TrilhaVideoRubi;
         comVoz: boolean;
         dataIso: string;
+        statusVideo: StatusVideoPortal;
         publicado: boolean;
         urlVideo: string;
         downloadUrl?: string;
@@ -19632,30 +20201,32 @@ Regras obrigatórias:
         };
       };
 
-      if (
-        (!Array.isArray((dbCache as unknown as { videosAdm?: VideoRubiGerado[] }).videosAdm) ||
-          (dbCache as unknown as { videosAdm?: VideoRubiGerado[] }).videosAdm?.length === 0) &&
-        supabaseAtivo()
-      ) {
-        const vidsRemotos = await carregarVideosAdmSupabase();
-        if (Array.isArray(vidsRemotos) && vidsRemotos.length > 0) {
-          (dbCache as unknown as { videosAdm?: VideoRubiGerado[] }).videosAdm = vidsRemotos;
-        }
-      }
-
-      // 1. Vídeos criados diretamente pelo ADM
+      // 1. Vídeos criados diretamente pelo ADM (config/cache) cruzados com publicacoes
       for (const vidAdm of obterListaVideosAdm()) {
         if (!vidAdm || !vidAdm.id || videosVistos.has(vidAdm.id)) continue;
         videosVistos.add(vidAdm.id);
-        const pubMatch = vidAdm.publicacaoId ? pubsPorId.get(vidAdm.publicacaoId) : undefined;
+        const pubMatch =
+          (vidAdm.publicacaoId ? pubsPorId.get(vidAdm.publicacaoId) : undefined) ||
+          pubsPorId.get(vidAdm.id);
         if (pubMatch) pubsIncluidas.add(pubMatch.id);
+        const metaMatch = pubMatch ? metaPorPubId.get(pubMatch.id) : undefined;
+        const statusVideo = pubMatch
+          ? normalizarStatusVideoPortal(
+              pubMatch.statusVideo ?? metaMatch?.status_video ?? vidAdm.statusVideo,
+              Boolean(vidAdm.rascunho && !pubMatch.statusVideo)
+            )
+          : STATUS_VIDEO_RASCUNHO;
         const urlCandidata = pubMatch?.videoUrl || vidAdm.videoUrl || vidAdm.streamUrl || '';
         const semAudio = vidAdm.temAudioConfirmado === false && vidAdm.trilhaAudio !== 'sem_audio';
-        const aval = avaliarUrl(urlCandidata, Boolean(vidAdm.videoInvalido || pubMatch?.videoInvalido), semAudio);
+        const aval = avaliarUrl(
+          urlCandidata,
+          Boolean(vidAdm.videoInvalido || pubMatch?.videoInvalido),
+          semAudio
+        );
         itens.push({
-          id: pubMatch?.id || vidAdm.id,
+          id: vidAdm.id,
           videoId: vidAdm.id,
-          publicacaoId: pubMatch?.id || (vidAdm.publicacaoId && pubsPorId.has(vidAdm.publicacaoId) ? vidAdm.publicacaoId : undefined),
+          publicacaoId: pubMatch?.id || vidAdm.publicacaoId,
           comercioId: 'adm-portal',
           comercioNome: sanitizarTextoPortuguesComAcento(vidAdm.comercioNome || 'INDAIÁ NEWS'),
           whatsapp: vidAdm.whatsapp || '',
@@ -19669,7 +20240,8 @@ Regras obrigatórias:
           trilhaAudio: vidAdm.trilhaAudio,
           comVoz: Boolean(vidAdm.comVoz),
           dataIso: pubMatch?.criadoEm || vidAdm.publicadoEm || vidAdm.criadoEm,
-          publicado: Boolean(pubMatch && !vidAdm.rascunho),
+          statusVideo,
+          publicado: statusVideo === STATUS_VIDEO_PUBLICADO,
           urlVideo: aval.urlVideo,
           downloadUrl: aval.urlVideo ? `${aval.urlVideo}${aval.urlVideo.includes('?') ? '&' : '?'}download=1` : undefined,
           temLinkPermanente: aval.temLinkPermanente,
@@ -19679,7 +20251,7 @@ Regras obrigatórias:
         });
       }
 
-      // 2. Vídeos criados por comércios Plano Rubi
+      // 2. Vídeos vinculados a pedidos Plano Rubi
       for (const ped of todosPedidos) {
         const listaPeds = [
           ...(ped.videoGerado ? [ped.videoGerado] : []),
@@ -19691,15 +20263,24 @@ Regras obrigatórias:
           if (videosVistos.has(chaveUnicaVid)) continue;
           videosVistos.add(chaveUnicaVid);
 
-          let pubMatch = vid.publicacaoId ? pubsPorId.get(vid.publicacaoId) : undefined;
+          let pubMatch =
+            (vid.publicacaoId ? pubsPorId.get(vid.publicacaoId) : undefined) ||
+            (vid.id ? pubsPorId.get(vid.id) : undefined);
           if (!pubMatch && vid.videoUrl) {
-            pubMatch = pubsVideo.find(
-              (p) =>
+            pubMatch = pubsMetaLista.find(
+              ({ publicacao: p }) =>
                 !pubsIncluidas.has(p.id) &&
                 (p.videoUrl === vid.videoUrl || p.midiaUrl === vid.videoUrl)
-            );
+            )?.publicacao;
           }
           if (pubMatch) pubsIncluidas.add(pubMatch.id);
+          const metaMatch = pubMatch ? metaPorPubId.get(pubMatch.id) : undefined;
+          const statusVideo = pubMatch
+            ? normalizarStatusVideoPortal(
+                pubMatch.statusVideo ?? metaMatch?.status_video ?? vid.statusVideo,
+                Boolean(vid.rascunho && !pubMatch.statusVideo)
+              )
+            : STATUS_VIDEO_RASCUNHO;
 
           const urlCandidata =
             pubMatch?.videoUrl || vid.videoUrl || vid.streamUrl || '';
@@ -19716,9 +20297,9 @@ Regras obrigatórias:
               : '');
 
           itens.push({
-            id: pubMatch?.id || vid.id || `ped-${ped.id}`,
+            id: vid.id || pubMatch?.id || `ped-${ped.id}`,
             videoId: vid.id,
-            publicacaoId: pubMatch?.id || (vid.publicacaoId && pubsPorId.has(vid.publicacaoId) ? vid.publicacaoId : undefined),
+            publicacaoId: pubMatch?.id || vid.publicacaoId,
             pedidoPlanoId: ped.id,
             comercioId: ped.comercioId || ped.usuarioId || ped.id,
             comercioNome: sanitizarTextoPortuguesComAcento(vid.comercioNome || ped.nomeComercio || 'Comércio'),
@@ -19733,7 +20314,8 @@ Regras obrigatórias:
             trilhaAudio: vid.trilhaAudio,
             comVoz: Boolean(vid.comVoz),
             dataIso: pubMatch?.criadoEm || vid.publicadoEm || vid.criadoEm || ped.atualizadoEm || ped.criadoEm,
-            publicado: Boolean(pubMatch && !vid.rascunho),
+            statusVideo,
+            publicado: statusVideo === STATUS_VIDEO_PUBLICADO,
             urlVideo: urlPlay,
             downloadUrl: urlPlay ? `${urlPlay}${urlPlay.includes('?') ? '&' : '?'}download=1` : undefined,
             temLinkPermanente: aval.temLinkPermanente,
@@ -19744,24 +20326,42 @@ Regras obrigatórias:
         }
       }
 
-      // 3. Publicações de vídeo restantes no Portal
-      for (const pub of pubsVideo) {
+      // 3. Todos os demais vídeos salvos diretamente em public.publicacoes (rascunhos e publicados)
+      for (const { publicacao: pub, metaVideo } of pubsMetaLista) {
         if (pubsIncluidas.has(pub.id)) continue;
+        const vidIdMeta = String(metaVideo?.videoId || pub.id).trim();
+        if (videosVistos.has(vidIdMeta)) continue;
+        videosVistos.add(vidIdMeta);
         const urlRaw = pub.videoUrl || (pub.midiaTipo === 'video' ? pub.midiaUrl : '');
         const aval = avaliarUrl(urlRaw, Boolean(pub.videoInvalido));
+        const statusVideo = normalizarStatusVideoPortal(
+          pub.statusVideo ?? metaVideo?.status_video,
+          Boolean(metaVideo?.rascunho)
+        );
+        const origemAdmItem =
+          typeof metaVideo?.origemAdm === 'boolean'
+            ? metaVideo.origemAdm
+            : pub.comercioId === 'adm-portal' || pub.usuarioId === 'adm-portal' || Boolean(pub.destaqueAdm);
         itens.push({
-          id: pub.id,
+          id: vidIdMeta || pub.id,
+          videoId: vidIdMeta,
           publicacaoId: pub.id,
-          comercioId: pub.comercioId || pub.usuarioId || pub.id,
-          comercioNome: sanitizarTextoPortuguesComAcento(pub.autorNome || 'Comércio'),
-          whatsapp: pub.whatsapp || '',
+          pedidoPlanoId: metaVideo?.pedidoPlanoId,
+          comercioId: origemAdmItem ? 'adm-portal' : pub.comercioId || pub.usuarioId || pub.id,
+          comercioNome: sanitizarTextoPortuguesComAcento(metaVideo?.comercioNome || pub.autorNome || 'Comércio'),
+          whatsapp: metaVideo?.whatsapp || pub.whatsapp || '',
           titulo: sanitizarTextoPortuguesComAcento(pub.titulo || 'Vídeo Portal'),
           texto: sanitizarTextoPortuguesComAcento(pub.texto || ''),
-          logoFoto: pub.autorFoto,
-          origemAdm: pub.usuarioId === 'adm-portal' || Boolean(pub.destaqueAdm),
-          comVoz: false,
-          dataIso: pub.criadoEm,
-          publicado: true,
+          logoFoto: metaVideo?.logoFoto || pub.autorFoto,
+          posterUrl: metaVideo?.posterUrl,
+          tipoVideo: metaVideo?.tipoVideo,
+          voz: metaVideo?.voz,
+          origemAdm: origemAdmItem,
+          trilhaAudio: metaVideo?.trilhaAudio,
+          comVoz: Boolean(metaVideo?.comVoz),
+          dataIso: metaVideo?.publicadoEm || pub.criadoEm || metaVideo?.criadoEm || new Date().toISOString(),
+          statusVideo,
+          publicado: statusVideo === STATUS_VIDEO_PUBLICADO,
           urlVideo: aval.urlVideo,
           downloadUrl: aval.urlVideo ? `${aval.urlVideo}${aval.urlVideo.includes('?') ? '&' : '?'}download=1` : undefined,
           temLinkPermanente: aval.temLinkPermanente,

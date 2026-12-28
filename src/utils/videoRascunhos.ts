@@ -63,9 +63,13 @@ export async function salvarRascunhoVideoLocal(
 ): Promise<void> {
   if (!video?.id || !video?.videoUrl) return;
   const contaKey = normalizarChaveContaVideo([contaKeyBruta]);
+  const ehPublicado =
+    video.statusVideo === 'publicado' ||
+    (Boolean(video.publicacaoId) && !video.rascunho && video.statusVideo !== 'rascunho');
   const videoRascunho: VideoRubiGerado = {
     ...video,
-    rascunho: !video.publicacaoId,
+    statusVideo: ehPublicado ? 'publicado' : 'rascunho',
+    rascunho: !ehPublicado,
   };
   const registro: RegistroRascunho = {
     chave: `${contaKey}::${video.id}`,
@@ -221,12 +225,16 @@ export function mesclarVideosUnicos(
         mapa.set(v.id, v);
       } else {
         // Prioriza versão publicada ou com streamUrl permanente
-        const vEhPublicado = Boolean(v.publicacaoId);
-        const exEhPublicado = Boolean(existente.publicacaoId);
+        const vEhPublicado =
+          v.statusVideo === 'publicado' ||
+          (Boolean(v.publicacaoId) && !v.rascunho && v.statusVideo !== 'rascunho');
+        const exEhPublicado =
+          existente.statusVideo === 'publicado' ||
+          (Boolean(existente.publicacaoId) && !existente.rascunho && existente.statusVideo !== 'rascunho');
         if (vEhPublicado && !exEhPublicado) {
-          mapa.set(v.id, { ...existente, ...v, rascunho: false });
+          mapa.set(v.id, { ...existente, ...v, statusVideo: 'publicado', rascunho: false });
         } else if (!vEhPublicado && exEhPublicado) {
-          mapa.set(v.id, { ...v, ...existente, rascunho: false });
+          mapa.set(v.id, { ...v, ...existente, statusVideo: 'publicado', rascunho: false });
         } else {
           const tsV = Date.parse(v.publicadoEm || v.criadoEm || '') || 0;
           const tsEx = Date.parse(existente.publicadoEm || existente.criadoEm || '') || 0;

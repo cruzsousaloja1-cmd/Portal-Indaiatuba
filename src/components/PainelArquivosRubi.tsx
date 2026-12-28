@@ -16,6 +16,8 @@ import {
   VolumeX,
 } from 'lucide-react';
 import {
+  STATUS_VIDEO_PUBLICADO,
+  STATUS_VIDEO_RASCUNHO,
   montarLinkCatalogoPublico,
   type AtualizacaoTempoRealIA,
   type CatalogoItem,
@@ -48,6 +50,13 @@ import {
   prepararLinksDownloadVideoRubi,
   publicarVideoRubiServidorApi,
 } from '../utils/videoRubiHelper';
+
+const ehVideoPublicadoPainel = (v?: VideoRubiGerado | null): boolean => {
+  if (!v) return false;
+  if (v.statusVideo === STATUS_VIDEO_PUBLICADO) return true;
+  if (v.statusVideo === STATUS_VIDEO_RASCUNHO || v.rascunho) return false;
+  return Boolean(v.publicacaoId);
+};
 
 interface PainelArquivosRubiProps {
   comercioNome: string;
@@ -199,7 +208,7 @@ const CardVideoSalvo: React.FC<CardVideoSalvoProps> = ({
   const nomeExibicao = comercioNome || video?.comercioNome || 'Seu Comércio';
   const srcVideoAtivo =
     linksVideoHttp?.streamUrl || video?.streamUrl || blobVideoUrl;
-  const jaPublicado = Boolean(video?.publicacaoId);
+  const jaPublicado = ehVideoPublicadoPainel(video);
 
   const obterVideoComLinks = (): VideoRubiGerado => ({
     ...video,
@@ -715,7 +724,7 @@ export const PainelArquivosRubi: React.FC<PainelArquivosRubiProps> = ({
 
   // Se o vídeo principal ainda não foi publicado, garante persistência como rascunho local também
   useEffect(() => {
-    if (videoGerado && videoGerado.videoUrl && !videoGerado.publicacaoId && !idsExcluidosSessao.has(videoGerado.id)) {
+    if (videoGerado && videoGerado.videoUrl && !ehVideoPublicadoPainel(videoGerado) && !idsExcluidosSessao.has(videoGerado.id)) {
       void salvarRascunhoVideoLocal(contaKey, videoGerado);
     }
   }, [contaKey, videoGerado, idsExcluidosSessao]);
@@ -740,7 +749,7 @@ export const PainelArquivosRubi: React.FC<PainelArquivosRubiProps> = ({
   const linkCatalogo = montarLinkCatalogoPublico(
     comercioId || videoGerado?.pedidoPlanoId || nomeExibicao
   );
-  const totalRascunhos = todosVideos.filter((v) => !v.publicacaoId).length;
+  const totalRascunhos = todosVideos.filter((v) => !ehVideoPublicadoPainel(v)).length;
 
   const baixarCatalogoImg = async () => {
     if (!temCatalogo) return;

@@ -78,10 +78,14 @@ create table if not exists public.publicacoes (
 create index if not exists idx_publicacoes_tipo on public.publicacoes (tipo);
 create index if not exists idx_publicacoes_criado_em on public.publicacoes (criado_em desc);
 
--- Colunas complementares de publicações de vídeo e destaques
+-- Colunas complementares de publicações de vídeo e destaques (não-destrutivo)
 alter table if exists public.publicacoes add column if not exists autor_foto text;
 alter table if exists public.publicacoes add column if not exists destaque_adm boolean default false;
 alter table if exists public.publicacoes add column if not exists status_video text default 'publicado';
+alter table if exists public.publicacoes add column if not exists video_roteiro jsonb;
+alter table if exists public.publicacoes drop constraint if exists publicacoes_tipo_check;
+alter table if exists public.publicacoes drop constraint if exists publicacoes_midia_tipo_check;
+update public.publicacoes set status_video = 'publicado' where status_video is null;
 grant all on table public.publicacoes to service_role;
 
 -- 3. Tabela única de cupons (cupons de empresas, configuração e resgates)
@@ -326,7 +330,22 @@ create policy "Usuario edita propria publicacao"
       where u.id = publicacoes.usuario_id and u.auth_user_id = auth.uid()
     )
     or (auth.jwt() ->> 'role') = 'adm'
+  )
+  with check (
+    exists (
+      select 1 from public.usuarios u
+      where u.id = publicacoes.usuario_id and u.auth_user_id = auth.uid()
+    )
+    or (auth.jwt() ->> 'role') = 'adm'
   );
+
+drop policy if exists "ADM gerencia publicacoes autenticado" on public.publicacoes;
+create policy "ADM gerencia publicacoes autenticado"
+  on public.publicacoes
+  for all
+  to authenticated
+  using ((auth.jwt() ->> 'role') = 'adm')
+  with check ((auth.jwt() ->> 'role') = 'adm');
 
 drop policy if exists "ADM gerencia tudo em publicacoes" on public.publicacoes;
 create policy "ADM gerencia tudo em publicacoes"
@@ -335,6 +354,8 @@ create policy "ADM gerencia tudo em publicacoes"
   to service_role
   using (true)
   with check (true);
+
+grant select, insert, update, delete on table public.publicacoes to authenticated;
 
 drop policy if exists "Publico ve configuracao cupom do dia" on public.cupons;
 create policy "Publico ve configuracao cupom do dia"

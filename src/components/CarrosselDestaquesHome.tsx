@@ -623,7 +623,7 @@ export const CarrosselDestaquesHome: React.FC<CarrosselDestaquesHomeProps> = ({
     // 1. Vídeos do Plano Rubi cadastrados diretamente nos comércios
     for (const c of comercios || []) {
       const v = c.videoRubi;
-      if (!v || v.videoInvalido) continue;
+      if (!v || v.videoInvalido || v.rascunho || v.statusVideo === 'rascunho') continue;
       const srcVideo = (v.streamUrl || v.videoUrl || '').trim();
       if (!ehUrlVideoValida(srcVideo)) continue;
       const planoEfetivo: 'rubi' | 'ouro' =
@@ -666,6 +666,7 @@ export const CarrosselDestaquesHome: React.FC<CarrosselDestaquesHomeProps> = ({
     // 2. Publicações: vídeo Rubi, banner/anúncio Ouro ou Rubi, ou destaque marcado pelo ADM
     for (const pub of publicacoes || []) {
       if (!pub || idsPubVistos.has(pub.id)) continue;
+      if (pub.statusVideo === 'rascunho') continue;
       const comercio = acharComercioDaPub(pub);
       const planoComercio = comercio?.planoDestaque;
       const destaqueAdm = Boolean(pub.destaqueAdm);
@@ -674,13 +675,19 @@ export const CarrosselDestaquesHome: React.FC<CarrosselDestaquesHomeProps> = ({
       const temVideoPub = !pub.videoInvalido && ehUrlVideoValida(urlVid);
       const urlFoto = pub.midiaTipo === 'foto' && ehUrlImagemValida(pub.midiaUrl) ? pub.midiaUrl! : '';
 
+      const ehVideoAdm =
+        temVideoPub &&
+        (destaqueAdm ||
+          pub.comercioId === 'adm-portal' ||
+          pub.usuarioId === 'adm-portal' ||
+          pub.id.startsWith('pub-adm-'));
       const ehVideoRubiPub =
-        temVideoPub && (planoComercio === 'rubi' || destaqueAdm);
+        temVideoPub && (planoComercio === 'rubi' || ehVideoAdm);
       const ehBannerOuAnuncioPlano =
         (planoComercio === 'rubi' || planoComercio === 'ouro') &&
         (pub.tipo === 'anuncio' || pub.tipo === 'comercio') &&
         Boolean(urlFoto);
-      const ehDestaqueAdmQualquer = destaqueAdm;
+      const ehDestaqueAdmQualquer = destaqueAdm || ehVideoAdm;
 
       if (!ehVideoRubiPub && !ehBannerOuAnuncioPlano && !ehDestaqueAdmQualquer) {
         continue;

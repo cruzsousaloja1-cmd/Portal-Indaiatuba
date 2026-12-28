@@ -17,15 +17,18 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import type {
-  AtualizacaoTempoRealIA,
-  Comercio,
-  EventoTempoReal,
-  Publicacao,
-  TipoVideoPortal,
-  TrilhaVideoRubi,
-  VideoRubiGerado,
-  VozVideoPortal,
+import {
+  STATUS_VIDEO_PUBLICADO,
+  STATUS_VIDEO_RASCUNHO,
+  normalizarStatusVideoPortal,
+  type AtualizacaoTempoRealIA,
+  type Comercio,
+  type EventoTempoReal,
+  type Publicacao,
+  type TipoVideoPortal,
+  type TrilhaVideoRubi,
+  type VideoRubiGerado,
+  type VozVideoPortal,
 } from '../types';
 import {
   rotuloTipoVideoPortal,
@@ -291,9 +294,11 @@ export const CriadorVideoPortal: React.FC<CriadorVideoPortalProps> = ({
         });
       }
 
+      const statusNorm = normalizarStatusVideoPortal(res.videoGerado.statusVideo, true);
       const salvo: VideoRubiGerado = {
         ...res.videoGerado,
-        rascunho: !res.videoGerado.publicacaoId,
+        statusVideo: statusNorm,
+        rascunho: statusNorm === STATUS_VIDEO_RASCUNHO,
       };
 
       if (!ehAdm) {
@@ -498,6 +503,14 @@ export const CriadorVideoPortal: React.FC<CriadorVideoPortalProps> = ({
     (videoResultado?.videoUrl && !videoResultado.videoUrl.startsWith('data:')
       ? videoResultado.videoUrl
       : '');
+
+  const videoResultadoPublicado = Boolean(
+    videoResultado &&
+      (videoResultado.statusVideo === STATUS_VIDEO_PUBLICADO ||
+        (Boolean(videoResultado.publicacaoId) &&
+          !videoResultado.rascunho &&
+          videoResultado.statusVideo !== STATUS_VIDEO_RASCUNHO))
+  );
 
   return (
     <div className="rounded-2xl bg-white border-2 border-rose-500/80 p-4 sm:p-5 space-y-4 shadow-sm">
@@ -1026,7 +1039,7 @@ export const CriadorVideoPortal: React.FC<CriadorVideoPortalProps> = ({
               <span>
                 {publicando
                   ? 'Publicando...'
-                  : videoResultado.publicacaoId
+                  : videoResultadoPublicado
                     ? 'Republicar no Portal'
                     : 'Publicar no Portal'}
               </span>

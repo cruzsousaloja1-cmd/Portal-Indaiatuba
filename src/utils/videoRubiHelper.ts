@@ -831,6 +831,7 @@ export async function publicarVideoRubiServidorApi(params: {
 }): Promise<{
   publicacao: Publicacao;
   videoGerado: VideoRubiGerado;
+  mensagem?: string;
   comercios?: Comercio[];
   tempoReal?: EventoTempoReal[];
   tempoRealIA?: AtualizacaoTempoRealIA[];
@@ -860,6 +861,8 @@ export async function publicarVideoRubiServidorApi(params: {
   const payload = (await resp.json().catch(() => ({}))) as {
     ok?: boolean;
     erro?: string;
+    codigo?: string;
+    mensagem?: string;
     publicacao?: Publicacao;
     videoGerado?: VideoRubiGerado;
     comercios?: Comercio[];
@@ -867,13 +870,17 @@ export async function publicarVideoRubiServidorApi(params: {
     tempoRealIA?: AtualizacaoTempoRealIA[];
   };
   if (!resp.ok || !payload.publicacao || !payload.videoGerado) {
-    throw new Error(
-      payload.erro || 'Não foi possível publicar o vídeo no Portal.'
-    );
+    const baseErro = payload.erro || 'Não foi possível publicar o vídeo no Portal.';
+    const comCodigo =
+      payload.codigo && !baseErro.includes(payload.codigo)
+        ? `[Código ${payload.codigo}] ${baseErro}`
+        : baseErro;
+    throw new Error(comCodigo);
   }
   return {
     publicacao: payload.publicacao,
     videoGerado: payload.videoGerado,
+    mensagem: payload.mensagem,
     comercios: payload.comercios,
     tempoReal: payload.tempoReal,
     tempoRealIA: payload.tempoRealIA,
@@ -893,6 +900,7 @@ export async function despublicarVideoRubiServidorApi(params: {
   videoId?: string;
   publicacaoId?: string;
   status: string;
+  mensagem?: string;
   videoGerado?: VideoRubiGerado;
 }> {
   const tokenBearer = params.modoAdm ? params.tokenAdm : params.tokenUsuario;
@@ -924,19 +932,27 @@ export async function despublicarVideoRubiServidorApi(params: {
   const payload = (await resp.json().catch(() => ({}))) as {
     ok?: boolean;
     erro?: string;
+    codigo?: string;
+    mensagem?: string;
     videoId?: string;
     publicacaoId?: string;
     status?: string;
     videoGerado?: VideoRubiGerado;
   };
   if (!resp.ok || !payload.ok) {
-    throw new Error(payload.erro || 'Não foi possível despublicar o vídeo.');
+    const baseErro = payload.erro || 'Não foi possível despublicar o vídeo.';
+    const comCodigo =
+      payload.codigo && !baseErro.includes(payload.codigo)
+        ? `[Código ${payload.codigo}] ${baseErro}`
+        : baseErro;
+    throw new Error(comCodigo);
   }
   return {
     ok: true,
     videoId: payload.videoId || params.videoId,
     publicacaoId: payload.publicacaoId,
     status: payload.status || 'rascunho',
+    mensagem: payload.mensagem,
     videoGerado: payload.videoGerado,
   };
 }

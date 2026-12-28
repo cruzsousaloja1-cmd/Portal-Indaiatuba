@@ -36,7 +36,10 @@ import {
 import { SecaoVagasComercioModal } from './SecaoVagasComercio';
 import {
   CATEGORIAS_COMERCIO,
+  STATUS_VIDEO_PUBLICADO,
+  STATUS_VIDEO_RASCUNHO,
   montarLinkCatalogoPublico,
+  normalizarStatusVideoPortal,
   type AnuncioPlanoGerado,
   type AtualizacaoTempoRealIA,
   type CatalogoItem,
@@ -1550,9 +1553,11 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
       }
 
       const salvo = res.videoGerado;
+      const statusNorm = normalizarStatusVideoPortal(salvo.statusVideo, true);
       const salvoRascunho: VideoRubiGerado = {
         ...salvo,
-        rascunho: !salvo.publicacaoId,
+        statusVideo: statusNorm,
+        rascunho: statusNorm === STATUS_VIDEO_RASCUNHO,
       };
       void salvarRascunhoVideoEmIdentificadores(
         [
@@ -3951,7 +3956,10 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                             <span>
                               {vidPublicando
                                 ? 'Publicando...'
-                                : vidResultado.publicacaoId
+                                : (vidResultado.statusVideo === STATUS_VIDEO_PUBLICADO ||
+                                    (Boolean(vidResultado.publicacaoId) &&
+                                      !vidResultado.rascunho &&
+                                      vidResultado.statusVideo !== STATUS_VIDEO_RASCUNHO))
                                   ? 'Publicado no Portal'
                                   : 'Publicar no Portal'}
                             </span>

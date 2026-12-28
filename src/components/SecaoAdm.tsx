@@ -445,6 +445,9 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
   const [erroLogin, setErroLogin] = useState('');
 
   const [abaAtiva, setAbaAtiva] = useState<AbaAdm>(abaInicial?.aba || 'visitas');
+  const handleTokenAdmInvalido = useCallback(() => {
+    onTokenChange('');
+  }, [onTokenChange]);
   useEffect(() => {
     if (abaInicial?.aba && abaInicial.nonce > 0) {
       setAbaAtiva(abaInicial.aba);
@@ -4808,7 +4811,7 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                 modo="adm"
                 tokenAdm={tokenAdm}
                 nomeInicial="INDAIÁ NEWS"
-                onTokenAdmInvalido={() => onTokenChange('')}
+                onTokenAdmInvalido={handleTokenAdmInvalido}
                 onAbrirMeusVideos={() => setAbaAtiva('meus_videos')}
                 onVideoGerado={() => {
                   onPortalAtualizado();
@@ -4825,7 +4828,7 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
             {abaAtiva === 'meus_videos' && (
               <SecaoAdmVideosRubi
                 tokenAdm={tokenAdm}
-                onTokenInvalido={() => onTokenChange('')}
+                onTokenInvalido={handleTokenAdmInvalido}
                 onPortalAtualizado={onPortalAtualizado}
                 onAbrirCriarVideo={() => setAbaAtiva('criar_video')}
               />

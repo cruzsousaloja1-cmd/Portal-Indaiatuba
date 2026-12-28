@@ -484,6 +484,23 @@ export interface ComentarioBloqueadoAdm {
   criadoEm: string;
 }
 
+export type StatusVideoPortal = 'rascunho' | 'publicado';
+
+export const STATUS_VIDEO_RASCUNHO: StatusVideoPortal = 'rascunho';
+export const STATUS_VIDEO_PUBLICADO: StatusVideoPortal = 'publicado';
+
+export function normalizarStatusVideoPortal(
+  valor?: string | null,
+  fallbackRascunho = false
+): StatusVideoPortal {
+  const bruto = String(valor || '')
+    .trim()
+    .toLowerCase();
+  if (bruto === 'rascunho' || bruto.includes('rascunho')) return 'rascunho';
+  if (bruto === 'publicado' || bruto.startsWith('publicado')) return 'publicado';
+  return fallbackRascunho ? 'rascunho' : 'publicado';
+}
+
 export interface Publicacao {
   id: string;
   tipo: TipoPublicacao;
@@ -505,6 +522,7 @@ export interface Publicacao {
   videoUrl?: string;
   videoInvalido?: boolean;
   videoRoteiro?: string[];
+  statusVideo?: StatusVideoPortal;
   curtidas: number;
   amei: number;
   apoiar: number;
@@ -633,6 +651,7 @@ export interface VideoRubiGerado {
   publicacaoId?: string;
   publicadoEm?: string;
   rascunho?: boolean;
+  statusVideo?: StatusVideoPortal;
   videoInvalido?: boolean;
   avisoVideoInvalido?: string;
   historicoVideosMes?: Array<{ id: string; criadoEm: string }>;
