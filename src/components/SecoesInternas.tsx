@@ -1183,6 +1183,7 @@ export const TelaCadastro: React.FC<{
   abaInicialCuponsAchados?: 'cupons' | 'achados';
   abaInicialCadastro?: 'comercio' | 'monetizador' | 'servicos' | 'representante' | 'especialista';
   abaCadastroNonce?: number;
+  categoriaServicoInicial?: string;
   modoEspecialistaInicial?: 'cadastro' | 'login';
 }> = ({
   onVoltar,
@@ -1219,6 +1220,7 @@ export const TelaCadastro: React.FC<{
   abaInicialCuponsAchados = 'cupons',
   abaInicialCadastro = 'comercio',
   abaCadastroNonce = 0,
+  categoriaServicoInicial = '',
   modoEspecialistaInicial = 'cadastro',
 }) => {
   const [tipoContaAba, setTipoContaAba] = useState<
@@ -2293,6 +2295,7 @@ export const TelaCadastro: React.FC<{
                   tokenUsuario=""
                   nomeInicial=""
                   whatsappInicial=""
+                  categoriaInicial={categoriaServicoInicial}
                   codigoIndicadorInicial={codigoIndicacaoTravado}
                   representanteCodigoInicial={representanteTravado}
                   onVoltar={onVoltar}

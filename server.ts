@@ -5168,15 +5168,19 @@ async function startServer() {
         ? sorteioConfigSupa
         : null;
 
-    const comerciosPortal = comerciosAprovados.map((c) => {
-      if (!c.videoRubi) return c;
-      const vPortal = sanitizarVideoParaPortal(c.id, c.videoRubi);
-      return { ...c, videoRubi: vPortal || null };
-    });
     const planosConfirmados = obterMapaPlanosConfirmadosComercios(
       comerciosAprovados,
       pedidosTodosPlanos
     );
+    const comerciosPortal = comerciosAprovados.map((c) => {
+      const base = {
+        ...c,
+        planoPagoConfirmado: planosConfirmados.has(c.id),
+      };
+      if (!base.videoRubi) return base;
+      const vPortal = sanitizarVideoParaPortal(base.id, base.videoRubi);
+      return { ...base, videoRubi: vPortal || null };
+    });
     const cuponsAtivos = obterCuponsAtivosPublico(comerciosAprovados, planosConfirmados);
     const cupomDoDia = obterCupomDoDiaDestaque(cuponsAtivos);
     const achadosAtivos = obterAchadosAtivosPublico(comerciosAprovados, planosConfirmados);

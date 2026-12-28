@@ -901,6 +901,7 @@ interface SecaoOferecerServicoProps {
   nomeInicial: string;
   whatsappInicial: string;
   fotoInicial?: string;
+  categoriaInicial?: string;
   codigoIndicadorInicial?: string;
   representanteCodigoInicial?: string;
   onVoltar: () => void;
@@ -915,6 +916,7 @@ export const SecaoOferecerServico: React.FC<SecaoOferecerServicoProps> = ({
   nomeInicial,
   whatsappInicial,
   fotoInicial,
+  categoriaInicial = '',
   codigoIndicadorInicial = '',
   representanteCodigoInicial = '',
   onVoltar,
@@ -927,7 +929,19 @@ export const SecaoOferecerServico: React.FC<SecaoOferecerServicoProps> = ({
     !tokenUsuario || ehMonetizador
   );
   const [nome, setNome] = useState(!tokenUsuario || ehMonetizador ? '' : nomeInicial || '');
-  const [profissao, setProfissao] = useState<string>(CATEGORIAS_SERVICO[0]);
+  const categoriaInicialValida =
+    categoriaInicial && (CATEGORIAS_SERVICO as readonly string[]).includes(categoriaInicial)
+      ? categoriaInicial
+      : CATEGORIAS_SERVICO[0];
+  const [profissao, setProfissao] = useState<string>(categoriaInicialValida);
+  useEffect(() => {
+    if (
+      categoriaInicial &&
+      (CATEGORIAS_SERVICO as readonly string[]).includes(categoriaInicial)
+    ) {
+      setProfissao(categoriaInicial);
+    }
+  }, [categoriaInicial]);
   const [descricao, setDescricao] = useState('');
   const [bairros, setBairros] = useState('');
   const [whatsapp, setWhatsapp] = useState(

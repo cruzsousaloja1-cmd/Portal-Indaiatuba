@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   Calendar,
   Check,
@@ -33,8 +33,11 @@ import {
   type SegmentoPortalId,
 } from '../config/segmentosPortal';
 import {
+  CATEGORIAS_SERVICO,
   corrigirMarcaIndaiaNews,
+  ehContaPortalOuAdm,
   formatarWhatsappLink,
+  mapearCategoriaOrcamento,
   type Comercio,
   type CupomEmpresa,
   type EspecialistaPerfil,
@@ -1185,7 +1188,7 @@ export const SecaoSegmentoEspecialistas: React.FC<SecaoSegmentoEspecialistasProp
         titulo: esp.area,
         descricao: esp.descricao,
         whatsapp: esp.whatsapp,
-        categoria: esp.area || 'Outros',
+        categoria: classificar(esp.area || 'Outros'),
         foto: esp.foto,
         fotoCover: true,
         fotosTrabalhos: esp.fotosTrabalhos,
@@ -2110,13 +2113,15 @@ export const SecaoSegmentoTurismo: React.FC<SecaoSegmentoTurismoProps> = ({
 interface SecaoSegmentoOrcamentosProps {
   comercios: Comercio[];
   servicos: ServicoAutonomo[];
-  onOferecerServico: () => void;
+  especialistas?: EspecialistaPerfil[];
+  onOferecerServico: (categoria?: string) => void;
   onVerComercio: (comercio: Comercio) => void;
 }
 
 export const SecaoSegmentoOrcamentos: React.FC<SecaoSegmentoOrcamentosProps> = ({
   comercios,
   servicos,
+  especialistas = [],
   onOferecerServico,
   onVerComercio,
 }) => {
@@ -2125,17 +2130,11 @@ export const SecaoSegmentoOrcamentos: React.FC<SecaoSegmentoOrcamentosProps> = (
   const [categoriaEscolhida, setCategoriaEscolhida] = useState('Todas');
   const [descricaoPedido, setDescricaoPedido] = useState('');
   const [bairroPedido, setBairroPedido] = useState('');
+  const [avisoEnvio, setAvisoEnvio] = useState('');
+  const bairroInputRef = useRef<HTMLInputElement | null>(null);
+  const descricaoInputRef = useRef<HTMLInputElement | null>(null);
 
-  const categoriasDisponiveis = useMemo(() => {
-    const base = new Set<string>(['Todas']);
-    servicos.forEach((s) => {
-      if (s.profissao) base.add(String(s.profissao));
-    });
-    comercios.forEach((c) => {
-      if (c.categoria) base.add(c.categoria);
-    });
-    return Array.from(base).slice(0, 12);
-  }, [servicos, comercios]);
+  const categoriasDisponiveis = useMemo(() => ['Todas', ...CATEGORIAS_SERVICO], []);
 
   const prestadores = useMemo(() => {
     const q = busca.trim().toLowerCase();
@@ -2146,28 +2145,66 @@ export const SecaoSegmentoOrcamentos: React.FC<SecaoSegmentoOrcamentosProps> = (
       bairro: string;
       whatsapp: string;
       descricao: string;
+      origem: 'Serviço' | 'Especialista' | 'Plano Rubi' | 'Plano Ouro';
       comercio?: Comercio;
     }> = [];
 
+    // 1. Serviços aprovados pelo ADM (exclui Portal/ADM e pausados)
     for (const s of servicos) {
+      if (s.statusAprovacao !== 'aprovado' || s.pausado) continue;
+      if (ehContaPortalOuAdm({ id: s.id, nome: s.nome })) continue;
+      const categoriaMapeada = mapearCategoriaOrcamento(
+        s.profissao,
+        `${s.nome || ''} ${s.descricao || ''}`
+      );
       itens.push({
         id: `srv-${s.id}`,
         nome: s.nome,
-        especialidade: String(s.profissao || 'Serviço'),
+        especialidade: categoriaMapeada,
         bairro: s.bairros || 'Indaiatuba',
         whatsapp: s.whatsapp,
         descricao: s.descricao || '',
+        origem: 'Serviço',
       });
     }
 
+    // 2. Especialistas aprovados pelo ADM com pagamento confirmado (exclui Portal/ADM)
+    for (const esp of especialistas) {
+      if (esp.statusAprovacao !== 'aprovado' || esp.pagamentoConfirmado !== true) continue;
+      if (ehContaPortalOuAdm({ id: esp.id, nome: esp.nome, email: esp.email })) continue;
+      const categoriaMapeada = mapearCategoriaOrcamento(
+        esp.area,
+        `${esp.nome || ''} ${esp.descricao || ''}`
+      );
+      itens.push({
+        id: `esp-${esp.id}`,
+        nome: esp.nome,
+        especialidade: categoriaMapeada,
+        bairro: 'Indaiatuba',
+        whatsapp: esp.whatsapp,
+        descricao: esp.descricao || '',
+        origem: 'Especialista',
+      });
+    }
+
+    // 3. Comércios aprovados somente com plano Ouro ou Rubi pago e confirmado (exclui Portal/ADM)
     for (const c of comercios) {
+      if (c.statusAprovacao !== 'aprovado') continue;
+      if (c.planoDestaque !== 'ouro' && c.planoDestaque !== 'rubi') continue;
+      if (c.planoPagoConfirmado !== true) continue;
+      if (ehContaPortalOuAdm({ id: c.id, nome: c.nome, login: c.loginCriado })) continue;
+      const categoriaMapeada = mapearCategoriaOrcamento(
+        c.categoria,
+        `${c.nome || ''} ${c.anuncioTitulo || ''} ${c.descricao || ''}`
+      );
       itens.push({
         id: `com-${c.id}`,
         nome: c.nome,
-        especialidade: c.categoria,
+        especialidade: categoriaMapeada,
         bairro: c.bairro || 'Indaiatuba',
         whatsapp: c.whatsapp,
         descricao: c.anuncioTitulo || c.descricao || '',
+        origem: c.planoDestaque === 'rubi' ? 'Plano Rubi' : 'Plano Ouro',
         comercio: c,
       });
     }
@@ -2181,18 +2218,50 @@ export const SecaoSegmentoOrcamentos: React.FC<SecaoSegmentoOrcamentosProps> = (
         .toLowerCase()
         .includes(q);
     });
-  }, [servicos, comercios, busca, categoriaEscolhida]);
+  }, [servicos, especialistas, comercios, busca, categoriaEscolhida]);
 
-  const montarMensagemOrcamento = (nomeAlvo: string) => {
-    const partes = [
-      `Olá ${nomeAlvo}! Encontrei seu contato em Orçamentos no INDAIÁ NEWS — Indaiatuba.`,
-      categoriaEscolhida !== 'Todas' ? `Categoria: ${categoriaEscolhida}` : '',
-      bairroPedido.trim() ? `Bairro: ${bairroPedido.trim()}` : '',
-      descricaoPedido.trim()
-        ? `Preciso de orçamento para: ${descricaoPedido.trim()}`
-        : 'Gostaria de solicitar um orçamento.',
-    ].filter(Boolean);
-    return partes.join('\n');
+  const abrirWhatsappOrcamento = (item: {
+    nome: string;
+    especialidade: string;
+    whatsapp: string;
+  }) => {
+    const bairro = bairroPedido.trim();
+    const descricao = descricaoPedido.trim();
+    if (!bairro && !descricao) {
+      setAvisoEnvio(
+        'Preencha seu bairro e descreva o que você precisa antes de enviar o pedido de orçamento.'
+      );
+      bairroInputRef.current?.focus();
+      return;
+    }
+    if (!bairro) {
+      setAvisoEnvio('Preencha seu bairro em Indaiatuba antes de enviar o pedido de orçamento.');
+      bairroInputRef.current?.focus();
+      return;
+    }
+    if (!descricao) {
+      setAvisoEnvio('Descreva o que você precisa antes de enviar o pedido de orçamento.');
+      descricaoInputRef.current?.focus();
+      return;
+    }
+
+    setAvisoEnvio('');
+    const catMsg = categoriaEscolhida !== 'Todas' ? categoriaEscolhida : item.especialidade;
+    const mensagem = [
+      `Olá ${item.nome}! Encontrei seu contato em Orçamentos no INDAIÁ NEWS — Indaiatuba.`,
+      `Categoria: ${catMsg}`,
+      `Bairro: ${bairro}`,
+      `Preciso de orçamento para: ${descricao}`,
+    ].join('\n');
+
+    const url = formatarWhatsappLink(item.whatsapp, mensagem);
+    const a = document.createElement('a');
+    a.href = url;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
   };
 
   return (
@@ -2202,7 +2271,9 @@ export const SecaoSegmentoOrcamentos: React.FC<SecaoSegmentoOrcamentosProps> = (
         acaoExtra={
           <button
             type="button"
-            onClick={onOferecerServico}
+            onClick={() =>
+              onOferecerServico(categoriaEscolhida !== 'Todas' ? categoriaEscolhida : undefined)
+            }
             className="min-h-[42px] px-4 rounded-xl bg-[#FACC15] hover:bg-yellow-300 text-[#0B3D24] text-xs sm:text-sm font-black cursor-pointer whitespace-nowrap shadow-sm"
           >
             Cadastrar meu serviço
@@ -2240,21 +2311,46 @@ export const SecaoSegmentoOrcamentos: React.FC<SecaoSegmentoOrcamentosProps> = (
             </select>
 
             <input
+              ref={bairroInputRef}
               type="text"
               value={bairroPedido}
-              onChange={(e) => setBairroPedido(e.target.value)}
+              onChange={(e) => {
+                setBairroPedido(e.target.value);
+                if (avisoEnvio) setAvisoEnvio('');
+              }}
               placeholder="Seu bairro em Indaiatuba"
-              className="h-11 px-3 rounded-xl border border-slate-300 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500"
+              className={`h-11 px-3 rounded-xl border text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500 ${
+                avisoEnvio && !bairroPedido.trim()
+                  ? 'border-red-500 bg-red-50'
+                  : 'border-slate-300'
+              }`}
             />
 
             <input
+              ref={descricaoInputRef}
               type="text"
               value={descricaoPedido}
-              onChange={(e) => setDescricaoPedido(e.target.value)}
+              onChange={(e) => {
+                setDescricaoPedido(e.target.value);
+                if (avisoEnvio) setAvisoEnvio('');
+              }}
               placeholder="O que precisa? Ex: troca de disjuntor..."
-              className="h-11 px-3 rounded-xl border border-slate-300 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500"
+              className={`h-11 px-3 rounded-xl border text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500 ${
+                avisoEnvio && !descricaoPedido.trim()
+                  ? 'border-red-500 bg-red-50'
+                  : 'border-slate-300'
+              }`}
             />
           </div>
+
+          {avisoEnvio && (
+            <div
+              role="alert"
+              className="rounded-xl bg-amber-50 border border-amber-400 px-3.5 py-2.5 text-xs sm:text-sm font-bold text-amber-950"
+            >
+              {avisoEnvio}
+            </div>
+          )}
         </div>
 
         <div className="relative flex items-center">
@@ -2280,12 +2376,25 @@ export const SecaoSegmentoOrcamentos: React.FC<SecaoSegmentoOrcamentosProps> = (
 
         {prestadores.length === 0 ? (
           <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center space-y-3 shadow-xs">
-            <p className="text-base font-black text-slate-900">
-              Nenhuma empresa ou profissional encontrado nessa categoria.
-            </p>
-            <p className="text-sm text-slate-600 max-w-md mx-auto">
-              Limpe os filtros acima ou cadastre seu serviço gratuitamente para receber pedidos de orçamento em Indaiatuba.
-            </p>
+            {categoriaEscolhida !== 'Todas' ? (
+              <>
+                <p className="text-base font-black text-slate-900">
+                  Ainda não há profissional de {categoriaEscolhida} cadastrado.
+                </p>
+                <p className="text-sm text-slate-600 max-w-md mx-auto">
+                  Você é {categoriaEscolhida}? Cadastre grátis e receba pedidos de orçamento
+                </p>
+              </>
+            ) : (
+              <>
+                <p className="text-base font-black text-slate-900">
+                  Nenhuma empresa ou profissional encontrado para esta busca.
+                </p>
+                <p className="text-sm text-slate-600 max-w-md mx-auto">
+                  Limpe os filtros acima ou cadastre seu serviço gratuitamente para receber pedidos de orçamento em Indaiatuba.
+                </p>
+              </>
+            )}
             <div className="flex flex-wrap justify-center gap-2">
               {(busca || categoriaEscolhida !== 'Todas') && (
                 <button
@@ -2301,10 +2410,16 @@ export const SecaoSegmentoOrcamentos: React.FC<SecaoSegmentoOrcamentosProps> = (
               )}
               <button
                 type="button"
-                onClick={onOferecerServico}
+                onClick={() =>
+                  onOferecerServico(
+                    categoriaEscolhida !== 'Todas' ? categoriaEscolhida : undefined
+                  )
+                }
                 className="min-h-[42px] px-5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-sm font-black cursor-pointer"
               >
-                Cadastrar meu serviço
+                {categoriaEscolhida !== 'Todas'
+                  ? `Cadastrar grátis em ${categoriaEscolhida}`
+                  : 'Cadastrar meu serviço'}
               </button>
             </div>
           </div>
@@ -2316,9 +2431,14 @@ export const SecaoSegmentoOrcamentos: React.FC<SecaoSegmentoOrcamentosProps> = (
                 className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs flex flex-col gap-2.5"
               >
                 <div className="space-y-1">
-                  <span className="inline-block px-2 py-0.5 rounded-md bg-amber-50 text-amber-900 text-[10px] font-black uppercase">
-                    {item.especialidade}
-                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="inline-block px-2 py-0.5 rounded-md bg-amber-50 text-amber-900 text-[10px] font-black uppercase">
+                      {item.especialidade}
+                    </span>
+                    <span className="inline-block px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[10px] font-bold">
+                      {item.origem}
+                    </span>
+                  </div>
                   <h3 className="text-base font-black text-slate-950 truncate">
                     {corrigirMarcaIndaiaNews(item.nome)}
                   </h3>
@@ -2341,18 +2461,14 @@ export const SecaoSegmentoOrcamentos: React.FC<SecaoSegmentoOrcamentosProps> = (
                       Ver
                     </button>
                   )}
-                  <a
-                    href={formatarWhatsappLink(
-                      item.whatsapp,
-                      montarMensagemOrcamento(item.nome)
-                    )}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="flex-1 min-h-[40px] px-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-black inline-flex items-center justify-center gap-1.5"
+                  <button
+                    type="button"
+                    onClick={() => abrirWhatsappOrcamento(item)}
+                    className="flex-1 min-h-[40px] px-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-black inline-flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     <Phone className="w-3.5 h-3.5" />
                     <span>Pedir Orçamento</span>
-                  </a>
+                  </button>
                 </div>
               </article>
             ))}

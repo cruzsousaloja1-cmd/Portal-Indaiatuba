@@ -60,7 +60,7 @@ export const SecaoEspecialistaCadastro: React.FC<SecaoEspecialistaCadastroProps>
 
   // Campos de cadastro
   const [nome, setNome] = useState('');
-  const [area, setArea] = useState<AreaEspecialista>('Saúde');
+  const [area, setArea] = useState<AreaEspecialista>(AREAS_ESPECIALISTA[0]);
   const [whatsapp, setWhatsapp] = useState('');
   const [email, setEmail] = useState('');
   const [foto, setFoto] = useState('');

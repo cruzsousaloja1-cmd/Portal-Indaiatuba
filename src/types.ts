@@ -22,22 +22,170 @@ export const CATEGORIAS_SERVICO = [
   'Encanador',
   'Marceneiro',
   'Serralheiro',
+  'Vidraceiro',
+  'Gesseiro',
+  'Azulejista',
   'Jardineiro',
   'Diarista',
-  'Cuidadora',
-  'Manicure',
-  'Cabeleireiro',
-  'Mecânico',
-  'Borracheiro',
-  'Freteiro',
-  'Mudança',
+  'Mudança e Frete',
+  'Assistência Técnica',
   'Advogado',
   'Contador',
-  'Corretor',
+  'Saúde e Clínica',
+  'Pizzaria',
+  'Restaurante',
+  'Lanchonete',
+  'Bar',
+  'Academia',
+  'Oficina',
+  'Pet Shop',
+  'Salão de Beleza',
+  'Barbearia',
+  'Imobiliária',
   'Outro',
 ] as const;
 
 export type CategoriaServico = (typeof CATEGORIAS_SERVICO)[number];
+
+function normalizarTextoCategoria(valor?: string | null): string {
+  return String(valor || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function ehContaPortalOuAdm(info: {
+  id?: string | null;
+  nome?: string | null;
+  email?: string | null;
+  login?: string | null;
+}): boolean {
+  const id = normalizarTextoCategoria(info.id);
+  const nome = normalizarTextoCategoria(info.nome);
+  const email = normalizarTextoCategoria(info.email);
+  const login = normalizarTextoCategoria(info.login);
+
+  if (
+    nome.includes('indaia news') ||
+    nome.includes('inda news') ||
+    nome.includes('portal de indaiatuba') ||
+    nome === 'portal indaiatuba' ||
+    nome === 'adm' ||
+    nome === 'admin' ||
+    nome === 'administrador' ||
+    nome.includes('administracao') ||
+    nome.includes('adm indaia') ||
+    nome.includes('conta adm') ||
+    nome.includes('suporte indaia')
+  ) {
+    return true;
+  }
+  if (email.includes('indaianews') || email.startsWith('admin@') || email.startsWith('adm@')) {
+    return true;
+  }
+  if (
+    login === 'adm' ||
+    login === 'admin' ||
+    login === 'administrador' ||
+    login.includes('indaianews') ||
+    login.includes('indaia_news')
+  ) {
+    return true;
+  }
+  if (
+    id === 'com-adm' ||
+    id === 'adm' ||
+    id.startsWith('adm-') ||
+    id.includes('indaia-news')
+  ) {
+    return true;
+  }
+  return false;
+}
+
+export function mapearCategoriaOrcamento(
+  categoriaBruta?: string | null,
+  contextoExtra?: string | null
+): CategoriaServico {
+  const catNorm = normalizarTextoCategoria(categoriaBruta);
+
+  // Correspondência exata com a lista unificada
+  for (const cat of CATEGORIAS_SERVICO) {
+    if (normalizarTextoCategoria(cat) === catNorm) {
+      return cat;
+    }
+  }
+
+  // Mapeamento de categorias antigas de Serviços, Especialistas e Comércios
+  const mapaLegado: Record<string, CategoriaServico> = {
+    freteiro: 'Mudança e Frete',
+    mudanca: 'Mudança e Frete',
+    'mudanca e frete': 'Mudança e Frete',
+    corretor: 'Imobiliária',
+    imobiliaria: 'Imobiliária',
+    mecanico: 'Oficina',
+    borracheiro: 'Oficina',
+    oficinas: 'Oficina',
+    cabeleireiro: 'Salão de Beleza',
+    manicure: 'Salão de Beleza',
+    'beleza e estetica': 'Salão de Beleza',
+    'saloes de beleza': 'Salão de Beleza',
+    barbearias: 'Barbearia',
+    cuidadora: 'Saúde e Clínica',
+    saude: 'Saúde e Clínica',
+    direito: 'Advogado',
+    educacao: 'Outro',
+    pizzarias: 'Pizzaria',
+    restaurantes: 'Restaurante',
+    lanchonetes: 'Lanchonete',
+    lanches: 'Lanchonete',
+    marmitas: 'Restaurante',
+    outros: 'Outro',
+  };
+  if (catNorm && mapaLegado[catNorm]) {
+    return mapaLegado[catNorm];
+  }
+
+  // Classificação por palavra-chave no texto (categoria + nome + descrição)
+  const texto = normalizarTextoCategoria(`${categoriaBruta || ''} ${contextoExtra || ''}`);
+  if (/pizzaria/.test(texto)) return 'Pizzaria';
+  if (/restaurante|marmit|churrascaria/.test(texto)) return 'Restaurante';
+  if (/lanchonete|hamburguer|pastelaria|salgad|lanche/.test(texto)) return 'Lanchonete';
+  if (/\bbar\b|boteco|choperia|cervejaria|adega/.test(texto)) return 'Bar';
+  if (/academia|fitness|crossfit|pilates|musculacao/.test(texto)) return 'Academia';
+  if (/pet ?shop|veterinari|banho e tosa/.test(texto)) return 'Pet Shop';
+  if (/barbearia|barbeiro/.test(texto)) return 'Barbearia';
+  if (/salao|beleza|estetica|cabeleireir|manicure|sobrancelha|depilac/.test(texto)) {
+    return 'Salão de Beleza';
+  }
+  if (/imobiliari|corretor|imoveis/.test(texto)) return 'Imobiliária';
+  if (/advogad|juridic|direito|\boab\b/.test(texto)) return 'Advogado';
+  if (/contador|contabil/.test(texto)) return 'Contador';
+  if (/saude|clinic|medic|dentist|odonto|psicolog|fisio|nutri|enferm|terap|fono/.test(texto)) {
+    return 'Saúde e Clínica';
+  }
+  if (/assistencia tecnica|conserto|celular|informatica|computador|notebook|geladeira|maquina de lavar|tecnic/.test(texto)) {
+    return 'Assistência Técnica';
+  }
+  if (/oficina|mecanico|funilaria|borrach|auto eletric|pneu/.test(texto)) return 'Oficina';
+  if (/mudanca|frete|carreto|transporte/.test(texto)) return 'Mudança e Frete';
+  if (/vidraceir|vidracaria|vidro|box/.test(texto)) return 'Vidraceiro';
+  if (/gesseir|gesso|drywall/.test(texto)) return 'Gesseiro';
+  if (/azulejist|piso|porcelanato|revestiment/.test(texto)) return 'Azulejista';
+  if (/serralheir|serralheria|portao|grade/.test(texto)) return 'Serralheiro';
+  if (/marcen|moveis planejados/.test(texto)) return 'Marceneiro';
+  if (/encanad|hidraulic|vazament/.test(texto)) return 'Encanador';
+  if (/eletricist|eletric|disjuntor/.test(texto)) return 'Eletricista';
+  if (/pintor|pintura/.test(texto)) return 'Pintor';
+  if (/pedreir|reforma|construcao|alvenaria/.test(texto)) return 'Pedreiro';
+  if (/servente/.test(texto)) return 'Servente';
+  if (/jardin|paisagism|poda/.test(texto)) return 'Jardineiro';
+  if (/diarist|faxin|limpeza/.test(texto)) return 'Diarista';
+
+  return 'Outro';
+}
 
 export type PlanoDestaqueServico = 'basico' | 'ouro' | 'rubi';
 
@@ -453,6 +601,7 @@ export interface Comercio {
   anuncioTexto?: string;
   anuncioPreco?: string;
   planoDestaque?: 'ouro' | 'rubi';
+  planoPagoConfirmado?: boolean;
   catalogo?: CatalogoItem[];
   videoRubi?: VideoRubiGerado | null;
   indicadoPor?: string;
@@ -935,13 +1084,7 @@ export interface PortalData {
   destaquesAdmIds?: string[];
 }
 
-export const AREAS_ESPECIALISTA = [
-  'Saúde',
-  'Beleza e Estética',
-  'Educação',
-  'Direito',
-  'Outros',
-] as const;
+export const AREAS_ESPECIALISTA = CATEGORIAS_SERVICO;
 
 export type AreaEspecialista = (typeof AREAS_ESPECIALISTA)[number];
 

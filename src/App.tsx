@@ -408,6 +408,7 @@ export default function App() {
     'comercio' | 'monetizador' | 'servicos' | 'representante' | 'especialista'
   >(() => (refInicial.current?.veioDaUrl && !repInicial.current?.veioDaUrl ? 'monetizador' : 'comercio'));
   const [abaCadastroNonce, setAbaCadastroNonce] = useState(0);
+  const [categoriaServicoInicial, setCategoriaServicoInicial] = useState<string>('');
   const [modoEspecialistaInicial, setModoEspecialistaInicial] = useState<'cadastro' | 'login'>('cadastro');
   const [participandoSorteio, setParticipandoSorteio] = useState<boolean>(() => {
     try {
@@ -3333,6 +3334,7 @@ export default function App() {
             nomeInicial={contaAtiva?.nome || ''}
             whatsappInicial={contaAtiva?.whatsapp || ''}
             fotoInicial={contaAtiva?.foto}
+            categoriaInicial={categoriaServicoInicial}
             codigoIndicadorInicial={codigoRefUrl}
             representanteCodigoInicial={codigoRepUrl}
             onVoltar={() => abrirSecao('servicos')}
@@ -3500,7 +3502,13 @@ export default function App() {
           <SecaoSegmentoOrcamentos
             comercios={dados.comercios}
             servicos={servicosAprovados}
-            onOferecerServico={() => abrirSecao('oferecer_servico')}
+            especialistas={dados.especialistas || []}
+            onOferecerServico={(categoria) => {
+              setCategoriaServicoInicial(categoria || '');
+              setAbaInicialCadastro('servicos');
+              setAbaCadastroNonce(Date.now());
+              abrirSecao('cadastro');
+            }}
             onVerComercio={(comercio) => setComercioModal(comercio)}
           />
         )}
@@ -4008,6 +4016,7 @@ export default function App() {
             abaInicialCuponsAchados={abaInicialCuponsAchados}
             abaInicialCadastro={abaInicialCadastro}
             abaCadastroNonce={abaCadastroNonce}
+            categoriaServicoInicial={categoriaServicoInicial}
             modoEspecialistaInicial={modoEspecialistaInicial}
             onIrCriarAnuncio={() => abrirSecao('anuncio')}
             onPedidoCriado={() => {
