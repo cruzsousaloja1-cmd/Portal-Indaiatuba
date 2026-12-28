@@ -823,6 +823,7 @@ export interface MonetizadorPerfil {
   dataMissoes: string;
   extrato?: MovimentoSaldo[];
   statusAprovacao?: 'pendente' | 'aprovado' | 'rejeitado';
+  ehSombraRepresentante?: boolean;
   criadoEm: string;
 }
 

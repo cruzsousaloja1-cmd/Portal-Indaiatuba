@@ -293,11 +293,16 @@ function ehMonetizadorSombraDeRepresentante(
   m: MonetizadorPerfil,
   rep?: RepresentanteAdmItem
 ): boolean {
+  if (typeof m.ehSombraRepresentante === 'boolean') {
+    return m.ehSombraRepresentante;
+  }
   if (!rep) return false;
-  if (rep.usuarioId && m.id === rep.usuarioId) return true;
   const cod = (m.codigoIndicacao || '').toUpperCase();
   const marcadoRep = cod.startsWith('REPUSR-') || cod.startsWith('IND-REP');
   if (marcadoRep) return true;
+  if ((m.statusAprovacao || 'aprovado') !== (rep.statusAprovacao || 'pendente')) {
+    return false;
+  }
   const semAtividadeMonetizador =
     (m.saldo || 0) <= 0 &&
     (m.saldoPendente || 0) <= 0 &&

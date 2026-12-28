@@ -2152,6 +2152,115 @@ async function startServer() {
     return null;
   };
 
+  type RegistroPapelMonetizador = {
+    solicitado: boolean;
+    criadoEm: string;
+  };
+
+  const obterMapaPapeisMonetizador = (): Record<string, RegistroPapelMonetizador> => {
+    const reg = dbCache as unknown as {
+      papeisMonetizador?: Record<string, RegistroPapelMonetizador>;
+    };
+    if (!reg.papeisMonetizador || typeof reg.papeisMonetizador !== 'object') {
+      reg.papeisMonetizador = {};
+    }
+    return reg.papeisMonetizador;
+  };
+
+  const encontrarRepDoUsuario = (
+    usuario: { id: string; login?: string | null; email?: string | null; whatsapp?: string | null },
+    reps: Array<{
+      id?: string | null;
+      usuario_id?: string | null;
+      usuarioId?: string | null;
+      login?: string | null;
+      email?: string | null;
+      whatsapp?: string | null;
+      status_aprovacao?: string | null;
+      statusAprovacao?: string | null;
+      criado_em?: string | null;
+      criadoEm?: string | null;
+      senha?: string | null;
+      codigo?: string | null;
+      codigo_indicacao?: string | null;
+      codigoIndicacao?: string | null;
+    }>
+  ) => {
+    const loginU = String(usuario.login || '').trim().toLowerCase();
+    const emailU = String(usuario.email || '').trim().toLowerCase();
+    const whatsU = normalizarDigitsWhatsapp(usuario.whatsapp);
+    const ult10U = whatsU.slice(-10);
+    return reps.find((r) => {
+      const rUid = String(r.usuario_id || r.usuarioId || '').trim();
+      if (rUid && rUid === usuario.id) return true;
+      const rLogin = String(r.login || '').trim().toLowerCase();
+      const rEmail = String(r.email || '').trim().toLowerCase();
+      if (loginU && rLogin && rLogin === loginU) return true;
+      if (emailU && rEmail && rEmail === emailU) return true;
+      if (loginU && rEmail && rEmail === loginU) return true;
+      if (emailU && rLogin && rLogin === emailU) return true;
+      const rWhats = normalizarDigitsWhatsapp(r.whatsapp);
+      if (
+        whatsU.length >= 8 &&
+        rWhats.length >= 8 &&
+        (rWhats === whatsU || (rWhats.length >= 10 && whatsU.length >= 10 && rWhats.slice(-10) === ult10U))
+      ) {
+        return true;
+      }
+      return false;
+    });
+  };
+
+  const ehContaSombraRepresentante = (
+    m: {
+      id: string;
+      codigoIndicacao?: string | null;
+      codigo_indicacao?: string | null;
+      saldo?: number | string | null;
+      saldoPendente?: number | null;
+      pontosMes?: number | null;
+      indicadosCount?: number | null;
+      indicados_count?: number | null;
+      missoesConcluidasHoje?: string[] | null;
+      missoes_concluidas_hoje?: string[] | null;
+      indicadoPor?: string | null;
+      indicado_por?: string | null;
+      indicacaoBonificada?: boolean | null;
+      indicacao_bonificada?: boolean | null;
+      statusAprovacao?: string | null;
+      status_aprovacao?: string | null;
+      criadoEm?: string | null;
+      data_cadastro?: string | null;
+    },
+    rep?: {
+      statusAprovacao?: string | null;
+      status_aprovacao?: string | null;
+      criadoEm?: string | null;
+      criado_em?: string | null;
+    } | null
+  ): boolean => {
+    if (!rep) return false;
+    if (obterMapaPapeisMonetizador()[m.id]?.solicitado) return false;
+    const cod = String(m.codigoIndicacao ?? m.codigo_indicacao ?? '').trim().toUpperCase();
+    if (cod.startsWith('REPUSR-') || cod.startsWith('IND-REP')) return true;
+    const missoes = m.missoesConcluidasHoje ?? m.missoes_concluidas_hoje ?? [];
+    const semAtividade =
+      Number(m.saldo || 0) <= 0 &&
+      Number(m.saldoPendente || 0) <= 0 &&
+      Number(m.pontosMes || 0) <= 0 &&
+      Number(m.indicadosCount ?? m.indicados_count ?? 0) <= 0 &&
+      !(Array.isArray(missoes) && missoes.length > 0) &&
+      !(m.indicadoPor ?? m.indicado_por) &&
+      !(m.indicacaoBonificada ?? m.indicacao_bonificada);
+    const statusMon = String(m.statusAprovacao ?? m.status_aprovacao ?? 'aprovado');
+    const statusRep = String(rep.statusAprovacao ?? rep.status_aprovacao ?? 'pendente');
+    if (statusMon !== statusRep) return false;
+    const tMon = Date.parse(String(m.criadoEm ?? m.data_cadastro ?? '')) || 0;
+    const tRep = Date.parse(String(rep.criadoEm ?? rep.criado_em ?? '')) || 0;
+    const criadosJuntos = tMon > 0 && tRep > 0 && Math.abs(tMon - tRep) <= 5 * 60 * 1000;
+    return semAtividade && criadosJuntos;
+  };
+
   const USER_SESSION_SECRET =
     process.env.USER_SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 
@@ -15002,6 +15111,280 @@ Regras obrigatórias:
       });
     }
 
+    const hoje = dataHojeIndaiatuba();
+    const lista = obterListaMonetizadores();
+    const listaCom = obterListaComerciosAuth();
+    const whatsDigitsNovo = normalizarDigitsWhatsapp(whatsappLimpo);
+    const ult10Novo = whatsDigitsNovo.slice(-10);
+
+    const bateLoginEmailWhats = (u: {
+      login?: string | null;
+      email?: string | null;
+      whatsapp?: string | null;
+    }) => {
+      const uLogin = String(u.login || '').trim().toLowerCase();
+      const uEmail = String(u.email || '').trim().toLowerCase();
+      const uWhats = normalizarDigitsWhatsapp(u.whatsapp);
+      return (
+        (loginLimpo && uLogin && uLogin === loginLimpo) ||
+        (emailLimpo && uEmail && uEmail === emailLimpo) ||
+        (whatsDigitsNovo.length >= 8 &&
+          uWhats.length >= 8 &&
+          (uWhats === whatsDigitsNovo ||
+            (uWhats.length >= 10 && whatsDigitsNovo.length >= 10 && uWhats.slice(-10) === ult10Novo)))
+      );
+    };
+
+    // Verifica se já existe conta de Comércio/Colunista (nunca vincula Comércio!)
+    for (const cAuth of listaCom) {
+      const com = dbCache.comercios.find((c) => c.id === cAuth.id);
+      if (bateLoginEmailWhats({ login: cAuth.login, email: cAuth.email, whatsapp: com?.whatsapp })) {
+        return res.status(409).json({
+          erro: 'Este login, e-mail ou WhatsApp já pertence a uma conta de Comércio. Comércio permanece separado.',
+        });
+      }
+    }
+
+    const candidatosUsuarios = new Map<
+      string,
+      {
+        id: string;
+        tipo: 'Monetizador' | 'Comercio' | 'Colunista';
+        nome: string;
+        login?: string;
+        email: string;
+        whatsapp: string;
+        senhaHash: string;
+        codigoIndicacao?: string;
+        indicadoPor?: string;
+        representanteCodigo?: string;
+        statusAprovacao?: 'pendente' | 'aprovado' | 'rejeitado';
+        criadoEm: string;
+        saldo: number;
+        indicadosCount: number;
+        indicacaoBonificada: boolean;
+        missoesConcluidasHoje: string[];
+        foto?: string;
+        rowSupa?: UsuarioSupabaseRow;
+        localMon?: MonetizadorArmazenado;
+      }
+    >();
+
+    for (const m of lista) {
+      if (bateLoginEmailWhats(m)) {
+        candidatosUsuarios.set(m.id, {
+          id: m.id,
+          tipo: 'Monetizador',
+          nome: m.nome,
+          login: m.login,
+          email: m.email,
+          whatsapp: m.whatsapp,
+          senhaHash: m.senhaHash,
+          codigoIndicacao: m.codigoIndicacao,
+          indicadoPor: m.indicadoPor,
+          representanteCodigo: m.representanteCodigo,
+          statusAprovacao: m.statusAprovacao,
+          criadoEm: m.criadoEm,
+          saldo: m.saldo || 0,
+          indicadosCount: m.indicadosCount || 0,
+          indicacaoBonificada: Boolean(m.indicacaoBonificada),
+          missoesConcluidasHoje: m.missoesConcluidasHoje || [],
+          foto: m.foto,
+          localMon: m,
+        });
+      }
+    }
+
+    if (supabaseAtivo()) {
+      const usuariosSupa = await listarUsuariosSupabase();
+      if (Array.isArray(usuariosSupa)) {
+        for (const u of usuariosSupa) {
+          if (!bateLoginEmailWhats(u)) continue;
+          if (u.tipo !== 'Monetizador') {
+            return res.status(409).json({
+              erro: 'Este login, e-mail ou WhatsApp já pertence a uma conta de Comércio. Comércio permanece separado.',
+            });
+          }
+          const localMon = lista.find((m) => m.id === u.id);
+          candidatosUsuarios.set(u.id, {
+            id: u.id,
+            tipo: 'Monetizador',
+            nome: u.nome,
+            login: u.login || undefined,
+            email: u.email,
+            whatsapp: u.whatsapp,
+            senhaHash: u.senha,
+            codigoIndicacao: u.codigo_indicacao || localMon?.codigoIndicacao,
+            indicadoPor: u.indicado_por || localMon?.indicadoPor || undefined,
+            representanteCodigo: u.representante_codigo || localMon?.representanteCodigo || undefined,
+            statusAprovacao: u.status_aprovacao || localMon?.statusAprovacao || 'pendente',
+            criadoEm: u.data_cadastro || localMon?.criadoEm || new Date().toISOString(),
+            saldo: Number(u.saldo || 0),
+            indicadosCount: Number(u.indicados_count || 0),
+            indicacaoBonificada: Boolean(u.indicacao_bonificada),
+            missoesConcluidasHoje: Array.isArray(u.missoes_concluidas_hoje)
+              ? u.missoes_concluidas_hoje
+              : [],
+            foto: u.foto || localMon?.foto || undefined,
+            rowSupa: u,
+            localMon,
+          });
+        }
+      }
+    }
+
+    if (candidatosUsuarios.size > 1) {
+      return res.status(409).json({
+        erro: 'Os dados informados (login, e-mail ou WhatsApp) pertencem a contas diferentes. Verifique seus dados.',
+      });
+    }
+
+    if (candidatosUsuarios.size === 1) {
+      const existente = Array.from(candidatosUsuarios.values())[0];
+      let repsRows: RepresentanteSupabaseRow[] = [];
+      if (supabaseAtivo()) {
+        const resReps = await listarRepresentantesSupabaseResultado();
+        if (Array.isArray(resReps.rows)) {
+          repsRows = resReps.rows;
+        }
+      }
+      const repExistente =
+        encontrarRepDoUsuario(existente, repsRows) ||
+        encontrarRepDoUsuario(existente, obterRepresentantesLocal());
+
+      if (!repExistente || !ehContaSombraRepresentante(existente, repExistente)) {
+        return res.status(409).json({
+          erro: 'Você já é Monetizador. Use a aba Já tenho conta para entrar.',
+        });
+      }
+
+      // Conta existente é somente Representante -> vincula papel de Monetizador como Pendente
+      const senhaRep =
+        'senha' in repExistente && repExistente.senha ? String(repExistente.senha) : '';
+      const senhaConfere =
+        (existente.senhaHash && verificarSenha(senhaStr, existente.senhaHash)) ||
+        (senhaRep &&
+          (senhaRep.includes(':')
+            ? verificarSenha(senhaStr, senhaRep)
+            : senhaRep === senhaStr));
+      if (!senhaConfere) {
+        return res.status(401).json({
+          erro: 'Este login já está cadastrado como Representante. Informe a mesma senha da sua conta de Representante para vincular o papel de Monetizador.',
+        });
+      }
+
+      const usadosMonVinc = await coletarCodigosIndicacaoUsadosAsync();
+      const codRepStr =
+        'codigo_indicacao' in repExistente
+          ? String(repExistente.codigo_indicacao || '')
+          : String((repExistente as RepresentantePerfil).codigoIndicacao || '');
+      const codigoIndicacaoFinal = ehCodigoIndValido(existente.codigoIndicacao)
+        ? String(existente.codigoIndicacao).trim().toUpperCase()
+        : ehCodigoIndValido(codRepStr)
+          ? codRepStr.trim().toUpperCase()
+          : gerarCodigoIndicacaoUnico(existente.nome || nomeLimpo, usadosMonVinc, 'M');
+
+      const codigosResVinc = await validarCodigosIndicacaoERep({
+        codigoIndicadorRaw: codigoIndicador ?? indicadoPor,
+        representanteCodigoRaw: representanteCodigo,
+        autoCodigoProibido: codigoIndicacaoFinal,
+      });
+      if (!codigosResVinc.ok) {
+        return res.status(400).json({
+          erro: codigosResVinc.erro,
+          campo: codigosResVinc.campo,
+        });
+      }
+
+      const agoraIsoVinc = new Date().toISOString();
+      const fotoLimpaVinc = validacaoFoto.valor || existente.foto || undefined;
+      const indicadoPorFinalVinc = existente.indicadoPor || codigosResVinc.codigoIndicador;
+      const repCodigoFinalVinc =
+        existente.representanteCodigo || codigosResVinc.representanteCodigo;
+
+      if (supabaseAtivo()) {
+        const resUpd = await atualizarUsuarioSupabaseResultado(existente.id, {
+          cidade: cidadeLimpa || 'Indaiatuba',
+          foto: fotoLimpaVinc || null,
+          codigo_indicacao: codigoIndicacaoFinal,
+          status_aprovacao: 'pendente',
+          ...(!existente.indicadoPor && indicadoPorFinalVinc
+            ? { indicado_por: indicadoPorFinalVinc }
+            : {}),
+          ...(!existente.representanteCodigo && repCodigoFinalVinc
+            ? { representante_codigo: repCodigoFinalVinc }
+            : {}),
+        });
+        if (!resUpd.ok) {
+          return res.status(502).json({
+            erro: resUpd.erro || 'Não foi possível vincular o papel de Monetizador no Supabase.',
+          });
+        }
+      }
+
+      obterMapaPapeisMonetizador()[existente.id] = {
+        solicitado: true,
+        criadoEm: agoraIsoVinc,
+      };
+      obterMapaCodigosIndicacaoCache()[`usr:${existente.id}`] = codigoIndicacaoFinal;
+      if (repExistente.id) {
+        obterMapaCodigosIndicacaoCache()[`rep:${String(repExistente.id)}`] = codigoIndicacaoFinal;
+      }
+
+      const monAtualizado: MonetizadorArmazenado = existente.localMon || {
+        id: existente.id,
+        tipo: 'Monetizador',
+        nome: existente.nome,
+        login: existente.login,
+        whatsapp: existente.whatsapp,
+        email: existente.email,
+        cidade: cidadeLimpa,
+        foto: fotoLimpaVinc,
+        codigoIndicacao: codigoIndicacaoFinal,
+        indicadoPor: indicadoPorFinalVinc,
+        representanteCodigo: repCodigoFinalVinc,
+        indicacaoBonificada: existente.indicacaoBonificada,
+        saldo: existente.saldo,
+        saldoPendente: 0,
+        pontosMes: 0,
+        indicadosCount: existente.indicadosCount,
+        missoesConcluidasHoje: existente.missoesConcluidasHoje,
+        dataMissoes: hoje,
+        extrato: [],
+        statusAprovacao: 'pendente',
+        criadoEm: existente.criadoEm,
+        senhaHash: existente.senhaHash,
+      };
+      monAtualizado.codigoIndicacao = codigoIndicacaoFinal;
+      monAtualizado.statusAprovacao = 'pendente';
+      monAtualizado.cidade = cidadeLimpa || monAtualizado.cidade;
+      if (fotoLimpaVinc) monAtualizado.foto = fotoLimpaVinc;
+      if (!monAtualizado.indicadoPor && indicadoPorFinalVinc) {
+        monAtualizado.indicadoPor = indicadoPorFinalVinc;
+      }
+      if (!monAtualizado.representanteCodigo && repCodigoFinalVinc) {
+        monAtualizado.representanteCodigo = repCodigoFinalVinc;
+      }
+      if (!existente.localMon) {
+        lista.unshift(monAtualizado);
+      }
+
+      addTempoReal(`${monAtualizado.nome} solicitou também o papel de Monetizador no Portal`);
+      saveDb(dbCache);
+
+      const tokenUsuario = criarTokenUsuario(monAtualizado.id, 'Monetizador');
+      emitirCookieSessao(req, res, monAtualizado.id, 'Monetizador');
+
+      return res.status(201).json({
+        monetizador: sanitizarMonetizador(monAtualizado),
+        tokenUsuario,
+        topGanhadores: await obterTopGanhadoresComSupabase(),
+        vinculadoPapel: true,
+        mensagem:
+          'Papel de Monetizador vinculado à sua conta de Representante! Seu cadastro como Monetizador entrou como pendente para aprovação do ADM.',
+      });
+    }
+
     const dupLocal = buscarDuplicidadeLocal({
       email: emailLimpo,
       whatsapp: whatsappLimpo,
@@ -15020,12 +15403,8 @@ Regras obrigatórias:
       return res.status(409).json({ erro: dupSupa.erro });
     }
 
-    const hoje = dataHojeIndaiatuba();
-    const lista = obterListaMonetizadores();
-
     const usadosMon = await coletarCodigosIndicacaoUsadosAsync();
     const codigoIndicacao = gerarCodigoIndicacaoUnico(nomeLimpo, usadosMon, 'X');
-    const listaCom = obterListaComerciosAuth();
 
     const codigosRes = await validarCodigosIndicacaoERep({
       codigoIndicadorRaw: codigoIndicador ?? indicadoPor,
@@ -15098,6 +15477,10 @@ Regras obrigatórias:
     }
 
     lista.unshift(novo);
+    obterMapaPapeisMonetizador()[novo.id] = {
+      solicitado: true,
+      criadoEm: novo.criadoEm,
+    };
     addTempoReal(`${novo.nome} se cadastrou como Monetizador no Portal`);
     saveDb(dbCache);
 
@@ -15969,10 +16352,22 @@ Regras obrigatórias:
       });
     const topEmpresasSemanaAdm = obterTopEmpresasSemana(comerciosAdm, planosConfirmadosAdm);
 
+    const representantesAdmLista = await listarRepresentantesAdm().catch((err) => {
+      console.warn('[adm/resumo] Falha ao listar representantes:', err);
+      return [];
+    });
+    const monetizadoresAdmComSombra = monetizadoresAdm.map((m) => {
+      const repMatch = encontrarRepDoUsuario(m, representantesAdmLista);
+      return {
+        ...m,
+        ehSombraRepresentante: ehContaSombraRepresentante(m, repMatch),
+      };
+    });
+
     return {
       visitas: obterResumoVisitas(0),
       comercios: comerciosAdm,
-      monetizadores: monetizadoresAdm,
+      monetizadores: monetizadoresAdmComSombra,
       indicacoes: indicacoesSupabase || [],
       pedidosPlanos: pedidosPlanosAdm,
       pagamentos: obterListaPagamentos(),
@@ -16008,10 +16403,7 @@ Regras obrigatórias:
           if (pa !== pb) return pa - pb;
           return (Date.parse(b.criadoEm) || 0) - (Date.parse(a.criadoEm) || 0);
         }),
-      representantes: await listarRepresentantesAdm().catch((err) => {
-        console.warn('[adm/resumo] Falha ao listar representantes:', err);
-        return [];
-      }),
+      representantes: representantesAdmLista,
       comissoesRepresentantes: await listarTodasComissoesSincronizadas().catch((err) => {
         console.warn('[adm/resumo] Falha ao listar comissões:', err);
         return [];
@@ -18334,7 +18726,9 @@ Regras obrigatórias:
       }
     }
 
-    if (userSupaExistente) {
+    // Sincroniza usuário vinculado em `usuarios` APENAS quando for conta-sombra exclusiva de Representante
+    // (nunca sobrescreve o status de um Monetizador real aprovado/pendente/recusado!)
+    if (userSupaExistente && ehContaSombraRepresentante(userSupaExistente, rowSupa)) {
       await atualizarUsuarioSupabaseResultado(userSupaExistente.id, {
         status_aprovacao: statusAprovacao,
       });
@@ -22535,6 +22929,8 @@ Regras obrigatórias:
       }> => {
         let achado = await buscarRepresentanteFlexivelSupabase({ login: ident, email: ident });
         if (achado) return { row: achado };
+        const usrBusca = await buscarUsuarioPorLoginOuEmailSupabase(ident);
+        const usrIdFallback = usrBusca.row?.id || '';
         const resLista = await listarRepresentantesSupabaseResultado();
         if (!Array.isArray(resLista.rows)) {
           return { row: null, erroConsulta: resLista.erro };
@@ -22544,7 +22940,13 @@ Regras obrigatórias:
             const l = String(r.login || '').trim().toLowerCase();
             const e = String(r.email || '').trim().toLowerCase();
             const cod = String(r.codigo || '').trim().toLowerCase();
-            return (l && l === ident) || (e && e === ident) || (cod && cod === ident);
+            const uid = String(r.usuario_id || '').trim();
+            return (
+              (l && l === ident) ||
+              (e && e === ident) ||
+              (cod && cod === ident) ||
+              (usrIdFallback && uid && uid === usrIdFallback)
+            );
           }) || null;
         return { row: achado };
       };
@@ -22570,13 +22972,14 @@ Regras obrigatórias:
         senhaConfere = senhaRep.includes(':')
           ? verificarSenha(senhaStr, senhaRep)
           : senhaRep === senhaStr;
-      } else {
-        // Fallback para usuário vinculado apenas se a linha em representantes ainda não tiver coluna/valor senha
+      }
+      if (!senhaConfere) {
+        // Fallback para usuário vinculado (ex: Monetizador vinculado com o mesmo login/senha)
         const usrIdVinculado = String(repRowSupa.usuario_id || '');
         const usrVinculado =
           (ehUuidValido(usrIdVinculado) ? await buscarUsuarioPorIdSupabase(usrIdVinculado) : null) ||
           (await buscarUsuarioPorLoginOuEmailSupabase(ident)).row;
-        if (usrVinculado?.senha) {
+        if (usrVinculado?.senha && usrVinculado.tipo === 'Monetizador') {
           senhaConfere = usrVinculado.senha.includes(':')
             ? verificarSenha(senhaStr, usrVinculado.senha)
             : usrVinculado.senha === senhaStr;
@@ -22692,7 +23095,7 @@ Regras obrigatórias:
     );
     if (dupLoginRep) {
       return res.status(409).json({
-        erro: 'Este login já existe. Entre na aba Já sou Representante.',
+        erro: 'Você já é Representante. Entre na aba Já sou Representante.',
       });
     }
 
@@ -22704,24 +23107,233 @@ Regras obrigatórias:
     });
     if (dupWhatsRep) {
       return res.status(409).json({
-        erro: 'Este WhatsApp já está cadastrado (login já existe). Entre na aba Já sou Representante.',
+        erro: 'Você já é Representante. Entre na aba Já sou Representante.',
+      });
+    }
+
+    // Procura se já existe conta (Monetizador pode vincular Representante; Comércio permanece separado!)
+    const bateContaExistente = (u: {
+      login?: string | null;
+      email?: string | null;
+      whatsapp?: string | null;
+    }) => {
+      const uLogin = String(u.login || '').trim().toLowerCase();
+      const uEmail = String(u.email || '').trim().toLowerCase();
+      const uWhats = normalizarDigitsWhatsapp(u.whatsapp);
+      return (
+        (uLogin && uLogin === loginNovoLower) ||
+        (uEmail && uEmail === emailNovoLower) ||
+        (uEmail && uEmail === loginNovoLower) ||
+        (uLogin && uLogin === emailNovoLower) ||
+        (whatsDigits.length >= 8 &&
+          uWhats.length >= 8 &&
+          (uWhats === whatsDigits ||
+            (uWhats.length >= 10 && whatsDigits.length >= 10 && uWhats.slice(-10) === ultimos10Novo)))
+      );
+    };
+
+    const usuariosSupaAll = await listarUsuariosSupabase();
+    const candidatosMon = new Map<
+      string,
+      {
+        id: string;
+        tipo: string;
+        nome: string;
+        login?: string;
+        email: string;
+        whatsapp: string;
+        senhaHash: string;
+        codigoIndicacao?: string;
+        indicadoPor?: string;
+        representanteCodigo?: string;
+        criadoEm: string;
+      }
+    >();
+
+    for (const cAuth of obterListaComerciosAuth()) {
+      const com = dbCache.comercios.find((c) => c.id === cAuth.id);
+      if (bateContaExistente({ login: cAuth.login, email: cAuth.email, whatsapp: com?.whatsapp })) {
+        return res.status(409).json({
+          erro: 'Este login, e-mail ou WhatsApp já pertence a uma conta de Comércio. Comércio permanece separado.',
+        });
+      }
+    }
+
+    if (Array.isArray(usuariosSupaAll)) {
+      for (const u of usuariosSupaAll) {
+        if (!bateContaExistente(u)) continue;
+        if (u.tipo !== 'Monetizador') {
+          return res.status(409).json({
+            erro: 'Este login, e-mail ou WhatsApp já pertence a uma conta de Comércio. Comércio permanece separado.',
+          });
+        }
+        candidatosMon.set(u.id, {
+          id: u.id,
+          tipo: u.tipo,
+          nome: u.nome,
+          login: u.login || undefined,
+          email: u.email,
+          whatsapp: u.whatsapp,
+          senhaHash: u.senha,
+          codigoIndicacao: u.codigo_indicacao || undefined,
+          indicadoPor: u.indicado_por || undefined,
+          representanteCodigo: u.representante_codigo || undefined,
+          criadoEm: u.data_cadastro || new Date().toISOString(),
+        });
+      }
+    }
+
+    for (const m of obterListaMonetizadores()) {
+      if (!bateContaExistente(m)) continue;
+      if (!candidatosMon.has(m.id)) {
+        candidatosMon.set(m.id, {
+          id: m.id,
+          tipo: 'Monetizador',
+          nome: m.nome,
+          login: m.login,
+          email: m.email,
+          whatsapp: m.whatsapp,
+          senhaHash: m.senhaHash,
+          codigoIndicacao: m.codigoIndicacao,
+          indicadoPor: m.indicadoPor,
+          representanteCodigo: m.representanteCodigo,
+          criadoEm: m.criadoEm,
+        });
+      }
+    }
+
+    if (candidatosMon.size > 1) {
+      return res.status(409).json({
+        erro: 'Os dados informados (login, e-mail ou WhatsApp) pertencem a contas diferentes. Verifique seus dados.',
+      });
+    }
+
+    const hoje = dataHojeIndaiatuba();
+    const agoraIso = new Date().toISOString();
+    const repUuid = crypto.randomUUID();
+    const codigosUsados = new Set(
+      rowsSupa.map((r) => String(r.codigo || '').trim().toUpperCase()).filter(Boolean)
+    );
+    const codigo = gerarCodigoRepUnico(nomeLimpo, codigosUsados);
+
+    if (candidatosMon.size === 1) {
+      const monExistente = Array.from(candidatosMon.values())[0];
+
+      // Impede duplicação caso já exista linha em representantes para esse usuario_id
+      const dupPorUsuario = rowsSupa.find(
+        (r) => r.usuario_id && String(r.usuario_id) === monExistente.id
+      );
+      if (dupPorUsuario) {
+        return res.status(409).json({
+          erro: 'Você já é Representante. Entre na aba Já sou Representante.',
+        });
+      }
+
+      // Garante titularidade da conta de Monetizador antes de vincular o novo papel gratuito
+      const senhaConfereMon =
+        Boolean(monExistente.senhaHash) &&
+        (monExistente.senhaHash.includes(':')
+          ? verificarSenha(senhaStr, monExistente.senhaHash)
+          : monExistente.senhaHash === senhaStr);
+      if (!senhaConfereMon) {
+        return res.status(401).json({
+          erro: 'Este login já está cadastrado como Monetizador. Informe a mesma senha da sua conta de Monetizador para vincular o papel de Representante.',
+        });
+      }
+
+      const usadosRepVinc = await coletarCodigosIndicacaoUsadosAsync();
+      const codigoIndicacaoReaproveitado = ehCodigoIndValido(monExistente.codigoIndicacao)
+        ? String(monExistente.codigoIndicacao).trim().toUpperCase()
+        : gerarCodigoIndicacaoUnico(monExistente.nome || nomeLimpo, usadosRepVinc, 'M');
+
+      if (!ehCodigoIndValido(monExistente.codigoIndicacao)) {
+        await atualizarUsuarioSupabaseResultado(monExistente.id, {
+          codigo_indicacao: codigoIndicacaoReaproveitado,
+        }).catch(() => {});
+        const mLoc = obterListaMonetizadores().find((m) => m.id === monExistente.id);
+        if (mLoc) mLoc.codigoIndicacao = codigoIndicacaoReaproveitado;
+      }
+
+      const resRepVinc = await salvarRepresentanteSupabase({
+        id: repUuid,
+        usuario_id: ehUuidValido(monExistente.id) ? monExistente.id : null,
+        nome: nomeLimpo,
+        whatsapp: whatsappLimpo,
+        regiao: regiaoLimpa,
+        bairro_cidade: regiaoLimpa,
+        chave_pix: pixLimpo || null,
+        login: monExistente.login || parsedLogin.login,
+        email: monExistente.email || parsedLogin.email,
+        senha: monExistente.senhaHash,
+        codigo,
+        codigo_indicacao: codigoIndicacaoReaproveitado,
+        status: 'pendente',
+        status_aprovacao: 'pendente',
+        ativo: false,
+        aprovado: false,
+        criado_em: agoraIso,
+        aprovado_em: null,
+        recusado_em: null,
+        motivo_recusa: null,
+        indicado_por: indicadoPorFinal || monExistente.indicadoPor || null,
+        representante_codigo: repCodigoFinal || monExistente.representanteCodigo || null,
+      });
+
+      if (!resRepVinc.ok || !resRepVinc.row) {
+        return res.status(502).json({
+          erro:
+            resRepVinc.erro ||
+            'Não foi possível gravar seu cadastro na tabela representantes do Supabase.',
+        });
+      }
+
+      obterMapaPapeisMonetizador()[monExistente.id] = {
+        solicitado: true,
+        criadoEm: monExistente.criadoEm,
+      };
+      obterMapaCodigosIndicacaoCache()[`usr:${monExistente.id}`] = codigoIndicacaoReaproveitado;
+      obterMapaCodigosIndicacaoCache()[`rep:${repUuid}`] = codigoIndicacaoReaproveitado;
+
+      const repBaseVinc = converterRowParaRepresentante(resRepVinc.row);
+      const repPublicoVinc: RepresentantePerfil = {
+        ...repBaseVinc,
+        codigoIndicacao: repBaseVinc.codigoIndicacao || codigoIndicacaoReaproveitado,
+        indicadoPor: repBaseVinc.indicadoPor || indicadoPorFinal || monExistente.indicadoPor,
+        representanteCodigo:
+          repBaseVinc.representanteCodigo || repCodigoFinal || monExistente.representanteCodigo,
+      };
+      obterRepresentantesLocal().unshift(repPublicoVinc);
+      addTempoReal(`${nomeLimpo} solicitou também o papel de Representante no Portal`);
+      saveDb(dbCache);
+
+      const tokenRepresentanteVinc = criarTokenRepresentante(
+        repPublicoVinc.id,
+        repPublicoVinc.codigo,
+        repPublicoVinc.usuarioId
+      );
+      const resumoVinc = await montarResumoPainelRepresentante(repPublicoVinc);
+
+      return res.status(201).json({
+        representante: repPublicoVinc,
+        tokenRepresentante: tokenRepresentanteVinc,
+        resumo: resumoVinc,
+        vinculadoPapel: true,
+        mensagem:
+          'Papel de Representante vinculado à sua conta de Monetizador! Seu cadastro como Representante ficou pendente para aprovação do ADM.',
       });
     }
 
     const dupErroUsuario = await verificarLoginOuEmailDuplicadoComercio(parsedLogin);
     if (dupErroUsuario) {
       return res.status(409).json({
-        erro: 'Este login já existe. Entre na aba Já sou Representante ou escolha outro login.',
+        erro: 'Este login, e-mail ou WhatsApp já pertence a uma conta de Comércio. Comércio permanece separado.',
       });
     }
 
-    const hoje = dataHojeIndaiatuba();
-    const agoraIso = new Date().toISOString();
     const usadosRep = await coletarCodigosIndicacaoUsadosAsync();
     const codigoIndicacao = gerarCodigoIndicacaoUnico(nomeLimpo, usadosRep, 'R');
     const senhaHash = hashSenha(senhaStr);
     const userUuid = crypto.randomUUID();
-    const repUuid = crypto.randomUUID();
     obterMapaCodigosIndicacaoCache()[`usr:${userUuid}`] = codigoIndicacao;
     obterMapaCodigosIndicacaoCache()[`rep:${repUuid}`] = codigoIndicacao;
 
@@ -22780,11 +23392,6 @@ Regras obrigatórias:
     const usuarioIdFinal = resSupaUsuario.row?.id || novoUsuario.id;
     novoUsuario.id = usuarioIdFinal;
     obterMapaCodigosIndicacaoCache()[`usr:${usuarioIdFinal}`] = codigoIndicacao;
-
-    const codigosUsados = new Set(
-      rowsSupa.map((r) => String(r.codigo || '').trim().toUpperCase()).filter(Boolean)
-    );
-    const codigo = gerarCodigoRepUnico(nomeLimpo, codigosUsados);
 
     const resRep = await salvarRepresentanteSupabase({
       id: repUuid,
