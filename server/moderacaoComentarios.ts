@@ -128,7 +128,22 @@ const FRASES_PROIBIDAS_COMPACTAS = [
   'calaaboca',
   'pretoimundo',
   'pretosujo',
+  'pretofedido',
+  'negrosujo',
+  'negrimundo',
   'macacovelho',
+  'macacofedido',
+  'voceeumlixo',
+  'seuverme',
+  'suanojenta',
+  'seunojento',
+  'seuinutil',
+  'suainutil',
+  'seuburro',
+  'suaburra',
+  'seuimbecil',
+  'morredesgracado',
+  'vaemorrer',
   'chamanozap',
   'chamanowhats',
   'ganhedinheirofacil',
@@ -139,6 +154,81 @@ const FRASES_PROIBIDAS_COMPACTAS = [
   'acesseolink',
   'entraai',
 ];
+
+export function verificarInsultoRacismoHumilhacaoLocal(texto: string): ResultadoModeracao {
+  const limpo = texto.trim();
+  if (!limpo) {
+    return {
+      permitido: false,
+      motivo: 'Escreva um comentário antes de enviar.',
+      categoria: 'vazio',
+      origem: 'regra',
+    };
+  }
+
+  const norm = normalizarParaDeteccao(limpo);
+  const palavrasNorm = compactarSeparadores(norm).split(' ').filter(Boolean);
+  const compacto = compactarTotal(norm);
+
+  for (const palavra of palavrasNorm) {
+    const palavraSemRep = palavra.replace(/(.)\1{2,}/g, '$1');
+    if (
+      TERMOS_PROIBIDOS_PALAVRA.includes(palavra) ||
+      TERMOS_PROIBIDOS_PALAVRA.includes(palavraSemRep)
+    ) {
+      return {
+        permitido: false,
+        motivo: 'Comentário não permitido.',
+        categoria: 'ofensa',
+        origem: 'regra',
+      };
+    }
+  }
+
+  const semEspacosEntreLetrasSoltas = norm.replace(/\b([a-z])(?:\s+(?=[a-z]\b))+/g, '$1');
+  const palavrasJuntadas = compactarSeparadores(semEspacosEntreLetrasSoltas)
+    .split(' ')
+    .filter(Boolean);
+  for (const palavra of palavrasJuntadas) {
+    const palavraSemRep = palavra.replace(/(.)\1{2,}/g, '$1');
+    if (
+      TERMOS_PROIBIDOS_PALAVRA.includes(palavra) ||
+      TERMOS_PROIBIDOS_PALAVRA.includes(palavraSemRep)
+    ) {
+      return {
+        permitido: false,
+        motivo: 'Comentário não permitido.',
+        categoria: 'ofensa',
+        origem: 'regra',
+      };
+    }
+  }
+
+  for (const frase of FRASES_PROIBIDAS_COMPACTAS) {
+    if (
+      frase.startsWith('chamano') ||
+      frase.startsWith('ganhe') ||
+      frase.startsWith('renda') ||
+      frase.startsWith('clique') ||
+      frase.startsWith('pix') ||
+      frase.startsWith('emprestimo') ||
+      frase.startsWith('acesse') ||
+      frase.startsWith('entraai')
+    ) {
+      continue;
+    }
+    if (compacto.includes(frase)) {
+      return {
+        permitido: false,
+        motivo: 'Comentário não permitido.',
+        categoria: 'ofensa',
+        origem: 'regra',
+      };
+    }
+  }
+
+  return { permitido: true };
+}
 
 export function verificarRegrasComentarioLocal(texto: string): ResultadoModeracao {
   const limpo = texto.trim();
@@ -338,7 +428,7 @@ export async function moderarComentarioComIA(
     throw erro;
   }
 
-  const systemInstruction = `Você é o moderador automático rigoroso do INDAIÁ NEWS — Portal de Indaiatuba (portal comunitário local em português do Brasil).
+  const systemInstruction = `Você é o moderador automático rigoroso do INDAIÁ VIEWS — Portal de Indaiatuba (portal comunitário local em português do Brasil).
 Analise o comentário enviado pelo usuário e decida se ele deve ser PERMITIDO ou BLOQUEADO.
 
 BLOQUEIE (permitido = false) se houver QUALQUER sinal de:
@@ -357,7 +447,7 @@ PERMITA (permitido = true) comentários respeitosos, elogios, agradecimentos, d�
 Responda exclusivamente em JSON válido conforme o schema solicitado, com motivo curto em português.`;
 
   try {
-    const interaction = await aiClient.interactions.create({
+    const interactionPromise = aiClient.interactions.create({
       model: 'gemini-helium',
       input: `Analise este comentário:\n"""${texto.trim().slice(0, 400)}"""`,
       system_instruction: systemInstruction,
@@ -387,6 +477,12 @@ Responda exclusivamente em JSON válido conforme o schema solicitado, com motivo
         },
       },
     });
+    const interaction = await Promise.race([
+      interactionPromise,
+      new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error('Tempo limite na moderação de IA.')), 8000)
+      ),
+    ]);
 
     const bruto = interaction.output_text?.trim() || '';
     if (!bruto) {
@@ -443,7 +539,7 @@ export async function moderarPublicacaoSocialComIA(
     return { permitido: true, categoria: 'ok', motivo: '', origem: 'regra' };
   }
 
-  const systemInstruction = `Você é o moderador automático da rede social do INDAIÁ NEWS — Portal de Indaiatuba (português do Brasil).
+  const systemInstruction = `Você é o moderador automático da rede social do INDAIÁ VIEWS — Portal de Indaiatuba (português do Brasil).
 Analise a publicação enviada por um morador ou comércio local e decida se deve ser PERMITIDA ou BLOQUEADA.
 
 BLOQUEIE (permitido = false) se houver QUALQUER sinal de:

@@ -62,7 +62,17 @@ export interface SecaoFeedCidadeProps {
   onEnviarComentario: (
     publicacaoId: string,
     texto: string
-  ) => Promise<{ ganhouMissaoHoje?: boolean; pontosMissao?: number }>;
+  ) => Promise<{
+    ganhouMissaoHoje?: boolean;
+    pontosMissao?: number;
+    pontosComentarioPost?: number;
+  }>;
+  onEditarComentario?: (
+    publicacaoId: string,
+    comentarioId: string,
+    texto: string
+  ) => Promise<void>;
+  onExcluirComentario?: (publicacaoId: string, comentarioId: string) => Promise<void>;
   onCompartilharPublicacao: (pub: Publicacao) => Promise<{ pontosCreditados?: number }>;
   onRegistrarVisualizacao: (publicacaoId: string) => void;
   onAbrirDenuncia: (alvo: AlvoDenunciaSocial) => void;
@@ -194,7 +204,17 @@ interface FeedPostCardProps {
   onEnviarComentario: (
     publicacaoId: string,
     texto: string
-  ) => Promise<{ ganhouMissaoHoje?: boolean; pontosMissao?: number }>;
+  ) => Promise<{
+    ganhouMissaoHoje?: boolean;
+    pontosMissao?: number;
+    pontosComentarioPost?: number;
+  }>;
+  onEditarComentario?: (
+    publicacaoId: string,
+    comentarioId: string,
+    texto: string
+  ) => Promise<void>;
+  onExcluirComentario?: (publicacaoId: string, comentarioId: string) => Promise<void>;
   onCompartilharPublicacao: (pub: Publicacao) => Promise<{ pontosCreditados?: number }>;
   onRegistrarVisualizacao: (publicacaoId: string) => void;
   onAbrirDenuncia: (alvo: AlvoDenunciaSocial) => void;
@@ -226,6 +246,8 @@ export const FeedPostCard: React.FC<FeedPostCardProps> = ({
   onAbrirPerfilPessoa,
   onAlternarCurtida,
   onEnviarComentario,
+  onEditarComentario,
+  onExcluirComentario,
   onCompartilharPublicacao,
   onRegistrarVisualizacao,
   onAbrirDenuncia,
@@ -244,6 +266,12 @@ export const FeedPostCard: React.FC<FeedPostCardProps> = ({
   const [textoComentario, setTextoComentario] = useState('');
   const [enviandoCom, setEnviandoCom] = useState(false);
   const [erroCom, setErroCom] = useState('');
+  const [menuComAbertoId, setMenuComAbertoId] = useState<string | null>(null);
+  const [comEditandoId, setComEditandoId] = useState<string | null>(null);
+  const [comEditTexto, setComEditTexto] = useState('');
+  const [salvandoComEdit, setSalvandoComEdit] = useState(false);
+  const [comExcluirConfirmId, setComExcluirConfirmId] = useState<string | null>(null);
+  const [excluindoComId, setExcluindoComId] = useState<string | null>(null);
   const [avisoAcao, setAvisoAcao] = useState('');
   const [erroAcao, setErroAcao] = useState('');
   const [avisoAuthLogin, setAvisoAuthLogin] = useState(false);
@@ -316,14 +344,62 @@ export const FeedPostCard: React.FC<FeedPostCardProps> = ({
     try {
       const res = await onEnviarComentario(pub.id, limpo);
       setTextoComentario('');
-      if (res.ganhouMissaoHoje && res.pontosMissao) {
-        setAvisoAcao(`Comentário publicado! +${res.pontosMissao} pts hoje no Monetizador.`);
-        window.setTimeout(() => setAvisoAcao(''), 4000);
+      const partesMsg: string[] = ['Comentário publicado!'];
+      if (res.pontosComentarioPost && res.pontosComentarioPost > 0) {
+        partesMsg.push(`+${res.pontosComentarioPost} pts nesta postagem.`);
+      } else if (res.ganhouMissaoHoje && res.pontosMissao) {
+        partesMsg.push(`+${res.pontosMissao} pts hoje.`);
       }
+      setAvisoAcao(partesMsg.join(' '));
+      window.setTimeout(() => setAvisoAcao(''), 4000);
     } catch (err) {
       setErroCom(err instanceof Error ? err.message : 'Não foi possível enviar o comentário.');
     } finally {
       setEnviandoCom(false);
+    }
+  };
+
+  const handleSalvarEdicaoComentario = async (e: React.FormEvent, comentarioId: string) => {
+    e.preventDefault();
+    if (!onEditarComentario) return;
+    const limpo = comEditTexto.trim();
+    if (!limpo) {
+      setErroCom('O comentário não pode ficar vazio.');
+      return;
+    }
+    setSalvandoComEdit(true);
+    setErroCom('');
+    try {
+      await onEditarComentario(pub.id, comentarioId, limpo);
+      setComEditandoId(null);
+      setComEditTexto('');
+      setAvisoAcao('Comentário atualizado!');
+      window.setTimeout(() => setAvisoAcao(''), 3500);
+    } catch (err) {
+      setErroCom(
+        err instanceof Error ? err.message : 'Não foi possível editar o comentário.'
+      );
+    } finally {
+      setSalvandoComEdit(false);
+    }
+  };
+
+  const handleConfirmarExcluirComentario = async (comentarioId: string) => {
+    if (!onExcluirComentario) return;
+    setExcluindoComId(comentarioId);
+    setErroCom('');
+    try {
+      await onExcluirComentario(pub.id, comentarioId);
+      setComExcluirConfirmId(null);
+      setAvisoAcao('Comentário excluído.');
+      window.setTimeout(() => setAvisoAcao(''), 3000);
+    } catch (err) {
+      setComExcluirConfirmId(null);
+      setErroCom(
+        err instanceof Error ? err.message : 'Não foi possível excluir o comentário.'
+      );
+    } finally {
+      setExcluindoComId(null);
     }
   };
 
@@ -890,59 +966,205 @@ export const FeedPostCard: React.FC<FeedPostCardProps> = ({
         {comentariosAbertos && (
           <div className="pt-2 space-y-2.5 border-t border-slate-100">
             {Array.isArray(pub.comentarios) && pub.comentarios.length > 0 ? (
-              <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
-                {pub.comentarios.map((com) => (
-                  <div
-                    key={com.id}
-                    className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 flex items-start justify-between gap-2"
-                  >
-                    <div className="flex items-start gap-2.5 min-w-0">
-                      <button
-                        type="button"
-                        disabled={!com.usuarioId}
-                        onClick={() => com.usuarioId && onAbrirPerfilPessoa(com.usuarioId)}
-                        className="shrink-0 cursor-pointer disabled:cursor-default"
-                      >
-                        <AvatarFullBleedAutor nome={com.autor} foto={com.autorFoto} tamanho="sm" />
-                      </button>
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-baseline gap-1.5">
+              <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
+                {pub.comentarios.map((com) => {
+                  const ehMeuComentario = Boolean(
+                    usuarioLogado && contaAtivaId && com.usuarioId && com.usuarioId === contaAtivaId
+                  );
+                  const podeEditarCom = Boolean(ehMeuComentario && onEditarComentario);
+                  const podeExcluirCom = Boolean(
+                    (ehMeuComentario || ehMeuPost || ehAdm) && onExcluirComentario
+                  );
+                  const mostrarMenuCom = podeEditarCom || podeExcluirCom;
+                  const estaEditando = comEditandoId === com.id;
+                  const estaConfirmandoExclusao = comExcluirConfirmId === com.id;
+
+                  return (
+                    <div
+                      key={com.id}
+                      className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-start gap-2.5 min-w-0 flex-1">
                           <button
                             type="button"
                             disabled={!com.usuarioId}
                             onClick={() => com.usuarioId && onAbrirPerfilPessoa(com.usuarioId)}
-                            className="text-xs font-black text-slate-900 hover:underline cursor-pointer disabled:cursor-default"
+                            className="shrink-0 cursor-pointer disabled:cursor-default"
                           >
-                            {com.autor}
+                            <AvatarFullBleedAutor nome={com.autor} foto={com.autorFoto} tamanho="sm" />
                           </button>
-                          <span className="text-[11px] font-medium text-slate-500">
-                            {formatarTempoAtras(com.criadoEm)}
-                          </span>
-                        </div>
-                        <p className="text-xs sm:text-sm text-slate-800 break-words mt-0.5">
-                          {com.texto}
-                        </p>
-                      </div>
-                    </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-baseline gap-1.5">
+                              <button
+                                type="button"
+                                disabled={!com.usuarioId}
+                                onClick={() => com.usuarioId && onAbrirPerfilPessoa(com.usuarioId)}
+                                className="text-xs font-black text-slate-900 hover:underline cursor-pointer disabled:cursor-default"
+                              >
+                                {com.autor}
+                              </button>
+                              <span className="text-[11px] font-medium text-slate-500">
+                                {formatarTempoAtras(com.criadoEm)}
+                                {com.editadoEm ? ' · editado' : ''}
+                              </span>
+                              {ehAdm && com.pendenteRevisaoAdm && (
+                                <span className="text-[10px] font-black text-amber-900 bg-amber-100 border border-amber-300 px-1.5 py-0.5 rounded-md">
+                                  Revisar ADM
+                                </span>
+                              )}
+                            </div>
 
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onAbrirDenuncia({
-                          tipoAlvo: 'comentario',
-                          alvoId: pub.id,
-                          comentarioId: com.id,
-                          tituloPreview: `Comentário de ${com.autor}: ${com.texto}`,
-                        })
-                      }
-                      title="Denunciar comentário"
-                      className="text-[11px] font-bold text-slate-500 hover:text-red-700 inline-flex items-center gap-1 shrink-0 cursor-pointer px-1.5 py-1 rounded-lg hover:bg-red-50"
-                    >
-                      <Flag className="w-3 h-3" />
-                      <span>Denunciar</span>
-                    </button>
-                  </div>
-                ))}
+                            {estaEditando ? (
+                              <form
+                                onSubmit={(e) => void handleSalvarEdicaoComentario(e, com.id)}
+                                className="mt-1.5 space-y-1.5"
+                              >
+                                <input
+                                  type="text"
+                                  maxLength={400}
+                                  value={comEditTexto}
+                                  onChange={(e) => setComEditTexto(e.target.value)}
+                                  className="w-full min-h-[38px] px-3 rounded-lg bg-white border border-emerald-600 text-xs sm:text-sm text-slate-950 focus:outline-none"
+                                  autoFocus
+                                />
+                                <div className="flex items-center gap-1.5">
+                                  <button
+                                    type="submit"
+                                    disabled={salvandoComEdit || !comEditTexto.trim()}
+                                    className="min-h-[32px] px-3 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-black cursor-pointer disabled:opacity-50"
+                                  >
+                                    {salvandoComEdit ? 'Salvando...' : 'Salvar'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={salvandoComEdit}
+                                    onClick={() => {
+                                      setComEditandoId(null);
+                                      setComEditTexto('');
+                                      setErroCom('');
+                                    }}
+                                    className="min-h-[32px] px-3 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-800 text-xs font-bold cursor-pointer"
+                                  >
+                                    Cancelar
+                                  </button>
+                                </div>
+                              </form>
+                            ) : (
+                              <p className="text-xs sm:text-sm text-slate-800 break-words mt-0.5">
+                                {com.texto}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1 shrink-0">
+                          {!ehMeuComentario && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onAbrirDenuncia({
+                                  tipoAlvo: 'comentario',
+                                  alvoId: pub.id,
+                                  comentarioId: com.id,
+                                  tituloPreview: `Comentário de ${com.autor}: ${com.texto}`,
+                                })
+                              }
+                              title="Denunciar comentário"
+                              className="text-[11px] font-bold text-slate-500 hover:text-red-700 inline-flex items-center gap-1 shrink-0 cursor-pointer px-1.5 py-1 rounded-lg hover:bg-red-50"
+                            >
+                              <Flag className="w-3 h-3" />
+                              <span className="hidden sm:inline">Denunciar</span>
+                            </button>
+                          )}
+
+                          {mostrarMenuCom && (
+                            <div className="relative">
+                              <button
+                                type="button"
+                                aria-label="Opções do comentário"
+                                aria-expanded={menuComAbertoId === com.id}
+                                onClick={() =>
+                                  setMenuComAbertoId((prev) => (prev === com.id ? null : com.id))
+                                }
+                                className="w-8 h-8 rounded-lg hover:bg-slate-200 text-slate-700 flex items-center justify-center cursor-pointer"
+                              >
+                                <MoreVertical className="w-4 h-4" />
+                              </button>
+
+                              {menuComAbertoId === com.id && (
+                                <>
+                                  <button
+                                    type="button"
+                                    aria-label="Fechar opções do comentário"
+                                    onClick={() => setMenuComAbertoId(null)}
+                                    className="fixed inset-0 z-30 cursor-default"
+                                  />
+                                  <div className="absolute right-0 mt-1 z-40 w-36 rounded-xl bg-white border border-slate-200 shadow-lg py-1 overflow-hidden">
+                                    {podeEditarCom && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setMenuComAbertoId(null);
+                                          setComEditandoId(com.id);
+                                          setComEditTexto(com.texto);
+                                          setErroCom('');
+                                        }}
+                                        className="w-full min-h-[38px] px-3 text-left text-xs font-bold text-slate-900 hover:bg-emerald-50 flex items-center gap-2 cursor-pointer"
+                                      >
+                                        <Pencil className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                                        <span>Editar</span>
+                                      </button>
+                                    )}
+                                    {podeExcluirCom && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setMenuComAbertoId(null);
+                                          setComExcluirConfirmId(com.id);
+                                        }}
+                                        className="w-full min-h-[38px] px-3 text-left text-xs font-bold text-red-700 hover:bg-red-50 flex items-center gap-2 cursor-pointer"
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                                        <span>Excluir</span>
+                                      </button>
+                                    )}
+                                  </div>
+                                </>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      {estaConfirmandoExclusao && (
+                        <div className="p-2 rounded-lg bg-red-50 border border-red-200 flex items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-red-900">
+                            Excluir este comentário?
+                          </span>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              disabled={excluindoComId === com.id}
+                              onClick={() => setComExcluirConfirmId(null)}
+                              className="min-h-[30px] px-2.5 rounded-lg bg-white border border-slate-200 text-slate-800 text-xs font-bold cursor-pointer"
+                            >
+                              Não
+                            </button>
+                            <button
+                              type="button"
+                              disabled={excluindoComId === com.id}
+                              onClick={() => void handleConfirmarExcluirComentario(com.id)}
+                              className="min-h-[30px] px-2.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-black cursor-pointer disabled:opacity-60"
+                            >
+                              {excluindoComId === com.id ? 'Excluindo...' : 'Excluir'}
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             ) : (
               <p className="text-xs font-medium text-slate-500">
@@ -1017,6 +1239,8 @@ export const SecaoFeedCidade: React.FC<SecaoFeedCidadeProps> = ({
   onVerEmpresa,
   onAlternarCurtida,
   onEnviarComentario,
+  onEditarComentario,
+  onExcluirComentario,
   onCompartilharPublicacao,
   onRegistrarVisualizacao,
   onAbrirDenuncia,
@@ -1857,6 +2081,8 @@ export const SecaoFeedCidade: React.FC<SecaoFeedCidadeProps> = ({
                   onAbrirPerfilPessoa={onAbrirPerfilPessoa}
                   onAlternarCurtida={onAlternarCurtida}
                   onEnviarComentario={onEnviarComentario}
+                  onEditarComentario={onEditarComentario}
+                  onExcluirComentario={onExcluirComentario}
                   onCompartilharPublicacao={onCompartilharPublicacao}
                   onRegistrarVisualizacao={onRegistrarVisualizacao}
                   onAbrirDenuncia={onAbrirDenuncia}

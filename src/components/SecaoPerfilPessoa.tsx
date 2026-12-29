@@ -55,7 +55,17 @@ interface SecaoPerfilPessoaProps {
   onEnviarComentario: (
     publicacaoId: string,
     texto: string
-  ) => Promise<{ ganhouMissaoHoje?: boolean; pontosMissao?: number }>;
+  ) => Promise<{
+    ganhouMissaoHoje?: boolean;
+    pontosMissao?: number;
+    pontosComentarioPost?: number;
+  }>;
+  onEditarComentario?: (
+    publicacaoId: string,
+    comentarioId: string,
+    texto: string
+  ) => Promise<void>;
+  onExcluirComentario?: (publicacaoId: string, comentarioId: string) => Promise<void>;
   onCompartilharPublicacao: (pub: Publicacao) => Promise<{ pontosCreditados?: number }>;
   onRegistrarVisualizacao: (publicacaoId: string) => void;
   onAbrirDenuncia: (alvo: AlvoDenunciaSocial) => void;
@@ -118,6 +128,8 @@ export const SecaoPerfilPessoa: React.FC<SecaoPerfilPessoaProps> = ({
   onAbrirPerfilPessoa,
   onAlternarCurtida,
   onEnviarComentario,
+  onEditarComentario,
+  onExcluirComentario,
   onCompartilharPublicacao,
   onRegistrarVisualizacao,
   onAbrirDenuncia,
@@ -774,6 +786,8 @@ export const SecaoPerfilPessoa: React.FC<SecaoPerfilPessoaProps> = ({
                   onAbrirPerfilPessoa={onAbrirPerfilPessoa}
                   onAlternarCurtida={onAlternarCurtida}
                   onEnviarComentario={onEnviarComentario}
+                  onEditarComentario={onEditarComentario}
+                  onExcluirComentario={onExcluirComentario}
                   onCompartilharPublicacao={onCompartilharPublicacao}
                   onRegistrarVisualizacao={onRegistrarVisualizacao}
                   onAbrirDenuncia={onAbrirDenuncia}

@@ -915,6 +915,10 @@ export interface Comentario {
   autorFoto?: string;
   texto: string;
   criadoEm: string;
+  editadoEm?: string;
+  pendenteRevisaoAdm?: boolean;
+  motivoRevisaoAdm?: string;
+  statusModeracao?: 'ok' | 'pendente_revisao' | 'flag_ia';
 }
 
 export interface ComentarioBloqueadoAdm {

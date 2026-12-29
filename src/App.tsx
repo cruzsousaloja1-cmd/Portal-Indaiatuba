@@ -1271,7 +1271,11 @@ export default function App() {
     async (
       id: string,
       texto: string
-    ): Promise<{ ganhouMissaoHoje?: boolean; pontosMissao?: number }> => {
+    ): Promise<{
+      ganhouMissaoHoje?: boolean;
+      pontosMissao?: number;
+      pontosComentarioPost?: number;
+    }> => {
       const visitanteId = obterOuCriarId(window.localStorage, CHAVE_VISITANTE_ID, 'vis');
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
@@ -1282,7 +1286,7 @@ export default function App() {
       }
 
       const controller = new AbortController();
-      const timeoutId = window.setTimeout(() => controller.abort(), 25000);
+      const timeoutId = window.setTimeout(() => controller.abort(), 20000);
       let resp: Response;
       try {
         resp = await fetch(`/api/publicacoes/${id}/comentar`, {
@@ -1294,7 +1298,7 @@ export default function App() {
         });
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') {
-          throw new Error('A verificação demorou demais. Tente enviar o comentário novamente.');
+          throw new Error('O envio demorou mais que o normal. Atualize a página para conferir seu comentário.');
         }
         throw new Error('Erro de conexão ao enviar o comentário. Tente novamente.');
       } finally {
@@ -1310,6 +1314,7 @@ export default function App() {
         missaoProcessada?: boolean;
         ganhouMissaoHoje?: boolean;
         pontosMissao?: number;
+        pontosComentarioPost?: number;
         monetizador?: MonetizadorPerfil;
         contaSaldo?: ContaUsuarioSaldo;
         topGanhadores?: TopGanhadorItem[];
@@ -1319,7 +1324,7 @@ export default function App() {
         throw new Error(
           payload.erro ||
             (payload.bloqueado
-              ? 'Comentário não permitido. Respeite as pessoas.'
+              ? 'Comentário não permitido.'
               : 'Não foi possível publicar o comentário.')
         );
       }
@@ -1357,9 +1362,105 @@ export default function App() {
       return {
         ganhouMissaoHoje: Boolean(payload.ganhouMissaoHoje),
         pontosMissao: Number(payload.pontosMissao || 0),
+        pontosComentarioPost: Number(payload.pontosComentarioPost || 0),
       };
     },
     [contaAtiva?.id, tokenUsuario]
+  );
+
+  const editarComentario = useCallback(
+    async (publicacaoId: string, comentarioId: string, texto: string): Promise<void> => {
+      if (!tokenUsuario) {
+        throw new Error('Faça login para editar seu comentário.');
+      }
+      const resp = await fetch(
+        `/api/publicacoes/${encodeURIComponent(publicacaoId)}/comentarios/${encodeURIComponent(comentarioId)}`,
+        {
+          method: 'PUT',
+          credentials: 'include',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Requested-With': 'XMLHttpRequest',
+            Authorization: `Bearer ${tokenUsuario}`,
+          },
+          body: JSON.stringify({ texto }),
+        }
+      );
+      const payload = (await resp.json().catch(() => ({}))) as {
+        erro?: string;
+        publicacao?: PortalData['publicacoes'][number];
+      };
+      if (!resp.ok || !payload.publicacao) {
+        throw new Error(payload.erro || 'Não foi possível editar o comentário.');
+      }
+      const pubAtualizada = payload.publicacao;
+      setDados((prev) => {
+        const atualizado: PortalData = {
+          ...prev,
+          publicacoes: prev.publicacoes.map((p) =>
+            p.id === publicacaoId ? pubAtualizada : p
+          ),
+        };
+        try {
+          localStorage.setItem(CHAVE_CACHE_PORTAL, JSON.stringify(atualizado));
+        } catch {
+          // ignora limite
+        }
+        return atualizado;
+      });
+    },
+    [tokenUsuario]
+  );
+
+  const excluirComentario = useCallback(
+    async (publicacaoId: string, comentarioId: string): Promise<void> => {
+      const headers: Record<string, string> = {
+        'X-Requested-With': 'XMLHttpRequest',
+      };
+      if (tokenAdm) {
+        headers['x-adm-token'] = tokenAdm;
+        if (!tokenUsuario) {
+          headers.Authorization = `Bearer ${tokenAdm}`;
+        }
+      }
+      if (tokenUsuario) {
+        headers.Authorization = `Bearer ${tokenUsuario}`;
+      }
+      if (!tokenUsuario && !tokenAdm) {
+        throw new Error('Faça login para excluir este comentário.');
+      }
+      const resp = await fetch(
+        `/api/publicacoes/${encodeURIComponent(publicacaoId)}/comentarios/${encodeURIComponent(comentarioId)}`,
+        {
+          method: 'DELETE',
+          credentials: 'include',
+          headers,
+        }
+      );
+      const payload = (await resp.json().catch(() => ({}))) as {
+        erro?: string;
+        publicacao?: PortalData['publicacoes'][number];
+      };
+      if (!resp.ok || !payload.publicacao) {
+        throw new Error(payload.erro || 'Não foi possível excluir o comentário.');
+      }
+      const pubAtualizada = payload.publicacao;
+      setDados((prev) => {
+        const atualizado: PortalData = {
+          ...prev,
+          publicacoes: prev.publicacoes.map((p) =>
+            p.id === publicacaoId ? pubAtualizada : p
+          ),
+        };
+        try {
+          localStorage.setItem(CHAVE_CACHE_PORTAL, JSON.stringify(atualizado));
+        } catch {
+          // ignora limite
+        }
+        return atualizado;
+      });
+    },
+    [tokenAdm, tokenUsuario]
   );
 
   const salvarComercio = useCallback(
@@ -4668,6 +4769,8 @@ export default function App() {
               void alternarReacao(pubId, 'curtir');
             }}
             onEnviarComentario={enviarComentario}
+            onEditarComentario={editarComentario}
+            onExcluirComentario={excluirComentario}
             onCompartilharPublicacao={compartilharPublicacaoComPontos}
             onRegistrarVisualizacao={registrarVisualizacao}
             onAbrirDenuncia={(alvo) => setDenunciaAlvo(alvo)}
@@ -4723,6 +4826,8 @@ export default function App() {
               void alternarReacao(pubId, 'curtir');
             }}
             onEnviarComentario={enviarComentario}
+            onEditarComentario={editarComentario}
+            onExcluirComentario={excluirComentario}
             onCompartilharPublicacao={compartilharPublicacaoComPontos}
             onRegistrarVisualizacao={registrarVisualizacao}
             onAbrirDenuncia={(alvo) => setDenunciaAlvo(alvo)}

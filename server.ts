@@ -218,6 +218,7 @@ import {
 import {
   moderarComentarioComIA,
   moderarPublicacaoSocialComIA,
+  verificarInsultoRacismoHumilhacaoLocal,
   verificarXingamentoOuOfensaTexto,
 } from './server/moderacaoComentarios.ts';
 import {
@@ -237,6 +238,7 @@ import {
   type CategoriaComercio,
   type CategoriaTempoRealIA,
   type Comercio,
+  type Comentario,
   type ComissaoRepresentante,
   type ComercioRepresentanteResumo,
   type ContaUsuarioSaldo,
@@ -8959,20 +8961,10 @@ async function startServer() {
       fotoAutor = perfilAutor.foto;
     }
 
-    // Trava obrigatória de IA antes de salvar ou mostrar qualquer comentário
-    let resultadoModeracao: Awaited<ReturnType<typeof moderarComentarioComIA>>;
-    try {
-      resultadoModeracao = await moderarComentarioComIA(aiClient, textoLimpo);
-    } catch (err) {
-      const erroComStatus = err as Error & { status?: number };
-      return res.status(erroComStatus.status || 503).json({
-        erro:
-          erroComStatus.message ||
-          'Não foi possível verificar o comentário agora. Tente novamente em instantes.',
-      });
-    }
-
-    if (!resultadoModeracao.permitido) {
+    // Bloqueio imediato APENAS para lista clara de insulto, racismo e humilhação.
+    // A moderação por IA roda depois em segundo plano sem travar o envio.
+    const resultadoLocal = verificarInsultoRacismoHumilhacaoLocal(textoLimpo);
+    if (!resultadoLocal.permitido) {
       const agoraIso = new Date().toISOString();
       const infracao = registrarInfracaoComentario(identidade.todos, usuarioIdLogado);
       const registroBloqueado: ComentarioBloqueadoLocal = {
@@ -8983,9 +8975,9 @@ async function startServer() {
         usuarioId: usuarioIdLogado,
         autorNome: usuarioIdLogado ? nomeAutor : 'Visitante',
         identidadeHash: identidade.principal,
-        motivo: resultadoModeracao.motivo || 'Conteúdo não permitido.',
-        categoria: resultadoModeracao.categoria || 'bloqueado',
-        origemBloqueio: resultadoModeracao.origem || 'ia',
+        motivo: resultadoLocal.motivo || 'Comentário não permitido.',
+        categoria: resultadoLocal.categoria || 'ofensa',
+        origemBloqueio: 'regra',
         criadoEm: agoraIso,
       };
 
@@ -8999,8 +8991,8 @@ async function startServer() {
       }
 
       const mensagemUsuario = infracao.bloqueado24h
-        ? 'Comentário não permitido. Respeite as pessoas. Você atingiu 3 comentários bloqueados hoje e está bloqueado de comentar por 24 horas.'
-        : 'Comentário não permitido. Respeite as pessoas.';
+        ? 'Comentário não permitido. Você atingiu 3 tentativas bloqueadas hoje e está impedido de comentar por 24 horas.'
+        : 'Comentário não permitido.';
 
       return res.status(400).json({
         bloqueado: true,
@@ -9011,14 +9003,16 @@ async function startServer() {
       });
     }
 
-    const comentarioPersistido = usuarioIdLogado
+    const comentarioPersistido: Comentario = usuarioIdLogado
       ? {
           id: `comen-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
           usuarioId: usuarioIdLogado,
           tipoAutor: 'cadastrado' as const,
           autor: nomeAutor,
+          ...(fotoAutor ? { autorFoto: fotoAutor } : {}),
           texto: textoLimpo,
           criadoEm: new Date().toISOString(),
+          statusModeracao: 'pendente_revisao',
         }
       : {
           id: `comen-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
@@ -9026,6 +9020,7 @@ async function startServer() {
           autor: 'Visitante',
           texto: textoLimpo,
           criadoEm: new Date().toISOString(),
+          statusModeracao: 'pendente_revisao',
         };
 
     if (!Array.isArray(pub.comentarios)) {
@@ -9036,16 +9031,78 @@ async function startServer() {
     if (supabaseAtivo()) {
       const salvoSupa = await salvarPublicacaoSupabaseResultado(pub);
       if (!salvoSupa.ok) {
-        pub.comentarios.pop();
+        pub.comentarios = pub.comentarios.filter((c) => c.id !== comentarioPersistido.id);
         return res.status(500).json({
           erro:
             salvoSupa.erro ||
-            'Não foi possível salvar seu comentário no Supabase. Tente novamente.',
+            'Não foi possível salvar seu comentário agora. Tente novamente.',
         });
       }
     }
 
     saveDb(dbCache);
+
+    // Moderação por IA assíncrona em segundo plano (nunca trava nem apaga o comentário).
+    const pubIdAsync = pub.id;
+    const comIdAsync = comentarioPersistido.id;
+    const textoAsync = textoLimpo;
+    const autorNomeAsync = usuarioIdLogado ? nomeAutor : 'Visitante';
+    const usuarioIdAsync = usuarioIdLogado;
+    const hashPrincipalAsync = identidade.principal;
+    setImmediate(() => {
+      void (async () => {
+        try {
+          const resIA = await moderarComentarioComIA(aiClient, textoAsync);
+          const pubAlvo = dbCache.publicacoes.find((p) => p.id === pubIdAsync);
+          const comAlvo = pubAlvo?.comentarios?.find((c) => c.id === comIdAsync);
+          if (!pubAlvo || !comAlvo) return;
+
+          if (resIA.permitido) {
+            comAlvo.statusModeracao = 'ok';
+            comAlvo.pendenteRevisaoAdm = false;
+            delete comAlvo.motivoRevisaoAdm;
+          } else {
+            comAlvo.statusModeracao = 'flag_ia';
+            comAlvo.pendenteRevisaoAdm = true;
+            comAlvo.motivoRevisaoAdm = (resIA.motivo || 'Sinalizado pela IA para revisão do ADM.').slice(0, 200);
+            const listaBloq = obterComentariosBloqueadosLocal();
+            const regRevisao: ComentarioBloqueadoLocal = {
+              id: `rev-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+              publicacaoId: pubIdAsync,
+              texto: textoAsync,
+              tipoAutor: usuarioIdAsync ? 'cadastrado' : 'visitante',
+              usuarioId: usuarioIdAsync,
+              autorNome: autorNomeAsync,
+              identidadeHash: hashPrincipalAsync,
+              motivo: `[Revisão ADM] ${comAlvo.motivoRevisaoAdm}`,
+              categoria: resIA.categoria || 'revisao_ia',
+              origemBloqueio: 'ia',
+              criadoEm: new Date().toISOString(),
+            };
+            listaBloq.unshift(regRevisao);
+            if (listaBloq.length > 200) listaBloq.length = 200;
+            if (supabaseAtivo()) {
+              await salvarComentarioBloqueadoSupabase(regRevisao).catch(() => {});
+            }
+          }
+          saveDb(dbCache);
+          if (supabaseAtivo()) {
+            await salvarPublicacaoSupabaseResultado(pubAlvo).catch(() => {});
+          }
+        } catch {
+          const pubAlvo = dbCache.publicacoes.find((p) => p.id === pubIdAsync);
+          const comAlvo = pubAlvo?.comentarios?.find((c) => c.id === comIdAsync);
+          if (!pubAlvo || !comAlvo) return;
+          comAlvo.statusModeracao = 'pendente_revisao';
+          comAlvo.pendenteRevisaoAdm = true;
+          comAlvo.motivoRevisaoAdm = 'Verificação automática demorou ou falhou — revisar.';
+          saveDb(dbCache);
+          if (supabaseAtivo()) {
+            await salvarPublicacaoSupabaseResultado(pubAlvo).catch(() => {});
+          }
+        }
+      })();
+    });
 
     if (!usuarioIdLogado) {
       const [pubEnriquecida] = await enriquecerPublicacoesComAutorFoto([{ ...pub }]);
@@ -9055,13 +9112,30 @@ async function startServer() {
         missaoProcessada: true,
         ganhouMissaoHoje: false,
         pontosMissao: 0,
+        pontosComentarioPost: 0,
       });
+    }
+
+    // Pontos uma vez por pessoa por publicação (para quem comenta e para o dono da postagem)
+    let pontosComentarioPost = 0;
+    const listaEventos = obterSocialPontosEventosLocal();
+    const chaveAutorCom = `social:com_feito:${pub.id}:${usuarioIdLogado}`;
+    if (!listaEventos.some((e) => e.chaveUnica === chaveAutorCom)) {
+      pontosComentarioPost = 5;
+      listaEventos.unshift({
+        chaveUnica: chaveAutorCom,
+        usuarioId: usuarioIdLogado,
+        origem: 'Views',
+        descricao: `Comentou em "${(pub.titulo || pub.texto || 'Publicação').slice(0, 42)}"`,
+        pontos: pontosComentarioPost,
+        data: new Date().toISOString(),
+      });
+      saveDb(dbCache);
     }
 
     const autorPubId = pub.usuarioId || pub.comercioId;
     if (autorPubId && autorPubId !== usuarioIdLogado) {
       const chaveCom = `social:com_rec:${pub.id}:${usuarioIdLogado}`;
-      const listaEventos = obterSocialPontosEventosLocal();
       if (!listaEventos.some((e) => e.chaveUnica === chaveCom)) {
         listaEventos.unshift({
           chaveUnica: chaveCom,
@@ -9082,8 +9156,16 @@ async function startServer() {
     }
 
     const resultadoMissao = await concluirMissaoComentarHoje(usuarioIdLogado);
+    if (pontosComentarioPost > 0 && !resultadoMissao.ganhouMissaoHoje) {
+      const monCom = obterListaMonetizadores().find((m) => m.id === usuarioIdLogado);
+      const comAuthCom = obterListaComerciosAuth().find((c) => c.id === usuarioIdLogado);
+      if (monCom || comAuthCom) {
+        invalidarCacheReconciliacaoPontos();
+        await reconciliarPontosUsuarioAsync((monCom || comAuthCom)!);
+      }
+    }
 
-    const comentarioResposta = {
+    const comentarioResposta: Comentario = {
       ...comentarioPersistido,
       ...(fotoAutor ? { autorFoto: fotoAutor } : {}),
     };
@@ -9103,6 +9185,7 @@ async function startServer() {
       missaoProcessada: true,
       ganhouMissaoHoje: resultadoMissao.ganhouMissaoHoje,
       pontosMissao: resultadoMissao.pontosMissao,
+      pontosComentarioPost,
       jaConcluidaHoje: resultadoMissao.jaConcluidaHoje,
       ...(resultadoMissao.monetizador ? { monetizador: resultadoMissao.monetizador } : {}),
       ...(resultadoMissao.contaSaldo ? { contaSaldo: resultadoMissao.contaSaldo } : {}),
@@ -9110,6 +9193,167 @@ async function startServer() {
         ? { topGanhadores: resultadoMissao.topGanhadores }
         : {}),
     });
+  });
+
+  // Editar comentário (SOMENTE o dono do comentário logado)
+  app.put('/api/publicacoes/:id/comentarios/:comentarioId', async (req, res) => {
+    const sessao = extrairSessaoUsuario(req);
+    if (!sessao?.usuarioId) {
+      return res.status(401).json({ erro: 'Faça login para editar seu comentário.' });
+    }
+    const { id, comentarioId } = req.params;
+    const textoLimpo =
+      typeof req.body?.texto === 'string' ? req.body.texto.trim().slice(0, 400) : '';
+    if (!textoLimpo) {
+      return res.status(400).json({ erro: 'O comentário não pode ficar vazio.' });
+    }
+
+    const resultadoLocal = verificarInsultoRacismoHumilhacaoLocal(textoLimpo);
+    if (!resultadoLocal.permitido) {
+      return res.status(400).json({
+        bloqueado: true,
+        erro: 'Comentário não permitido.',
+      });
+    }
+
+    let pub = dbCache.publicacoes.find((p) => p.id === id);
+    if (!pub && supabaseAtivo()) {
+      const remota = await buscarPublicacaoPorIdSupabase(id);
+      if (remota) {
+        pub = remota;
+        dbCache.publicacoes.push(remota);
+      }
+    }
+    if (!pub) {
+      return res.status(404).json({ erro: 'Publicação não encontrada.' });
+    }
+    const com = Array.isArray(pub.comentarios)
+      ? pub.comentarios.find((c) => c.id === comentarioId)
+      : undefined;
+    if (!com) {
+      return res.status(404).json({ erro: 'Comentário não encontrado.' });
+    }
+    if (!com.usuarioId || com.usuarioId !== sessao.usuarioId) {
+      return res.status(403).json({ erro: 'Você só pode editar o seu próprio comentário.' });
+    }
+
+    const textoAnterior = com.texto;
+    const editadoEmAnterior = com.editadoEm;
+    com.texto = textoLimpo;
+    com.editadoEm = new Date().toISOString();
+    com.statusModeracao = 'pendente_revisao';
+
+    if (supabaseAtivo()) {
+      const salvoSupa = await salvarPublicacaoSupabaseResultado(pub);
+      if (!salvoSupa.ok) {
+        com.texto = textoAnterior;
+        com.editadoEm = editadoEmAnterior;
+        return res.status(500).json({
+          erro: salvoSupa.erro || 'Não foi possível salvar a edição do comentário.',
+        });
+      }
+    }
+
+    saveDb(dbCache);
+
+    setImmediate(() => {
+      void (async () => {
+        try {
+          const resIA = await moderarComentarioComIA(aiClient, textoLimpo);
+          const pubAlvo = dbCache.publicacoes.find((p) => p.id === id);
+          const comAlvo = pubAlvo?.comentarios?.find((c) => c.id === comentarioId);
+          if (!pubAlvo || !comAlvo) return;
+          if (resIA.permitido) {
+            comAlvo.statusModeracao = 'ok';
+            comAlvo.pendenteRevisaoAdm = false;
+            delete comAlvo.motivoRevisaoAdm;
+          } else {
+            comAlvo.statusModeracao = 'flag_ia';
+            comAlvo.pendenteRevisaoAdm = true;
+            comAlvo.motivoRevisaoAdm = (resIA.motivo || 'Sinalizado pela IA para revisão do ADM.').slice(0, 200);
+          }
+          saveDb(dbCache);
+          if (supabaseAtivo()) {
+            await salvarPublicacaoSupabaseResultado(pubAlvo).catch(() => {});
+          }
+        } catch {
+          const pubAlvo = dbCache.publicacoes.find((p) => p.id === id);
+          const comAlvo = pubAlvo?.comentarios?.find((c) => c.id === comentarioId);
+          if (!pubAlvo || !comAlvo) return;
+          comAlvo.statusModeracao = 'pendente_revisao';
+          comAlvo.pendenteRevisaoAdm = true;
+          comAlvo.motivoRevisaoAdm = 'Verificação automática falhou — revisar.';
+          saveDb(dbCache);
+          if (supabaseAtivo()) {
+            await salvarPublicacaoSupabaseResultado(pubAlvo).catch(() => {});
+          }
+        }
+      })();
+    });
+
+    const [pubEnriquecida] = await enriquecerPublicacoesComAutorFoto([{ ...pub }]);
+    const comResp =
+      pubEnriquecida.comentarios.find((c) => c.id === comentarioId) || com;
+    return res.json({ comentario: comResp, publicacao: pubEnriquecida });
+  });
+
+  // Excluir comentário (dono do comentário, dono da postagem OU ADM)
+  app.delete('/api/publicacoes/:id/comentarios/:comentarioId', async (req, res) => {
+    const sessao = extrairSessaoUsuario(req);
+    const ehAdm = ehRequisicaoAdm(req);
+    if (!sessao?.usuarioId && !ehAdm) {
+      return res.status(401).json({ erro: 'Faça login para excluir este comentário.' });
+    }
+
+    const { id, comentarioId } = req.params;
+    let pub = dbCache.publicacoes.find((p) => p.id === id);
+    if (!pub && supabaseAtivo()) {
+      const remota = await buscarPublicacaoPorIdSupabase(id);
+      if (remota) {
+        pub = remota;
+        dbCache.publicacoes.push(remota);
+      }
+    }
+    if (!pub) {
+      return res.status(404).json({ erro: 'Publicação não encontrada.' });
+    }
+
+    const idx = Array.isArray(pub.comentarios)
+      ? pub.comentarios.findIndex((c) => c.id === comentarioId)
+      : -1;
+    if (idx < 0) {
+      return res.status(404).json({ erro: 'Comentário não encontrado.' });
+    }
+
+    const com = pub.comentarios[idx];
+    const donoPostId = pub.usuarioId || pub.comercioId;
+    const ehDonoComentario = Boolean(
+      sessao?.usuarioId && com.usuarioId && com.usuarioId === sessao.usuarioId
+    );
+    const ehDonoPost = Boolean(
+      sessao?.usuarioId && donoPostId && donoPostId === sessao.usuarioId
+    );
+
+    if (!ehAdm && !ehDonoComentario && !ehDonoPost) {
+      return res.status(403).json({
+        erro: 'Você não tem permissão para excluir este comentário.',
+      });
+    }
+
+    const [removido] = pub.comentarios.splice(idx, 1);
+    if (supabaseAtivo()) {
+      const salvoSupa = await salvarPublicacaoSupabaseResultado(pub);
+      if (!salvoSupa.ok) {
+        pub.comentarios.splice(idx, 0, removido);
+        return res.status(500).json({
+          erro: salvoSupa.erro || 'Não foi possível excluir o comentário agora.',
+        });
+      }
+    }
+
+    saveDb(dbCache);
+    const [pubEnriquecida] = await enriquecerPublicacoesComAutorFoto([{ ...pub }]);
+    return res.json({ ok: true, publicacao: pubEnriquecida });
   });
 
   app.post('/api/publicacoes/:id/compartilhar', async (req, res) => {
