@@ -115,6 +115,7 @@ import {
 import { SecaoFeedCidade } from './components/SecaoFeedCidade';
 import { SecaoPerfilPessoa } from './components/SecaoPerfilPessoa';
 import { ModalAnuncioCarrossel } from './components/ModalAnuncioCarrossel';
+import { ModalBuscaLupa } from './components/ModalBuscaLupa';
 import {
   ehSegmentoEmpresaId,
   MAPA_SEGMENTOS_PORTAL,
@@ -469,6 +470,8 @@ export default function App() {
   const [perfilPessoaAlvo, setPerfilPessoaAlvo] = useState<string>('');
   const [origemEditarPerfil, setOrigemEditarPerfil] = useState<SecaoAtiva | null>(null);
   const [abrirComposerFeedNonce, setAbrirComposerFeedNonce] = useState<number>(0);
+  const [lupaAberta, setLupaAberta] = useState(false);
+  const [termoLupaInicial, setTermoLupaInicial] = useState('');
   const [denunciaAlvo, setDenunciaAlvo] = useState<AlvoDenunciaSocial | null>(null);
   const [publicacaoEditando, setPublicacaoEditando] = useState<
     PortalData['publicacoes'][number] | null
@@ -2866,62 +2869,12 @@ export default function App() {
             />
           </button>
 
-          {/* Centro (desktop/tablet): Buscar no Portal */}
-          <form
-            onSubmit={aoEnviarBuscaPortal}
-            className="hidden sm:flex flex-1 max-w-sm items-center relative"
-          >
-            <Search className="w-4 h-4 text-emerald-100/80 absolute left-3 pointer-events-none" />
-            <input
-              type="search"
-              enterKeyHint="search"
-              value={buscaPortal}
-              onChange={(e) => aoAlterarBuscaPortal(e.target.value)}
-              placeholder="Buscar no Portal"
-              aria-label="Buscar no Portal"
-              className="w-full h-10 pl-9 pr-9 rounded-xl bg-white/15 focus:bg-white text-white focus:text-slate-950 placeholder:text-emerald-100/85 focus:placeholder:text-slate-400 border border-white/30 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-[#FACC15] transition-colors"
-            />
-            {buscaPortal && (
-              <button
-                type="button"
-                onClick={() => setBuscaPortal('')}
-                aria-label="Limpar busca"
-                className="absolute right-2.5 p-1 text-emerald-100 hover:text-white cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
-          </form>
+          {/* Centro vazio no topo limpo — busca paga fica na Lupa do rodapé */}
+          <div className="flex-1" />
 
-          {/* Direita: Temperatura + Hora compactas, Ícone Conta e Menu 3 riscos visível */}
-          <div className="flex items-center gap-1 sm:gap-2.5 shrink-0">
+          {/* Direita: Temperatura + Hora compactas e Menu 3 riscos visível */}
+          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
             <RelogioClimaTopo />
-
-            <button
-              type="button"
-              onClick={() =>
-                abrirSecao(
-                  usuarioLogado
-                    ? monetizador
-                      ? 'monetizar'
-                      : 'cadastro'
-                    : 'cadastro_escolha'
-                )
-              }
-              aria-label={usuarioLogado ? 'Minha conta' : 'Entrar ou cadastrar'}
-              className="w-8 h-8 sm:w-10 sm:h-10 rounded-full bg-white/15 hover:bg-white/25 border border-yellow-300/45 text-white flex items-center justify-center cursor-pointer overflow-hidden shrink-0 transition-colors"
-            >
-              {usuarioLogado && contaAtiva ? (
-                <AvatarUsuario
-                  nome={contaAtiva.nome}
-                  foto={contaAtiva.foto}
-                  tamanho="sm"
-                  className="w-full h-full border-0"
-                />
-              ) : (
-                <User className="w-4 h-4 sm:w-5 sm:h-5" />
-              )}
-            </button>
 
             <button
               type="button"
@@ -2943,32 +2896,6 @@ export default function App() {
             </button>
           </div>
         </div>
-
-        {/* Mobile: Campo Buscar no Portal sem botão lateral (busca ao digitar e ao pressionar Enter) */}
-        <div className="sm:hidden px-2.5 pb-2">
-          <form onSubmit={aoEnviarBuscaPortal} className="relative flex items-center">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="search"
-              enterKeyHint="search"
-              value={buscaPortal}
-              onChange={(e) => aoAlterarBuscaPortal(e.target.value)}
-              placeholder="Buscar no Portal"
-              aria-label="Buscar no Portal"
-              className="w-full h-9 pl-9 pr-8 rounded-xl bg-white text-slate-900 placeholder:text-slate-400 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-[#FACC15]"
-            />
-            {buscaPortal && (
-              <button
-                type="button"
-                onClick={() => setBuscaPortal('')}
-                aria-label="Limpar busca"
-                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
-          </form>
-        </div>
       </header>
 
       {/* MENU LATERAL 3 RISCOS (abre da esquerda com Guia Comercial, busca e sociais) */}
@@ -2977,28 +2904,8 @@ export default function App() {
         onFechar={() => setMenuTresPontosAberto(false)}
         buscaInicial={buscaPortal}
         onBuscar={(termo) => {
-          const termoNorm = String(termo || '')
-            .normalize('NFD')
-            .replace(/[\u0300-\u036f]/g, '')
-            .toLowerCase()
-            .trim();
-          if (
-            termoNorm &&
-            /transporte|mobilidade|corrida|motorista|motoboy|taxi|frete|mudanca|guincho|locacao|uber|\b99\b/.test(
-              termoNorm
-            )
-          ) {
-            setBuscaPortal('');
-            aoSelecionarCategoriaHome('transporte');
-            return;
-          }
-          setBuscaPortal(termo);
-          setFiltroCategoriaNoticia(null);
-          setCategoriaFaixaAtiva('inicio');
-          abrirSecao('inicio');
-          if (termo) {
-            rolarParaElemento('resultados-busca-portal');
-          }
+          setTermoLupaInicial(String(termo || '').trim());
+          setLupaAberta(true);
         }}
         usuarioLogado={usuarioLogado}
         nomeContaAtiva={contaAtiva?.nome}
@@ -3076,6 +2983,15 @@ export default function App() {
 
       {/* CONTEÚDO PRINCIPAL */}
       <main className="flex-1 w-full bg-slate-100 overflow-visible pb-24">
+        {/* Frase em destaque logo abaixo da logo na primeira página */}
+        {secaoAtiva === 'inicio' && (
+          <div className="w-full bg-[#0B3D24] border-b-2 border-[#FACC15] px-3 sm:px-6 py-2.5 sm:py-3 text-center shadow-sm">
+            <p className="max-w-6xl mx-auto text-base sm:text-2xl lg:text-3xl font-black uppercase tracking-tight text-[#FACC15] leading-tight">
+              INDAIÁ VIEWS, SUA REDE SOCIAL 24HS
+            </p>
+          </div>
+        )}
+
         {/* Carrossel horizontal de botões redondos grandes dos 9 segmentos em TODAS as páginas */}
         <FaixaCategoriasHome
           ativa={categoriaFaixaExibida}
@@ -4629,6 +4545,9 @@ export default function App() {
             tokenUsuario={tokenUsuario}
             contaAtiva={contaAtiva}
             onIrCadastroMonetizador={irParaCadastroMonetizador}
+            onAbrirMinhaConta={() =>
+              abrirSecao(monetizador ? 'monetizar' : 'cadastro')
+            }
             onAbrirAnunciarCarrossel={() => {
               if (!usuarioLogado || !tokenUsuario) {
                 irParaCadastroMonetizador();
@@ -4796,25 +4715,25 @@ export default function App() {
         </div>
       </footer>
 
-      {/* RODAPÉ FIXO: Início, Feed, Postar (+), Perfil */}
+      {/* RODAPÉ FIXO: somente Início, Feed e Lupa */}
       <nav
         aria-label="Navegação principal do rodapé"
-        className="fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-[0_-4px_16px_rgba(15,23,42,0.08)] pb-safe"
+        className="fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t-2 border-slate-200 shadow-[0_-4px_16px_rgba(15,23,42,0.1)] pb-safe"
       >
-        <div className="max-w-6xl mx-auto grid grid-cols-4 items-center h-16 px-1">
+        <div className="max-w-4xl mx-auto grid grid-cols-3 items-center h-16 px-2">
           <button
             type="button"
             onClick={() => aoSelecionarCategoriaHome('inicio')}
-            className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-colors ${
+            className={`min-h-[52px] flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-colors ${
               secaoAtiva === 'inicio'
                 ? 'text-[#DC2626]'
-                : 'text-slate-600 hover:text-slate-950'
+                : 'text-slate-700 hover:text-slate-950'
             }`}
           >
-            <Home className="w-5 h-5 shrink-0" />
+            <Home className="w-6 h-6 shrink-0" />
             <span
-              className={`text-[11px] leading-tight whitespace-nowrap ${
-                secaoAtiva === 'inicio' ? 'font-black underline underline-offset-4' : 'font-semibold'
+              className={`text-xs leading-tight whitespace-nowrap ${
+                secaoAtiva === 'inicio' ? 'font-black underline underline-offset-4' : 'font-bold'
               }`}
             >
               Início
@@ -4824,18 +4743,18 @@ export default function App() {
           <button
             type="button"
             onClick={() => abrirSecao('feed')}
-            className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-colors ${
-              secaoAtiva === 'feed' || (secaoAtiva === 'perfil_pessoa' && perfilPessoaAlvo !== contaAtiva?.id)
+            className={`min-h-[52px] flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-colors ${
+              secaoAtiva === 'feed' || secaoAtiva === 'perfil_pessoa' || secaoAtiva === 'editar_cadastro'
                 ? 'text-[#059669]'
-                : 'text-slate-600 hover:text-slate-950'
+                : 'text-slate-700 hover:text-slate-950'
             }`}
           >
-            <Flame className="w-5 h-5 shrink-0" />
+            <Flame className="w-6 h-6 shrink-0" />
             <span
-              className={`text-[11px] leading-tight whitespace-nowrap ${
-                secaoAtiva === 'feed' || (secaoAtiva === 'perfil_pessoa' && perfilPessoaAlvo !== contaAtiva?.id)
+              className={`text-xs leading-tight whitespace-nowrap ${
+                secaoAtiva === 'feed' || secaoAtiva === 'perfil_pessoa' || secaoAtiva === 'editar_cadastro'
                   ? 'font-black underline underline-offset-4'
-                  : 'font-semibold'
+                  : 'font-bold'
               }`}
             >
               Feed
@@ -4845,50 +4764,23 @@ export default function App() {
           <button
             type="button"
             onClick={() => {
-              if (!usuarioLogado || !contaAtiva) {
-                irParaCadastroMonetizador();
-                return;
-              }
-              setAbrirComposerFeedNonce(Date.now());
-              abrirSecao('feed');
+              setTermoLupaInicial('');
+              setLupaAberta(true);
             }}
-            aria-label="Postar no Feed"
-            className="min-h-[48px] flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-colors text-[#0B3D24] hover:text-emerald-700"
-          >
-            <span className="w-7 h-7 rounded-full bg-[#0B3D24] text-[#FACC15] flex items-center justify-center shadow-sm">
-              <Plus className="w-4 h-4 stroke-[3]" />
-            </span>
-            <span className="text-[11px] leading-tight whitespace-nowrap font-black">
-              Postar
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              if (!usuarioLogado || !contaAtiva) {
-                irParaCadastroMonetizador();
-                return;
-              }
-              abrirPerfilPessoa(contaAtiva.id);
-            }}
-            className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-colors ${
-              (secaoAtiva === 'perfil_pessoa' && perfilPessoaAlvo === contaAtiva?.id) ||
-              secaoAtiva === 'editar_cadastro'
-                ? 'text-[#059669]'
-                : 'text-slate-600 hover:text-slate-950'
+            aria-label="Abrir busca paga"
+            className={`min-h-[52px] flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-colors ${
+              lupaAberta
+                ? 'text-[#0B3D24]'
+                : 'text-slate-700 hover:text-slate-950'
             }`}
           >
-            <User className="w-5 h-5 shrink-0" />
+            <Search className="w-6 h-6 shrink-0 stroke-[2.5]" />
             <span
-              className={`text-[11px] leading-tight whitespace-nowrap ${
-                (secaoAtiva === 'perfil_pessoa' && perfilPessoaAlvo === contaAtiva?.id) ||
-                secaoAtiva === 'editar_cadastro'
-                  ? 'font-black underline underline-offset-4'
-                  : 'font-semibold'
+              className={`text-xs leading-tight whitespace-nowrap ${
+                lupaAberta ? 'font-black underline underline-offset-4' : 'font-bold'
               }`}
             >
-              Perfil
+              Lupa
             </span>
           </button>
         </div>
@@ -5044,6 +4936,38 @@ export default function App() {
         onSucessoAtualizar={() => {
           setRefreshMeusAnunciosNonce((n) => n + 1);
           void carregarDadosPortal();
+        }}
+      />
+
+      {/* Modal Lupa — Busca paga de empresas, produtos no carrossel, serviços e segmentos */}
+      <ModalBuscaLupa
+        aberto={lupaAberta}
+        termoInicial={termoLupaInicial}
+        comerciosPagos={comerciosPagos}
+        produtosMoradores={dados.produtosVender || []}
+        achadosPagos={achadosPagos}
+        servicosPagos={servicosAprovados}
+        onFechar={() => setLupaAberta(false)}
+        onAbrirSegmento={(segId) => aoSelecionarCategoriaHome(segId)}
+        onVerComercio={(comercio) => setComercioModal(comercio)}
+        onVerProdutoCarrossel={(prod) => {
+          setDestaqueAberto({
+            item: {
+              chave: `morador-${prod.id}`,
+              plano: 'morador',
+              tipo: 'Anúncio',
+              nomeEmpresa: prod.autorNome || 'Morador de Indaiatuba',
+              titulo: prod.titulo,
+              texto:
+                prod.descricao ||
+                `${prod.categoria} · ${prod.preco} · ${prod.bairro} · Indaiatuba.`,
+              imagemUrl: prod.foto,
+              dataIso: prod.criadoEm,
+              timestamp: Date.parse(prod.criadoEm) || Date.now(),
+              produtoMorador: prod,
+            },
+            scrollY: window.scrollY,
+          });
         }}
       />
 

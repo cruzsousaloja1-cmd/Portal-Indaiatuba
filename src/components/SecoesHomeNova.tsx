@@ -353,22 +353,8 @@ export const BannerPlanosCarrossel: React.FC<BannerPlanosCarrosselProps> = ({
       });
     }
 
-    lista.push({
-      id: 'monetizar',
-      selo: 'Participe do INDAIÁ NEWS',
-      titulo: 'Compartilhe e',
-      destaque: 'QUERO MONETIZAR',
-      subtitulo: 'Publique, comente com respeito, convide amigos e acompanhe seus pontos na carteira.',
-      precoLinha: 'Cadastro gratuito em 1 minuto',
-      cta: 'Começar agora',
-      fundo: 'from-[#064E3B] via-[#047857] to-[#0B234A]',
-      borda: 'border-emerald-300/70',
-      icone: 'monetizar',
-      aoClicar: onQueroMonetizar,
-    });
-
     return lista;
-  }, [ouro, rubi, onVerPlanos, onQueroMonetizar]);
+  }, [ouro, rubi, onVerPlanos]);
 
   const [indice, setIndice] = useState(0);
   const pausadoAteRef = useRef(0);

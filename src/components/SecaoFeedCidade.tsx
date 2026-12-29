@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   Camera,
   CheckCircle2,
+  Compass,
   Eye,
   Flag,
   Gift,
@@ -11,14 +12,15 @@ import {
   MapPin,
   MessageCircle,
   PenSquare,
-  Search,
+  Plus,
   Send,
   Share2,
-  ShoppingBag,
-  Sparkles,
   Store,
   Trash2,
   Upload,
+  User,
+  UserCheck,
+  UserPlus,
   Video,
   X,
 } from 'lucide-react';
@@ -46,7 +48,8 @@ export interface SecaoFeedCidadeProps {
   tokenUsuario?: string;
   contaAtiva: MonetizadorPerfil | ContaUsuarioSaldo | null;
   onIrCadastroMonetizador: () => void;
-  onAbrirAnunciarCarrossel: () => void;
+  onAbrirMinhaConta?: () => void;
+  onAbrirAnunciarCarrossel?: () => void;
   onAbrirPerfilPessoa: (identificador: string) => void;
   onVerEmpresa: (comercio: Comercio) => void;
   onAlternarCurtida: (publicacaoId: string) => void;
@@ -166,6 +169,9 @@ interface FeedPostCardProps {
   onRegistrarVisualizacao: (publicacaoId: string) => void;
   onAbrirDenuncia: (alvo: AlvoDenunciaSocial) => void;
   onExcluirMinhaPublicacao?: (publicacaoId: string) => Promise<void>;
+  euSigoAutor?: boolean;
+  alterandoSeguirAutor?: boolean;
+  onAlternarSeguirAutor?: (identificadorAutor: string) => void;
 }
 
 export const FeedPostCard: React.FC<FeedPostCardProps> = ({
@@ -182,6 +188,9 @@ export const FeedPostCard: React.FC<FeedPostCardProps> = ({
   onRegistrarVisualizacao,
   onAbrirDenuncia,
   onExcluirMinhaPublicacao,
+  euSigoAutor = false,
+  alterandoSeguirAutor = false,
+  onAlternarSeguirAutor,
 }) => {
   const cardRef = useRef<HTMLElement | null>(null);
   const vistaRef = useRef(false);
@@ -312,6 +321,36 @@ export const FeedPostCard: React.FC<FeedPostCardProps> = ({
         </button>
 
         <div className="flex items-center gap-1.5 shrink-0">
+          {!ehMeuPost && onAlternarSeguirAutor && identificadorAutor && (
+            <button
+              type="button"
+              disabled={alterandoSeguirAutor}
+              onClick={() => {
+                if (!usuarioLogado) {
+                  setAvisoAuthLogin(true);
+                  return;
+                }
+                onAlternarSeguirAutor(identificadorAutor);
+              }}
+              className={`min-h-[38px] px-2.5 rounded-xl text-xs font-black inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                euSigoAutor
+                  ? 'bg-emerald-50 border border-emerald-600 text-emerald-900'
+                  : 'bg-[#0B3D24] hover:bg-[#092F1C] text-white'
+              }`}
+            >
+              {euSigoAutor ? (
+                <>
+                  <UserCheck className="w-3.5 h-3.5 shrink-0" />
+                  <span>Seguindo</span>
+                </>
+              ) : (
+                <>
+                  <UserPlus className="w-3.5 h-3.5 shrink-0" />
+                  <span>Seguir</span>
+                </>
+              )}
+            </button>
+          )}
           {ehMeuPost && onExcluirMinhaPublicacao && (
             <button
               type="button"
@@ -575,6 +614,18 @@ export const FeedPostCard: React.FC<FeedPostCardProps> = ({
   );
 };
 
+const OPCOES_ENQUETE_DO_DIA = [
+  { id: 'parque', rotulo: 'Parque Ecológico e áreas verdes' },
+  { id: 'gastronomia', rotulo: 'Gastronomia, cafés e lanches' },
+  { id: 'comercio', rotulo: 'Comércio do Centro e bairros' },
+  { id: 'lazer', rotulo: 'Eventos, esportes e cultura' },
+] as const;
+
+function chaveHojeEnquete(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 export const SecaoFeedCidade: React.FC<SecaoFeedCidadeProps> = ({
   publicacoes,
   comercios,
@@ -583,7 +634,7 @@ export const SecaoFeedCidade: React.FC<SecaoFeedCidadeProps> = ({
   tokenUsuario,
   contaAtiva,
   onIrCadastroMonetizador,
-  onAbrirAnunciarCarrossel,
+  onAbrirMinhaConta,
   onAbrirPerfilPessoa,
   onVerEmpresa,
   onAlternarCurtida,
@@ -608,6 +659,21 @@ export const SecaoFeedCidade: React.FC<SecaoFeedCidadeProps> = ({
   const [sucessoPost, setSucessoPost] = useState('');
   const [filtroTipo, setFiltroTipo] = useState<'todos' | TipoPostFeed>('todos');
   const [avisoVisitantePostar, setAvisoVisitantePostar] = useState(false);
+  const [storyAberto, setStoryAberto] = useState<Publicacao | null>(null);
+  const [seguindoMapa, setSeguindoMapa] = useState<Record<string, boolean>>({});
+  const [seguindoCarregando, setSeguindoCarregando] = useState<Record<string, boolean>>({});
+  const [votoEnquete, setVotoEnquete] = useState<string>(() => {
+    try {
+      const raw = localStorage.getItem('indaia_views_enquete_v1');
+      if (!raw) return '';
+      const parsed = JSON.parse(raw) as { dia?: string; opcao?: string };
+      return parsed.dia === chaveHojeEnquete() && typeof parsed.opcao === 'string'
+        ? parsed.opcao
+        : '';
+    } catch {
+      return '';
+    }
+  });
   const videoInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -753,63 +819,145 @@ export const SecaoFeedCidade: React.FC<SecaoFeedCidadeProps> = ({
       case 'texto':
         return <PenSquare className="w-4 h-4 shrink-0" />;
       case 'achado_perdido':
-        return <Search className="w-4 h-4 shrink-0" />;
+        return <Compass className="w-4 h-4 shrink-0" />;
       case 'doacao':
         return <Gift className="w-4 h-4 shrink-0" />;
     }
   };
 
+  const storiesFeed24h = useMemo(() => {
+    const vistos = new Set<string>();
+    const lista: Publicacao[] = [];
+    for (const pub of publicacoesFeedOrdenadas) {
+      const chave = pub.usuarioId || pub.comercioId || pub.autorNome;
+      if (!chave || vistos.has(chave)) continue;
+      vistos.add(chave);
+      lista.push(pub);
+      if (lista.length >= 16) break;
+    }
+    return lista;
+  }, [publicacoesFeedOrdenadas]);
+
+  const alternarSeguirAutor = async (identificadorAutor: string) => {
+    if (!usuarioLogado || !tokenUsuario) {
+      onIrCadastroMonetizador();
+      return;
+    }
+    if (seguindoCarregando[identificadorAutor]) return;
+    setSeguindoCarregando((prev) => ({ ...prev, [identificadorAutor]: true }));
+    try {
+      const resp = await fetch(`/api/perfil-social/${encodeURIComponent(identificadorAutor)}/seguir`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          Authorization: `Bearer ${tokenUsuario}`,
+          'X-Requested-With': 'XMLHttpRequest',
+        },
+      });
+      const data = (await resp.json().catch(() => ({}))) as { euSigo?: boolean };
+      if (resp.ok && typeof data.euSigo === 'boolean') {
+        setSeguindoMapa((prev) => ({ ...prev, [identificadorAutor]: Boolean(data.euSigo) }));
+      }
+    } catch {
+      // ignora erro temporário
+    } finally {
+      setSeguindoCarregando((prev) => ({ ...prev, [identificadorAutor]: false }));
+    }
+  };
+
+  const registrarVotoEnquete = (opcaoId: string) => {
+    if (!usuarioLogado) {
+      onIrCadastroMonetizador();
+      return;
+    }
+    setVotoEnquete(opcaoId);
+    try {
+      localStorage.setItem(
+        'indaia_views_enquete_v1',
+        JSON.stringify({ dia: chaveHojeEnquete(), opcao: opcaoId })
+      );
+    } catch {
+      // ignora
+    }
+  };
+
   return (
     <div className="space-y-4 pb-6 max-w-2xl mx-auto">
-      {/* Cabeçalho INDAIÁ VIEWS · Feed 24 horas */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <div>
-            <h1 className="text-xl sm:text-2xl font-black text-slate-950 tracking-tight">
-              INDAIÁ VIEWS · Feed 24 horas
-            </h1>
-            <p className="text-xs sm:text-sm font-medium text-slate-600">
-              Publicações dos moradores de Indaiatuba · ficam no ar por 24h e geram pontos
-            </p>
-          </div>
-          {contaAtiva?.codigoIndicacao && (
-            <span className="text-xs font-black text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl px-2.5 py-1.5 shrink-0">
-              {contaAtiva.codigoIndicacao}
-            </span>
-          )}
+      {/* Cabeçalho INDAIÁ VIEWS com frase em destaque e SOMENTE 3 botões grandes */}
+      <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs space-y-3.5">
+        <div className="bg-[#0B3D24] border-2 border-[#FACC15] rounded-2xl px-4 py-3 text-center shadow-xs">
+          <h1 className="text-lg sm:text-2xl font-black uppercase tracking-tight text-[#FACC15] leading-tight">
+            INDAIÁ VIEWS, SUA REDE SOCIAL 24HS
+          </h1>
+          <p className="text-xs sm:text-sm font-bold text-white/95 mt-0.5">
+            Publicações dos moradores de Indaiatuba · ficam no ar por 24h e geram pontos
+          </p>
         </div>
 
-        {/* Topo único do Feed: visitante cadastra grátis / logado posta direto */}
-        {!usuarioLogado ? (
+        {/* Somente 3 botões grandes no topo do Feed: Cadastro/Minha conta, Perfil, Postar */}
+        <div className="grid grid-cols-3 gap-2 sm:gap-3">
           <button
             type="button"
-            onClick={onIrCadastroMonetizador}
-            className="w-full min-h-[54px] px-4 rounded-2xl bg-[#0B3D24] hover:bg-[#092F1C] text-white text-sm sm:text-base font-black flex items-center justify-between gap-3 cursor-pointer shadow-sm transition-colors"
+            onClick={() => {
+              if (!usuarioLogado || !contaAtiva) {
+                onIrCadastroMonetizador();
+              } else if (onAbrirMinhaConta) {
+                onAbrirMinhaConta();
+              } else {
+                onAbrirPerfilPessoa(contaAtiva.id);
+              }
+            }}
+            className="min-h-[62px] px-2 sm:px-3 py-2.5 rounded-2xl bg-[#123366] hover:bg-[#0B234A] text-white flex flex-col items-center justify-center gap-1 cursor-pointer shadow-xs transition-colors"
           >
-            <span className="flex items-center gap-2.5">
-              <PenSquare className="w-5 h-5 text-[#FACC15] shrink-0" />
-              <span>Cadastre-se grátis para participar</span>
+            {usuarioLogado ? (
+              <UserCheck className="w-5 h-5 text-[#FACC15] shrink-0" />
+            ) : (
+              <UserPlus className="w-5 h-5 text-[#FACC15] shrink-0" />
+            )}
+            <span className="text-xs sm:text-sm font-black leading-tight text-center">
+              {usuarioLogado ? 'Minha conta' : 'Cadastro'}
             </span>
-            <span className="text-xs font-extrabold text-[#FACC15] shrink-0">Grátis</span>
           </button>
-        ) : (
+
           <button
             type="button"
-            onClick={abrirComposer}
-            className="w-full min-h-[54px] px-4 rounded-2xl bg-[#0B3D24] hover:bg-[#092F1C] text-white text-sm sm:text-base font-black flex items-center justify-between gap-3 cursor-pointer shadow-sm transition-colors"
+            onClick={() => {
+              if (!usuarioLogado || !contaAtiva) {
+                onIrCadastroMonetizador();
+              } else {
+                onAbrirPerfilPessoa(contaAtiva.id);
+              }
+            }}
+            className="min-h-[62px] px-2 sm:px-3 py-2.5 rounded-2xl bg-emerald-700 hover:bg-emerald-800 text-white flex flex-col items-center justify-center gap-1 cursor-pointer shadow-xs transition-colors"
           >
-            <span className="flex items-center gap-2.5">
-              <PenSquare className="w-5 h-5 text-[#FACC15] shrink-0" />
-              <span>O que você quer postar hoje?</span>
+            <User className="w-5 h-5 text-[#FACC15] shrink-0" />
+            <span className="text-xs sm:text-sm font-black leading-tight text-center">
+              Perfil
             </span>
-            <span className="text-xs font-extrabold text-[#FACC15] shrink-0">Postar agora</span>
           </button>
-        )}
+
+          <button
+            type="button"
+            onClick={() => {
+              if (!usuarioLogado) {
+                onIrCadastroMonetizador();
+              } else {
+                abrirComposer();
+              }
+            }}
+            className="min-h-[62px] px-2 sm:px-3 py-2.5 rounded-2xl bg-[#0B3D24] hover:bg-[#092F1C] border-2 border-[#FACC15] text-white flex flex-col items-center justify-center gap-1 cursor-pointer shadow-xs transition-colors"
+          >
+            <Plus className="w-5 h-5 text-[#FACC15] stroke-[3] shrink-0" />
+            <span className="text-xs sm:text-sm font-black leading-tight text-center">
+              Postar
+            </span>
+          </button>
+        </div>
 
         {avisoVisitantePostar && !usuarioLogado && (
           <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-300 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
             <p className="text-xs sm:text-sm font-bold text-amber-950">
-              Você pode ver todo o Feed grátis. Para postar, curtir, comentar e ganhar pontos, faça o cadastro grátis de Monetizador.
+              Você pode ver todo o Feed grátis. Para postar, curtir, comentar, seguir e votar na enquete, faça seu cadastro grátis na rede.
             </p>
             <button
               type="button"
@@ -827,6 +975,77 @@ export const SecaoFeedCidade: React.FC<SecaoFeedCidadeProps> = ({
             <span>{sucessoPost}</span>
           </p>
         )}
+
+        {/* Stories 24h dentro do Feed */}
+        <div className="pt-1">
+          <p className="text-[11px] font-black uppercase tracking-wider text-slate-600 mb-2">
+            Stories 24h
+          </p>
+          <div className="flex items-start gap-3 overflow-x-auto pb-1">
+            <button
+              type="button"
+              onClick={() => (usuarioLogado ? abrirComposer() : onIrCadastroMonetizador())}
+              className="flex flex-col items-center gap-1 shrink-0 w-[68px] cursor-pointer"
+            >
+              <div className="w-14 h-14 rounded-2xl bg-[#0B3D24] border-2 border-[#FACC15] text-[#FACC15] flex items-center justify-center shadow-xs">
+                <Plus className="w-6 h-6 stroke-[3]" />
+              </div>
+              <span className="text-[11px] font-bold text-slate-800 truncate w-full text-center">
+                Seu story
+              </span>
+            </button>
+            {storiesFeed24h.map((st) => (
+              <button
+                key={`story-${st.id}`}
+                type="button"
+                onClick={() => setStoryAberto(st)}
+                className="flex flex-col items-center gap-1 shrink-0 w-[68px] cursor-pointer"
+              >
+                <div className="p-0.5 rounded-2xl bg-gradient-to-tr from-[#0B3D24] via-emerald-500 to-[#FACC15]">
+                  <AvatarFullBleedAutor nome={st.autorNome} foto={st.autorFoto} />
+                </div>
+                <span className="text-[11px] font-bold text-slate-800 truncate w-full text-center">
+                  {st.autorNome.split(' ')[0]}
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Enquete do dia dentro do Feed */}
+        <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3.5 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs font-black uppercase tracking-wider text-[#0B3D24]">
+              Enquete do dia · Indaiatuba
+            </p>
+            {votoEnquete && usuarioLogado && (
+              <span className="text-[11px] font-bold text-emerald-700">Voto registrado</span>
+            )}
+          </div>
+          <p className="text-sm sm:text-base font-black text-slate-950 leading-snug">
+            O que você mais curte aproveitar em Indaiatuba hoje?
+          </p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            {OPCOES_ENQUETE_DO_DIA.map((op) => {
+              const escolhida = votoEnquete === op.id && usuarioLogado;
+              return (
+                <button
+                  key={op.id}
+                  type="button"
+                  onClick={() => registrarVotoEnquete(op.id)}
+                  className={`min-h-[42px] px-3.5 py-2 rounded-xl border text-left text-xs sm:text-sm font-bold flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                    escolhida
+                      ? 'bg-[#0B3D24] border-[#0B3D24] text-white'
+                      : 'bg-white hover:bg-emerald-50 border-slate-200 text-slate-900'
+                  }`}
+                >
+                  <span>{op.rotulo}</span>
+                  {escolhida && <CheckCircle2 className="w-4 h-4 text-[#FACC15] shrink-0" />}
+                </button>
+              );
+            })}
+          </div>
+        </div>
 
         {/* Filtro rápido por tipo de publicação */}
         <div className="flex items-center gap-2 overflow-x-auto pb-1">
@@ -858,6 +1077,86 @@ export const SecaoFeedCidade: React.FC<SecaoFeedCidadeProps> = ({
           ))}
         </div>
       </div>
+
+      {/* Visualizador de Story 24h */}
+      {storyAberto && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Story de ${storyAberto.autorNome}`}
+          className="fixed inset-0 z-[99] bg-black/95 flex flex-col justify-between p-4"
+        >
+          <div className="flex items-center justify-between gap-3 max-w-lg w-full mx-auto">
+            <button
+              type="button"
+              onClick={() => {
+                const alvo = storyAberto.usuarioId || storyAberto.comercioId || storyAberto.autorNome;
+                setStoryAberto(null);
+                onAbrirPerfilPessoa(alvo);
+              }}
+              className="flex items-center gap-2.5 text-left cursor-pointer min-w-0"
+            >
+              <AvatarFullBleedAutor nome={storyAberto.autorNome} foto={storyAberto.autorFoto} tamanho="sm" />
+              <div className="min-w-0 text-white">
+                <p className="text-sm font-black truncate">{storyAberto.autorNome}</p>
+                <p className="text-[11px] font-semibold text-white/80 truncate">
+                  {storyAberto.autorBairro || storyAberto.bairro || 'Indaiatuba'} · {formatarTempoRestante24h(storyAberto.criadoEm)}
+                </p>
+              </div>
+            </button>
+            <button
+              type="button"
+              onClick={() => setStoryAberto(null)}
+              aria-label="Fechar story"
+              className="w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer shrink-0"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+
+          <div className="flex-1 flex items-center justify-center py-4 max-w-lg w-full mx-auto min-h-0">
+            {storyAberto.midiaTipo === 'video' && (storyAberto.videoUrl || storyAberto.midiaUrl) ? (
+              <video
+                src={storyAberto.videoUrl || storyAberto.midiaUrl}
+                controls
+                autoPlay
+                playsInline
+                className="max-h-full w-full rounded-2xl object-contain bg-black"
+              />
+            ) : ehFotoEmpresaValida(storyAberto.midiaUrl) ? (
+              <img
+                src={storyAberto.midiaUrl}
+                alt={storyAberto.titulo || storyAberto.autorNome}
+                className="max-h-full w-full rounded-2xl object-cover"
+              />
+            ) : (
+              <div className="w-full rounded-2xl bg-[#0B3D24] border border-[#FACC15]/50 p-6 text-center text-white space-y-2">
+                {storyAberto.titulo && <p className="text-lg font-black">{storyAberto.titulo}</p>}
+                <p className="text-base font-medium leading-relaxed whitespace-pre-line">{storyAberto.texto}</p>
+              </div>
+            )}
+          </div>
+
+          <div className="max-w-lg w-full mx-auto space-y-2">
+            {storyAberto.texto && ehFotoEmpresaValida(storyAberto.midiaUrl) && (
+              <p className="text-sm text-white/95 font-medium line-clamp-3 text-center">
+                {storyAberto.texto}
+              </p>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                const alvo = storyAberto.usuarioId || storyAberto.comercioId || storyAberto.autorNome;
+                setStoryAberto(null);
+                onAbrirPerfilPessoa(alvo);
+              }}
+              className="w-full min-h-[46px] rounded-xl bg-[#FACC15] text-[#0B3D24] text-sm font-black cursor-pointer"
+            >
+              Ver perfil de {storyAberto.autorNome.split(' ')[0]}
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Formulário expandido de publicação */}
       {composerAberto && (
@@ -1080,20 +1379,6 @@ export const SecaoFeedCidade: React.FC<SecaoFeedCidadeProps> = ({
           <p className="text-xs sm:text-sm font-semibold text-slate-600">
             Para vender produtos ou divulgar comércios e serviços, utilize o carrossel em movimento no topo e os segmentos do portal.
           </p>
-          <button
-            type="button"
-            onClick={() => (usuarioLogado ? abrirComposer() : onIrCadastroMonetizador())}
-            className="w-full sm:w-auto min-h-[46px] px-5 rounded-xl bg-[#0B3D24] hover:bg-[#092F1C] text-white text-sm sm:text-base font-black inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
-          >
-            <PenSquare className="w-4 h-4 text-[#FACC15] shrink-0" />
-            <span>
-              {!usuarioLogado
-                ? 'Cadastre-se grátis para participar'
-                : publicacoesFeedOrdenadas.length === 0
-                  ? 'Seja o primeiro a postar'
-                  : 'Postar no Feed agora'}
-            </span>
-          </button>
         </div>
       </article>
 
@@ -1106,6 +1391,7 @@ export const SecaoFeedCidade: React.FC<SecaoFeedCidadeProps> = ({
             const patrocinado = deveMostrarPatrocinado
               ? comerciosPatrocinados[Math.floor(idx / 5) % comerciosPatrocinados.length]
               : null;
+            const autorKey = pub.usuarioId || pub.comercioId || pub.autorNome;
 
             return (
               <React.Fragment key={pub.id}>
@@ -1123,6 +1409,9 @@ export const SecaoFeedCidade: React.FC<SecaoFeedCidadeProps> = ({
                   onRegistrarVisualizacao={onRegistrarVisualizacao}
                   onAbrirDenuncia={onAbrirDenuncia}
                   onExcluirMinhaPublicacao={onExcluirMinhaPublicacao}
+                  euSigoAutor={Boolean(seguindoMapa[autorKey])}
+                  alterandoSeguirAutor={Boolean(seguindoCarregando[autorKey])}
+                  onAlternarSeguirAutor={(id) => void alternarSeguirAutor(id)}
                 />
 
                 {patrocinado && (

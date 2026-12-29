@@ -576,25 +576,6 @@ export const MenuLateralPortal: React.FC<MenuLateralPortalProps> = ({
             <button
               type="button"
               onClick={() => {
-                onIrMinhaConta();
-                onFechar();
-              }}
-              className="w-full min-h-[48px] px-4 py-2.5 text-left text-[15px] font-black text-[#0B3D24] bg-emerald-50/70 hover:bg-emerald-100/80 flex items-center gap-3 cursor-pointer transition-colors"
-            >
-              <span className="w-8 h-8 rounded-xl bg-[#0B3D24] text-[#FACC15] flex items-center justify-center shrink-0">
-                <User className="w-4 h-4" />
-              </span>
-              <span className="min-w-0 flex-1 truncate">
-                {usuarioLogado
-                  ? `Minha conta${nomeContaAtiva ? ` · ${nomeContaAtiva}` : ''}`
-                  : 'Minha conta'}
-              </span>
-              <ChevronRight className="w-4 h-4 text-emerald-800 shrink-0" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
                 onIrInicio();
                 onFechar();
               }}

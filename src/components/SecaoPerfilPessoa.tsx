@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
+  Bell,
   Check,
   Coins,
   Copy,
@@ -518,6 +519,57 @@ export const SecaoPerfilPessoa: React.FC<SecaoPerfilPessoaProps> = ({
               )}
             </div>
           </section>
+
+          {ehMeuPerfil && (() => {
+            const notificacoes: Array<{ id: string; texto: string }> = [];
+            for (const pub of publicacoesExibidas) {
+              const qtdCom = pub.comentarios?.length || 0;
+              const qtdCurt = pub.curtidas || 0;
+              if (qtdCom > 0) {
+                const ultimo = pub.comentarios?.[pub.comentarios.length - 1];
+                notificacoes.push({
+                  id: `com-${pub.id}`,
+                  texto: `${ultimo?.autor || 'Morador'} comentou na sua publicação "${pub.titulo || pub.texto.slice(0, 32)}" (${qtdCom} ${qtdCom === 1 ? 'comentário' : 'comentários'}).`,
+                });
+              }
+              if (qtdCurt > 0) {
+                notificacoes.push({
+                  id: `curt-${pub.id}`,
+                  texto: `Sua publicação "${pub.titulo || pub.texto.slice(0, 32)}" recebeu ${qtdCurt} ${qtdCurt === 1 ? 'curtida' : 'curtidas'}.`,
+                });
+              }
+            }
+            if (contaAtiva && 'missoesConcluidasHoje' in contaAtiva && contaAtiva.missoesConcluidasHoje?.length) {
+              notificacoes.push({
+                id: 'missoes-hoje',
+                texto: `Atividades concluídas hoje: ${contaAtiva.missoesConcluidasHoje.join(', ')}.`,
+              });
+            }
+            return (
+              <section className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs space-y-2.5">
+                <h2 className="text-base font-black text-slate-950 inline-flex items-center gap-2">
+                  <Bell className="w-4 h-4 text-emerald-700 shrink-0" />
+                  <span>Atividades e notificações</span>
+                </h2>
+                {notificacoes.length === 0 ? (
+                  <p className="text-xs sm:text-sm font-semibold text-slate-600">
+                    Nenhuma notificação nova por enquanto.
+                  </p>
+                ) : (
+                  <ul className="space-y-2">
+                    {notificacoes.slice(0, 6).map((item) => (
+                      <li
+                        key={item.id}
+                        className="text-xs sm:text-sm font-medium text-slate-800 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5"
+                      >
+                        {item.texto}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            );
+          })()}
 
           {ehMeuPerfil &&
             tokenUsuario &&

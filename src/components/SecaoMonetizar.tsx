@@ -423,11 +423,16 @@ export const SecaoMonetizar: React.FC<SecaoMonetizarProps> = ({
             onSubmit={enviarCadastro}
             className="bg-white border-2 border-[#0B3D24] rounded-3xl overflow-hidden shadow-md"
           >
-            <div className="bg-[#0B3D24] px-5 sm:px-6 py-4 border-b border-yellow-400/40 flex items-center justify-between gap-3">
-              <IndaNewsLogo tamanho="sm" comFundo={false} mostrarSubtitulo />
-              <span className="text-[11px] font-bold text-white/90 text-right leading-tight">
-                Rede Social Grátis
-              </span>
+            <div className="bg-[#0B3D24] px-5 sm:px-6 py-4 border-b border-yellow-400/40 space-y-2.5">
+              <div className="flex items-center justify-between gap-3">
+                <IndaNewsLogo tamanho="sm" comFundo={false} mostrarSubtitulo />
+                <span className="text-[11px] font-bold text-white/90 text-right leading-tight">
+                  Rede Social Grátis
+                </span>
+              </div>
+              <p className="text-center text-base sm:text-xl font-black uppercase tracking-tight text-[#FACC15] leading-tight border-t border-white/15 pt-2.5">
+                INDAIÁ VIEWS, SUA REDE SOCIAL 24HS
+              </p>
             </div>
             <div className="p-5 sm:p-6 space-y-4">
             {onLogin && (
