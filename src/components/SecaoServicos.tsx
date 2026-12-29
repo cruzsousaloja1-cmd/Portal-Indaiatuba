@@ -705,17 +705,6 @@ export const CarrosselServicosAutonomos: React.FC<CarrosselServicosAutonomosProp
                       {convite.descricao}
                     </p>
                   </div>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      pausarAteSoltar();
-                      onOferecerServico();
-                    }}
-                    className="w-full min-h-[42px] px-4 py-2 rounded-xl bg-[#123366] hover:bg-[#0B234A] text-white text-sm font-black shadow-xs cursor-pointer transition-colors whitespace-nowrap"
-                  >
-                    Oferecer meu serviço
-                  </button>
                 </div>
               </article>
             ))

@@ -11,12 +11,12 @@ import {
   Menu,
   MessageCircle,
   Newspaper,
+  Plus,
   Search,
   Share2,
   ShoppingBag,
   Store,
   User,
-  UserPlus,
   X,
 } from 'lucide-react';
 import { AvatarUsuario } from './components/AvatarUsuario';
@@ -468,6 +468,7 @@ export default function App() {
   const [avisoEmpresas, setAvisoEmpresas] = useState<string>('');
   const [perfilPessoaAlvo, setPerfilPessoaAlvo] = useState<string>('');
   const [origemEditarPerfil, setOrigemEditarPerfil] = useState<SecaoAtiva | null>(null);
+  const [abrirComposerFeedNonce, setAbrirComposerFeedNonce] = useState<number>(0);
   const [denunciaAlvo, setDenunciaAlvo] = useState<AlvoDenunciaSocial | null>(null);
   const [publicacaoEditando, setPublicacaoEditando] = useState<
     PortalData['publicacoes'][number] | null
@@ -2276,18 +2277,83 @@ export default function App() {
     return false;
   }, [usuarioLogado, meuPlano?.planoAtivo, comercioLogado?.id, dados.comercios]);
 
+  const comerciosPagos = useMemo(
+    () => (dados.comercios || []).filter((c) => ehComercioPagoConfirmado(c)),
+    [dados.comercios]
+  );
+
+  const idsComerciosPagos = useMemo(
+    () => new Set(comerciosPagos.map((c) => c.id)),
+    [comerciosPagos]
+  );
+
+  const cupomDoDiaPago = useMemo(() => {
+    if (!dados.cupomDoDia) return null;
+    return idsComerciosPagos.has(dados.cupomDoDia.comercioId) ? dados.cupomDoDia : null;
+  }, [dados.cupomDoDia, idsComerciosPagos]);
+
+  const achadosPagos = useMemo(
+    () =>
+      (dados.achados || []).filter(
+        (a) =>
+          (!a.statusAprovacao || a.statusAprovacao === 'aprovado') &&
+          idsComerciosPagos.has(a.comercioId)
+      ),
+    [dados.achados, idsComerciosPagos]
+  );
+
+  const rankingTopEmpresasPago = useMemo(
+    () => (dados.topEmpresasSemana || []).filter((r) => idsComerciosPagos.has(r.comercioId)),
+    [dados.topEmpresasSemana, idsComerciosPagos]
+  );
+
+  const publicacoesHomePagasOuAdm = useMemo(
+    () =>
+      (dados.publicacoes || []).filter((pub) => {
+        if (ehPublicacaoSistemaOuLixoCliente(pub)) return false;
+        if (pub.tipo === 'feed_social') return false;
+        if (
+          pub.usuarioId === 'adm-portal' ||
+          pub.comercioId === 'adm-portal' ||
+          pub.id.startsWith('pub-adm-') ||
+          Boolean(pub.destaqueAdm)
+        ) {
+          return true;
+        }
+        return Boolean(
+          (pub.comercioId && idsComerciosPagos.has(pub.comercioId)) ||
+            (pub.usuarioId && idsComerciosPagos.has(pub.usuarioId))
+        );
+      }),
+    [dados.publicacoes, idsComerciosPagos]
+  );
+
+  const noticiasAdmHome = useMemo<NoticiasEstadoPublico | null>(() => {
+    const somenteAdm = (noticiasReais?.noticias || []).filter(
+      (n) => n.fonteId === 'adm-portal' || n.fonteId === 'adm'
+    );
+    if (!noticiasReais && somenteAdm.length === 0) return null;
+    return {
+      noticias: somenteAdm,
+      fontes: noticiasReais?.fontes || [],
+      fontesIndisponiveis: [],
+      atualizadoEm: noticiasReais?.atualizadoEm || '',
+      atualizadoHora: noticiasReais?.atualizadoHora || '',
+    };
+  }, [noticiasReais]);
+
   const publicacoesFiltradasHome = useMemo(() => {
     const termo = buscaPortal.trim().toLowerCase();
-    const ordenadas = [...dados.publicacoes]
-      .filter((pub) => !ehPublicacaoSistemaOuLixoCliente(pub))
-      .sort((a, b) => (Date.parse(b.criadoEm || '') || 0) - (Date.parse(a.criadoEm || '') || 0));
+    const ordenadas = [...publicacoesHomePagasOuAdm].sort(
+      (a, b) => (Date.parse(b.criadoEm || '') || 0) - (Date.parse(a.criadoEm || '') || 0)
+    );
     if (!termo) return ordenadas;
     return ordenadas.filter((pub) =>
       `${pub.titulo || ''} ${pub.texto || ''} ${pub.autorNome || ''} ${pub.categoria || ''} ${pub.bairro || ''}`
         .toLowerCase()
         .includes(termo)
     );
-  }, [dados.publicacoes, buscaPortal]);
+  }, [publicacoesHomePagasOuAdm, buscaPortal]);
 
   const empresasDestaque = useMemo(() => {
 
@@ -2511,7 +2577,7 @@ export default function App() {
   const comerciosFiltradosBusca = useMemo(() => {
     const termo = buscaPortalNorm;
     if (!termo) return [];
-    return (dados.comercios || []).filter((item) => {
+    return comerciosPagos.filter((item) => {
       const txtNorm = `${item.nome || ''} ${item.categoria || ''} ${item.bairro || ''} ${item.endereco || ''} ${item.anuncioTitulo || ''} ${item.anuncioTexto || ''} ${item.descricao || ''} ${item.planoDestaque ? `plano ${item.planoDestaque}` : ''}`
         .normalize('NFD')
         .replace(/[\u0300-\u036f]/g, '')
@@ -2534,7 +2600,7 @@ export default function App() {
       }
       return false;
     });
-  }, [dados.comercios, buscaPortalNorm, buscaCorrespondeTransporte]);
+  }, [comerciosPagos, buscaPortalNorm, buscaCorrespondeTransporte]);
 
   const produtosCarrosselFiltradosBusca = useMemo(() => {
     const termo = buscaPortalNorm;
@@ -3439,7 +3505,7 @@ export default function App() {
             {/* Carrossel horizontal de Destaques (Vídeos Rubi, banners/anúncios Ouro e Rubi, destaques do ADM e Anúncios pagos de moradores) */}
             <CarrosselDestaquesHome
               comercios={empresasDestaque}
-              publicacoes={dados.publicacoes}
+              publicacoes={publicacoesHomePagasOuAdm}
               produtosMoradores={dados.produtosVender || []}
               pausado={Boolean(destaqueAberto || comercioModal || segmentoTransicao)}
               onVerComercio={(comercio) => setComercioModal(comercio)}
@@ -3447,35 +3513,35 @@ export default function App() {
                 setDestaqueAberto({ item, scrollY: window.scrollY });
               }}
               onAbrirPublicacao={() => {
-                feedPortalRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                abrirSecao('feed');
               }}
               onVisualizarEmpresa={registrarVisualizacaoEmpresa}
             />
 
-            {/* Novidades logo abaixo dos Destaques (sobe sem espaço vazio se não houver vídeos) */}
+            {/* Novidades logo abaixo dos Destaques (somente empresas pagas e confirmadas) */}
             <div className="max-w-6xl mx-auto px-3 sm:px-4 pt-3 space-y-5">
               <CupomDoDiaCard
-                cupomDoDia={dados.cupomDoDia || null}
-                comercios={dados.comercios}
+                cupomDoDia={cupomDoDiaPago}
+                comercios={comerciosPagos}
                 onVerComercio={(comercio) => setComercioModal(comercio)}
                 onCriarCupom={() => abrirCriacaoPromocaoEmpresa('cupons')}
                 onVisualizarEmpresa={registrarVisualizacaoEmpresa}
               />
 
               <AchadosIndaiatubaCarousel
-                achados={dados.achados || []}
-                comercios={dados.comercios}
+                achados={achadosPagos}
+                comercios={comerciosPagos}
                 onVerComercio={(comercio) => setComercioModal(comercio)}
                 onCriarAchado={() => abrirCriacaoPromocaoEmpresa('achados')}
                 onVisualizarEmpresa={registrarVisualizacaoEmpresa}
               />
 
               <TopEmpresasSemanaCard
-                ranking={dados.topEmpresasSemana || []}
-                comercios={dados.comercios}
+                ranking={rankingTopEmpresasPago}
+                comercios={comerciosPagos}
                 onVerComercio={(comercio) => setComercioModal(comercio)}
                 onVerEmpresas={() => aoSelecionarCategoriaHome('empresas')}
-                onAnunciar={() => abrirSecao('cadastro')}
+                onAnunciar={() => abrirSecao('planos')}
               />
             </div>
 
@@ -3508,11 +3574,11 @@ export default function App() {
 
 
 
-              {/* Seção Notícias em carrossel de cards grandes com setas, bolinhas e botão "Ver todas" */}
+              {/* Notícias na primeira página: somente postadas pelo ADM do Portal */}
               <SecaoNoticiasHome
-                estadoNoticias={noticiasReais}
-                comercios={dados.comercios}
-                atualizandoNoticias={atualizandoNoticias}
+                estadoNoticias={noticiasAdmHome}
+                comercios={comerciosPagos}
+                atualizandoNoticias={false}
                 filtroTexto={buscaPortal}
                 filtroCategoria={filtroCategoriaNoticia}
                 onSelecionarCategoria={(cat) => setFiltroCategoriaNoticia(cat)}
@@ -3521,21 +3587,15 @@ export default function App() {
                   setCategoriaFaixaAtiva('noticias');
                 }}
                 onVerTodas={() => abrirSecao('acontecendo_agora')}
+                ocultarSeVazio
               />
 
-              {/* Seção LISTAGEM / Outras empresas com Mostrando X de Y empresas */}
+              {/* Seção LISTAGEM / Outras empresas (somente empresas pagas e ativas) */}
               <SecaoEmpresasListagemHome
-                comercios={dados.comercios}
+                comercios={comerciosPagos}
                 onVerComercio={(comercio) => setComercioModal(comercio)}
                 onVerTodas={() => aoSelecionarCategoriaHome('empresas')}
                 onAnunciar={() => abrirSecao('planos')}
-              />
-
-              {/* Serviços autônomos (carrossel horizontal contínuo suave) */}
-              <CarrosselServicosAutonomos
-                servicos={servicosAprovados}
-                onVerTodos={() => aoSelecionarCategoriaHome('servicos')}
-                onOferecerServico={() => abrirSecao('oferecer_servico')}
               />
 
               {/* Sorteio Relâmpago (só aparece se houver sorteio real configurado no ADM) */}
@@ -3548,107 +3608,6 @@ export default function App() {
                   onParticipar={participarSorteioRelampago}
                 />
               )}
-
-              {/* Feed de Publicações do Portal */}
-              <section
-                ref={feedPortalRef}
-                id="feed-portal"
-                aria-label="Feed do Portal"
-                className="space-y-3 pt-1 scroll-mt-20"
-              >
-                <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <h2 className="text-xl sm:text-2xl font-black text-slate-950 tracking-tight">
-                      Publicações do Portal
-                    </h2>
-                    <p className="text-sm font-semibold text-slate-600">
-                      {buscaPortal.trim()
-                        ? `Resultados para "${buscaPortal.trim()}"`
-                        : 'Novidades, ofertas e vídeos postados em Indaiatuba'}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => abrirSecao('anuncio')}
-                    className="min-h-[46px] px-5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm sm:text-base font-black shadow-sm cursor-pointer whitespace-nowrap"
-                  >
-                    Postar Agora
-                  </button>
-                </div>
-
-                {avisoFeed && (
-                  <div className="p-4 rounded-2xl bg-emerald-50 border-2 border-emerald-500 text-emerald-950 text-base font-black flex items-center justify-between gap-3">
-                    <span>{avisoFeed}</span>
-                    <button
-                      type="button"
-                      onClick={() => setAvisoFeed('')}
-                      className="px-3 py-1 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-900 text-sm font-extrabold cursor-pointer shrink-0"
-                    >
-                      Fechar
-                    </button>
-                  </div>
-                )}
-
-                <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm">
-                  {publicacoesFiltradasHome.length === 0 ? (
-                    <div className="p-6 text-center space-y-3">
-                      <p className="text-base font-black text-slate-950">
-                        {buscaPortal.trim()
-                          ? `Nenhuma publicação encontrada para "${buscaPortal.trim()}".`
-                          : 'Publique aqui e ganhe pontos'}
-                      </p>
-                      <p className="text-sm text-slate-600 max-w-md mx-auto">
-                        {buscaPortal.trim()
-                          ? 'Tente outro termo ou limpe a busca.'
-                          : 'Cadastre-se no Portal para divulgar seu comércio, novidade ou dica real de Indaiatuba e somar pontos.'}
-                      </p>
-                      <div className="flex flex-wrap items-center justify-center gap-2">
-                        {buscaPortal.trim() ? (
-                          <button
-                            type="button"
-                            onClick={() => setBuscaPortal('')}
-                            className="min-h-[42px] px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-900 text-sm font-bold cursor-pointer"
-                          >
-                            Limpar busca
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => abrirSecao(usuarioLogado ? 'anuncio' : 'cadastro_escolha')}
-                            className="min-h-[44px] px-5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-black cursor-pointer"
-                          >
-                            {usuarioLogado ? 'Publicar agora' : 'Cadastre-se e publique'}
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  ) : (
-                    publicacoesFiltradasHome.map((pub) => (
-                      <PublicacaoCard
-                        key={pub.id}
-                        publicacao={pub}
-                        curtidaPorMim={curtidasSet.has(pub.id)}
-                        amadaPorMim={amadasSet.has(pub.id)}
-                        apoiadaPorMim={apoiadasSet.has(pub.id)}
-                        onCurtir={(id) => alternarReacao(id, 'curtir')}
-                        onAmei={(id) => alternarReacao(id, 'amei')}
-                        onApoiar={(id) => alternarReacao(id, 'apoiar')}
-                        onComentar={enviarComentario}
-                        onVisualizar={registrarVisualizacao}
-                        codigoIndicacaoUsuario={
-                          usuarioLogado ? contaAtiva?.codigoIndicacao : undefined
-                        }
-                        usuarioLogadoId={usuarioLogado ? contaAtiva?.id : undefined}
-                        usuarioLogadoNome={usuarioLogado ? contaAtiva?.nome : undefined}
-                        usuarioLogadoFoto={usuarioLogado ? contaAtiva?.foto : undefined}
-                        onSolicitarLogin={() => abrirSecao('cadastro_escolha')}
-                        onEditar={iniciarEdicaoPublicacao}
-                        onExcluir={excluirPublicacao}
-                      />
-                    ))
-                  )}
-                </div>
-              </section>
 
               {/* Instalar como App */}
               <BotaoInstalarApp />
@@ -4700,6 +4659,7 @@ export default function App() {
               else if (payload.contaSaldo) setComercioLogado(payload.contaSaldo);
             }}
             onExcluirMinhaPublicacao={excluirPublicacao}
+            abrirComposerNonce={abrirComposerFeedNonce}
           />
         )}
 
@@ -4836,7 +4796,7 @@ export default function App() {
         </div>
       </footer>
 
-      {/* RODAPÉ FIXO: Início, Feed, Cadastro, Perfil */}
+      {/* RODAPÉ FIXO: Início, Feed, Postar (+), Perfil */}
       <nav
         aria-label="Navegação principal do rodapé"
         className="fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-[0_-4px_16px_rgba(15,23,42,0.08)] pb-safe"
@@ -4884,26 +4844,22 @@ export default function App() {
 
           <button
             type="button"
-            onClick={() =>
-              tokenUsuario && comercioLogado && !monetizador
-                ? abrirSecao('cadastro')
-                : irParaCadastroMonetizador()
-            }
-            className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-colors ${
-              secaoAtiva === 'cadastro' || secaoAtiva === 'cadastro_escolha' || secaoAtiva === 'monetizar'
-                ? 'text-[#1E3A8A]'
-                : 'text-slate-600 hover:text-slate-950'
-            }`}
+            onClick={() => {
+              if (!usuarioLogado || !contaAtiva) {
+                irParaCadastroMonetizador();
+                return;
+              }
+              setAbrirComposerFeedNonce(Date.now());
+              abrirSecao('feed');
+            }}
+            aria-label="Postar no Feed"
+            className="min-h-[48px] flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-colors text-[#0B3D24] hover:text-emerald-700"
           >
-            <UserPlus className="w-5 h-5 shrink-0" />
-            <span
-              className={`text-[11px] leading-tight whitespace-nowrap ${
-                secaoAtiva === 'cadastro' || secaoAtiva === 'cadastro_escolha' || secaoAtiva === 'monetizar'
-                  ? 'font-black underline underline-offset-4'
-                  : 'font-semibold'
-              }`}
-            >
-              Cadastro
+            <span className="w-7 h-7 rounded-full bg-[#0B3D24] text-[#FACC15] flex items-center justify-center shadow-sm">
+              <Plus className="w-4 h-4 stroke-[3]" />
+            </span>
+            <span className="text-[11px] leading-tight whitespace-nowrap font-black">
+              Postar
             </span>
           </button>
 

@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import {
   corrigirMarcaIndaiaNews,
+  ehComercioPagoConfirmado,
   formatarMoedaBRL,
   formatarWhatsappLink,
   type AchadoIndaiatuba,
@@ -131,25 +132,11 @@ export const CupomDoDiaCard: React.FC<CupomDoDiaCardProps> = ({
 
   const comercioAlvo = useMemo(() => {
     if (!cupomDoDia) return null;
-    const encontrado = comercios.find((c) => c.id === cupomDoDia.comercioId);
-    if (encontrado) {
-      return { ...encontrado, nome: corrigirMarcaIndaiaNews(encontrado.nome) };
-    }
-    return {
-      id: cupomDoDia.comercioId,
-      nome: corrigirMarcaIndaiaNews(cupomDoDia.comercioNome),
-      whatsapp: cupomDoDia.comercioWhatsapp || '',
-      categoria: (cupomDoDia.comercioCategoria || 'Restaurantes') as Comercio['categoria'],
-      endereco: '',
-      bairro: cupomDoDia.comercioBairro || 'Indaiatuba',
-      descricao: corrigirMarcaIndaiaNews(cupomDoDia.titulo),
-      foto: cupomDoDia.comercioFoto || '',
-      lat: -23.0903,
-      lng: -47.2181,
-      planoDestaque: cupomDoDia.planoComercio,
-      statusAprovacao: 'aprovado' as const,
-      criadoEm: cupomDoDia.criadoEm,
-    } satisfies Comercio;
+    const encontrado = comercios.find(
+      (c) => c.id === cupomDoDia.comercioId && ehComercioPagoConfirmado(c)
+    );
+    if (!encontrado) return null;
+    return { ...encontrado, nome: corrigirMarcaIndaiaNews(encontrado.nome) };
   }, [comercios, cupomDoDia]);
 
   const cupomRevelado = Boolean(cupomDoDia && cupomPegoId === cupomDoDia.id);
@@ -572,10 +559,13 @@ export const AchadosIndaiatubaCarousel: React.FC<AchadosIndaiatubaCarouselProps>
 
   const itens = useMemo(() => {
     const hoje = dataHojeIndaiatubaClient();
+    const idsPagos = new Set(comercios.filter((c) => ehComercioPagoConfirmado(c)).map((c) => c.id));
     const idsVistos = new Set<string>();
     const lista: AchadoIndaiatuba[] = [];
     for (const a of achados) {
       if (!a?.id || idsVistos.has(a.id)) continue;
+      if (a.statusAprovacao && a.statusAprovacao !== 'aprovado') continue;
+      if (!idsPagos.has(a.comercioId)) continue;
       if (
         Boolean(a.titulo && a.foto) &&
         a.validade >= hoje &&
@@ -587,7 +577,7 @@ export const AchadosIndaiatubaCarousel: React.FC<AchadosIndaiatubaCarouselProps>
       }
     }
     return lista;
-  }, [achados]);
+  }, [achados, comercios]);
 
   const movimentarCarrossel = itens.length >= 3;
 

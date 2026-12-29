@@ -1629,15 +1629,6 @@ export const TelaCadastro: React.FC<{
                   <span>Editar perfil</span>
                 </button>
               )}
-              {onOferecerServico && (
-                <button
-                  type="button"
-                  onClick={onOferecerServico}
-                  className="min-h-[44px] px-3.5 py-2 rounded-xl bg-[#123366] hover:bg-[#0B234A] text-white text-xs sm:text-sm font-black inline-flex items-center gap-1.5 shadow-xs cursor-pointer"
-                >
-                  <span>Oferecer meu serviço</span>
-                </button>
-              )}
               {onCriadorLocal && (
                 <button
                   type="button"

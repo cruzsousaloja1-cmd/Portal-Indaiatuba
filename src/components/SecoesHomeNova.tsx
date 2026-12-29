@@ -26,6 +26,7 @@ import { EmpresaFotoOuIniciais } from './EmpresaFotoOuIniciais';
 import {
   CATEGORIAS_NOTICIAS_REAIS,
   corrigirMarcaIndaiaNews,
+  ehComercioPagoConfirmado,
   formatarWhatsappLink,
   type CategoriaNoticiaReal,
   type Comercio,
@@ -611,6 +612,7 @@ interface SecaoNoticiasHomeProps {
   onSelecionarCategoria?: (categoria: CategoriaNoticiaReal | null) => void;
   onLimparFiltroCategoria: () => void;
   onVerTodas: () => void;
+  ocultarSeVazio?: boolean;
 }
 
 export const SecaoNoticiasHome: React.FC<SecaoNoticiasHomeProps> = ({
@@ -622,6 +624,7 @@ export const SecaoNoticiasHome: React.FC<SecaoNoticiasHomeProps> = ({
   onSelecionarCategoria,
   onLimparFiltroCategoria,
   onVerTodas,
+  ocultarSeVazio = false,
 }) => {
   const [noticiaAberta, setNoticiaAberta] = useState<NoticiaRealItem | null>(null);
   const [fotosComErro, setFotosComErro] = useState<Record<string, boolean>>({});
@@ -696,6 +699,10 @@ export const SecaoNoticiasHome: React.FC<SecaoNoticiasHomeProps> = ({
     if (totalSlides <= 1) return;
     setIndiceSlide((prev) => (prev + 1) % totalSlides);
   };
+
+  if (ocultarSeVazio && visiveis.length === 0) {
+    return null;
+  }
 
   return (
     <section
@@ -1682,7 +1689,7 @@ export const SecaoEmpresasListagemHome: React.FC<SecaoEmpresasListagemHomeProps>
     const peso = (c: Comercio) =>
       c.planoDestaque === 'rubi' ? 3 : c.planoDestaque === 'ouro' ? 2 : 1;
     return [...(comercios || [])]
-      .filter((c) => !c.statusAprovacao || c.statusAprovacao === 'aprovado')
+      .filter((c) => ehComercioPagoConfirmado(c))
       .sort((a, b) => {
         const d = peso(b) - peso(a);
         if (d !== 0) return d;

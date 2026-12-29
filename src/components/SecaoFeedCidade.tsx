@@ -63,6 +63,7 @@ export interface SecaoFeedCidadeProps {
     contaSaldo?: ContaUsuarioSaldo;
   }) => void;
   onExcluirMinhaPublicacao?: (publicacaoId: string) => Promise<void>;
+  abrirComposerNonce?: number;
 }
 
 export function formatarTempoAtras(iso?: string): string {
@@ -592,6 +593,7 @@ export const SecaoFeedCidade: React.FC<SecaoFeedCidadeProps> = ({
   onAbrirDenuncia,
   onPublicacaoCriada,
   onExcluirMinhaPublicacao,
+  abrirComposerNonce = 0,
 }) => {
   const [composerAberto, setComposerAberto] = useState(false);
   const [tipoPost, setTipoPost] = useState<TipoPostFeed>('foto_video');
@@ -607,6 +609,15 @@ export const SecaoFeedCidade: React.FC<SecaoFeedCidadeProps> = ({
   const [filtroTipo, setFiltroTipo] = useState<'todos' | TipoPostFeed>('todos');
   const [avisoVisitantePostar, setAvisoVisitantePostar] = useState(false);
   const videoInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (abrirComposerNonce > 0 && usuarioLogado) {
+      setAvisoVisitantePostar(false);
+      setComposerAberto(true);
+      setSucessoPost('');
+      setErroPost('');
+    }
+  }, [abrirComposerNonce, usuarioLogado]);
 
   const comerciosPatrocinados = useMemo(() => {
     const ativos = comercios.filter(
@@ -768,31 +779,32 @@ export const SecaoFeedCidade: React.FC<SecaoFeedCidadeProps> = ({
           )}
         </div>
 
-        {/* Botão grande O que você quer postar hoje? */}
-        <button
-          type="button"
-          onClick={abrirComposer}
-          className="w-full min-h-[52px] px-4 rounded-2xl bg-[#0B3D24] hover:bg-[#092F1C] text-white text-sm sm:text-base font-black flex items-center justify-between gap-3 cursor-pointer shadow-sm transition-colors"
-        >
-          <span className="flex items-center gap-2.5">
-            <PenSquare className="w-5 h-5 text-[#FACC15] shrink-0" />
-            <span>O que você quer postar hoje?</span>
-          </span>
-          <span className="text-xs font-extrabold text-[#FACC15] shrink-0">Postar agora</span>
-        </button>
-
-        {/* Botão grande Anunciar produto no carrossel */}
-        <button
-          type="button"
-          onClick={onAbrirAnunciarCarrossel}
-          className="w-full min-h-[50px] px-4 rounded-2xl bg-amber-400 hover:bg-amber-500 text-slate-950 text-sm sm:text-base font-black flex items-center justify-between gap-3 cursor-pointer shadow-sm transition-colors"
-        >
-          <span className="flex items-center gap-2.5">
-            <ShoppingBag className="w-5 h-5 text-slate-950 shrink-0" />
-            <span>Anunciar produto no carrossel</span>
-          </span>
-          <span className="text-xs font-extrabold text-slate-900 shrink-0">A partir de R$ 9,90</span>
-        </button>
+        {/* Topo único do Feed: visitante cadastra grátis / logado posta direto */}
+        {!usuarioLogado ? (
+          <button
+            type="button"
+            onClick={onIrCadastroMonetizador}
+            className="w-full min-h-[54px] px-4 rounded-2xl bg-[#0B3D24] hover:bg-[#092F1C] text-white text-sm sm:text-base font-black flex items-center justify-between gap-3 cursor-pointer shadow-sm transition-colors"
+          >
+            <span className="flex items-center gap-2.5">
+              <PenSquare className="w-5 h-5 text-[#FACC15] shrink-0" />
+              <span>Cadastre-se grátis para participar</span>
+            </span>
+            <span className="text-xs font-extrabold text-[#FACC15] shrink-0">Grátis</span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={abrirComposer}
+            className="w-full min-h-[54px] px-4 rounded-2xl bg-[#0B3D24] hover:bg-[#092F1C] text-white text-sm sm:text-base font-black flex items-center justify-between gap-3 cursor-pointer shadow-sm transition-colors"
+          >
+            <span className="flex items-center gap-2.5">
+              <PenSquare className="w-5 h-5 text-[#FACC15] shrink-0" />
+              <span>O que você quer postar hoje?</span>
+            </span>
+            <span className="text-xs font-extrabold text-[#FACC15] shrink-0">Postar agora</span>
+          </button>
+        )}
 
         {avisoVisitantePostar && !usuarioLogado && (
           <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-300 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
@@ -1070,12 +1082,16 @@ export const SecaoFeedCidade: React.FC<SecaoFeedCidadeProps> = ({
           </p>
           <button
             type="button"
-            onClick={abrirComposer}
+            onClick={() => (usuarioLogado ? abrirComposer() : onIrCadastroMonetizador())}
             className="w-full sm:w-auto min-h-[46px] px-5 rounded-xl bg-[#0B3D24] hover:bg-[#092F1C] text-white text-sm sm:text-base font-black inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
           >
             <PenSquare className="w-4 h-4 text-[#FACC15] shrink-0" />
             <span>
-              {publicacoesFeedOrdenadas.length === 0 ? 'Seja o primeiro a postar' : 'Postar no Feed agora'}
+              {!usuarioLogado
+                ? 'Cadastre-se grátis para participar'
+                : publicacoesFeedOrdenadas.length === 0
+                  ? 'Seja o primeiro a postar'
+                  : 'Postar no Feed agora'}
             </span>
           </button>
         </div>
