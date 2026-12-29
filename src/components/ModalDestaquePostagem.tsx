@@ -68,46 +68,56 @@ export const ModalDestaquePostagem: React.FC<ModalDestaquePostagemProps> = ({
 
   if (!item) return null;
 
+  const prodMorador = item.produtoMorador;
+  const ehMorador = item.plano === 'morador' && Boolean(prodMorador);
+
   const titulo = corrigirMarcaIndaiaNews(
-    item.publicacao?.titulo || item.titulo || item.nomeEmpresa
+    prodMorador?.titulo || item.publicacao?.titulo || item.titulo || item.nomeEmpresa
   );
   const textoCompleto = corrigirMarcaIndaiaNews(
-    item.publicacao?.texto ||
+    prodMorador?.descricao ||
+      item.publicacao?.texto ||
       item.texto ||
       item.comercio?.videoRubi?.texto ||
       item.comercio?.descricao ||
       ''
   );
   const nomeEmpresa = corrigirMarcaIndaiaNews(
-    item.comercio?.nome || item.publicacao?.autorNome || item.nomeEmpresa
+    prodMorador?.autorNome || item.comercio?.nome || item.publicacao?.autorNome || item.nomeEmpresa
   );
   const dataExibicao = formatarDataPtBr(
-    item.dataIso || item.publicacao?.criadoEm || item.comercio?.videoRubi?.criadoEm
+    prodMorador?.pagoEm || item.dataIso || item.publicacao?.criadoEm || item.comercio?.videoRubi?.criadoEm
   );
   const whatsappEmpresa =
-    item.comercio?.whatsapp || item.comercio?.videoRubi?.whatsapp || '';
+    prodMorador?.whatsapp || item.comercio?.whatsapp || item.comercio?.videoRubi?.whatsapp || '';
   const linkZap = montarLinkWhatsapp(
     whatsappEmpresa,
-    `Olá, ${nomeEmpresa}! Vi o destaque "${titulo}" no INDAIÁ NEWS.`
+    prodMorador
+      ? `Olá, ${nomeEmpresa}! Vi seu produto "${titulo}" (${prodMorador.preco}) no carrossel do INDAIÁ NEWS.`
+      : `Olá, ${nomeEmpresa}! Vi o destaque "${titulo}" no INDAIÁ NEWS.`
   );
 
   const ehRubi = item.plano === 'rubi';
   const ehOuro = item.plano === 'ouro';
 
-  const rotuloPlano = ehRubi
+  const rotuloPlano = ehMorador
+    ? 'Anúncio de morador'
+    : ehRubi
     ? 'Plano Rubi'
     : ehOuro
     ? 'Plano Ouro'
     : 'Destaque';
 
-  const classeSeloPlano = ehRubi
+  const classeSeloPlano = ehMorador
+    ? 'bg-sky-700 text-white border-sky-300/60'
+    : ehRubi
     ? 'bg-rose-600 text-white border-rose-300/60'
     : ehOuro
     ? 'bg-amber-400 text-slate-950 border-amber-200/80'
     : 'bg-emerald-600 text-white border-emerald-300/60';
 
   const videoSrc = item.tipo === 'Vídeo' ? item.videoUrl || '' : '';
-  const imagemSrc = item.imagemUrl || item.posterUrl || item.comercio?.foto || '';
+  const imagemSrc = prodMorador?.foto || item.imagemUrl || item.posterUrl || item.comercio?.foto || '';
 
   return (
     <div
@@ -187,9 +197,9 @@ export const ModalDestaquePostagem: React.FC<ModalDestaquePostagemProps> = ({
               {item.tipo}
             </span>
 
-            {item.comercio?.categoria && (
+            {(item.comercio?.categoria || prodMorador?.categoria) && (
               <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 text-xs font-bold border border-emerald-200">
-                {item.comercio.categoria}
+                {prodMorador?.categoria || item.comercio?.categoria}
               </span>
             )}
           </div>
@@ -198,6 +208,14 @@ export const ModalDestaquePostagem: React.FC<ModalDestaquePostagemProps> = ({
             <h1 className="text-xl sm:text-2xl font-black text-slate-950 leading-tight">
               {titulo}
             </h1>
+            {prodMorador && (
+              <p className="text-2xl font-black text-emerald-700">
+                {prodMorador.preco}
+                {prodMorador.bairro ? (
+                  <span className="text-sm font-bold text-slate-600 ml-2">· {prodMorador.bairro}</span>
+                ) : null}
+              </p>
+            )}
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-semibold text-slate-600">
               <span className="inline-flex items-center gap-1.5">
                 <Store className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
@@ -245,7 +263,7 @@ export const ModalDestaquePostagem: React.FC<ModalDestaquePostagemProps> = ({
                 className="flex-1 min-h-[46px] px-4 rounded-xl bg-green-600 hover:bg-green-700 text-white text-sm font-black inline-flex items-center justify-center gap-2 transition active:scale-[0.98]"
               >
                 <MessageCircle className="w-4 h-4 shrink-0" />
-                <span>Falar no WhatsApp</span>
+                <span>{ehMorador ? 'Chamar no WhatsApp' : 'Falar no WhatsApp'}</span>
               </a>
             )}
 

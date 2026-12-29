@@ -993,3 +993,71 @@ export async function configurarWebhookAsaas(): Promise<{
   }
 }
 
+export async function consultarStatusPagamentoAsaas(paymentId: string): Promise<{
+  ok: boolean;
+  id?: string;
+  status?: string;
+  pago?: boolean;
+  estornado?: boolean;
+  erro?: string;
+}> {
+  const idLimpo = String(paymentId || '').trim();
+  if (!idLimpo) {
+    return { ok: false, erro: 'ID da cobrança Asaas não informado.' };
+  }
+  const resp = await requisitarAsaas<{ id?: string; status?: string }>(`/payments/${encodeURIComponent(idLimpo)}`);
+  if (!resp.ok) {
+    return { ok: false, erro: resp.erro };
+  }
+  const st = String(resp.data?.status || '').trim().toUpperCase();
+  const pago = st === 'RECEIVED' || st === 'CONFIRMED' || st === 'RECEIVED_IN_CASH';
+  const estornado = st === 'REFUNDED' || st === 'REFUND_REQUESTED' || st === 'CHARGEBACK_REQUESTED';
+  return {
+    ok: true,
+    id: String(resp.data?.id || idLimpo),
+    status: st,
+    pago,
+    estornado,
+  };
+}
+
+export async function estornarPagamentoAsaas(
+  paymentId: string,
+  valor?: number,
+  descricao?: string
+): Promise<{
+  ok: boolean;
+  refundId?: string;
+  status?: string;
+  erro?: string;
+}> {
+  const idLimpo = String(paymentId || '').trim();
+  if (!idLimpo) {
+    return { ok: false, erro: 'ID do pagamento Asaas ausente para estorno.' };
+  }
+  const body: Record<string, unknown> = {};
+  if (typeof valor === 'number' && Number.isFinite(valor) && valor > 0) {
+    body.value = Number(valor.toFixed(2));
+  }
+  if (descricao && descricao.trim()) {
+    body.description = descricao.trim().slice(0, 250);
+  }
+  const resp = await requisitarAsaas<{ id?: string; status?: string }>(
+    `/payments/${encodeURIComponent(idLimpo)}/refund`,
+    {
+      method: 'POST',
+      body,
+    }
+  );
+  if (!resp.ok) {
+    const erroDetalhe = extrairErroExatoAsaas(resp.status, resp.json || resp.erro);
+    return { ok: false, erro: erroDetalhe || resp.erro };
+  }
+  return {
+    ok: true,
+    refundId: resp.data?.id ? String(resp.data.id) : undefined,
+    status: resp.data?.status ? String(resp.data.status) : 'REFUNDED',
+  };
+}
+
+

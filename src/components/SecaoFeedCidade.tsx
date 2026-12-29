@@ -27,12 +27,10 @@ import { CampoFotoFullBleed } from './AjustadorFotoModal';
 import { ehFotoEmpresaValida } from './EmpresaFotoOuIniciais';
 import type { AlvoDenunciaSocial } from './ModalDenunciaSocial';
 import {
-  CATEGORIAS_PRODUTO_MORADOR,
   TIPOS_POST_FEED,
   ehComercioPagoConfirmado,
   ehContaPortalOuAdm,
   formatarWhatsappLink,
-  type CategoriaProdutoMorador,
   type Comercio,
   type ContaUsuarioSaldo,
   type MonetizadorPerfil,
@@ -48,6 +46,7 @@ export interface SecaoFeedCidadeProps {
   tokenUsuario?: string;
   contaAtiva: MonetizadorPerfil | ContaUsuarioSaldo | null;
   onIrCadastroMonetizador: () => void;
+  onAbrirAnunciarCarrossel: () => void;
   onAbrirPerfilPessoa: (identificador: string) => void;
   onVerEmpresa: (comercio: Comercio) => void;
   onAlternarCurtida: (publicacaoId: string) => void;
@@ -568,6 +567,7 @@ export const SecaoFeedCidade: React.FC<SecaoFeedCidadeProps> = ({
   tokenUsuario,
   contaAtiva,
   onIrCadastroMonetizador,
+  onAbrirAnunciarCarrossel,
   onAbrirPerfilPessoa,
   onVerEmpresa,
   onAlternarCurtida,
@@ -585,7 +585,6 @@ export const SecaoFeedCidade: React.FC<SecaoFeedCidadeProps> = ({
   const [bairro, setBairro] = useState('');
   const [whatsapp, setWhatsapp] = useState(contaAtiva?.whatsapp || '');
   const [preco, setPreco] = useState('');
-  const [categoriaProduto, setCategoriaProduto] = useState<CategoriaProdutoMorador>('Outros');
   const [foto, setFoto] = useState('');
   const [videoUrl, setVideoUrl] = useState('');
   const [enviandoPost, setEnviandoPost] = useState(false);
@@ -605,9 +604,9 @@ export const SecaoFeedCidade: React.FC<SecaoFeedCidadeProps> = ({
   }, [comercios]);
 
   const publicacoesFeedOrdenadas = useMemo(() => {
-    const lista = [...publicacoes].sort(
-      (a, b) => (Date.parse(b.criadoEm || '') || 0) - (Date.parse(a.criadoEm || '') || 0)
-    );
+    const lista = [...publicacoes]
+      .filter((p) => (p.tipoPostFeed as string) !== 'vender_produto')
+      .sort((a, b) => (Date.parse(b.criadoEm || '') || 0) - (Date.parse(a.criadoEm || '') || 0));
     if (filtroTipo === 'todos') return lista;
     return lista.filter((p) => p.tipoPostFeed === filtroTipo);
   }, [publicacoes, filtroTipo]);
@@ -658,44 +657,6 @@ export const SecaoFeedCidade: React.FC<SecaoFeedCidadeProps> = ({
     setSucessoPost('');
 
     try {
-      if (tipoPost === 'vender_produto') {
-        const resp = await fetch('/api/vender', {
-          method: 'POST',
-          credentials: 'include',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Requested-With': 'XMLHttpRequest',
-            Authorization: `Bearer ${tokenUsuario}`,
-          },
-          body: JSON.stringify({
-            titulo: titulo.trim() || texto.trim().slice(0, 60),
-            descricao: texto.trim(),
-            preco: preco.trim(),
-            categoria: categoriaProduto,
-            bairro: bairro.trim() || contaAtiva?.cidade || 'Indaiatuba',
-            whatsapp: whatsapp.trim() || contaAtiva?.whatsapp || '',
-            foto,
-          }),
-        });
-        const data = (await resp.json().catch(() => ({}))) as {
-          erro?: string;
-          mensagem?: string;
-        };
-        if (!resp.ok) {
-          throw new Error(data.erro || 'Não foi possível enviar o produto.');
-        }
-        setSucessoPost(
-          data.mensagem ||
-            'Produto enviado! Ele aparece no Vender e no Feed por 15 dias grátis após aprovação do ADM.'
-        );
-        setTitulo('');
-        setTexto('');
-        setPreco('');
-        setFoto('');
-        setComposerAberto(false);
-        return;
-      }
-
       const resp = await fetch('/api/publicacoes', {
         method: 'POST',
         credentials: 'include',
@@ -758,8 +719,6 @@ export const SecaoFeedCidade: React.FC<SecaoFeedCidadeProps> = ({
         return <Camera className="w-4 h-4 shrink-0" />;
       case 'texto':
         return <PenSquare className="w-4 h-4 shrink-0" />;
-      case 'vender_produto':
-        return <ShoppingBag className="w-4 h-4 shrink-0" />;
       case 'servico':
         return <Wrench className="w-4 h-4 shrink-0" />;
       case 'achado_perdido':
@@ -800,6 +759,19 @@ export const SecaoFeedCidade: React.FC<SecaoFeedCidadeProps> = ({
             <span>O que você quer postar hoje?</span>
           </span>
           <span className="text-xs font-extrabold text-[#FACC15] shrink-0">Postar agora</span>
+        </button>
+
+        {/* Botão grande Anunciar produto no carrossel */}
+        <button
+          type="button"
+          onClick={onAbrirAnunciarCarrossel}
+          className="w-full min-h-[50px] px-4 rounded-2xl bg-amber-400 hover:bg-amber-500 text-slate-950 text-sm sm:text-base font-black flex items-center justify-between gap-3 cursor-pointer shadow-sm transition-colors"
+        >
+          <span className="flex items-center gap-2.5">
+            <ShoppingBag className="w-5 h-5 text-slate-950 shrink-0" />
+            <span>Anunciar produto no carrossel</span>
+          </span>
+          <span className="text-xs font-extrabold text-slate-900 shrink-0">A partir de R$ 9,90</span>
         </button>
 
         {avisoVisitantePostar && !usuarioLogado && (
@@ -895,28 +867,17 @@ export const SecaoFeedCidade: React.FC<SecaoFeedCidadeProps> = ({
             ))}
           </div>
 
-          {tipoPost === 'vender_produto' && (
-            <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-950">
-              Anúncio de morador grátis por 15 dias! O ADM aprova antes de aparecer na aba Vender e no Feed.
-            </div>
-          )}
-
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="text-xs font-extrabold uppercase tracking-wide text-slate-700 block mb-1">
-                {tipoPost === 'vender_produto' ? 'Nome do produto *' : 'Título (opcional)'}
+                Título (opcional)
               </label>
               <input
                 type="text"
                 maxLength={120}
-                required={tipoPost === 'vender_produto'}
                 value={titulo}
                 onChange={(e) => setTitulo(e.target.value)}
-                placeholder={
-                  tipoPost === 'vender_produto'
-                    ? 'Ex.: Bicicleta aro 29 pouco usada'
-                    : 'Ex.: Novidade no Jardim Morada do Sol'
-                }
+                placeholder="Ex.: Novidade no Jardim Morada do Sol"
                 className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-300 text-sm text-slate-900"
               />
             </div>
@@ -936,55 +897,6 @@ export const SecaoFeedCidade: React.FC<SecaoFeedCidadeProps> = ({
               />
             </div>
           </div>
-
-          {tipoPost === 'vender_produto' && (
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div>
-                <label className="text-xs font-extrabold uppercase tracking-wide text-slate-700 block mb-1">
-                  Categoria *
-                </label>
-                <select
-                  value={categoriaProduto}
-                  onChange={(e) => setCategoriaProduto(e.target.value as CategoriaProdutoMorador)}
-                  className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-bold text-slate-900 bg-white"
-                >
-                  {CATEGORIAS_PRODUTO_MORADOR.map((cat) => (
-                    <option key={cat} value={cat}>
-                      {cat}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="text-xs font-extrabold uppercase tracking-wide text-slate-700 block mb-1">
-                  Preço *
-                </label>
-                <input
-                  type="text"
-                  required
-                  maxLength={40}
-                  value={preco}
-                  onChange={(e) => setPreco(e.target.value)}
-                  placeholder="Ex.: R$ 450,00"
-                  className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-300 text-sm text-slate-900"
-                />
-              </div>
-              <div>
-                <label className="text-xs font-extrabold uppercase tracking-wide text-slate-700 block mb-1">
-                  WhatsApp *
-                </label>
-                <input
-                  type="tel"
-                  required
-                  maxLength={30}
-                  value={whatsapp}
-                  onChange={(e) => setWhatsapp(e.target.value)}
-                  placeholder="(19) 99999-9999"
-                  className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-300 text-sm text-slate-900"
-                />
-              </div>
-            </div>
-          )}
 
           {(tipoPost === 'servico' || tipoPost === 'achado_perdido' || tipoPost === 'doacao') && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1039,11 +951,7 @@ export const SecaoFeedCidade: React.FC<SecaoFeedCidadeProps> = ({
             <div className="space-y-3">
               {!videoUrl && (
                 <CampoFotoFullBleed
-                  label={
-                    tipoPost === 'vender_produto'
-                      ? 'Foto do produto (obrigatória) *'
-                      : 'Foto da publicação (preenche todo o card)'
-                  }
+                  label="Foto da publicação (preenche todo o card)"
                   foto={foto}
                   onChange={(novaFoto) => {
                     setFoto(novaFoto);
@@ -1119,9 +1027,7 @@ export const SecaoFeedCidade: React.FC<SecaoFeedCidadeProps> = ({
                   <span>Validando e postando...</span>
                 </>
               ) : (
-                <span>
-                  {tipoPost === 'vender_produto' ? 'Enviar produto grátis' : 'Publicar no Feed'}
-                </span>
+                <span>Publicar no Feed</span>
               )}
             </button>
           </div>

@@ -175,10 +175,12 @@ import {
 import {
   asaasEstaConfigurado,
   configurarWebhookAsaas,
+  consultarStatusPagamentoAsaas,
   consultarWebhookAsaas,
   criarCobrancaCartaoAsaas,
   criarCobrancaPixAsaas,
   criarOuBuscarClienteAsaas,
+  estornarPagamentoAsaas,
   formatarDataHoraSP,
   obterDiagnosticoWebhook,
   obterStatusConfigAsaas,
@@ -223,6 +225,7 @@ import {
   CATEGORIAS_PRODUTO_MORADOR,
   CATEGORIAS_SERVICO,
   CATEGORIAS_TEMPO_REAL_IA,
+  PLANOS_ANUNCIO_CARROSSEL,
   SAQUE_MINIMO_PIX,
   VALORES_COMISSAO_REPRESENTANTE,
   montarLinkRepresentantePublico,
@@ -238,6 +241,7 @@ import {
   type ComercioRepresentanteResumo,
   type ContaUsuarioSaldo,
   type CriadorLocalPerfil,
+  type DuracaoAnuncioCarrossel,
   type CupomDoDiaConfig,
   type CupomDoDiaDestaque,
   type CupomEmpresa,
@@ -1634,17 +1638,45 @@ async function startServer() {
     return reg.produtosVender;
   };
 
+  const resolverPlanoCarrosselMorador = (duracaoIdBruto?: unknown) => {
+    const idLimpo = String(duracaoIdBruto || '').trim() as DuracaoAnuncioCarrossel;
+    return (
+      PLANOS_ANUNCIO_CARROSSEL.find((p) => p.id === idLimpo) || PLANOS_ANUNCIO_CARROSSEL[0]
+    );
+  };
+
   const obterProdutosVenderAtivosPublico = (): AnuncioProdutoMorador[] => {
     const agora = Date.now();
-    return obterProdutosVenderLocal()
+    const elegiveis = obterProdutosVenderLocal()
       .filter((item) => {
+        if (item.pago !== true) return false;
+        if (item.estornado) return false;
         if (item.statusAprovacao !== 'aprovado') return false;
         if (item.vendido) return false;
         const expMs = Date.parse(item.expiraEm);
-        if (Number.isFinite(expMs) && expMs <= agora) return false;
+        if (!Number.isFinite(expMs) || expMs <= agora) return false;
         return true;
       })
-      .sort((a, b) => (Date.parse(b.criadoEm) || 0) - (Date.parse(a.criadoEm) || 0));
+      .sort((a, b) => {
+        const ordA =
+          a.ordemPagamentoTs || Date.parse(a.pagoEm || '') || Date.parse(a.criadoEm) || 0;
+        const ordB =
+          b.ordemPagamentoTs || Date.parse(b.pagoEm || '') || Date.parse(b.criadoEm) || 0;
+        return ordA - ordB;
+      });
+
+    // Fila justa: mostra poucos cards por vez (máximo 6 por janela) em ordem de pagamento
+    const MAX_CARROSSEL_MORADORES = 6;
+    if (elegiveis.length <= MAX_CARROSSEL_MORADORES) {
+      return elegiveis;
+    }
+    const janela = Math.floor(agora / (10 * 60 * 1000));
+    const offset = (janela * MAX_CARROSSEL_MORADORES) % elegiveis.length;
+    const fatia: AnuncioProdutoMorador[] = [];
+    for (let i = 0; i < MAX_CARROSSEL_MORADORES; i += 1) {
+      fatia.push(elegiveis[(offset + i) % elegiveis.length]);
+    }
+    return fatia;
   };
 
   const obterDenunciasSociaisLocal = (): DenunciaSocial[] => {
@@ -5957,6 +5989,7 @@ async function startServer() {
     }
     const publicacoesPortal = publicacoesEnriquecidas
       .filter((p) => {
+        if ((p.tipoPostFeed as string) === 'vender_produto') return false;
         const ehVideo = p.tipo === 'video' || p.midiaTipo === 'video';
         if (ehVideo && p.statusVideo === STATUS_VIDEO_RASCUNHO) return false;
         return true;
@@ -7976,6 +8009,11 @@ async function startServer() {
     }
 
     if (tipo === 'feed_social') {
+      if (String(body.tipoPostFeed || '').trim() === 'vender_produto') {
+        return res.status(400).json({
+          erro: 'Vendas de produtos são anunciadas diretamente no carrossel do topo pelo botão "Anunciar produto no carrossel".',
+        });
+      }
       const modSocial = await moderarPublicacaoSocialComIA(aiClient, {
         titulo: typeof body.titulo === 'string' ? body.titulo : '',
         texto: String(body.texto || ''),
@@ -9054,7 +9092,7 @@ async function startServer() {
   });
 
   // =========================================================================
-  // COMPRAR E VENDER ENTRE MORADORES (15 DIAS GRÁTIS · APROVAÇÃO ADM)
+  // ANÚNCIOS DE PRODUTOS DE MORADORES NO CARROSSEL DO TOPO (PAGO + FILA JUSTA)
   // =========================================================================
   app.get('/api/vender', (_req, res) => {
     return res.json({ produtos: obterProdutosVenderAtivosPublico() });
@@ -9063,7 +9101,7 @@ async function startServer() {
   app.get('/api/vender/meus', (req, res) => {
     const sessao = extrairSessaoUsuario(req);
     if (!sessao?.usuarioId) {
-      return res.status(401).json({ erro: 'Faça login para ver seus anúncios.' });
+      return res.status(401).json({ erro: 'Faça login para ver seus anúncios no carrossel.' });
     }
     const meus = obterProdutosVenderLocal()
       .filter((p) => p.usuarioId === sessao.usuarioId)
@@ -9075,7 +9113,7 @@ async function startServer() {
     const sessao = extrairSessaoUsuario(req);
     if (!sessao?.usuarioId) {
       return res.status(401).json({
-        erro: 'Faça login ou cadastre-se grátis como Monetizador para anunciar produtos.',
+        erro: 'Faça login ou cadastre-se grátis como Monetizador para anunciar produtos no carrossel.',
       });
     }
 
@@ -9090,10 +9128,11 @@ async function startServer() {
     const bairro = String(body.bairro || '').trim().slice(0, 80);
     const whatsapp = String(body.whatsapp || '').trim().slice(0, 30);
     const foto = String(body.foto || '').trim();
+    const planoEscolha = resolverPlanoCarrosselMorador(body.duracaoId);
 
     if (!titulo || !preco || !categoria || !bairro || !whatsapp) {
       return res.status(400).json({
-        erro: 'Preencha título, preço, categoria, bairro e WhatsApp do produto.',
+        erro: 'Preencha nome do produto, preço, categoria, bairro e WhatsApp.',
       });
     }
     if (!foto) {
@@ -9103,7 +9142,7 @@ async function startServer() {
     const mod = await moderarPublicacaoSocialComIA(aiClient, {
       titulo,
       texto: `${titulo} ${descricao} ${preco}`,
-      tipoPost: 'vender_produto',
+      tipoPost: 'foto_video',
     });
     if (!mod.permitido) {
       return res.status(400).json({
@@ -9132,7 +9171,7 @@ async function startServer() {
     }
 
     const agora = new Date();
-    const expira = new Date(agora.getTime() + 15 * 24 * 60 * 60 * 1000);
+    const expira = new Date(agora.getTime() + planoEscolha.dias * 24 * 60 * 60 * 1000);
     const novo: AnuncioProdutoMorador = {
       id: `vender-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
       usuarioId: sessao.usuarioId,
@@ -9147,6 +9186,11 @@ async function startServer() {
       bairro,
       whatsapp,
       foto,
+      duracaoId: planoEscolha.id,
+      duracaoDias: planoEscolha.dias,
+      valorNumerico: planoEscolha.preco,
+      pago: false,
+      estornado: false,
       statusAprovacao: 'pendente',
       vendido: false,
       criadoEm: agora.toISOString(),
@@ -9159,7 +9203,319 @@ async function startServer() {
 
     return res.status(201).json({
       produto: novo,
-      mensagem: 'Produto enviado! Após aprovação do ADM ele entra no ar por 15 dias grátis.',
+      mensagem: 'Produto salvo! Escolha o tempo e conclua o pagamento para enviar para aprovação.',
+    });
+  });
+
+  app.post('/api/vender/:id/pagar-pix', async (req, res) => {
+    try {
+      const sessao = extrairSessaoUsuario(req);
+      if (!sessao?.usuarioId) {
+        return res.status(401).json({ erro: 'Faça login para pagar o anúncio no carrossel.' });
+      }
+      if (!asaasEstaConfigurado()) {
+        return res.status(503).json({ erro: 'Pagamento em configuração, fale com o ADM.' });
+      }
+
+      const { id } = req.params;
+      const lista = obterProdutosVenderLocal();
+      const item = lista.find((p) => p.id === id);
+      if (!item) {
+        return res.status(404).json({ erro: 'Anúncio não encontrado.' });
+      }
+      if (item.usuarioId !== sessao.usuarioId) {
+        return res.status(403).json({ erro: 'Você só pode pagar os seus próprios anúncios.' });
+      }
+      if (item.pago && !item.estornado && !item.vendido) {
+        return res.json({
+          ok: true,
+          jaPago: true,
+          produto: item,
+        });
+      }
+
+      const body = req.body ?? {};
+      const cpfCnpj = String(body.cpfCnpj || '').replace(/\D/g, '');
+      if (!validarCpfOuCnpjBasico(cpfCnpj)) {
+        return res.status(400).json({ erro: 'CPF ou CNPJ inválido. Confira os números digitados.' });
+      }
+
+      if (body.duracaoId) {
+        const planoAtualizado = resolverPlanoCarrosselMorador(body.duracaoId);
+        item.duracaoId = planoAtualizado.id;
+        item.duracaoDias = planoAtualizado.dias;
+        item.valorNumerico = planoAtualizado.preco;
+      }
+      const planoEscolha = resolverPlanoCarrosselMorador(item.duracaoId);
+      item.duracaoId = planoEscolha.id;
+      item.duracaoDias = planoEscolha.dias;
+      item.valorNumerico = planoEscolha.preco;
+
+      const monLocal = obterListaMonetizadores().find((m) => m.id === sessao.usuarioId);
+      const emailFinal = String(body.email || monLocal?.email || '').trim().slice(0, 120);
+
+      const cliente = await criarOuBuscarClienteAsaas({
+        nome: item.autorNome || 'Morador Indaiatuba',
+        cpfCnpj,
+        email: emailFinal,
+        telefone: item.whatsapp,
+        externalReference: sessao.usuarioId,
+      });
+      if (!cliente.ok) {
+        return res.status(cliente.status).json({ ok: false, erro: cliente.erro });
+      }
+
+      const cobranca = await criarCobrancaPixAsaas({
+        customerId: cliente.customerId,
+        valor: planoEscolha.preco,
+        descricao: `CARROSSEL MORADOR (${planoEscolha.rotulo}) — ${item.titulo} (INDAIÁ NEWS)`,
+        externalReference: `vender:${item.id}`,
+        diasVencimento: 1,
+      });
+      if (!cobranca.ok) {
+        return res.status(cobranca.status).json({ ok: false, erro: cobranca.erro });
+      }
+
+      item.formaPagamento = 'pix';
+      item.asaasCustomerId = cobranca.data.customerId;
+      item.asaasPaymentId = cobranca.data.id;
+      item.asaasStatus = cobranca.data.status;
+      item.pixQrCode = cobranca.data.pixQrCodeBase64;
+      item.pixCopiaECola = cobranca.data.pixCopiaECola;
+      item.cobrancaVencimentoEm = cobranca.data.vencimento;
+      saveDb(dbCache);
+
+      return res.status(201).json({
+        ok: true,
+        formaPagamento: 'pix',
+        produto: item,
+        asaasPaymentId: cobranca.data.id,
+        valor: cobranca.data.valor,
+        valorTexto: planoEscolha.valorTexto,
+        vencimento: cobranca.data.vencimento,
+        pixQrCodeBase64: cobranca.data.pixQrCodeBase64,
+        pixCopiaECola: cobranca.data.pixCopiaECola,
+      });
+    } catch (err) {
+      return res.status(500).json({
+        ok: false,
+        erro: err instanceof Error ? err.message : 'Erro ao gerar Pix do anúncio.',
+      });
+    }
+  });
+
+  app.post('/api/vender/:id/pagar-cartao', async (req, res) => {
+    try {
+      const sessao = extrairSessaoUsuario(req);
+      if (!sessao?.usuarioId) {
+        return res.status(401).json({ erro: 'Faça login para pagar o anúncio no carrossel.' });
+      }
+      if (!asaasEstaConfigurado()) {
+        return res.status(503).json({ erro: 'Pagamento em configuração, fale com o ADM.' });
+      }
+
+      const { id } = req.params;
+      const lista = obterProdutosVenderLocal();
+      const item = lista.find((p) => p.id === id);
+      if (!item) {
+        return res.status(404).json({ erro: 'Anúncio não encontrado.' });
+      }
+      if (item.usuarioId !== sessao.usuarioId) {
+        return res.status(403).json({ erro: 'Você só pode pagar os seus próprios anúncios.' });
+      }
+      if (item.pago && !item.estornado && !item.vendido) {
+        return res.json({
+          ok: true,
+          aprovadoImediatamente: true,
+          produto: item,
+          produtosAtivos: obterProdutosVenderAtivosPublico(),
+        });
+      }
+
+      const body = req.body ?? {};
+      const cartaoBody = body.cartao || {};
+      const cpfCnpj = String(body.cpfCnpj || cartaoBody.cpfCnpj || '').replace(/\D/g, '');
+      if (!validarCpfOuCnpjBasico(cpfCnpj)) {
+        return res.status(400).json({ erro: 'CPF ou CNPJ inválido. Confira os números digitados.' });
+      }
+
+      if (body.duracaoId) {
+        const planoAtualizado = resolverPlanoCarrosselMorador(body.duracaoId);
+        item.duracaoId = planoAtualizado.id;
+        item.duracaoDias = planoAtualizado.dias;
+        item.valorNumerico = planoAtualizado.preco;
+      }
+      const planoEscolha = resolverPlanoCarrosselMorador(item.duracaoId);
+      item.duracaoId = planoEscolha.id;
+      item.duracaoDias = planoEscolha.dias;
+      item.valorNumerico = planoEscolha.preco;
+
+      const monLocal = obterListaMonetizadores().find((m) => m.id === sessao.usuarioId);
+      const emailFinal = String(body.email || cartaoBody.email || monLocal?.email || 'contato@portal.local')
+        .trim()
+        .slice(0, 120);
+
+      const cliente = await criarOuBuscarClienteAsaas({
+        nome: item.autorNome || 'Morador Indaiatuba',
+        cpfCnpj,
+        email: emailFinal,
+        telefone: item.whatsapp,
+        externalReference: sessao.usuarioId,
+      });
+      if (!cliente.ok) {
+        return res.status(cliente.status).json({ ok: false, erro: cliente.erro });
+      }
+
+      const cobrancaCartao = await criarCobrancaCartaoAsaas({
+        customerId: cliente.customerId,
+        valorTotal: planoEscolha.preco,
+        parcelas: 1,
+        valorParcela: planoEscolha.preco,
+        descricao: `CARROSSEL MORADOR (${planoEscolha.rotulo}) — ${item.titulo} (INDAIÁ NEWS)`,
+        externalReference: `vender:${item.id}`,
+        cartao: {
+          holderName: String(cartaoBody.holderName || item.autorNome),
+          number: String(cartaoBody.number || ''),
+          expiryMonth: String(cartaoBody.expiryMonth || ''),
+          expiryYear: String(cartaoBody.expiryYear || ''),
+          ccv: String(cartaoBody.ccv || ''),
+          cpfCnpj,
+          email: emailFinal,
+          phone: item.whatsapp || String(cartaoBody.phone || ''),
+          postalCode: String(cartaoBody.postalCode || ''),
+          addressNumber: String(cartaoBody.addressNumber || 'S/N'),
+          remoteIp: String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '')
+            .split(',')[0]
+            .trim(),
+        },
+      });
+      if (!cobrancaCartao.ok) {
+        return res.status(cobrancaCartao.status).json({ ok: false, erro: cobrancaCartao.erro });
+      }
+
+      const agoraMs = Date.now();
+      const agoraIso = new Date(agoraMs).toISOString();
+      item.formaPagamento = 'cartao';
+      item.asaasCustomerId = cobrancaCartao.data.customerId;
+      item.asaasPaymentId = cobrancaCartao.data.id;
+      item.asaasStatus = cobrancaCartao.data.status;
+      if (cobrancaCartao.data.aprovadoImediatamente) {
+        item.pago = true;
+        item.pagoEm = agoraIso;
+        item.ordemPagamentoTs = agoraMs;
+        if (item.statusAprovacao === 'aprovado') {
+          item.expiraEm = new Date(agoraMs + planoEscolha.dias * 24 * 60 * 60 * 1000).toISOString();
+        }
+      }
+      saveDb(dbCache);
+
+      return res.status(201).json({
+        ok: true,
+        formaPagamento: 'cartao',
+        aprovadoImediatamente: cobrancaCartao.data.aprovadoImediatamente,
+        status: cobrancaCartao.data.status,
+        produto: item,
+        produtosAtivos: obterProdutosVenderAtivosPublico(),
+        mensagem: cobrancaCartao.data.aprovadoImediatamente
+          ? item.statusAprovacao === 'aprovado'
+            ? 'Pagamento confirmado! Seu anúncio já está girando no carrossel do topo.'
+            : 'Pagamento confirmado! Agora o ADM vai aprovar para liberar no carrossel do topo.'
+          : 'Cobrança enviada ao cartão. Aguardando confirmação da operadora.',
+      });
+    } catch (err) {
+      return res.status(500).json({
+        ok: false,
+        erro: err instanceof Error ? err.message : 'Erro ao processar cartão na Asaas.',
+      });
+    }
+  });
+
+  app.post('/api/vender/:id/verificar-pagamento', async (req, res) => {
+    const sessao = extrairSessaoUsuario(req);
+    if (!sessao?.usuarioId) {
+      return res.status(401).json({ erro: 'Faça login para verificar o pagamento.' });
+    }
+    const { id } = req.params;
+    const item = obterProdutosVenderLocal().find((p) => p.id === id);
+    if (!item) {
+      return res.status(404).json({ erro: 'Anúncio não encontrado.' });
+    }
+    if (item.usuarioId !== sessao.usuarioId) {
+      return res.status(403).json({ erro: 'Sem permissão para este anúncio.' });
+    }
+    if (item.pago && !item.estornado) {
+      return res.json({
+        ok: true,
+        pago: true,
+        produto: item,
+        produtosAtivos: obterProdutosVenderAtivosPublico(),
+      });
+    }
+    if (!item.asaasPaymentId) {
+      return res.json({
+        ok: true,
+        pago: false,
+        produto: item,
+      });
+    }
+    const statusAsaas = await consultarStatusPagamentoAsaas(item.asaasPaymentId);
+    if (statusAsaas.ok && statusAsaas.status) {
+      item.asaasStatus = statusAsaas.status;
+      if (statusAsaas.pago) {
+        const agoraMs = Date.now();
+        item.pago = true;
+        item.pagoEm = new Date(agoraMs).toISOString();
+        item.ordemPagamentoTs = agoraMs;
+        if (item.statusAprovacao === 'aprovado') {
+          item.expiraEm = new Date(agoraMs + (item.duracaoDias || 3) * 24 * 60 * 60 * 1000).toISOString();
+        }
+      }
+      saveDb(dbCache);
+    }
+    return res.json({
+      ok: true,
+      pago: Boolean(item.pago),
+      produto: item,
+      produtosAtivos: obterProdutosVenderAtivosPublico(),
+    });
+  });
+
+  app.post('/api/vender/:id/renovar', async (req, res) => {
+    const sessao = extrairSessaoUsuario(req);
+    if (!sessao?.usuarioId) {
+      return res.status(401).json({ erro: 'Faça login para renovar seu anúncio.' });
+    }
+    const { id } = req.params;
+    const item = obterProdutosVenderLocal().find((p) => p.id === id);
+    if (!item) {
+      return res.status(404).json({ erro: 'Anúncio não encontrado.' });
+    }
+    if (item.usuarioId !== sessao.usuarioId) {
+      return res.status(403).json({ erro: 'Você só pode renovar seus próprios anúncios.' });
+    }
+    const planoEscolha = resolverPlanoCarrosselMorador(req.body?.duracaoId || item.duracaoId);
+    item.duracaoId = planoEscolha.id;
+    item.duracaoDias = planoEscolha.dias;
+    item.valorNumerico = planoEscolha.preco;
+    item.vendido = false;
+    item.vendidoEm = undefined;
+    item.pago = false;
+    item.pagoEm = undefined;
+    item.ordemPagamentoTs = undefined;
+    item.asaasPaymentId = undefined;
+    item.asaasStatus = undefined;
+    item.pixQrCode = undefined;
+    item.pixCopiaECola = undefined;
+    item.estornado = false;
+    item.estornoEm = undefined;
+    item.estornoErro = undefined;
+    if (item.statusAprovacao === 'rejeitado') {
+      item.statusAprovacao = 'pendente';
+    }
+    saveDb(dbCache);
+    return res.json({
+      ok: true,
+      produto: item,
     });
   });
 
@@ -9186,6 +9542,7 @@ async function startServer() {
       if (supabaseAtivo()) {
         await excluirPublicacaoSupabaseResultado(item.publicacaoFeedId).catch(() => {});
       }
+      item.publicacaoFeedId = undefined;
     }
 
     saveDb(dbCache);
@@ -21269,6 +21626,57 @@ Regras obrigatórias:
         return res.status(200).json({ ok: true, ignorado: true });
       }
 
+      const produtoMorador = obterProdutosVenderLocal().find(
+        (v) =>
+          (asaasPaymentId && v.asaasPaymentId === asaasPaymentId) ||
+          (externalRef && externalRef === `vender:${v.id}`)
+      );
+
+      if (produtoMorador) {
+        const agoraMs = Date.now();
+        const agoraIso = new Date(agoraMs).toISOString();
+        if (
+          evento === 'PAYMENT_RECEIVED' ||
+          evento === 'PAYMENT_CONFIRMED' ||
+          evento === 'PAYMENT_CREDIT_CARD_CAPTURED'
+        ) {
+          produtoMorador.pago = true;
+          produtoMorador.pagoEm = produtoMorador.pagoEm || agoraIso;
+          produtoMorador.ordemPagamentoTs = produtoMorador.ordemPagamentoTs || agoraMs;
+          produtoMorador.asaasStatus = asaasStatus;
+          if (asaasPaymentId) produtoMorador.asaasPaymentId = asaasPaymentId;
+          if (produtoMorador.statusAprovacao === 'aprovado') {
+            produtoMorador.expiraEm = new Date(
+              agoraMs + (produtoMorador.duracaoDias || 3) * 24 * 60 * 60 * 1000
+            ).toISOString();
+          }
+          saveDb(dbCache);
+          registrarConfirmacaoWebhookRecebida({
+            evento,
+            pedidoId: produtoMorador.id,
+            comercioNome: `${produtoMorador.autorNome} (Carrossel)`,
+            dataIso: agoraIso,
+          });
+          return res.status(200).json({ ok: true, ativado: true, produtoId: produtoMorador.id });
+        }
+        if (
+          evento === 'PAYMENT_REFUNDED' ||
+          evento === 'PAYMENT_OVERDUE' ||
+          evento === 'PAYMENT_DELETED' ||
+          evento === 'PAYMENT_CREDIT_CARD_CAPTURE_REFUSED'
+        ) {
+          produtoMorador.asaasStatus = asaasStatus;
+          if (evento === 'PAYMENT_REFUNDED') {
+            produtoMorador.estornado = true;
+            produtoMorador.estornoEm = agoraIso;
+            produtoMorador.pago = false;
+          }
+          saveDb(dbCache);
+          return res.status(200).json({ ok: true, evento, produtoId: produtoMorador.id });
+        }
+        return res.status(200).json({ ok: true, evento });
+      }
+
       let pedidoIdAlvo = '';
       const todos = await listarTodosPedidosPlanosSincronizados();
       const encontradoLocal = todos.find(
@@ -26127,45 +26535,30 @@ Regras obrigatórias:
       return res.status(404).json({ erro: 'Anúncio de produto não encontrado.' });
     }
 
-    item.statusAprovacao = status;
-    if (status === 'aprovado') {
-      const agora = new Date();
-      item.aprovadoEm = agora.toISOString();
-      item.expiraEm = new Date(agora.getTime() + 15 * 24 * 60 * 60 * 1000).toISOString();
+    if (status === 'aprovado' && item.pago !== true) {
+      return res.status(400).json({
+        erro: 'Este anúncio ainda está aguardando pagamento do morador. Só é possível aprovar após pagamento confirmado.',
+      });
+    }
 
-      if (!item.publicacaoFeedId) {
-        const pubFeedId = `pub-vender-${item.id}`;
-        const novaPubFeed: Publicacao = {
-          id: pubFeedId,
-          tipo: 'feed_social',
-          tipoPostFeed: 'vender_produto',
-          usuarioId: item.usuarioId,
-          autorNome: item.autorNome,
-          ...(item.autorFoto ? { autorFoto: item.autorFoto } : {}),
-          ...(item.autorCodigoInd ? { autorCodigoInd: item.autorCodigoInd } : {}),
-          autorBairro: item.bairro,
-          categoria: item.categoria,
-          bairro: item.bairro,
-          whatsapp: item.whatsapp,
-          titulo: item.titulo,
-          texto: item.descricao || item.titulo,
-          precoPromocao: item.preco,
-          midiaTipo: 'foto',
-          midiaUrl: item.foto,
-          produtoVenderId: item.id,
-          curtidas: 0,
-          amei: 0,
-          apoiar: 0,
-          visualizacoes: 0,
-          compartilhamentos: 0,
-          comentarios: [],
-          criadoEm: agora.toISOString(),
-        };
-        item.publicacaoFeedId = pubFeedId;
-        dbCache.publicacoes = [novaPubFeed, ...dbCache.publicacoes];
+    let estornoRealizado = false;
+    let estornoErro = '';
+    const agora = new Date();
+
+    if (status === 'aprovado') {
+      item.statusAprovacao = 'aprovado';
+      item.aprovadoEm = agora.toISOString();
+      const dias = item.duracaoDias || 3;
+      item.expiraEm = new Date(agora.getTime() + dias * 24 * 60 * 60 * 1000).toISOString();
+      item.estornado = false;
+      item.estornoErro = undefined;
+
+      if (item.publicacaoFeedId) {
+        dbCache.publicacoes = dbCache.publicacoes.filter((p) => p.id !== item.publicacaoFeedId);
         if (supabaseAtivo()) {
-          await salvarPublicacaoSupabaseResultado(novaPubFeed, item.usuarioId).catch(() => {});
+          await excluirPublicacaoSupabaseResultado(item.publicacaoFeedId).catch(() => {});
         }
+        item.publicacaoFeedId = undefined;
       }
 
       const chaveVender = `social:vender:${item.id}`;
@@ -26175,22 +26568,51 @@ Regras obrigatórias:
           chaveUnica: chaveVender,
           usuarioId: item.usuarioId,
           origem: 'Views',
-          descricao: `Produto aprovado no Vender: "${item.titulo.slice(0, 42)}"`,
+          descricao: `Anúncio no carrossel aprovado: "${item.titulo.slice(0, 40)}"`,
           pontos: 15,
           data: agora.toISOString(),
         });
         invalidarCacheReconciliacaoPontos();
       }
-    } else if (status === 'rejeitado' && item.publicacaoFeedId) {
-      dbCache.publicacoes = dbCache.publicacoes.filter((p) => p.id !== item.publicacaoFeedId);
-      if (supabaseAtivo()) {
-        await excluirPublicacaoSupabaseResultado(item.publicacaoFeedId).catch(() => {});
+    } else if (status === 'rejeitado') {
+      item.statusAprovacao = 'rejeitado';
+      if (item.publicacaoFeedId) {
+        dbCache.publicacoes = dbCache.publicacoes.filter((p) => p.id !== item.publicacaoFeedId);
+        if (supabaseAtivo()) {
+          await excluirPublicacaoSupabaseResultado(item.publicacaoFeedId).catch(() => {});
+        }
+        item.publicacaoFeedId = undefined;
       }
-      item.publicacaoFeedId = undefined;
+
+      // Devolução automática pela Asaas se o morador já havia pago
+      if (item.pago === true && item.asaasPaymentId && !item.estornado) {
+        const resEstorno = await estornarPagamentoAsaas(
+          item.asaasPaymentId,
+          item.valorNumerico,
+          `Anúncio no carrossel recusado pelo ADM: ${item.titulo}`
+        );
+        if (resEstorno.ok) {
+          item.estornado = true;
+          item.estornoEm = agora.toISOString();
+          item.estornoId = resEstorno.refundId;
+          item.estornoErro = undefined;
+          item.asaasStatus = resEstorno.status || 'REFUNDED';
+          estornoRealizado = true;
+        } else {
+          estornoErro = resEstorno.erro || 'Falha ao solicitar devolução na Asaas.';
+          item.estornoErro = estornoErro;
+        }
+      }
+    } else {
+      item.statusAprovacao = status;
     }
 
     saveDb(dbCache);
-    return res.json(await montarResumoAdm());
+    return res.json({
+      ...(await montarResumoAdm()),
+      estornoRealizado,
+      ...(estornoErro ? { estornoErro } : {}),
+    });
   });
 
   app.delete('/api/adm/vender/:id', exigirAdmin, async (req, res) => {

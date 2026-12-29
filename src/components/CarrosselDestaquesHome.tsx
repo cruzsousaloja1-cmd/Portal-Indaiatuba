@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import {
   corrigirMarcaIndaiaNews,
+  type AnuncioProdutoMorador,
   type Comercio,
   type OrigemVisualizacaoComercio,
   type Publicacao,
@@ -24,7 +25,7 @@ export type TipoItemDestaque = 'Vídeo' | 'Banner' | 'Anúncio';
 
 export interface ItemDestaqueHome {
   chave: string;
-  plano: 'rubi' | 'ouro' | 'adm';
+  plano: 'rubi' | 'ouro' | 'adm' | 'morador';
   tipo: TipoItemDestaque;
   nomeEmpresa: string;
   titulo: string;
@@ -37,11 +38,13 @@ export interface ItemDestaqueHome {
   timestamp: number;
   comercio?: Comercio;
   publicacao?: Publicacao;
+  produtoMorador?: AnuncioProdutoMorador;
 }
 
 interface CarrosselDestaquesHomeProps {
   comercios: Comercio[];
   publicacoes: Publicacao[];
+  produtosMoradores?: AnuncioProdutoMorador[];
   pausado?: boolean;
   onVerComercio: (comercio: Comercio) => void;
   onAbrirPublicacao?: (publicacao: Publicacao) => void;
@@ -346,23 +349,29 @@ const CardSlideDestaque: React.FC<CardSlideDestaqueProps> = ({
   };
 
   const seloPlano =
-    item.plano === 'rubi'
+    item.plano === 'morador'
       ? {
-          texto: 'Plano Rubi',
-          classe: 'bg-rose-700/95 text-white border border-rose-300/40',
-          icone: <Gem className="w-3.5 h-3.5 text-amber-300 shrink-0" />,
+          texto: 'Anúncio de morador',
+          classe: 'bg-sky-700/95 text-white border border-sky-300/50',
+          icone: <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" />,
         }
-      : item.plano === 'ouro'
+      : item.plano === 'rubi'
         ? {
-            texto: 'Plano Ouro',
-            classe: 'bg-amber-400 text-slate-950 border border-amber-200/70',
-            icone: <Crown className="w-3.5 h-3.5 text-slate-950 shrink-0" />,
+            texto: 'Plano Rubi',
+            classe: 'bg-rose-700/95 text-white border border-rose-300/40',
+            icone: <Gem className="w-3.5 h-3.5 text-amber-300 shrink-0" />,
           }
-        : {
-            texto: 'Destaque',
-            classe: 'bg-emerald-700/95 text-white border border-emerald-300/40',
-            icone: <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" />,
-          };
+        : item.plano === 'ouro'
+          ? {
+              texto: 'Plano Ouro',
+              classe: 'bg-amber-400 text-slate-950 border border-amber-200/70',
+              icone: <Crown className="w-3.5 h-3.5 text-slate-950 shrink-0" />,
+            }
+          : {
+              texto: 'Destaque',
+              classe: 'bg-emerald-700/95 text-white border border-emerald-300/40',
+              icone: <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" />,
+            };
 
   return (
     <article
@@ -495,14 +504,25 @@ const CardSlideDestaque: React.FC<CardSlideDestaqueProps> = ({
         </button>
       )}
 
-      {/* Cantos inferiores: nome da empresa e chamada discretos sem faixa escura */}
+      {/* Cantos inferiores: nome/preço/bairro discretos sem faixa escura */}
       <div className="absolute bottom-3 left-3 right-3 z-20 flex items-center justify-between gap-2 pointer-events-none">
-        <span className="max-w-[72%] px-3 py-1.5 rounded-xl bg-black/75 backdrop-blur-md text-white text-xs font-black border border-white/20 shadow-md inline-flex items-center gap-1.5 truncate">
-          <Store className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-          <span className="truncate">{corrigirMarcaIndaiaNews(item.nomeEmpresa)}</span>
-        </span>
+        {item.plano === 'morador' && item.produtoMorador ? (
+          <div className="max-w-[74%] flex flex-wrap items-center gap-1.5">
+            <span className="px-3 py-1.5 rounded-xl bg-emerald-700/95 backdrop-blur-md text-white text-xs sm:text-sm font-black border border-emerald-300/40 shadow-md">
+              {item.produtoMorador.preco}
+            </span>
+            <span className="px-3 py-1.5 rounded-xl bg-black/75 backdrop-blur-md text-white text-xs font-black border border-white/20 shadow-md truncate max-w-full">
+              {item.produtoMorador.titulo} · {item.produtoMorador.bairro}
+            </span>
+          </div>
+        ) : (
+          <span className="max-w-[72%] px-3 py-1.5 rounded-xl bg-black/75 backdrop-blur-md text-white text-xs font-black border border-white/20 shadow-md inline-flex items-center gap-1.5 truncate">
+            <Store className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+            <span className="truncate">{corrigirMarcaIndaiaNews(item.nomeEmpresa)}</span>
+          </span>
+        )}
         <span className="px-2.5 py-1.5 rounded-xl bg-white/90 text-slate-950 text-[11px] font-black shadow-md shrink-0">
-          Ver mais
+          {item.plano === 'morador' ? 'WhatsApp' : 'Ver mais'}
         </span>
       </div>
     </article>
@@ -512,6 +532,7 @@ const CardSlideDestaque: React.FC<CardSlideDestaqueProps> = ({
 export const CarrosselDestaquesHome: React.FC<CarrosselDestaquesHomeProps> = ({
   comercios,
   publicacoes,
+  produtosMoradores = [],
   pausado = false,
   onVerComercio,
   onAbrirPublicacao,
@@ -783,6 +804,29 @@ export const CarrosselDestaquesHome: React.FC<CarrosselDestaquesHomeProps> = ({
       });
     }
 
+    const agoraMs = Date.now();
+    const itensMoradores: ItemDestaqueHome[] = (produtosMoradores || [])
+      .filter((prod) => {
+        if (!prod || prod.pago !== true || prod.estornado || prod.vendido) return false;
+        if (prod.statusAprovacao !== 'aprovado') return false;
+        const expMs = Date.parse(prod.expiraEm);
+        if (!Number.isFinite(expMs) || expMs <= agoraMs) return false;
+        return ehUrlImagemValida(prod.foto);
+      })
+      .map((prod) => ({
+        chave: `morador-${prod.id}`,
+        plano: 'morador' as const,
+        tipo: 'Anúncio' as const,
+        nomeEmpresa: prod.autorNome || 'Morador de Indaiatuba',
+        titulo: prod.titulo,
+        texto: `${prod.preco} · ${prod.bairro}\n${prod.descricao || ''}`.trim(),
+        imagemUrl: prod.foto,
+        posterUrl: prod.foto,
+        dataIso: prod.pagoEm || prod.criadoEm,
+        timestamp: prod.ordemPagamentoTs || Date.parse(prod.pagoEm || prod.criadoEm || '') || 0,
+        produtoMorador: prod,
+      }));
+
     const pesoPlano = (p: ItemDestaqueHome['plano']) =>
       p === 'rubi' ? 3 : p === 'ouro' ? 2 : 1;
 
@@ -801,11 +845,17 @@ export const CarrosselDestaquesHome: React.FC<CarrosselDestaquesHomeProps> = ({
       if (pa !== pb) return pb - pa;
       return b.timestamp - a.timestamp;
     });
-    // Nunca esconde vídeo publicado; limita apenas banners/anúncios extras
+    // Nunca esconde vídeo publicado; limita banners/anúncios extras e intercala anúncios de moradores pagos
     const videosOrdenados = ordenados.filter((item) => item.tipo === 'Vídeo');
     const outrosOrdenados = ordenados.filter((item) => item.tipo !== 'Vídeo').slice(0, 10);
-    return [...videosOrdenados, ...outrosOrdenados];
-  }, [comercios, publicacoes]);
+    const misturados: ItemDestaqueHome[] = [];
+    const maxLen = Math.max(outrosOrdenados.length, itensMoradores.length);
+    for (let i = 0; i < maxLen; i += 1) {
+      if (i < outrosOrdenados.length) misturados.push(outrosOrdenados[i]);
+      if (i < itensMoradores.length) misturados.push(itensMoradores[i]);
+    }
+    return [...videosOrdenados, ...misturados];
+  }, [comercios, publicacoes, produtosMoradores]);
 
   const total = itens.length;
   const indiceReal = total > 0 ? ((domIndex % total) + total) % total : 0;

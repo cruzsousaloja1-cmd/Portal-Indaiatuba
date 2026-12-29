@@ -552,7 +552,6 @@ export type SecaoAtiva =
   | 'imoveis'
   | 'voz_do_povo'
   | 'feed'
-  | 'vender'
   | 'perfil_pessoa'
   | 'adm';
 
@@ -770,7 +769,6 @@ export type TipoPublicacao =
 export const TIPOS_POST_FEED = [
   { id: 'foto_video', rotulo: 'Foto ou Vídeo', descricao: 'Compartilhe fotos ou vídeos da cidade' },
   { id: 'texto', rotulo: 'Texto', descricao: 'Conte novidades, avisos ou ideias para o bairro' },
-  { id: 'vender_produto', rotulo: 'Vender Produto', descricao: 'Anúncio grátis por 15 dias (aprovação ADM)' },
   { id: 'servico', rotulo: 'Serviço', descricao: 'Divulgue um serviço que você faz em Indaiatuba' },
   { id: 'achado_perdido', rotulo: 'Achado e Perdido', descricao: 'Ajude a encontrar documentos, objetos ou pets' },
   { id: 'doacao', rotulo: 'Doação', descricao: 'Doe móveis, roupas, alimentos ou itens úteis' },
@@ -789,6 +787,20 @@ export const CATEGORIAS_PRODUTO_MORADOR = [
 
 export type CategoriaProdutoMorador = (typeof CATEGORIAS_PRODUTO_MORADOR)[number];
 
+export type DuracaoAnuncioCarrossel = '3d' | '7d' | '15d';
+
+export const PLANOS_ANUNCIO_CARROSSEL: ReadonlyArray<{
+  id: DuracaoAnuncioCarrossel;
+  dias: 3 | 7 | 15;
+  preco: number;
+  rotulo: string;
+  valorTexto: string;
+}> = [
+  { id: '3d', dias: 3, preco: 9.9, rotulo: '3 dias', valorTexto: 'R$ 9,90' },
+  { id: '7d', dias: 7, preco: 19.9, rotulo: '7 dias', valorTexto: 'R$ 19,90' },
+  { id: '15d', dias: 15, preco: 29.9, rotulo: '15 dias', valorTexto: 'R$ 29,90' },
+] as const;
+
 export interface AnuncioProdutoMorador {
   id: string;
   usuarioId: string;
@@ -803,6 +815,23 @@ export interface AnuncioProdutoMorador {
   bairro: string;
   whatsapp: string;
   foto: string;
+  duracaoId?: DuracaoAnuncioCarrossel;
+  duracaoDias?: 3 | 7 | 15;
+  valorNumerico?: number;
+  formaPagamento?: 'pix' | 'cartao';
+  pago?: boolean;
+  pagoEm?: string;
+  ordemPagamentoTs?: number;
+  asaasPaymentId?: string;
+  asaasCustomerId?: string;
+  asaasStatus?: string;
+  pixQrCode?: string;
+  pixCopiaECola?: string;
+  cobrancaVencimentoEm?: string;
+  estornado?: boolean;
+  estornoEm?: string;
+  estornoId?: string;
+  estornoErro?: string;
   statusAprovacao: 'pendente' | 'aprovado' | 'rejeitado';
   vendido: boolean;
   vendidoEm?: string;

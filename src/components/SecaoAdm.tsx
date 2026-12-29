@@ -785,6 +785,8 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
       const payload = (await resp.json().catch(() => ({}))) as ResumoAdm & {
         erro?: string;
         resumo?: ResumoAdm;
+        estornoRealizado?: boolean;
+        estornoErro?: string;
       };
       if (!resp.ok) {
         setErroAcao(payload.erro || 'Não foi possível concluir a operação.');
@@ -793,7 +795,14 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
       const proxResumo = payload.resumo && !Array.isArray(payload.comercios) ? payload.resumo : payload;
       setResumo(proxResumo);
       sincronizarCamposConfig(proxResumo);
-      setMensagemAcao(sucessoMsg);
+      if (payload.estornoRealizado) {
+        setMensagemAcao(`${sucessoMsg} Estorno na Asaas realizado com sucesso.`);
+      } else if (payload.estornoErro) {
+        setMensagemAcao(sucessoMsg);
+        setErroAcao(`Aviso do estorno Asaas: ${payload.estornoErro}`);
+      } else {
+        setMensagemAcao(sucessoMsg);
+      }
       if (atualizarPortal) {
         onPortalAtualizado();
       }
@@ -2344,9 +2353,15 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
     },
     {
       id: 'vender',
-      rotulo: `Vender${
-        (resumo?.produtosVender || []).filter((p) => p.statusAprovacao === 'pendente').length > 0
-          ? ` (${(resumo?.produtosVender || []).filter((p) => p.statusAprovacao === 'pendente').length})`
+      rotulo: `Carrossel Moradores${
+        (resumo?.produtosVender || []).filter(
+          (p) => p.statusAprovacao === 'pendente' && p.pago && !p.estornado
+        ).length > 0
+          ? ` (${
+              (resumo?.produtosVender || []).filter(
+                (p) => p.statusAprovacao === 'pendente' && p.pago && !p.estornado
+              ).length
+            })`
           : ''
       }`,
     },
@@ -4305,10 +4320,10 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                     <ShoppingBag className="w-6 h-6 text-emerald-700 shrink-0" />
                     <div>
                       <h2 className="text-lg sm:text-xl font-black text-slate-950">
-                        Produtos de Moradores (Comprar e Vender)
+                        Produtos de Moradores no Carrossel
                       </h2>
                       <p className="text-sm text-slate-600">
-                        Anúncios grátis por 15 dias. Aprove antes de aparecer no Vender e no Feed, ou exclua.
+                        Anúncios pagos por moradores (3, 7 ou 15 dias) para girar no carrossel do topo. Aprove após o pagamento ou recuse com estorno do Pix.
                       </p>
                     </div>
                   </div>
@@ -4323,103 +4338,152 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    {resumo.produtosVender.map((prod) => (
-                      <div
-                        key={prod.id}
-                        className="rounded-2xl border border-slate-200 overflow-hidden bg-slate-50/70 flex flex-col justify-between"
-                      >
-                        <div>
-                          <div className="w-full aspect-[16/10] bg-slate-900 overflow-hidden">
-                            <img
-                              src={prod.foto}
-                              alt={prod.titulo}
-                              className="w-full h-full object-cover object-center block"
-                            />
-                          </div>
-                          <div className="p-4 space-y-1.5">
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <span
-                                className={`px-2.5 py-0.5 rounded-lg text-xs font-black ${
-                                  prod.vendido
-                                    ? 'bg-slate-200 text-slate-800'
-                                    : prod.statusAprovacao === 'aprovado'
-                                    ? 'bg-emerald-100 text-emerald-900'
-                                    : prod.statusAprovacao === 'rejeitado'
-                                    ? 'bg-red-100 text-red-900'
-                                    : 'bg-amber-100 text-amber-950'
-                                }`}
-                              >
-                                {prod.vendido
-                                  ? 'Vendido'
-                                  : prod.statusAprovacao === 'aprovado'
-                                  ? 'Aprovado'
-                                  : prod.statusAprovacao === 'rejeitado'
-                                  ? 'Recusado'
-                                  : 'Pendente'}
-                              </span>
-                              <span className="text-xs font-bold text-slate-600">
-                                {prod.categoria} · {prod.bairro}
-                              </span>
+                    {resumo.produtosVender.map((prod) => {
+                      const estaPago = Boolean(prod.pago) && !prod.estornado;
+                      const diasPlano = prod.duracaoDias || 3;
+                      const valorFormatado = numeroSeguroAdm(prod.valorNumerico || 9.9)
+                        .toFixed(2)
+                        .replace('.', ',');
+                      return (
+                        <div
+                          key={prod.id}
+                          className="rounded-2xl border border-slate-200 overflow-hidden bg-slate-50/70 flex flex-col justify-between"
+                        >
+                          <div>
+                            <div className="w-full aspect-[16/10] bg-slate-900 overflow-hidden">
+                              <img
+                                src={prod.foto}
+                                alt={prod.titulo}
+                                className="w-full h-full object-cover object-center block"
+                              />
                             </div>
-                            <h3 className="text-base font-black text-slate-950">{prod.titulo}</h3>
-                            <p className="text-base font-black text-emerald-700">{prod.preco}</p>
-                            <p className="text-xs text-slate-700 line-clamp-2">{prod.descricao}</p>
-                            <p className="text-xs font-semibold text-slate-600">
-                              Morador: {prod.autorNome} · WhatsApp: {prod.whatsapp}
-                            </p>
+                            <div className="p-4 space-y-1.5">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span
+                                    className={`px-2.5 py-0.5 rounded-lg text-xs font-black ${
+                                      prod.vendido
+                                        ? 'bg-slate-200 text-slate-800'
+                                        : prod.statusAprovacao === 'aprovado'
+                                        ? 'bg-emerald-100 text-emerald-900'
+                                        : prod.statusAprovacao === 'rejeitado'
+                                        ? 'bg-red-100 text-red-900'
+                                        : 'bg-amber-100 text-amber-950'
+                                    }`}
+                                  >
+                                    {prod.vendido
+                                      ? 'Vendido'
+                                      : prod.statusAprovacao === 'aprovado'
+                                      ? 'Aprovado no Carrossel'
+                                      : prod.statusAprovacao === 'rejeitado'
+                                      ? 'Recusado'
+                                      : 'Pendente'}
+                                  </span>
+                                  <span
+                                    className={`px-2.5 py-0.5 rounded-lg text-xs font-black ${
+                                      prod.estornado
+                                        ? 'bg-rose-100 text-rose-900'
+                                        : estaPago
+                                        ? 'bg-blue-100 text-blue-900'
+                                        : 'bg-slate-200 text-slate-700'
+                                    }`}
+                                  >
+                                    {prod.estornado
+                                      ? 'Estornado'
+                                      : estaPago
+                                      ? `Pago (${prod.formaPagamento === 'cartao' ? 'Cartão' : 'Pix'})`
+                                      : 'Aguardando pagamento'}
+                                  </span>
+                                </div>
+                                <span className="text-xs font-bold text-slate-600">
+                                  {prod.categoria} · {prod.bairro}
+                                </span>
+                              </div>
+                              <h3 className="text-base font-black text-slate-950">{prod.titulo}</h3>
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <p className="text-base font-black text-emerald-700">{prod.preco}</p>
+                                <span className="text-xs font-extrabold text-slate-700">
+                                  {diasPlano} dias · R$ {valorFormatado}
+                                </span>
+                              </div>
+                              {prod.descricao && (
+                                <p className="text-xs text-slate-700 line-clamp-2">{prod.descricao}</p>
+                              )}
+                              <p className="text-xs font-semibold text-slate-600">
+                                Morador: {prod.autorNome} · WhatsApp: {prod.whatsapp}
+                              </p>
+                              {prod.expiraEm && estaPago && prod.statusAprovacao === 'aprovado' && (
+                                <p className="text-[11px] font-bold text-slate-500">
+                                  Expira em: {dataSeguraBrAdm(prod.expiraEm)}
+                                </p>
+                              )}
+                              {!estaPago && !prod.estornado && (
+                                <p className="text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1">
+                                  Não aparece no Portal enquanto o pagamento não for confirmado.
+                                </p>
+                              )}
+                              {prod.estornoErro && (
+                                <p className="text-[11px] font-bold text-red-800 bg-red-50 border border-red-200 rounded-lg px-2.5 py-1">
+                                  Erro no estorno: {prod.estornoErro}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="px-4 pb-4 flex flex-wrap items-center gap-2">
+                            {prod.statusAprovacao !== 'aprovado' && !prod.vendido && (
+                              <button
+                                type="button"
+                                disabled={!estaPago}
+                                onClick={() =>
+                                  void executarPostAdm(
+                                    `/api/adm/vender/${encodeURIComponent(prod.id)}/status`,
+                                    { status: 'aprovado' },
+                                    `Produto "${prod.titulo}" aprovado no carrossel do topo!`,
+                                    true
+                                  )
+                                }
+                                className="flex-1 min-h-[40px] px-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:bg-slate-300 disabled:text-slate-600 text-white text-xs font-black cursor-pointer disabled:cursor-not-allowed"
+                              >
+                                {estaPago ? 'Aprovar no Carrossel' : 'Aguardando pagamento'}
+                              </button>
+                            )}
+                            {prod.statusAprovacao !== 'rejeitado' && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void executarPostAdm(
+                                    `/api/adm/vender/${encodeURIComponent(prod.id)}/status`,
+                                    { status: 'rejeitado' },
+                                    estaPago
+                                      ? `Produto "${prod.titulo}" recusado e estorno solicitado.`
+                                      : `Produto "${prod.titulo}" recusado.`,
+                                    true
+                                  )
+                                }
+                                className="min-h-[40px] px-3 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-950 text-xs font-black cursor-pointer"
+                              >
+                                {estaPago ? 'Recusar + Estornar Pix' : 'Recusar'}
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void executarDeleteAdm(
+                                  `/api/adm/vender/${encodeURIComponent(prod.id)}`,
+                                  `Produto "${prod.titulo}" excluído.`,
+                                  true
+                                )
+                              }
+                              className="min-h-[40px] px-3 rounded-xl bg-red-100 hover:bg-red-200 text-red-800 text-xs font-black inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              <span>Excluir</span>
+                            </button>
                           </div>
                         </div>
-
-                        <div className="px-4 pb-4 flex flex-wrap items-center gap-2">
-                          {prod.statusAprovacao !== 'aprovado' && !prod.vendido && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                void executarPostAdm(
-                                  `/api/adm/vender/${encodeURIComponent(prod.id)}/status`,
-                                  { status: 'aprovado' },
-                                  `Produto "${prod.titulo}" aprovado no Vender e no Feed!`,
-                                  true
-                                )
-                              }
-                              className="flex-1 min-h-[40px] px-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-black cursor-pointer"
-                            >
-                              Aprovar
-                            </button>
-                          )}
-                          {prod.statusAprovacao !== 'rejeitado' && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                void executarPostAdm(
-                                  `/api/adm/vender/${encodeURIComponent(prod.id)}/status`,
-                                  { status: 'rejeitado' },
-                                  `Produto "${prod.titulo}" recusado.`,
-                                  true
-                                )
-                              }
-                              className="min-h-[40px] px-3 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-950 text-xs font-black cursor-pointer"
-                            >
-                              Recusar
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void executarDeleteAdm(
-                                `/api/adm/vender/${encodeURIComponent(prod.id)}`,
-                                `Produto "${prod.titulo}" excluído.`,
-                                true
-                              )
-                            }
-                            className="min-h-[40px] px-3 rounded-xl bg-red-100 hover:bg-red-200 text-red-800 text-xs font-black inline-flex items-center gap-1 cursor-pointer"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                            <span>Excluir</span>
-                          </button>
-                        </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </div>

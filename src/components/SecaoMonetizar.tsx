@@ -14,6 +14,7 @@ import {
   Pencil,
   Phone,
   Share2,
+  ShoppingBag,
   Sparkles,
   Target,
   Ticket,
@@ -28,6 +29,7 @@ import {
   formatarWhatsappLink,
   montarLinkIndicacaoPublico,
   montarMensagemIndicacao,
+  type AnuncioProdutoMorador,
   type AtualizacaoTempoRealIA,
   type CatalogoItem,
   type Comercio,
@@ -39,6 +41,7 @@ import {
 import { lerImagemComprimida } from '../utils/midiaHelper';
 import { AvatarUsuario } from './AvatarUsuario';
 import { CampoFotoFullBleed } from './AjustadorFotoModal';
+import { MeusAnunciosCarrosselLista } from './ModalAnuncioCarrossel';
 import {
   CamposCodigosIndicacaoRep,
   limparCodigoIndicacaoOuRep,
@@ -106,6 +109,10 @@ interface SecaoMonetizarProps {
     publicacoesRemovidas?: string[];
     comercios?: Comercio[];
   }) => void;
+  onAbrirAnunciarCarrossel?: () => void;
+  onContinuarPagamentoAnuncio?: (prod: AnuncioProdutoMorador) => void;
+  onRenovarAnuncio?: (prod: AnuncioProdutoMorador) => void;
+  refreshMeusAnunciosNonce?: number;
 }
 
 const BENEFICIOS_MONETIZAR = [
@@ -174,6 +181,10 @@ export const SecaoMonetizar: React.FC<SecaoMonetizarProps> = ({
   onAbrirRubiAba,
   onVideoRubiPublicado,
   onVideoRubiExcluido,
+  onAbrirAnunciarCarrossel,
+  onContinuarPagamentoAnuncio,
+  onRenovarAnuncio,
+  refreshMeusAnunciosNonce = 0,
 }) => {
   const [modo, setModo] = useState<'cadastro' | 'login'>('cadastro');
   const [nome, setNome] = useState('');
@@ -666,6 +677,16 @@ export const SecaoMonetizar: React.FC<SecaoMonetizarProps> = ({
                           <span>Tarefas para Ganhar Pontos</span>
                         </button>
                       )}
+                      {onAbrirAnunciarCarrossel && (
+                        <button
+                          type="button"
+                          onClick={onAbrirAnunciarCarrossel}
+                          className="min-h-[38px] px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 text-xs sm:text-sm font-black inline-flex items-center gap-1.5 shadow-xs cursor-pointer"
+                        >
+                          <ShoppingBag className="w-3.5 h-3.5 text-slate-950 shrink-0" />
+                          <span>Anunciar produto no carrossel</span>
+                        </button>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -856,6 +877,21 @@ export const SecaoMonetizar: React.FC<SecaoMonetizarProps> = ({
                 )}
               </div>
             </div>
+
+            {/* Meus anúncios no carrossel do topo */}
+            {tokenUsuario &&
+              onAbrirAnunciarCarrossel &&
+              onContinuarPagamentoAnuncio &&
+              onRenovarAnuncio && (
+                <MeusAnunciosCarrosselLista
+                  tokenUsuario={tokenUsuario}
+                  onNovoAnuncio={onAbrirAnunciarCarrossel}
+                  onContinuarPagamento={onContinuarPagamentoAnuncio}
+                  onRenovarAnuncio={onRenovarAnuncio}
+                  onPortalAtualizado={onPortalAtualizado}
+                  refreshNonce={refreshMeusAnunciosNonce}
+                />
+              )}
 
             {/* Missões de Hoje */}
             <div className="bg-white border border-slate-200 rounded-3xl p-5 shadow-md space-y-3.5">

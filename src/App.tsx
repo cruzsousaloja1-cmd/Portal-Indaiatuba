@@ -114,7 +114,7 @@ import {
 } from './components/ModalDenunciaSocial';
 import { SecaoFeedCidade } from './components/SecaoFeedCidade';
 import { SecaoPerfilPessoa } from './components/SecaoPerfilPessoa';
-import { SecaoVender } from './components/SecaoVender';
+import { ModalAnuncioCarrossel } from './components/ModalAnuncioCarrossel';
 import {
   ehSegmentoEmpresaId,
   MAPA_SEGMENTOS_PORTAL,
@@ -471,6 +471,12 @@ export default function App() {
     PortalData['publicacoes'][number] | null
   >(null);
   const [chavePublicacoes, setChavePublicacoes] = useState(0);
+  const [modalAnuncioCarrossel, setModalAnuncioCarrossel] = useState<{
+    aberto: boolean;
+    produto?: AnuncioProdutoMorador | null;
+    renovar?: boolean;
+  }>({ aberto: false });
+  const [refreshMeusAnunciosNonce, setRefreshMeusAnunciosNonce] = useState(0);
   const [codigoRefUrl, setCodigoRefUrl] = useState<string>(
     () => refInicial.current?.codigo || ''
   );
@@ -1799,7 +1805,7 @@ export default function App() {
         ? 'monetizar'
         : secao;
     setSecaoAtiva(secaoDestino);
-    if (secao === 'inicio' || secao === 'feed' || secao === 'vender') {
+    if (secao === 'inicio' || secao === 'feed') {
       void carregarDadosPortal();
     }
     if (secao === 'inicio') {
@@ -2506,6 +2512,37 @@ export default function App() {
     });
   }, [dados.comercios, buscaPortalNorm, buscaCorrespondeTransporte]);
 
+  const produtosCarrosselFiltradosBusca = useMemo(() => {
+    const termo = buscaPortalNorm;
+    if (!termo) return [];
+    const agora = Date.now();
+    return (dados.produtosVender || []).filter((item) => {
+      if (!item.pago || item.estornado || item.vendido || item.statusAprovacao !== 'aprovado') {
+        return false;
+      }
+      const exp = Date.parse(item.expiraEm || '');
+      if (Number.isFinite(exp) && exp <= agora) return false;
+      const txtNorm = `${item.titulo || ''} ${item.categoria || ''} ${item.bairro || ''} ${item.descricao || ''} ${item.preco || ''} ${item.autorNome || ''} produto carrossel`
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase();
+      return txtNorm.includes(termo);
+    });
+  }, [dados.produtosVender, buscaPortalNorm]);
+
+  const achadosFiltradosBusca = useMemo(() => {
+    const termo = buscaPortalNorm;
+    if (!termo) return [];
+    return (dados.achados || []).filter((a) => {
+      if (a.statusAprovacao && a.statusAprovacao !== 'aprovado') return false;
+      const txtNorm = `${a.titulo || ''} ${a.comercioCategoria || ''} ${a.comercioNome || ''} ${a.comercioBairro || ''} ${a.precoNovo || ''} achados oferta produto`
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase();
+      return txtNorm.includes(termo);
+    });
+  }, [dados.achados, buscaPortalNorm]);
+
   const vagasFiltradasBusca = useMemo(() => {
     const termo = buscaPortal.trim().toLowerCase();
     if (!termo) return [];
@@ -3006,18 +3043,170 @@ export default function App() {
 
                   {!buscaCorrespondeTransporte &&
                     comerciosFiltradosBusca.length === 0 &&
+                    produtosCarrosselFiltradosBusca.length === 0 &&
+                    achadosFiltradosBusca.length === 0 &&
                     servicosFiltradosBusca.length === 0 &&
                     vagasFiltradasBusca.length === 0 &&
                     noticiasFiltradasBusca.length === 0 && (
                       <div className="bg-white border border-slate-200 rounded-2xl p-6 text-center space-y-2 shadow-xs">
                         <p className="text-base font-black text-slate-900">
-                          Nenhuma empresa, serviço, vaga ou notícia encontrada para &ldquo;{buscaPortal.trim()}&rdquo;.
+                          Nenhum resultado encontrado para &ldquo;{buscaPortal.trim()}&rdquo;.
                         </p>
                         <p className="text-xs sm:text-sm text-slate-600">
-                          Tente buscar outro nome, bairro, cargo ou palavra-chave.
+                          Tente buscar outro produto, empresa, bairro, serviço ou palavra-chave.
                         </p>
                       </div>
                     )}
+
+                  {/* Produtos pagos no Carrossel do Topo e Achados */}
+                  {(produtosCarrosselFiltradosBusca.length > 0 || achadosFiltradosBusca.length > 0) && (
+                    <section aria-label="Produtos encontrados no Carrossel e Achados" className="space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+                        <h3 className="text-lg sm:text-xl font-black text-slate-950 tracking-tight inline-flex items-center gap-2">
+                          <ShoppingBag className="w-5 h-5 text-emerald-700 shrink-0" />
+                          <span>
+                            Produtos no Carrossel e Achados (
+                            {produtosCarrosselFiltradosBusca.length + achadosFiltradosBusca.length})
+                          </span>
+                        </h3>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setBuscaPortal('');
+                              rolarParaElemento('secao-destaques-home');
+                            }}
+                            className="min-h-[36px] px-3.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black cursor-pointer whitespace-nowrap"
+                          >
+                            Ir para Carrossel
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setBuscaPortal('');
+                              aoSelecionarCategoriaHome('cupons');
+                            }}
+                            className="min-h-[36px] px-3.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-black cursor-pointer whitespace-nowrap"
+                          >
+                            Ver Achados
+                          </button>
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                        {produtosCarrosselFiltradosBusca.slice(0, 6).map((prod) => (
+                          <article
+                            key={`prod-busca-${prod.id}`}
+                            className="rounded-2xl bg-white border border-slate-200 shadow-sm overflow-hidden flex flex-col justify-between"
+                          >
+                            <div className="relative aspect-[16/10] w-full bg-slate-900 overflow-hidden">
+                              <img
+                                src={prod.foto}
+                                alt={prod.titulo}
+                                className="w-full h-full object-cover object-center block"
+                              />
+                              <span className="absolute top-2 left-2 z-20 px-2.5 py-1 rounded-lg bg-amber-400 text-slate-950 text-[11px] font-black shadow-sm">
+                                Anúncio de morador
+                              </span>
+                            </div>
+                            <div className="p-3.5 space-y-2">
+                              <div>
+                                <p className="text-[11px] font-extrabold uppercase tracking-wide text-emerald-700 truncate">
+                                  {prod.categoria} · {prod.bairro}
+                                </p>
+                                <h4 className="text-base font-black text-slate-950 truncate">
+                                  {prod.titulo}
+                                </h4>
+                                <p className="text-lg font-black text-emerald-700">{prod.preco}</p>
+                              </div>
+                              <div className="flex gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setDestaqueAberto({
+                                      item: {
+                                        chave: `morador-${prod.id}`,
+                                        plano: 'morador',
+                                        tipo: 'Anúncio',
+                                        nomeEmpresa: prod.autorNome || 'Morador de Indaiatuba',
+                                        titulo: prod.titulo,
+                                        texto:
+                                          prod.descricao ||
+                                          `${prod.categoria} · ${prod.preco} · ${prod.bairro} · Indaiatuba.`,
+                                        imagemUrl: prod.foto,
+                                        dataIso: prod.criadoEm,
+                                        timestamp: Date.parse(prod.criadoEm) || Date.now(),
+                                        produtoMorador: prod,
+                                      },
+                                      scrollY: window.scrollY,
+                                    });
+                                  }}
+                                  className="flex-1 min-h-[40px] px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-black cursor-pointer"
+                                >
+                                  Ver no Carrossel
+                                </button>
+                                <a
+                                  href={`https://wa.me/55${String(prod.whatsapp || '').replace(/\D/g, '')}?text=${encodeURIComponent(`Olá! Vi seu anúncio "${prod.titulo}" (${prod.preco}) no Carrossel do INDAIÁ NEWS.`)}`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="min-h-[40px] px-3 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-black inline-flex items-center justify-center gap-1"
+                                >
+                                  <MessageCircle className="w-3.5 h-3.5" />
+                                  <span>WhatsApp</span>
+                                </a>
+                              </div>
+                            </div>
+                          </article>
+                        ))}
+                        {achadosFiltradosBusca.slice(0, 4).map((achado) => {
+                          const comAchado = dados.comercios.find((c) => c.id === achado.comercioId);
+                          return (
+                            <article
+                              key={`achado-busca-${achado.id}`}
+                              className="rounded-2xl bg-white border border-slate-200 shadow-sm overflow-hidden flex flex-col justify-between"
+                            >
+                              <div className="relative aspect-[16/10] w-full bg-slate-900 overflow-hidden">
+                                <EmpresaFotoOuIniciais
+                                  foto={achado.foto || comAchado?.foto}
+                                  nome={achado.comercioNome || achado.titulo}
+                                  modo="card"
+                                />
+                                <span className="absolute top-2 left-2 z-20 px-2.5 py-1 rounded-lg bg-red-600 text-white text-[11px] font-black shadow-sm">
+                                  Achados
+                                </span>
+                              </div>
+                              <div className="p-3.5 space-y-2">
+                                <div>
+                                  <p className="text-[11px] font-extrabold uppercase tracking-wide text-red-700 truncate">
+                                    {achado.comercioNome} · {achado.comercioBairro || 'Indaiatuba'}
+                                  </p>
+                                  <h4 className="text-base font-black text-slate-950 truncate">
+                                    {achado.titulo}
+                                  </h4>
+                                  <p className="text-lg font-black text-emerald-700">
+                                    {formatarMoedaBRL(achado.precoNovo)}
+                                  </p>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (comAchado) {
+                                      setComercioModal(comAchado);
+                                    } else {
+                                      setBuscaPortal('');
+                                      aoSelecionarCategoriaHome('cupons');
+                                    }
+                                  }}
+                                  className="w-full min-h-[40px] px-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-black cursor-pointer"
+                                >
+                                  Ver nos Achados
+                                </button>
+                              </div>
+                            </article>
+                          );
+                        })}
+                      </div>
+                    </section>
+                  )}
 
                   {/* Empresas encontradas */}
                   {comerciosFiltradosBusca.length > 0 && (
@@ -3216,10 +3405,11 @@ export default function App() {
               </div>
             )}
 
-            {/* Carrossel horizontal de Destaques (Vídeos Rubi, banners/anúncios Ouro e Rubi e destaques do ADM) */}
+            {/* Carrossel horizontal de Destaques (Vídeos Rubi, banners/anúncios Ouro e Rubi, destaques do ADM e Anúncios pagos de moradores) */}
             <CarrosselDestaquesHome
               comercios={empresasDestaque}
               publicacoes={dados.publicacoes}
+              produtosMoradores={dados.produtosVender || []}
               pausado={Boolean(destaqueAberto || comercioModal || segmentoTransicao)}
               onVerComercio={(comercio) => setComercioModal(comercio)}
               onAbrirDestaque={(item) => {
@@ -3842,6 +4032,20 @@ export default function App() {
             onPortalAtualizado={() => {
               void carregarDadosPortal();
             }}
+            onAbrirAnunciarCarrossel={() => {
+              if (!usuarioLogado || !tokenUsuario) {
+                irParaCadastroMonetizador();
+                return;
+              }
+              setModalAnuncioCarrossel({ aberto: true, produto: null, renovar: false });
+            }}
+            onContinuarPagamentoAnuncio={(produto) => {
+              setModalAnuncioCarrossel({ aberto: true, produto, renovar: false });
+            }}
+            onRenovarAnuncio={(produto) => {
+              setModalAnuncioCarrossel({ aberto: true, produto, renovar: true });
+            }}
+            refreshMeusAnunciosNonce={refreshMeusAnunciosNonce}
             meuPlano={meuPlano}
             onAbrirCatalogo={(idOuNome, itens) => {
               void abrirPaginaCatalogo(idOuNome, itens);
@@ -4427,6 +4631,13 @@ export default function App() {
             tokenUsuario={tokenUsuario}
             contaAtiva={contaAtiva}
             onIrCadastroMonetizador={irParaCadastroMonetizador}
+            onAbrirAnunciarCarrossel={() => {
+              if (!usuarioLogado || !tokenUsuario) {
+                irParaCadastroMonetizador();
+                return;
+              }
+              setModalAnuncioCarrossel({ aberto: true, produto: null, renovar: false });
+            }}
             onAbrirPerfilPessoa={abrirPerfilPessoa}
             onVerEmpresa={(comercio) => setComercioModal(comercio)}
             onAlternarCurtida={(pubId) => {
@@ -4453,22 +4664,6 @@ export default function App() {
           />
         )}
 
-        {secaoAtiva === 'vender' && (
-          <SecaoVender
-            produtosAtivos={dados.produtosVender || []}
-            usuarioLogado={usuarioLogado}
-            tokenUsuario={tokenUsuario}
-            contaAtiva={contaAtiva}
-            onIrCadastroMonetizador={irParaCadastroMonetizador}
-            onAbrirPerfilPessoa={abrirPerfilPessoa}
-            onAbrirDenuncia={(alvo) => setDenunciaAlvo(alvo)}
-            onProdutosAtualizados={(lista) => {
-              persistirDadosLocal({ ...dados, produtosVender: lista });
-              void carregarDadosPortal();
-            }}
-          />
-        )}
-
         {secaoAtiva === 'perfil_pessoa' && (
           <SecaoPerfilPessoa
             identificador={perfilPessoaAlvo}
@@ -4478,6 +4673,23 @@ export default function App() {
             curtidasUsuarioIds={reacoes.curtidas}
             onVoltar={() => abrirSecao('feed')}
             onIrCadastroMonetizador={irParaCadastroMonetizador}
+            onAbrirAnunciarCarrossel={() => {
+              if (!usuarioLogado || !tokenUsuario) {
+                irParaCadastroMonetizador();
+                return;
+              }
+              setModalAnuncioCarrossel({ aberto: true, produto: null, renovar: false });
+            }}
+            onContinuarPagamentoAnuncio={(produto) => {
+              setModalAnuncioCarrossel({ aberto: true, produto, renovar: false });
+            }}
+            onRenovarAnuncio={(produto) => {
+              setModalAnuncioCarrossel({ aberto: true, produto, renovar: true });
+            }}
+            onPortalAtualizado={() => {
+              void carregarDadosPortal();
+            }}
+            refreshMeusAnunciosNonce={refreshMeusAnunciosNonce}
             onAbrirPerfilPessoa={abrirPerfilPessoa}
             onAlternarCurtida={(pubId) => {
               void alternarReacao(pubId, 'curtir');
@@ -4573,12 +4785,12 @@ export default function App() {
         </div>
       </footer>
 
-      {/* RODAPÉ FIXO: Início, Feed, Vender, Cadastro, Empresas */}
+      {/* RODAPÉ FIXO: Início, Feed, Cadastro, Empresas */}
       <nav
         aria-label="Navegação principal do rodapé"
         className="fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-[0_-4px_16px_rgba(15,23,42,0.08)] pb-safe"
       >
-        <div className="max-w-6xl mx-auto grid grid-cols-5 items-center h-16 px-1">
+        <div className="max-w-6xl mx-auto grid grid-cols-4 items-center h-16 px-1">
           <button
             type="button"
             onClick={() => aoSelecionarCategoriaHome('inicio')}
@@ -4616,25 +4828,6 @@ export default function App() {
               }`}
             >
               Feed
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => abrirSecao('vender')}
-            className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-colors ${
-              secaoAtiva === 'vender'
-                ? 'text-[#B45309]'
-                : 'text-slate-600 hover:text-slate-950'
-            }`}
-          >
-            <ShoppingBag className="w-5 h-5 shrink-0" />
-            <span
-              className={`text-[11px] leading-tight whitespace-nowrap ${
-                secaoAtiva === 'vender' ? 'font-black underline underline-offset-4' : 'font-semibold'
-              }`}
-            >
-              Vender
             </span>
           </button>
 
@@ -4807,11 +5000,30 @@ export default function App() {
         onFechar={() => setModalFooter(null)}
       />
 
-      {/* Modal Denunciar publicação, comentário ou produto Vender */}
+      {/* Modal Denunciar publicação ou comentário */}
       <ModalDenunciaSocial
         alvo={denunciaAlvo}
         tokenUsuario={tokenUsuario}
         onFechar={() => setDenunciaAlvo(null)}
+      />
+
+      {/* Modal Anunciar Produto Pago no Carrossel do Topo */}
+      <ModalAnuncioCarrossel
+        aberto={modalAnuncioCarrossel.aberto}
+        usuarioLogado={usuarioLogado}
+        tokenUsuario={tokenUsuario}
+        contaAtiva={contaAtiva}
+        produtoInicial={modalAnuncioCarrossel.produto || null}
+        modoRenovar={Boolean(modalAnuncioCarrossel.renovar)}
+        onFechar={() => setModalAnuncioCarrossel({ aberto: false })}
+        onIrCadastroMonetizador={() => {
+          setModalAnuncioCarrossel({ aberto: false });
+          irParaCadastroMonetizador();
+        }}
+        onSucessoAtualizar={() => {
+          setRefreshMeusAnunciosNonce((n) => n + 1);
+          void carregarDadosPortal();
+        }}
       />
 
       {/* Tela cheia colorida de transição (1 segundo) ao trocar de segmento */}

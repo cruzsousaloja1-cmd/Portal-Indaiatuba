@@ -6,15 +6,18 @@ import {
   Loader2,
   MapPin,
   MessageCircle,
+  ShoppingBag,
   UserCheck,
   UserPlus,
   Users,
 } from 'lucide-react';
 import { ehFotoEmpresaValida } from './EmpresaFotoOuIniciais';
+import { MeusAnunciosCarrosselLista } from './ModalAnuncioCarrossel';
 import { FeedPostCard } from './SecaoFeedCidade';
 import type { AlvoDenunciaSocial } from './ModalDenunciaSocial';
 import {
   formatarWhatsappLink,
+  type AnuncioProdutoMorador,
   type ContaUsuarioSaldo,
   type MonetizadorPerfil,
   type PerfilSocialPublico,
@@ -29,6 +32,11 @@ interface SecaoPerfilPessoaProps {
   curtidasUsuarioIds: string[];
   onVoltar: () => void;
   onIrCadastroMonetizador: () => void;
+  onAbrirAnunciarCarrossel?: () => void;
+  onContinuarPagamentoAnuncio?: (prod: AnuncioProdutoMorador) => void;
+  onRenovarAnuncio?: (prod: AnuncioProdutoMorador) => void;
+  onPortalAtualizado?: () => void;
+  refreshMeusAnunciosNonce?: number;
   onAbrirPerfilPessoa: (identificador: string) => void;
   onAlternarCurtida: (publicacaoId: string) => void;
   onEnviarComentario: (
@@ -59,6 +67,11 @@ export const SecaoPerfilPessoa: React.FC<SecaoPerfilPessoaProps> = ({
   curtidasUsuarioIds,
   onVoltar,
   onIrCadastroMonetizador,
+  onAbrirAnunciarCarrossel,
+  onContinuarPagamentoAnuncio,
+  onRenovarAnuncio,
+  onPortalAtualizado,
+  refreshMeusAnunciosNonce = 0,
   onAbrirPerfilPessoa,
   onAlternarCurtida,
   onEnviarComentario,
@@ -320,6 +333,17 @@ export const SecaoPerfilPessoa: React.FC<SecaoPerfilPessoaProps> = ({
                 </div>
               </div>
 
+              {ehMeuPerfil && onAbrirAnunciarCarrossel && (
+                <button
+                  type="button"
+                  onClick={onAbrirAnunciarCarrossel}
+                  className="w-full min-h-[46px] px-4 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 text-sm font-black inline-flex items-center justify-center gap-2 cursor-pointer shadow-xs"
+                >
+                  <ShoppingBag className="w-4 h-4 shrink-0" />
+                  <span>Anunciar produto no carrossel</span>
+                </button>
+              )}
+
               {perfil.whatsapp && perfil.tipo === 'Comercio' && (
                 <a
                   href={formatarWhatsappLink(
@@ -337,10 +361,27 @@ export const SecaoPerfilPessoa: React.FC<SecaoPerfilPessoaProps> = ({
             </div>
           </section>
 
-          {/* Produtos à venda desse morador */}
+          {ehMeuPerfil &&
+            tokenUsuario &&
+            onAbrirAnunciarCarrossel &&
+            onContinuarPagamentoAnuncio &&
+            onRenovarAnuncio && (
+              <MeusAnunciosCarrosselLista
+                tokenUsuario={tokenUsuario}
+                onNovoAnuncio={onAbrirAnunciarCarrossel}
+                onContinuarPagamento={onContinuarPagamentoAnuncio}
+                onRenovarAnuncio={onRenovarAnuncio}
+                onPortalAtualizado={onPortalAtualizado}
+                refreshNonce={refreshMeusAnunciosNonce}
+              />
+            )}
+
+          {/* Produtos ativos no carrossel deste morador */}
           {perfil.produtosVender.length > 0 && (
             <section className="space-y-2.5">
-              <h2 className="text-base font-black text-slate-950 px-1">Produtos à venda</h2>
+              <h2 className="text-base font-black text-slate-950 px-1">
+                Produtos no carrossel do topo
+              </h2>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {perfil.produtosVender.map((prod) => (
                   <div
@@ -355,6 +396,9 @@ export const SecaoPerfilPessoa: React.FC<SecaoPerfilPessoaProps> = ({
                       />
                     </div>
                     <div className="p-3.5 space-y-1.5">
+                      <p className="text-[11px] font-black uppercase tracking-wide text-sky-700">
+                        Anúncio de morador · {prod.bairro}
+                      </p>
                       <p className="text-sm font-black text-slate-950">{prod.titulo}</p>
                       <p className="text-base font-black text-emerald-700">{prod.preco}</p>
                       <a
