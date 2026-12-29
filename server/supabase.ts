@@ -250,6 +250,10 @@ export interface UsuarioSupabaseRow {
   saldo: number;
   tipo: 'Monetizador' | 'Comercio' | 'Colunista';
   cidade?: string | null;
+  cpf?: string | null;
+  rua?: string | null;
+  numero?: string | null;
+  cep?: string | null;
   categoria?: string | null;
   endereco?: string | null;
   bairro?: string | null;
@@ -301,6 +305,12 @@ export function converterRowParaMonetizador(
     whatsapp: row.whatsapp,
     email: row.email,
     cidade: row.cidade || 'Indaiatuba',
+    cpf: row.cpf || undefined,
+    rua: row.rua || undefined,
+    numero: row.numero || undefined,
+    bairro: row.bairro || undefined,
+    cep: row.cep || undefined,
+    endereco: row.endereco || undefined,
     foto: row.foto || undefined,
     codigoIndicacao: row.codigo_indicacao,
     indicadoPor: row.indicado_por || undefined,
@@ -310,7 +320,7 @@ export function converterRowParaMonetizador(
     indicadosCount: Number(row.indicados_count || 0),
     missoesConcluidasHoje: missoesHoje,
     dataMissoes,
-    statusAprovacao: row.status_aprovacao || 'pendente',
+    statusAprovacao: row.status_aprovacao || 'aprovado',
     criadoEm: row.data_cadastro,
     senhaHash: row.senha,
   };
@@ -348,23 +358,36 @@ export async function buscarDuplicidadeUsuarioSupabase(dados: {
   email: string;
   whatsapp: string;
   login?: string;
+  cpf?: string;
   ignorarUsuarioId?: string;
-}): Promise<{ campo: 'email' | 'whatsapp' | 'login'; erro: string } | null> {
+}): Promise<{ campo: 'email' | 'whatsapp' | 'login' | 'cpf'; erro: string } | null> {
   if (!supabaseAdmin) return null;
   const emailLimpo = dados.email.trim().toLowerCase();
   const loginLimpo = (dados.login || '').trim().toLowerCase();
   const whatsDigitos = normalizarDigitosWhatsapp(dados.whatsapp);
+  const cpfDigitos = String(dados.cpf || '').replace(/\D/g, '');
   const ignorarId = String(dados.ignorarUsuarioId || '').trim();
 
   try {
-    let { data, error } = await supabaseAdmin
-      .from('usuarios')
-      .select('id, email, login, whatsapp');
+    let cols = ['id', 'email', 'login', 'whatsapp', 'cpf'];
+    let data: unknown[] | null = null;
+    let error: { message: string } | null = null;
 
-    if (error && error.message.toLowerCase().includes('login')) {
-      const retry = await supabaseAdmin.from('usuarios').select('id, email, whatsapp');
-      data = retry.data as typeof data;
-      error = retry.error;
+    for (let tent = 0; tent < 4; tent++) {
+      const resp = await supabaseAdmin.from('usuarios').select(cols.join(', '));
+      data = resp.data as unknown[] | null;
+      error = resp.error;
+      if (!error) break;
+      const msgLower = error.message.toLowerCase();
+      if (msgLower.includes('cpf') && cols.includes('cpf')) {
+        cols = cols.filter((c) => c !== 'cpf');
+        continue;
+      }
+      if (msgLower.includes('login') && cols.includes('login')) {
+        cols = cols.filter((c) => c !== 'login');
+        continue;
+      }
+      break;
     }
 
     if (error || !Array.isArray(data)) {
@@ -377,8 +400,18 @@ export async function buscarDuplicidadeUsuarioSupabase(dados: {
       email?: string | null;
       login?: string | null;
       whatsapp?: string | null;
+      cpf?: string | null;
     }>) {
       if (ignorarId && item.id === ignorarId) continue;
+      if (cpfDigitos.length === 11 && item.cpf) {
+        const itemCpf = String(item.cpf).replace(/\D/g, '');
+        if (itemCpf && itemCpf === cpfDigitos) {
+          return {
+            campo: 'cpf',
+            erro: 'Este CPF já está cadastrado. Cada pessoa possui apenas um código IND.',
+          };
+        }
+      }
       if (loginLimpo && item.login && item.login.trim().toLowerCase() === loginLimpo) {
         return {
           campo: 'login',
@@ -388,14 +421,14 @@ export async function buscarDuplicidadeUsuarioSupabase(dados: {
       if (emailLimpo && item.email && item.email.trim().toLowerCase() === emailLimpo) {
         return {
           campo: 'email',
-          erro: 'Este e-mail já está cadastrado. Use a aba Já tenho conta para entrar.',
+          erro: 'Este e-mail já está cadastrado. Use a aba Entrar para acessar sua conta.',
         };
       }
       const itemWhats = normalizarDigitosWhatsapp(item.whatsapp);
       if (whatsDigitos && itemWhats && itemWhats === whatsDigitos) {
         return {
           campo: 'whatsapp',
-          erro: 'Este WhatsApp já está cadastrado. Use a aba Já tenho conta para entrar.',
+          erro: 'Este WhatsApp já está cadastrado. Use a aba Entrar para acessar sua conta.',
         };
       }
     }
@@ -454,14 +487,26 @@ export async function buscarUsuarioPorLoginOuEmailSupabase(
       .select('*')
       .ilike('login', limpo)
       .maybeSingle();
-    if (errLogin) {
-      if (errLogin.message.toLowerCase().includes('login')) {
-        return { row: null };
-      }
+    if (errLogin && !errLogin.message.toLowerCase().includes('login')) {
       registrarAvisoSupabase('loginPorLogin', errLogin.message);
       return { row: null, erro: traduzirErroSupabase(errLogin.message) };
     }
-    return { row: (porLogin as UsuarioSupabaseRow) || null };
+    if (porLogin) return { row: porLogin as UsuarioSupabaseRow };
+
+    const digitosWhats = normalizarDigitosWhatsapp(identificador);
+    if (digitosWhats.length >= 8) {
+      const { data: todos, error: errTodos } = await supabaseAdmin.from('usuarios').select('*');
+      if (!errTodos && Array.isArray(todos)) {
+        const ult10 = digitosWhats.slice(-10);
+        const achado = (todos as UsuarioSupabaseRow[]).find((u) => {
+          const uw = normalizarDigitosWhatsapp(u.whatsapp);
+          return uw && (uw === digitosWhats || (uw.length >= 10 && digitosWhats.length >= 10 && uw.slice(-10) === ult10));
+        });
+        if (achado) return { row: achado };
+      }
+    }
+
+    return { row: null };
   } catch {
     return { row: null, erro: 'Falha ao consultar usuário no Supabase.' };
   }
@@ -554,7 +599,7 @@ export async function salvarUsuarioSupabase(
   }
   try {
     const payload = sanitizarPayloadUsuarioSupabase(row);
-    for (let tentativa = 0; tentativa < 6; tentativa++) {
+    for (let tentativa = 0; tentativa < 14; tentativa++) {
       const { data, error } = await supabaseAdmin
         .from('usuarios')
         .upsert(payload, { onConflict: 'id' })
@@ -599,7 +644,7 @@ export async function atualizarUsuarioSupabaseResultado(
     if (Object.keys(payload).length === 0) {
       return { ok: true, linhas: 1 };
     }
-    for (let tentativa = 0; tentativa < 6; tentativa++) {
+    for (let tentativa = 0; tentativa < 14; tentativa++) {
       const { data, error } = await supabaseAdmin
         .from('usuarios')
         .update(payload)
@@ -4463,6 +4508,10 @@ const TIPOS_INTERNOS_PUBLICACOES = new Set([
   'config_destaques_adm',
   'servico_autonomo',
   'especialista_perfil',
+  'vagas_publicas_cache',
+  'vaga_empresa_portal',
+  'curriculo_candidato',
+  'candidatura_vaga',
 ]);
 
 export interface EspecialistaSupabaseRecord extends EspecialistaPerfil {

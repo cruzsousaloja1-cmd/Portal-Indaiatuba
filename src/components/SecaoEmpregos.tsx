@@ -89,22 +89,20 @@ const CIDADES_REGIAO_VAGAS = [
   'Salto',
   'Itu',
   'Elias Fausto',
-  'Monte Mor',
-  'Campinas',
 ] as const;
 
 type CidadeFiltroVaga = (typeof CIDADES_REGIAO_VAGAS)[number];
 
 export function identificarCidadeVaga(vaga: VagaEmpregoItem): string {
+  const origemStr = String(vaga.origem || '').toLowerCase();
+  if (origemStr.includes('campinas') || origemStr.includes('monte_mor')) {
+    return '';
+  }
   if (vaga.origem === 'pat_salto' || vaga.origem === 'prefeitura_salto') return 'Salto';
   if (vaga.origem === 'pat_itu' || vaga.origem === 'prefeitura_itu') return 'Itu';
   if (vaga.origem === 'pat_elias_fausto' || vaga.origem === 'prefeitura_elias_fausto') {
     return 'Elias Fausto';
   }
-  if (vaga.origem === 'pat_monte_mor' || vaga.origem === 'prefeitura_monte_mor') {
-    return 'Monte Mor';
-  }
-  if (vaga.origem === 'pat_campinas' || vaga.origem === 'prefeitura_campinas') return 'Campinas';
   if (vaga.origem === 'pat_indaiatuba' || vaga.origem === 'prefeitura_indaiatuba') {
     return 'Indaiatuba';
   }
@@ -112,11 +110,10 @@ export function identificarCidadeVaga(vaga: VagaEmpregoItem): string {
   const texto = normalizarBusca(
     `${vaga.bairroOuCidade || ''} ${vaga.fonteNome || ''}`
   );
+  if (/\bcampinas\b|\bmonte mor\b/.test(texto)) return '';
   if (/\bsalto\b/.test(texto)) return 'Salto';
   if (/\bitu\b/.test(texto)) return 'Itu';
   if (/\belias fausto\b/.test(texto)) return 'Elias Fausto';
-  if (/\bmonte mor\b/.test(texto)) return 'Monte Mor';
-  if (/\bcampinas\b/.test(texto)) return 'Campinas';
   if (/\bindaiatuba\b/.test(texto)) return 'Indaiatuba';
   if (vaga.origem === 'empresa_portal') return 'Indaiatuba';
   return '';
@@ -324,9 +321,14 @@ export const SecaoEmpregos: React.FC<SecaoEmpregosProps> = ({
 
   const todasVagas = useMemo(
     () =>
-      (vagasEstado?.vagas || []).filter(
-        (v) => ehVagaRealPrefeitura(v) && Boolean(identificarCidadeVaga(v))
-      ),
+      (vagasEstado?.vagas || []).filter((v) => {
+        if (!ehVagaRealPrefeitura(v)) return false;
+        const origemStr = String(v.origem || '').toLowerCase();
+        if (origemStr.includes('campinas') || origemStr.includes('monte_mor')) return false;
+        const cidadeTxt = normalizarBusca(`${v.bairroOuCidade || ''} ${v.fonteNome || ''}`);
+        if (/\bcampinas\b|\bmonte mor\b/.test(cidadeTxt)) return false;
+        return Boolean(identificarCidadeVaga(v));
+      }),
     [vagasEstado?.vagas]
   );
 
@@ -337,8 +339,6 @@ export const SecaoEmpregos: React.FC<SecaoEmpregosProps> = ({
       Salto: 0,
       Itu: 0,
       'Elias Fausto': 0,
-      'Monte Mor': 0,
-      Campinas: 0,
     };
     for (const v of todasVagas) {
       const cidade = identificarCidadeVaga(v);
@@ -1005,87 +1005,68 @@ export const SecaoEmpregos: React.FC<SecaoEmpregosProps> = ({
                       }`}
                     >
                       <div className="space-y-2.5">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          {vaga.origem === 'empresa_portal' && (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-emerald-600 text-white text-[10px] font-black uppercase">
-                              <BadgeCheck className="w-3 h-3" />
-                              Empresa do Portal
-                            </span>
-                          )}
-                          <span className="px-2.5 py-0.5 rounded-md bg-blue-100 text-blue-900 text-[10px] font-black uppercase">
-                            {tipoContrato}
-                          </span>
-                          <span className="px-2.5 py-0.5 rounded-md bg-slate-100 text-slate-800 text-[10px] font-black">
-                            {vaga.area}
-                          </span>
-                          {vaga.semExperiencia && (
-                            <span className="px-2.5 py-0.5 rounded-md bg-emerald-100 text-emerald-900 text-[10px] font-black">
-                              Sem experiência
-                            </span>
-                          )}
-                          {vaga.pcd && (
-                            <span className="px-2.5 py-0.5 rounded-md bg-blue-100 text-blue-900 text-[10px] font-black">
-                              PCD
-                            </span>
-                          )}
-                          {vaga.jovemAprendiz && (
-                            <span className="px-2.5 py-0.5 rounded-md bg-amber-100 text-amber-950 text-[10px] font-black">
-                              Aprendiz
-                            </span>
-                          )}
-                        </div>
-
-                        <div>
-                          <h3 className="text-base sm:text-lg font-black text-slate-950 leading-snug">
-                            {vaga.titulo}
-                            {vaga.quantidade && vaga.quantidade > 1 && (
-                              <span className="ml-2 text-xs font-extrabold text-[#123366]">
-                                ({vaga.quantidade} vagas)
+                        <div className="space-y-1">
+                          <div className="flex items-start justify-between gap-2">
+                            <h3 className="text-base sm:text-lg font-black text-slate-950 leading-snug">
+                              {vaga.titulo}
+                              {vaga.quantidade && vaga.quantidade > 1 && (
+                                <span className="ml-1.5 text-xs font-extrabold text-[#123366]">
+                                  ({vaga.quantidade} vagas)
+                                </span>
+                              )}
+                            </h3>
+                            {vaga.origem === 'empresa_portal' && (
+                              <span className="inline-flex items-center gap-1 text-[11px] font-black text-emerald-700 shrink-0">
+                                <BadgeCheck className="w-3.5 h-3.5" />
+                                Portal
                               </span>
                             )}
-                          </h3>
-                          {vaga.empresa && (
-                            <p className="text-xs font-bold text-slate-700 flex items-center gap-1.5 mt-1">
-                              <Building2 className="w-3.5 h-3.5 shrink-0 text-slate-500" />
-                              <span>{vaga.empresa}</span>
+                          </div>
+
+                          <p className="text-sm font-bold text-slate-800 flex items-center gap-1.5">
+                            <Building2 className="w-4 h-4 shrink-0 text-slate-500" />
+                            <span className="truncate">{vaga.empresa || vaga.fonteNome || 'Empresa da região'}</span>
+                          </p>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2.5 pt-2 border-t border-slate-100">
+                          <div className="min-w-0">
+                            <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                              Salário
                             </p>
-                          )}
+                            <p className="text-sm font-black text-emerald-800 truncate">
+                              {vaga.salario || 'A combinar'}
+                            </p>
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                              Cidade
+                            </p>
+                            <p className="text-sm font-black text-slate-900 inline-flex items-center gap-1 truncate max-w-full">
+                              <MapPin className="w-3.5 h-3.5 shrink-0 text-emerald-600" />
+                              <span className="truncate">{cidade || vaga.bairroOuCidade}</span>
+                            </p>
+                          </div>
                         </div>
 
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs font-bold text-slate-700">
-                          <span className="inline-flex items-center gap-1 text-emerald-800">
-                            <MapPin className="w-3.5 h-3.5 shrink-0 text-emerald-600" />
-                            <span>{cidade || vaga.bairroOuCidade}</span>
-                          </span>
-                          {vaga.salario && (
-                            <span className="font-black text-emerald-900 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-300">
-                              Salário: {vaga.salario}
-                            </span>
-                          )}
-                          {vaga.dataFormatada && (
-                            <span className="text-slate-500">Data: {vaga.dataFormatada}</span>
-                          )}
-                        </div>
-
-                        <p className="text-xs text-slate-700 leading-relaxed">
-                          {vaga.resumoIA || vaga.requisitos}
+                        <p className="text-xs font-semibold text-slate-600">
+                          {[
+                            tipoContrato,
+                            vaga.area,
+                            vaga.semExperiencia ? 'Sem experiência' : '',
+                            vaga.pcd ? 'PCD' : '',
+                            vaga.jovemAprendiz ? 'Jovem Aprendiz' : '',
+                            vaga.dataFormatada || '',
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
                         </p>
 
-                        <p className="text-[11px] font-bold text-slate-500">
-                          Origem:{' '}
-                          {vaga.origem !== 'empresa_portal' && linkExternoSeguro(vaga.fonteLink) ? (
-                            <a
-                              href={linkExternoSeguro(vaga.fonteLink)}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="underline hover:text-slate-800"
-                            >
-                              {vaga.fonteNome}
-                            </a>
-                          ) : (
-                            vaga.fonteNome
-                          )}
-                        </p>
+                        {(vaga.resumoIA || vaga.requisitos) && (
+                          <p className="text-xs text-slate-700 leading-relaxed line-clamp-2">
+                            {vaga.resumoIA || vaga.requisitos}
+                          </p>
+                        )}
                       </div>
 
                       <div className="pt-2 border-t border-slate-100">

@@ -20,7 +20,6 @@ import {
   Trash2,
   Upload,
   Video,
-  Wrench,
   X,
 } from 'lucide-react';
 import { CampoFotoFullBleed } from './AjustadorFotoModal';
@@ -30,6 +29,7 @@ import {
   TIPOS_POST_FEED,
   ehComercioPagoConfirmado,
   ehContaPortalOuAdm,
+  ehPublicacaoSistemaOuLixoCliente,
   formatarWhatsappLink,
   type Comercio,
   type ContaUsuarioSaldo,
@@ -82,6 +82,21 @@ export function formatarTempoAtras(iso?: string): string {
   } catch {
     return 'recente';
   }
+}
+
+export function formatarTempoRestante24h(iso?: string): string {
+  const DURACAO_24H_MS = 24 * 60 * 60 * 1000;
+  if (!iso) return 'Restam 24h';
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return 'Restam 24h';
+  const restanteMs = Math.max(0, DURACAO_24H_MS - (Date.now() - ms));
+  if (restanteMs <= 0) return 'Expirando agora';
+  const totalMin = Math.ceil(restanteMs / 60000);
+  const horas = Math.floor(totalMin / 60);
+  const mins = totalMin % 60;
+  if (horas <= 0) return `Restam ${totalMin}min`;
+  if (mins === 0) return `Restam ${horas}h`;
+  return `Restam ${horas}h ${mins}min`;
 }
 
 function rotuloTipoPost(pub: Publicacao): string {
@@ -290,7 +305,7 @@ export const FeedPostCard: React.FC<FeedPostCardProps> = ({
               {pub.autorNome}
             </p>
             <p className="text-xs font-semibold text-slate-600 truncate">
-              {bairroExibido} · {formatarTempoAtras(pub.criadoEm)} · {rotuloTipoPost(pub)}
+              {bairroExibido} · {formatarTempoRestante24h(pub.criadoEm)} · {rotuloTipoPost(pub)}
             </p>
           </div>
         </button>
@@ -584,7 +599,6 @@ export const SecaoFeedCidade: React.FC<SecaoFeedCidadeProps> = ({
   const [texto, setTexto] = useState('');
   const [bairro, setBairro] = useState('');
   const [whatsapp, setWhatsapp] = useState(contaAtiva?.whatsapp || '');
-  const [preco, setPreco] = useState('');
   const [foto, setFoto] = useState('');
   const [videoUrl, setVideoUrl] = useState('');
   const [enviandoPost, setEnviandoPost] = useState(false);
@@ -604,8 +618,18 @@ export const SecaoFeedCidade: React.FC<SecaoFeedCidadeProps> = ({
   }, [comercios]);
 
   const publicacoesFeedOrdenadas = useMemo(() => {
+    const LIMITE_24H_MS = 24 * 60 * 60 * 1000;
+    const agora = Date.now();
     const lista = [...publicacoes]
-      .filter((p) => (p.tipoPostFeed as string) !== 'vender_produto')
+      .filter((p) => {
+        if (ehPublicacaoSistemaOuLixoCliente(p)) return false;
+        const tipoFeed = String(p.tipoPostFeed || '');
+        if (tipoFeed === 'vender_produto' || tipoFeed === 'servico') return false;
+        if (String(p.tipo || '') === 'vagas_publicas_cache') return false;
+        const criadoMs = Date.parse(p.criadoEm || '');
+        if (Number.isFinite(criadoMs) && agora - criadoMs > LIMITE_24H_MS) return false;
+        return true;
+      })
       .sort((a, b) => (Date.parse(b.criadoEm || '') || 0) - (Date.parse(a.criadoEm || '') || 0));
     if (filtroTipo === 'todos') return lista;
     return lista.filter((p) => p.tipoPostFeed === filtroTipo);
@@ -673,7 +697,6 @@ export const SecaoFeedCidade: React.FC<SecaoFeedCidadeProps> = ({
           texto: texto.trim(),
           bairro: bairro.trim() || contaAtiva?.cidade || 'Indaiatuba',
           whatsapp: whatsapp.trim() || undefined,
-          precoPromocao: preco.trim() || undefined,
           midiaTipo: videoUrl ? 'video' : foto ? 'foto' : 'nenhum',
           midiaUrl: foto || undefined,
           videoUrl: videoUrl || undefined,
@@ -702,7 +725,6 @@ export const SecaoFeedCidade: React.FC<SecaoFeedCidadeProps> = ({
       );
       setTitulo('');
       setTexto('');
-      setPreco('');
       setFoto('');
       setVideoUrl('');
       setComposerAberto(false);
@@ -719,8 +741,6 @@ export const SecaoFeedCidade: React.FC<SecaoFeedCidadeProps> = ({
         return <Camera className="w-4 h-4 shrink-0" />;
       case 'texto':
         return <PenSquare className="w-4 h-4 shrink-0" />;
-      case 'servico':
-        return <Wrench className="w-4 h-4 shrink-0" />;
       case 'achado_perdido':
         return <Search className="w-4 h-4 shrink-0" />;
       case 'doacao':
@@ -730,15 +750,15 @@ export const SecaoFeedCidade: React.FC<SecaoFeedCidadeProps> = ({
 
   return (
     <div className="space-y-4 pb-6 max-w-2xl mx-auto">
-      {/* Cabeçalho do Feed da Cidade */}
+      {/* Cabeçalho INDAIÁ VIEWS · Feed 24 horas */}
       <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs space-y-3">
         <div className="flex items-center justify-between gap-2">
           <div>
             <h1 className="text-xl sm:text-2xl font-black text-slate-950 tracking-tight">
-              Feed de Indaiatuba
+              INDAIÁ VIEWS · Feed 24 horas
             </h1>
             <p className="text-xs sm:text-sm font-medium text-slate-600">
-              Publicações dos moradores e comércios da cidade · ganhe pontos postando e interagindo
+              Publicações dos moradores de Indaiatuba · ficam no ar por 24h e geram pontos
             </p>
           </div>
           {contaAtiva?.codigoIndicacao && (
@@ -898,8 +918,8 @@ export const SecaoFeedCidade: React.FC<SecaoFeedCidadeProps> = ({
             </div>
           </div>
 
-          {(tipoPost === 'servico' || tipoPost === 'achado_perdido' || tipoPost === 'doacao') && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {(tipoPost === 'achado_perdido' || tipoPost === 'doacao') && (
+            <div className="grid grid-cols-1 gap-3">
               <div>
                 <label className="text-xs font-extrabold uppercase tracking-wide text-slate-700 block mb-1">
                   WhatsApp para contato (opcional)
@@ -913,21 +933,6 @@ export const SecaoFeedCidade: React.FC<SecaoFeedCidadeProps> = ({
                   className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-300 text-sm text-slate-900"
                 />
               </div>
-              {tipoPost === 'servico' && (
-                <div>
-                  <label className="text-xs font-extrabold uppercase tracking-wide text-slate-700 block mb-1">
-                    Valor ou orçamento (opcional)
-                  </label>
-                  <input
-                    type="text"
-                    maxLength={40}
-                    value={preco}
-                    onChange={(e) => setPreco(e.target.value)}
-                    placeholder="Ex.: A partir de R$ 80"
-                    className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-300 text-sm text-slate-900"
-                  />
-                </div>
-              )}
             </div>
           )}
 
@@ -1034,16 +1039,50 @@ export const SecaoFeedCidade: React.FC<SecaoFeedCidadeProps> = ({
         </form>
       )}
 
-      {/* Lista do Feed com Patrocinado Ouro/Rubi a cada 5 publicações */}
-      {publicacoesFeedOrdenadas.length === 0 ? (
-        <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center space-y-2">
-          <Sparkles className="w-8 h-8 text-emerald-700 mx-auto" />
-          <p className="text-base font-black text-slate-900">Nenhuma publicação ainda neste filtro</p>
-          <p className="text-sm text-slate-600">
-            Toque em &ldquo;O que você quer postar hoje?&rdquo; para movimentar Indaiatuba.
-          </p>
+      {/* Card fixado de boas-vindas do INDAIÁ VIEWS */}
+      <article className="bg-white border-2 border-[#0B3D24] rounded-2xl overflow-hidden shadow-sm">
+        <div className="px-4 py-3 flex items-center justify-between gap-3 bg-[#0B3D24] text-white">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-11 h-11 rounded-xl bg-[#FACC15] text-[#0B3D24] font-black text-sm flex items-center justify-center shrink-0">
+              IV
+            </div>
+            <div className="min-w-0">
+              <p className="text-sm sm:text-base font-black truncate">INDAIÁ VIEWS</p>
+              <p className="text-xs font-semibold text-white/85 truncate">
+                Indaiatuba · Publicação fixada
+              </p>
+            </div>
+          </div>
+          <span className="text-xs font-black uppercase tracking-wide text-[#FACC15] shrink-0">
+            Fixada
+          </span>
         </div>
-      ) : (
+
+        <div className="p-4 sm:p-5 space-y-3">
+          <h2 className="text-lg sm:text-xl font-black text-slate-950 leading-snug">
+            Bem-vindo ao INDAIÁ VIEWS de Indaiatuba
+          </h2>
+          <p className="text-sm sm:text-base text-slate-700 leading-relaxed">
+            Compartilhe momentos da nossa cidade com Foto ou Vídeo, Texto, Achado e Perdido ou Doação. Todas as publicações ficam no ar por 24 horas e geram pontos para quem tem cadastro grátis na rede.
+          </p>
+          <p className="text-xs sm:text-sm font-semibold text-slate-600">
+            Para vender produtos ou divulgar comércios e serviços, utilize o carrossel em movimento no topo e os segmentos do portal.
+          </p>
+          <button
+            type="button"
+            onClick={abrirComposer}
+            className="w-full sm:w-auto min-h-[46px] px-5 rounded-xl bg-[#0B3D24] hover:bg-[#092F1C] text-white text-sm sm:text-base font-black inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
+          >
+            <PenSquare className="w-4 h-4 text-[#FACC15] shrink-0" />
+            <span>
+              {publicacoesFeedOrdenadas.length === 0 ? 'Seja o primeiro a postar' : 'Postar no Feed agora'}
+            </span>
+          </button>
+        </div>
+      </article>
+
+      {/* Lista do Feed com Patrocinado Ouro/Rubi a cada 5 publicações */}
+      {publicacoesFeedOrdenadas.length === 0 ? null : (
         <div className="space-y-4">
           {publicacoesFeedOrdenadas.map((pub, idx) => {
             const deveMostrarPatrocinado =

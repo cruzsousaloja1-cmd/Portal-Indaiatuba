@@ -1153,8 +1153,13 @@ export const TelaCadastro: React.FC<{
   }) => Promise<void>;
   onCadastrarMonetizador?: (dados: {
     nome: string;
-    login: string;
+    login?: string;
     whatsapp: string;
+    cpf?: string;
+    rua?: string;
+    numero?: string;
+    bairro?: string;
+    cep?: string;
     email: string;
     cidade: string;
     senha: string;

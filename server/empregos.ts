@@ -71,18 +71,6 @@ export const FONTES_OFICIAIS_VAGAS = [
     tipo: 'direta' as const,
   },
   {
-    id: 'prefeitura_campinas',
-    nome: 'Prefeitura de Campinas / CPAT Campinas',
-    url: URL_PREFEITURA_CAMPINAS_CONCURSOS,
-    tipo: 'direta' as const,
-  },
-  {
-    id: 'prefeitura_monte_mor',
-    nome: 'Prefeitura Municipal de Monte Mor',
-    url: URL_PREFEITURA_MONTE_MOR_CONCURSOS,
-    tipo: 'direta' as const,
-  },
-  {
     id: 'prefeitura_itu',
     nome: 'Prefeitura da Estância Turística de Itu',
     url: URL_PREFEITURA_ITU,
@@ -1420,8 +1408,6 @@ export async function sincronizarTodasFontesVagas(
     resPrefInd,
     resPatSalto,
     resPrefSalto,
-    resCampinas,
-    resMonteMor,
     resItu,
     resEliasFausto,
   ] = await Promise.all([
@@ -1429,8 +1415,6 @@ export async function sincronizarTodasFontesVagas(
     buscarVagasPrefeituraRSS(),
     buscarVagasPATSalto(),
     buscarVagasPrefeituraSalto(),
-    buscarVagasCampinas(),
-    buscarVagasMonteMor(),
     buscarVagasItu(),
     buscarVagasEliasFausto(),
   ]);
@@ -1440,8 +1424,6 @@ export async function sincronizarTodasFontesVagas(
     resPrefInd.status,
     resPatSalto.status,
     resPrefSalto.status,
-    resCampinas.status,
-    resMonteMor.status,
     resItu.status,
     resEliasFausto.status,
   ];
@@ -1505,8 +1487,6 @@ export async function sincronizarTodasFontesVagas(
 
   adicionarSimples(resPrefInd, ['prefeitura_indaiatuba']);
   adicionarSimples(resPrefSalto, ['prefeitura_salto']);
-  adicionarSimples(resCampinas, ['pat_campinas', 'prefeitura_campinas']);
-  adicionarSimples(resMonteMor, ['prefeitura_monte_mor']);
   adicionarSimples(resItu, ['prefeitura_itu']);
   adicionarSimples(resEliasFausto, ['prefeitura_elias_fausto']);
 
@@ -1514,16 +1494,29 @@ export async function sincronizarTodasFontesVagas(
     .filter((f) => f.status === 'indisponivel')
     .map((f) => f.nome);
 
-  const listaFinal = Array.from(resultadoMapa.values()).filter(
-    (v) =>
-      Boolean(v.fonteNome) &&
-      Boolean(v.fonteLink) &&
-      String(v.origem) !== 'sine_emprega_brasil'
-  );
+  const listaFinal = Array.from(resultadoMapa.values()).filter((v) => {
+    if (!v.fonteNome || !v.fonteLink || String(v.origem) === 'sine_emprega_brasil') {
+      return false;
+    }
+    const origemStr = String(v.origem || '');
+    if (
+      origemStr === 'pat_campinas' ||
+      origemStr === 'prefeitura_campinas' ||
+      origemStr === 'pat_monte_mor' ||
+      origemStr === 'prefeitura_monte_mor'
+    ) {
+      return false;
+    }
+    const textoCidade = `${v.bairroOuCidade || ''} ${v.empresa || ''} ${v.fonteNome || ''}`
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
+    if (/\b(campinas|monte mor)\b/.test(textoCidade)) return false;
+    return true;
+  });
 
   const pesoOrigem = (o: OrigemVagaEmprego): number => {
     if (o.startsWith('prefeitura_')) return 0;
-    if (o === 'pat_campinas') return 1;
     return 2;
   };
 

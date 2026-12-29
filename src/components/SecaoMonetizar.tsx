@@ -25,10 +25,15 @@ import {
   Wrench,
 } from 'lucide-react';
 import {
+  formatarCep,
+  formatarCpf,
   formatarMoedaBRL,
+  formatarWhatsappInput,
   formatarWhatsappLink,
   montarLinkIndicacaoPublico,
   montarMensagemIndicacao,
+  normalizarCpfDigitos,
+  validarCpfStrict,
   type AnuncioProdutoMorador,
   type AtualizacaoTempoRealIA,
   type CatalogoItem,
@@ -69,8 +74,13 @@ interface SecaoMonetizarProps {
   onVoltar: () => void;
   onCadastrar: (dados: {
     nome: string;
-    login: string;
+    login?: string;
     whatsapp: string;
+    cpf: string;
+    rua: string;
+    numero: string;
+    bairro: string;
+    cep: string;
     email: string;
     cidade: string;
     senha: string;
@@ -188,9 +198,13 @@ export const SecaoMonetizar: React.FC<SecaoMonetizarProps> = ({
 }) => {
   const [modo, setModo] = useState<'cadastro' | 'login'>('cadastro');
   const [nome, setNome] = useState('');
-  const [login, setLogin] = useState('');
   const [loginOuEmail, setLoginOuEmail] = useState('');
   const [whatsapp, setWhatsapp] = useState('');
+  const [cpf, setCpf] = useState('');
+  const [rua, setRua] = useState('');
+  const [numero, setNumero] = useState('');
+  const [bairro, setBairro] = useState('');
+  const [cep, setCep] = useState('');
   const [email, setEmail] = useState('');
   const [cidade, setCidade] = useState('Indaiatuba');
   const [senha, setSenha] = useState('');
@@ -238,7 +252,7 @@ export const SecaoMonetizar: React.FC<SecaoMonetizarProps> = ({
     e.preventDefault();
     if (modo === 'login') {
       if (!loginOuEmail.trim() || !senha) {
-        setErro('Informe seu login ou e-mail e sua senha para entrar.');
+        setErro('Informe seu WhatsApp, e-mail ou login e sua senha para entrar.');
         return;
       }
       setSalvando(true);
@@ -248,25 +262,55 @@ export const SecaoMonetizar: React.FC<SecaoMonetizarProps> = ({
           await onLogin({ loginOuEmail: loginOuEmail.trim(), senha });
         }
       } catch (err) {
-        setErro(err instanceof Error ? err.message : 'Login, e-mail ou senha incorretos.');
+        setErro(err instanceof Error ? err.message : 'WhatsApp, e-mail, login ou senha incorretos.');
       } finally {
         setSalvando(false);
       }
       return;
     }
 
-    const loginLimpo = login.trim().toLowerCase().replace(/\s+/g, '');
-    if (
-      !nome.trim() ||
-      loginLimpo.length < 3 ||
-      !whatsapp.trim() ||
-      !email.trim() ||
-      !cidade.trim() ||
-      senha.length < 4
-    ) {
-      setErro(
-        'Preencha nome, login (mínimo 3 caracteres), WhatsApp, e-mail, cidade e senha (mínimo 4 caracteres).'
-      );
+    const cpfDigitos = normalizarCpfDigitos(cpf);
+    const whatsDigitos = whatsapp.replace(/\D/g, '');
+    const cepDigitos = cep.replace(/\D/g, '');
+
+    if (!nome.trim() || nome.trim().length < 2) {
+      setErro('Informe seu nome completo.');
+      return;
+    }
+    if (whatsDigitos.length < 10) {
+      setErro('Informe um número de WhatsApp válido com DDD.');
+      return;
+    }
+    if (!validarCpfStrict(cpfDigitos)) {
+      setErro('Informe um CPF válido (11 dígitos). Cada CPF pode ter apenas 1 código IND.');
+      return;
+    }
+    if (!rua.trim()) {
+      setErro('Informe a rua do seu endereço.');
+      return;
+    }
+    if (!numero.trim()) {
+      setErro('Informe o número do seu endereço.');
+      return;
+    }
+    if (!bairro.trim()) {
+      setErro('Informe o bairro do seu endereço.');
+      return;
+    }
+    if (cepDigitos.length !== 8) {
+      setErro('Informe um CEP válido com 8 dígitos.');
+      return;
+    }
+    if (!email.trim() || !email.includes('@')) {
+      setErro('Informe um e-mail válido.');
+      return;
+    }
+    if (!cidade.trim()) {
+      setErro('Informe sua cidade.');
+      return;
+    }
+    if (senha.length < 4) {
+      setErro('Crie uma senha com pelo menos 4 caracteres.');
       return;
     }
     if (codigosInvalidos) {
@@ -287,8 +331,12 @@ export const SecaoMonetizar: React.FC<SecaoMonetizarProps> = ({
       }
       await onCadastrar({
         nome: nome.trim(),
-        login: loginLimpo,
         whatsapp: whatsapp.trim(),
+        cpf: cpfDigitos,
+        rua: rua.trim(),
+        numero: numero.trim(),
+        bairro: bairro.trim(),
+        cep: formatarCep(cepDigitos),
         email: email.trim(),
         cidade: cidade.trim(),
         senha,
@@ -348,8 +396,12 @@ export const SecaoMonetizar: React.FC<SecaoMonetizarProps> = ({
   return (
     <div className="space-y-5 pb-24">
       <BarraVoltar
-        titulo="Quero Monetizar"
-        subtitulo="Ganhe dinheiro com visualizações, missões diárias e indicações no Portal"
+        titulo={monetizador ? 'Meu Perfil e Pontos' : 'Cadastro Grátis na Rede'}
+        subtitulo={
+          monetizador
+            ? 'Seu código IND, pontos, missões diárias e publicações no INDAIÁ VIEWS'
+            : 'Entre no INDAIÁ VIEWS e no Feed de Indaiatuba · grátis, com um código IND por CPF'
+        }
         onVoltar={onVoltar}
         acaoDireita={
           monetizador ? (
@@ -374,7 +426,7 @@ export const SecaoMonetizar: React.FC<SecaoMonetizarProps> = ({
             <div className="bg-[#0B3D24] px-5 sm:px-6 py-4 border-b border-yellow-400/40 flex items-center justify-between gap-3">
               <IndaNewsLogo tamanho="sm" comFundo={false} mostrarSubtitulo />
               <span className="text-[11px] font-bold text-white/90 text-right leading-tight">
-                Monetizador
+                Rede Social Grátis
               </span>
             </div>
             <div className="p-5 sm:p-6 space-y-4">
@@ -413,12 +465,12 @@ export const SecaoMonetizar: React.FC<SecaoMonetizarProps> = ({
 
             <div className="space-y-1">
               <h2 className="text-2xl font-black text-slate-950">
-                {modo === 'login' ? 'Entrar como Monetizador' : 'Cadastro de Monetizador'}
+                {modo === 'login' ? 'Entrar na Rede Social' : 'Cadastro grátis na rede'}
               </h2>
-              <p className="text-base text-slate-700 font-medium">
+              <p className="text-sm sm:text-base text-slate-700 font-medium">
                 {modo === 'login'
-                  ? 'Acesse sua Carteira Meu Saldo, seu link de indicação e suas missões.'
-                  : 'Preencha seus dados para liberar sua Carteira Meu Saldo, seu link de indicação e as Missões de Hoje.'}
+                  ? 'Entre com seu WhatsApp, e-mail ou login para postar no Feed e acompanhar seus pontos.'
+                  : 'Cadastre-se grátis para entrar no INDAIÁ VIEWS e no Feed de Indaiatuba já ganhando pontos. Um código IND por pessoa/CPF.'}
               </p>
             </div>
 
@@ -426,13 +478,13 @@ export const SecaoMonetizar: React.FC<SecaoMonetizarProps> = ({
               <div className="space-y-3">
                 <div>
                   <label className="block text-sm font-extrabold text-slate-900 mb-1">
-                    Login ou E-mail *
+                    WhatsApp, E-mail ou Login *
                   </label>
                   <input
                     type="text"
                     value={loginOuEmail}
                     onChange={(e) => setLoginOuEmail(e.target.value)}
-                    placeholder="Digite seu login ou e-mail"
+                    placeholder="Ex: (19) 99123-4567 ou seu e-mail"
                     className="w-full min-h-[48px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
                   />
                 </div>
@@ -467,7 +519,7 @@ export const SecaoMonetizar: React.FC<SecaoMonetizarProps> = ({
                 />
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
+                  <div className="sm:col-span-2">
                     <label className="block text-sm font-extrabold text-slate-900 mb-1">
                       Nome completo *
                     </label>
@@ -475,21 +527,7 @@ export const SecaoMonetizar: React.FC<SecaoMonetizarProps> = ({
                       type="text"
                       value={nome}
                       onChange={(e) => setNome(e.target.value)}
-                      placeholder="Digite seu nome"
-                      className="w-full min-h-[48px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-extrabold text-slate-900 mb-1">
-                      Login *
-                    </label>
-                    <input
-                      type="text"
-                      value={login}
-                      onChange={(e) =>
-                        setLogin(e.target.value.replace(/\s+/g, '').toLowerCase())
-                      }
-                      placeholder="Ex: joao.indaiatuba"
+                      placeholder="Digite seu nome completo"
                       className="w-full min-h-[48px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
                     />
                   </div>
@@ -502,12 +540,100 @@ export const SecaoMonetizar: React.FC<SecaoMonetizarProps> = ({
                     </label>
                     <input
                       type="tel"
+                      inputMode="tel"
                       value={whatsapp}
-                      onChange={(e) => setWhatsapp(e.target.value)}
-                      placeholder="Ex: 19991234567"
+                      onChange={(e) => setWhatsapp(formatarWhatsappInput(e.target.value))}
+                      placeholder="(19) 99123-4567"
                       className="w-full min-h-[48px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
                     />
                   </div>
+                  <div>
+                    <label className="block text-sm font-extrabold text-slate-900 mb-1">
+                      CPF * (1 código IND por pessoa)
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={cpf}
+                      onChange={(e) => setCpf(formatarCpf(e.target.value))}
+                      placeholder="000.000.000-00"
+                      className="w-full min-h-[48px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
+                    />
+                  </div>
+                </div>
+
+                <div className="pt-1 border-t border-slate-200 space-y-3">
+                  <p className="text-xs font-black uppercase tracking-wide text-emerald-900">
+                    Endereço completo
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="sm:col-span-2">
+                      <label className="block text-sm font-extrabold text-slate-900 mb-1">
+                        Rua *
+                      </label>
+                      <input
+                        type="text"
+                        value={rua}
+                        onChange={(e) => setRua(e.target.value)}
+                        placeholder="Ex: Rua Cerqueira César"
+                        className="w-full min-h-[48px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-sm font-extrabold text-slate-900 mb-1">
+                        Número *
+                      </label>
+                      <input
+                        type="text"
+                        value={numero}
+                        onChange={(e) => setNumero(e.target.value)}
+                        placeholder="Ex: 120"
+                        className="w-full min-h-[48px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
+                      />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <label className="block text-sm font-extrabold text-slate-900 mb-1">
+                        Bairro *
+                      </label>
+                      <input
+                        type="text"
+                        value={bairro}
+                        onChange={(e) => setBairro(e.target.value)}
+                        placeholder="Ex: Centro"
+                        className="w-full min-h-[48px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-sm font-extrabold text-slate-900 mb-1">
+                        CEP *
+                      </label>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        value={cep}
+                        onChange={(e) => setCep(formatarCep(e.target.value))}
+                        placeholder="13330-000"
+                        className="w-full min-h-[48px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-sm font-extrabold text-slate-900 mb-1">
+                        Cidade *
+                      </label>
+                      <input
+                        type="text"
+                        value={cidade}
+                        onChange={(e) => setCidade(e.target.value)}
+                        placeholder="Indaiatuba"
+                        className="w-full min-h-[48px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1 border-t border-slate-200">
                   <div>
                     <label className="block text-sm font-extrabold text-slate-900 mb-1">
                       E-mail *
@@ -517,21 +643,6 @@ export const SecaoMonetizar: React.FC<SecaoMonetizarProps> = ({
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder="seuemail@exemplo.com"
-                      className="w-full min-h-[48px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-sm font-extrabold text-slate-900 mb-1">
-                      Cidade *
-                    </label>
-                    <input
-                      type="text"
-                      value={cidade}
-                      onChange={(e) => setCidade(e.target.value)}
-                      placeholder="Ex: Indaiatuba"
                       className="w-full min-h-[48px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
                     />
                   </div>
@@ -579,10 +690,10 @@ export const SecaoMonetizar: React.FC<SecaoMonetizarProps> = ({
               {salvando
                 ? modo === 'login'
                   ? 'Entrando...'
-                  : 'Ativando conta...'
+                  : 'Criando sua conta grátis...'
                 : modo === 'login'
                 ? 'Entrar na Minha Conta'
-                : 'Cadastrar e Começar a Ganhar'}
+                : 'Entrar grátis no Feed e ganhar pontos'}
             </button>
             </div>
           </form>

@@ -769,7 +769,6 @@ export type TipoPublicacao =
 export const TIPOS_POST_FEED = [
   { id: 'foto_video', rotulo: 'Foto ou Vídeo', descricao: 'Compartilhe fotos ou vídeos da cidade' },
   { id: 'texto', rotulo: 'Texto', descricao: 'Conte novidades, avisos ou ideias para o bairro' },
-  { id: 'servico', rotulo: 'Serviço', descricao: 'Divulgue um serviço que você faz em Indaiatuba' },
   { id: 'achado_perdido', rotulo: 'Achado e Perdido', descricao: 'Ajude a encontrar documentos, objetos ou pets' },
   { id: 'doacao', rotulo: 'Doação', descricao: 'Doe móveis, roupas, alimentos ou itens úteis' },
 ] as const;
@@ -1303,6 +1302,12 @@ export interface ContaUsuarioSaldo {
   whatsapp: string;
   email: string;
   cidade?: string;
+  cpf?: string;
+  rua?: string;
+  numero?: string;
+  bairro?: string;
+  cep?: string;
+  endereco?: string;
   horarioFuncionamento?: string;
   foto?: string;
   codigoIndicacao: string;
@@ -1328,6 +1333,12 @@ export interface MonetizadorPerfil {
   whatsapp: string;
   email: string;
   cidade: string;
+  cpf?: string;
+  rua?: string;
+  numero?: string;
+  bairro?: string;
+  cep?: string;
+  endereco?: string;
   foto?: string;
   codigoIndicacao: string;
   indicadoPor?: string;
@@ -1563,6 +1574,107 @@ export function formatarWhatsappLink(numero: string, mensagem?: string): string 
   const comDdi = digitos.startsWith('55') ? digitos : `55${digitos}`;
   const texto = mensagem ? `?text=${encodeURIComponent(mensagem)}` : '';
   return `https://wa.me/${comDdi}${texto}`;
+}
+
+export function normalizarCpfDigitos(valor?: string | null): string {
+  return String(valor || '').replace(/\D/g, '').slice(0, 11);
+}
+
+export function formatarCpf(valor: string): string {
+  const d = normalizarCpfDigitos(valor);
+  if (d.length <= 3) return d;
+  if (d.length <= 6) return `${d.slice(0, 3)}.${d.slice(3)}`;
+  if (d.length <= 9) return `${d.slice(0, 3)}.${d.slice(3, 6)}.${d.slice(6)}`;
+  return `${d.slice(0, 3)}.${d.slice(3, 6)}.${d.slice(6, 9)}-${d.slice(9, 11)}`;
+}
+
+export function validarCpfStrict(cpfRaw?: string | null): boolean {
+  const cpf = normalizarCpfDigitos(cpfRaw);
+  if (cpf.length !== 11) return false;
+  if (/^(\d)\1{10}$/.test(cpf)) return false;
+
+  let soma = 0;
+  for (let i = 0; i < 9; i++) {
+    soma += Number(cpf[i]) * (10 - i);
+  }
+  let dig1 = (soma * 10) % 11;
+  if (dig1 === 10) dig1 = 0;
+  if (dig1 !== Number(cpf[9])) return false;
+
+  soma = 0;
+  for (let i = 0; i < 10; i++) {
+    soma += Number(cpf[i]) * (11 - i);
+  }
+  let dig2 = (soma * 10) % 11;
+  if (dig2 === 10) dig2 = 0;
+  return dig2 === Number(cpf[10]);
+}
+
+export function formatarCep(valor: string): string {
+  const d = String(valor || '').replace(/\D/g, '').slice(0, 8);
+  if (d.length <= 5) return d;
+  return `${d.slice(0, 5)}-${d.slice(5, 8)}`;
+}
+
+export function formatarWhatsappInput(valor: string): string {
+  const d = String(valor || '').replace(/\D/g, '').slice(0, 11);
+  if (d.length <= 2) return d;
+  if (d.length <= 6) return `(${d.slice(0, 2)}) ${d.slice(2)}`;
+  if (d.length <= 10) return `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}`;
+  return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7, 11)}`;
+}
+
+export function ehPublicacaoSistemaOuLixoCliente(pub?: Partial<Publicacao> | null): boolean {
+  if (!pub) return true;
+  const id = String(pub.id || '').trim().toLowerCase();
+  const tipo = String(pub.tipo || '').trim().toLowerCase();
+  const tipoFeed = String((pub as { tipoPostFeed?: string }).tipoPostFeed || '').trim().toLowerCase();
+  const autor = String(pub.autorNome || '').trim().toLowerCase();
+  const titulo = String(pub.titulo || '').trim().toLowerCase();
+  const texto = String(pub.texto || '').trim();
+
+  if (
+    id.startsWith('cfg-') ||
+    id.startsWith('sistema-') ||
+    id === 'sistema-vagas-publicas-cache'
+  ) {
+    return true;
+  }
+  if (
+    [
+      'vagas_publicas_cache',
+      'vaga_empresa_portal',
+      'curriculo_candidato',
+      'candidatura_vaga',
+      'noticia_real',
+      'config_noticias',
+      'config_capa',
+      'config_destaques_adm',
+      'servico_autonomo',
+      'especialista_perfil',
+    ].includes(tipo)
+  ) {
+    return true;
+  }
+  if (tipoFeed === 'vender_produto' || tipoFeed === 'servico') {
+    return true;
+  }
+  if (autor === 'sistema vagas' || autor === 'sistema') {
+    return true;
+  }
+  if (titulo.includes('cache de vagas')) {
+    return true;
+  }
+  if (
+    (texto.startsWith('{') || texto.startsWith('[')) &&
+    (texto.includes('"vagas":') ||
+      texto.includes('"chaveDeduplicacao"') ||
+      texto.includes('"fontesIndisponiveis"') ||
+      texto.includes('"fontes":'))
+  ) {
+    return true;
+  }
+  return false;
 }
 
 export const LINK_PUBLICO_PORTAL = 'https://portal-indaiatuba.onrender.com';

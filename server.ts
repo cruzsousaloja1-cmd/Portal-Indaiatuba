@@ -300,8 +300,12 @@ import {
   type PerfilSocialPublico,
   type TipoPostFeed,
   corrigirMarcaIndaiaNews,
+  ehPublicacaoSistemaOuLixoCliente,
+  formatarCep,
   normalizarCategoriaComercioSegmento,
+  normalizarCpfDigitos,
   sanitizarTextoPortuguesComAcento,
+  validarCpfStrict,
   type VagasEstadoPublico,
 } from './src/types.ts';
 
@@ -479,7 +483,10 @@ function ensureDb(): PortalData {
       alterou = true;
     }
     const pubsFiltradas = parsed.publicacoes.filter(
-      (p) => !idsPubsResiduais.has(String(p?.id || '')) && !nomeEhTesteResidual(p?.autorNome)
+      (p) =>
+        !idsPubsResiduais.has(String(p?.id || '')) &&
+        !nomeEhTesteResidual(p?.autorNome) &&
+        !ehPublicacaoSistemaOuLixoCliente(p)
     );
     if (pubsFiltradas.length !== parsed.publicacoes.length) {
       parsed.publicacoes = pubsFiltradas;
@@ -2621,6 +2628,12 @@ async function startServer() {
     local.nome = monSupa.nome || local.nome;
     local.whatsapp = monSupa.whatsapp || local.whatsapp;
     local.foto = monSupa.foto !== undefined ? monSupa.foto : local.foto;
+    if (monSupa.cpf && !local.cpf) local.cpf = monSupa.cpf;
+    if (monSupa.rua && !local.rua) local.rua = monSupa.rua;
+    if (monSupa.numero && !local.numero) local.numero = monSupa.numero;
+    if (monSupa.bairro && !local.bairro) local.bairro = monSupa.bairro;
+    if (monSupa.cep && !local.cep) local.cep = monSupa.cep;
+    if (monSupa.endereco && !local.endereco) local.endereco = monSupa.endereco;
     local.saldo = Number(typeof local.saldo === 'number' ? local.saldo : monSupa.saldo || 0);
     local.saldoPendente =
       typeof local.saldoPendente === 'number'
@@ -2706,7 +2719,7 @@ async function startServer() {
 
   const sanitizarMonetizador = (m: MonetizadorArmazenado): MonetizadorPerfil => {
     const hoje = dataHojeIndaiatuba();
-    const { senhaHash: _omitido, ...limpo } = m;
+    const { senhaHash: _omitido, cpf: _cpfOmitido, ...limpo } = m;
     if (limpo.dataMissoes !== hoje) {
       limpo.dataMissoes = hoje;
       limpo.missoesConcluidasHoje = [];
@@ -2754,20 +2767,25 @@ async function startServer() {
     email: string;
     whatsapp: string;
     login?: string;
+    cpf?: string;
   }): string | null => {
     const emailLimpo = dados.email.trim().toLowerCase();
     const loginLimpo = (dados.login || '').trim().toLowerCase();
     const whatsDigits = normalizarDigitsWhatsapp(dados.whatsapp);
+    const cpfDigits = normalizarCpfDigitos(dados.cpf);
 
     for (const m of obterListaMonetizadores()) {
+      if (cpfDigits.length === 11 && normalizarCpfDigitos(m.cpf) === cpfDigits) {
+        return 'Este CPF já está cadastrado. Cada pessoa possui apenas um código IND.';
+      }
       if (loginLimpo && m.login && m.login.trim().toLowerCase() === loginLimpo) {
         return 'Este login já está em uso. Escolha outro login ou entre na sua conta.';
       }
       if (emailLimpo && m.email.trim().toLowerCase() === emailLimpo) {
-        return 'Este e-mail já está cadastrado. Use a aba Já tenho conta para entrar.';
+        return 'Este e-mail já está cadastrado. Use a aba Entrar para acessar sua conta.';
       }
       if (whatsDigits && normalizarDigitsWhatsapp(m.whatsapp) === whatsDigits) {
-        return 'Este WhatsApp já está cadastrado. Use a aba Já tenho conta para entrar.';
+        return 'Este WhatsApp já está cadastrado. Use a aba Entrar para acessar sua conta.';
       }
     }
 
@@ -2777,10 +2795,21 @@ async function startServer() {
         return 'Este login já está em uso. Escolha outro login ou entre na sua conta.';
       }
       if (emailLimpo && cAuth.email.trim().toLowerCase() === emailLimpo) {
-        return 'Este e-mail já está cadastrado. Use a aba Já tenho conta para entrar.';
+        return 'Este e-mail já está cadastrado. Use a aba Entrar para acessar sua conta.';
       }
       if (whatsDigits && com && normalizarDigitsWhatsapp(com.whatsapp) === whatsDigits) {
-        return 'Este WhatsApp já está cadastrado. Use a aba Já tenho conta para entrar.';
+        return 'Este WhatsApp já está cadastrado. Use a aba Entrar para acessar sua conta.';
+      }
+    }
+
+    if (cpfDigits.length === 11) {
+      const pedList = (dbCache as unknown as { pedidosPlanos?: Array<{ cpf?: string }> }).pedidosPlanos;
+      if (Array.isArray(pedList)) {
+        for (const p of pedList) {
+          if (p?.cpf && normalizarCpfDigitos(p.cpf) === cpfDigits) {
+            return 'Este CPF já está cadastrado. Cada pessoa possui apenas um código IND.';
+          }
+        }
       }
     }
 
@@ -3583,12 +3612,7 @@ async function startServer() {
     const mescladas: Publicacao[] = [];
     for (const rem of remotas) {
       if (idsSeedFicticios.has(rem.id) || vistos.has(rem.id)) continue;
-      if (
-        rem.tipo === ('noticia_real' as string) ||
-        rem.tipo === ('config_noticias' as string) ||
-        rem.tipo === ('config_capa' as string) ||
-        rem.tipo === ('config_destaques_adm' as string)
-      ) {
+      if (ehPublicacaoSistemaOuLixoCliente(rem)) {
         continue;
       }
       vistos.add(rem.id);
@@ -5989,7 +6013,7 @@ async function startServer() {
     }
     const publicacoesPortal = publicacoesEnriquecidas
       .filter((p) => {
-        if ((p.tipoPostFeed as string) === 'vender_produto') return false;
+        if (ehPublicacaoSistemaOuLixoCliente(p)) return false;
         const ehVideo = p.tipo === 'video' || p.midiaTipo === 'video';
         if (ehVideo && p.statusVideo === STATUS_VIDEO_RASCUNHO) return false;
         return true;
@@ -8009,9 +8033,13 @@ async function startServer() {
     }
 
     if (tipo === 'feed_social') {
-      if (String(body.tipoPostFeed || '').trim() === 'vender_produto') {
+      const tipoPostRaw = String(body.tipoPostFeed || '').trim().toLowerCase();
+      if (tipoPostRaw === 'vender_produto' || tipoPostRaw === 'servico') {
         return res.status(400).json({
-          erro: 'Vendas de produtos são anunciadas diretamente no carrossel do topo pelo botão "Anunciar produto no carrossel".',
+          erro:
+            tipoPostRaw === 'servico'
+              ? 'Ofertas de serviços devem ser anunciadas pelos segmentos ou planos do Portal. O Feed aceita apenas Foto ou Vídeo, Texto, Achado e Perdido e Doação.'
+              : 'Vendas de produtos são anunciadas diretamente no carrossel do topo pelo botão "Anunciar produto no carrossel".',
         });
       }
       const modSocial = await moderarPublicacaoSocialComIA(aiClient, {
@@ -9643,9 +9671,10 @@ async function startServer() {
     const alvoFinalId = usuarioIdAlvo || identificador;
     const pubsBase = dbCache.publicacoes.filter(
       (p) =>
-        (p.usuarioId && p.usuarioId === alvoFinalId) ||
-        (p.comercioId && p.comercioId === alvoFinalId) ||
-        (!usuarioIdAlvo && p.autorNome.trim().toLowerCase() === identificador.toLowerCase())
+        !ehPublicacaoSistemaOuLixoCliente(p) &&
+        ((p.usuarioId && p.usuarioId === alvoFinalId) ||
+          (p.comercioId && p.comercioId === alvoFinalId) ||
+          (!usuarioIdAlvo && p.autorNome.trim().toLowerCase() === identificador.toLowerCase()))
     );
 
     if (!nome && pubsBase[0]?.autorNome) {
@@ -16268,9 +16297,20 @@ Regras obrigatórias:
       });
     }
 
+    const identWhats = normalizarDigitsWhatsapp(ident);
+    const ult10Login = identWhats.slice(-10);
+    const bateWhatsLogin = (w?: string | null) => {
+      if (identWhats.length < 8) return false;
+      const d = normalizarDigitsWhatsapp(w);
+      return Boolean(d && (d === identWhats || (d.length >= 10 && identWhats.length >= 10 && d.slice(-10) === ult10Login)));
+    };
+
     const listaMon = obterListaMonetizadores();
     const monLocal = listaMon.find(
-      (m) => m.email.toLowerCase() === ident || (m.login && m.login.toLowerCase() === ident)
+      (m) =>
+        m.email.toLowerCase() === ident ||
+        (m.login && m.login.toLowerCase() === ident) ||
+        bateWhatsLogin(m.whatsapp)
     );
     if (monLocal) {
       if (!verificarSenha(senhaStr, monLocal.senhaHash)) {
@@ -16286,9 +16326,13 @@ Regras obrigatórias:
       });
     }
 
-    const comAuth = obterListaComerciosAuth().find(
-      (u) => u.email.toLowerCase() === ident || (u.login && u.login.toLowerCase() === ident)
-    );
+    const comAuth = obterListaComerciosAuth().find((u) => {
+      if (u.email.toLowerCase() === ident || (u.login && u.login.toLowerCase() === ident)) {
+        return true;
+      }
+      const c = dbCache.comercios.find((x) => x.id === u.id);
+      return Boolean(c && bateWhatsLogin(c.whatsapp));
+    });
     if (comAuth) {
       if (!verificarSenha(senhaStr, comAuth.senhaHash)) {
         return res.status(401).json({ erro: 'Login, e-mail ou senha incorretos.' });
@@ -16720,7 +16764,9 @@ Regras obrigatórias:
       return res.json({
         tipo: 'Monetizador',
         monetizador: sanitizarMonetizador(monFinal),
-        publicacoes: dbCache.publicacoes.map(sanitizarPublicacaoParaPortal),
+        publicacoes: dbCache.publicacoes
+          .filter((p) => !ehPublicacaoSistemaOuLixoCliente(p))
+          .map(sanitizarPublicacaoParaPortal),
         topGanhadores: await obterTopGanhadoresComSupabase(),
         mensagem: 'Perfil atualizado com sucesso',
       });
@@ -16868,7 +16914,9 @@ Regras obrigatórias:
       usuario: usuarioAtualizado,
       comercio: comercioAtualizadoObj,
       comercios: comerciosPortalComAtualizado,
-      publicacoes: dbCache.publicacoes.map(sanitizarPublicacaoParaPortal),
+      publicacoes: dbCache.publicacoes
+        .filter((p) => !ehPublicacaoSistemaOuLixoCliente(p))
+        .map(sanitizarPublicacaoParaPortal),
       cupons: cuponsAtivos,
       cupomDoDia,
       achados: achadosAtivos,
@@ -16907,6 +16955,11 @@ Regras obrigatórias:
       nome,
       login,
       whatsapp,
+      cpf,
+      rua,
+      numero,
+      bairro,
+      cep,
       email,
       cidade,
       senha,
@@ -16916,27 +16969,56 @@ Regras obrigatórias:
       representanteCodigo,
     } = req.body ?? {};
     const nomeLimpo = String(nome || '').trim().slice(0, 100);
-    const loginLimpo = String(login || '')
+    const whatsappLimpo = String(whatsapp || '').trim().slice(0, 30);
+    const cpfDigitos = normalizarCpfDigitos(String(cpf || ''));
+    const ruaLimpa = String(rua || '').trim().slice(0, 120);
+    const numeroLimpo = String(numero || '').trim().slice(0, 20);
+    const bairroLimpo = String(bairro || '').trim().slice(0, 80);
+    const cepDigitos = String(cep || '').replace(/\D/g, '').slice(0, 8);
+    const cepFormatado = formatarCep(cepDigitos);
+    const emailLimpo = String(email || '').trim().toLowerCase().slice(0, 120);
+    const cidadeLimpa = String(cidade || 'Indaiatuba').trim().slice(0, 80) || 'Indaiatuba';
+    const senhaStr = String(senha || '');
+    const enderecoCompleto = `${ruaLimpa}, ${numeroLimpo} - ${bairroLimpo}, ${cidadeLimpa} - CEP ${cepFormatado}`;
+
+    const slugNome = nomeLimpo
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]/g, '')
+      .slice(0, 14) || 'morador';
+    const loginInformado = String(login || '')
       .trim()
       .toLowerCase()
       .replace(/\s+/g, '')
       .slice(0, 40);
-    const whatsappLimpo = String(whatsapp || '').trim().slice(0, 30);
-    const emailLimpo = String(email || '').trim().toLowerCase().slice(0, 120);
-    const cidadeLimpa = String(cidade || 'Indaiatuba').trim().slice(0, 80) || 'Indaiatuba';
-    const senhaStr = String(senha || '');
+    const loginLimpo =
+      loginInformado.length >= 3
+        ? loginInformado
+        : `${slugNome}.${String(Date.now()).slice(-4)}`;
 
     if (
       !nomeLimpo ||
-      loginLimpo.length < 3 ||
-      normalizarDigitsWhatsapp(whatsappLimpo).length < 8 ||
+      normalizarDigitsWhatsapp(whatsappLimpo).length < 10 ||
       !emailLimpo ||
       !emailLimpo.includes('@') ||
       !cidadeLimpa ||
       senhaStr.length < 4
     ) {
       return res.status(400).json({
-        erro: 'Preencha nome, login (mínimo 3 letras), WhatsApp com DDD, e-mail válido, cidade e senha (mínimo 4 caracteres).',
+        erro: 'Preencha nome completo, WhatsApp com DDD, e-mail válido, cidade e senha (mínimo 4 caracteres).',
+      });
+    }
+
+    if (!validarCpfStrict(cpfDigitos)) {
+      return res.status(400).json({
+        erro: 'Informe um CPF válido (11 dígitos) para gerar seu código IND único.',
+      });
+    }
+
+    if (!ruaLimpa || !numeroLimpo || !bairroLimpo || cepDigitos.length !== 8) {
+      return res.status(400).json({
+        erro: 'Informe seu endereço completo: rua, número, bairro e CEP (8 dígitos).',
       });
     }
 
@@ -17235,6 +17317,7 @@ Regras obrigatórias:
       email: emailLimpo,
       whatsapp: whatsappLimpo,
       login: loginLimpo,
+      cpf: cpfDigitos,
     });
     if (dupLocal) {
       return res.status(409).json({ erro: dupLocal });
@@ -17244,6 +17327,7 @@ Regras obrigatórias:
       email: emailLimpo,
       whatsapp: whatsappLimpo,
       login: loginLimpo,
+      cpf: cpfDigitos,
     });
     if (dupSupa) {
       return res.status(409).json({ erro: dupSupa.erro });
@@ -17283,6 +17367,12 @@ Regras obrigatórias:
       nome: nomeLimpo,
       login: loginLimpo,
       whatsapp: whatsappLimpo,
+      cpf: cpfDigitos,
+      rua: ruaLimpa,
+      numero: numeroLimpo,
+      bairro: bairroLimpo,
+      cep: cepFormatado,
+      endereco: enderecoCompleto,
       email: emailLimpo,
       cidade: cidadeLimpa,
       foto: fotoLimpa,
@@ -17292,12 +17382,13 @@ Regras obrigatórias:
       indicacaoBonificada: false,
       saldo: 0,
       saldoPendente: 0,
-      pontosMes: 0,
+      pontosMes: 25,
+      pontosHoje: 25,
       indicadosCount: 0,
       missoesConcluidasHoje: [],
       dataMissoes: hoje,
       extrato: [],
-      statusAprovacao: 'pendente',
+      statusAprovacao: 'aprovado',
       criadoEm: new Date().toISOString(),
       senhaHash,
     };
@@ -17307,6 +17398,12 @@ Regras obrigatórias:
       nome: novo.nome,
       login: novo.login,
       whatsapp: novo.whatsapp,
+      cpf: cpfDigitos,
+      rua: ruaLimpa,
+      numero: numeroLimpo,
+      bairro: bairroLimpo,
+      cep: cepFormatado,
+      endereco: enderecoCompleto,
       email: novo.email,
       senha: novo.senhaHash,
       codigo_indicacao: novo.codigoIndicacao,
@@ -17316,7 +17413,7 @@ Regras obrigatórias:
       tipo: 'Monetizador',
       cidade: novo.cidade,
       foto: fotoLimpa || null,
-      status_aprovacao: 'pendente',
+      status_aprovacao: 'aprovado',
       indicados_count: 0,
       indicacao_bonificada: false,
       missoes_concluidas_hoje: [],
@@ -17335,7 +17432,17 @@ Regras obrigatórias:
       solicitado: true,
       criadoEm: novo.criadoEm,
     };
-    addTempoReal(`${novo.nome} se cadastrou como Monetizador no Portal`);
+    const listaEvCadastro = obterSocialPontosEventosLocal();
+    listaEvCadastro.unshift({
+      chaveUnica: `social:boas_vindas:${novo.id}`,
+      usuarioId: novo.id,
+      origem: 'Tarefa',
+      descricao: 'Boas-vindas na rede INDAIÁ VIEWS',
+      pontos: 25,
+      data: novo.criadoEm,
+    });
+    await reconciliarPontosUsuarioAsync(novo);
+    addTempoReal(`${novo.nome} entrou na rede social INDAIÁ VIEWS`);
     saveDb(dbCache);
 
     if (indicadorIdFinal && codigoIndicadorFinal) {
@@ -19557,8 +19664,19 @@ Regras obrigatórias:
     const vencida = !ultimaMs || Date.now() - ultimaMs >= INTERVALO_ATUALIZACAO_VAGAS_MS;
     const semVagas = !atual || !Array.isArray(atual.vagas) || atual.vagas.length === 0;
     const faltandoFontesRegionais = !atual?.fontes?.some((f) => f.id === 'pat_salto');
+    const temCidadeExcluida =
+      atual?.fontes?.some(
+        (f) => f.id === 'prefeitura_campinas' || f.id === 'prefeitura_monte_mor'
+      ) ||
+      atual?.vagas?.some(
+        (v) =>
+          v.origem === ('pat_campinas' as string) ||
+          v.origem === ('prefeitura_campinas' as string) ||
+          v.origem === ('pat_monte_mor' as string) ||
+          v.origem === ('prefeitura_monte_mor' as string)
+      );
 
-    if (!forcar && !vencida && !semVagas && !faltandoFontesRegionais && atual) {
+    if (!forcar && !vencida && !semVagas && !faltandoFontesRegionais && !temCidadeExcluida && atual) {
       return atual;
     }
 
@@ -19598,10 +19716,25 @@ Regras obrigatórias:
     if (/\bsalto\b/.test(norm)) return 'Salto - SP';
     if (/\bitu\b/.test(norm)) return 'Itu - SP';
     if (/\belias fausto\b/.test(norm)) return 'Elias Fausto - SP';
-    if (/\bmonte mor\b/.test(norm)) return 'Monte Mor - SP';
-    if (/\bcampinas\b/.test(norm)) return 'Campinas - SP';
     if (/\bindaiatuba\b/.test(norm)) return 'Indaiatuba - SP';
     return '';
+  };
+
+  const ehCampinasOuMonteMorVaga = (v: VagaEmpregoItem): boolean => {
+    const origem = String(v.origem || '');
+    if (
+      origem === 'pat_campinas' ||
+      origem === 'prefeitura_campinas' ||
+      origem === 'pat_monte_mor' ||
+      origem === 'prefeitura_monte_mor'
+    ) {
+      return true;
+    }
+    const t = `${v.bairroOuCidade || ''} ${v.empresa || ''} ${v.fonteNome || ''}`
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
+    return /\b(campinas|monte mor)\b/.test(t);
   };
 
   const montarEstadoPublicoVagas = async (forcar = false): Promise<VagasEstadoPublico> => {
@@ -19612,11 +19745,10 @@ Regras obrigatórias:
       'salto',
       'itu',
       'elias fausto',
-      'monte mor',
-      'campinas',
     ];
     const ehCidadePermitida = (v: VagaEmpregoItem) => {
       if (String(v.origem) === 'sine_emprega_brasil') return false;
+      if (ehCampinasOuMonteMorVaga(v)) return false;
       const origem = String(v.origem || '');
       if (
         origem.startsWith('pat_') ||
@@ -19671,7 +19803,7 @@ Regras obrigatórias:
       ),
     ];
 
-    const fontes = Array.isArray(cachePub.fontes) && cachePub.fontes.length > 0
+    const fontesBrutas = Array.isArray(cachePub.fontes) && cachePub.fontes.length > 0
       ? cachePub.fontes
       : [
           {
@@ -19689,6 +19821,9 @@ Regras obrigatórias:
             itensColetados: 0,
           },
         ];
+    const fontes = fontesBrutas.filter(
+      (f) => f.id !== 'prefeitura_campinas' && f.id !== 'prefeitura_monte_mor'
+    );
 
     return {
       vagas: vagasUnificadas,
@@ -20140,8 +20275,6 @@ Regras obrigatórias:
         'salto',
         'itu',
         'elias fausto',
-        'monte mor',
-        'campinas',
       ];
       const cidadeInput = String(body.bairroOuCidade || com.bairro || 'Indaiatuba - SP').trim();
       const cidadeNorm = cidadeInput
@@ -20149,8 +20282,9 @@ Regras obrigatórias:
         .normalize('NFD')
         .replace(/[\u0300-\u036f]/g, '');
       const cidadeValida =
-        cidadesPermitidas.some((c) => cidadeNorm.includes(c)) ||
-        detectarCidadeTextoRegional(com.bairro) !== '';
+        !/\b(campinas|monte mor)\b/.test(cidadeNorm) &&
+        (cidadesPermitidas.some((c) => cidadeNorm.includes(c)) ||
+          detectarCidadeTextoRegional(com.bairro) !== '');
       const bairroOuCidadeFinal = detectarCidadeTextoRegional(cidadeInput)
         ? cidadeInput
         : detectarCidadeTextoRegional(com.bairro)
@@ -20158,7 +20292,7 @@ Regras obrigatórias:
           : cidadeInput;
       if (!cidadeValida) {
         return res.status(400).json({
-          erro: 'A vaga deve ser de uma das cidades da região: Indaiatuba, Salto, Itu, Elias Fausto, Monte Mor ou Campinas.',
+          erro: 'A vaga deve ser somente de Indaiatuba e região: Indaiatuba, Salto, Itu ou Elias Fausto.',
         });
       }
 

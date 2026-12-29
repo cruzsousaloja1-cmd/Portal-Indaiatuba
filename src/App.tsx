@@ -124,6 +124,7 @@ import { DADOS_INICIAIS } from './data/seedData';
 import {
   corrigirMarcaIndaiaNews,
   ehComercioPagoConfirmado,
+  ehPublicacaoSistemaOuLixoCliente,
   formatarMoedaBRL,
   montarLinkIndicacaoPublico,
   type AnuncioProdutoMorador,
@@ -1839,8 +1840,13 @@ export default function App() {
   const cadastrarMonetizador = useCallback(
     async (formDados: {
       nome: string;
-      login: string;
+      login?: string;
       whatsapp: string;
+      cpf?: string;
+      rua?: string;
+      numero?: string;
+      bairro?: string;
+      cep?: string;
       email: string;
       cidade: string;
       senha: string;
@@ -1864,7 +1870,7 @@ export default function App() {
         erro?: string;
       };
       if (!resp.ok || !payload.monetizador) {
-        throw new Error(payload.erro || 'Não foi possível concluir seu cadastro no Supabase.');
+        throw new Error(payload.erro || 'Não foi possível concluir seu cadastro.');
       }
       if (payload.tokenUsuario) {
         setTokenUsuario(payload.tokenUsuario);
@@ -1875,6 +1881,7 @@ export default function App() {
       if (Array.isArray(payload.topGanhadores)) {
         setTopGanhadores(payload.topGanhadores);
       }
+      abrirSecao('feed');
     },
     []
   );
@@ -2254,9 +2261,9 @@ export default function App() {
 
   const publicacoesFiltradasHome = useMemo(() => {
     const termo = buscaPortal.trim().toLowerCase();
-    const ordenadas = [...dados.publicacoes].sort(
-      (a, b) => (Date.parse(b.criadoEm || '') || 0) - (Date.parse(a.criadoEm || '') || 0)
-    );
+    const ordenadas = [...dados.publicacoes]
+      .filter((pub) => !ehPublicacaoSistemaOuLixoCliente(pub))
+      .sort((a, b) => (Date.parse(b.criadoEm || '') || 0) - (Date.parse(a.criadoEm || '') || 0));
     if (!termo) return ordenadas;
     return ordenadas.filter((pub) =>
       `${pub.titulo || ''} ${pub.texto || ''} ${pub.autorNome || ''} ${pub.categoria || ''} ${pub.bairro || ''}`
@@ -2546,11 +2553,18 @@ export default function App() {
   const vagasFiltradasBusca = useMemo(() => {
     const termo = buscaPortal.trim().toLowerCase();
     if (!termo) return [];
-    return (vagasEstado?.vagas || []).filter((v) =>
-      `${v.titulo || ''} ${v.empresa || ''} ${v.bairroOuCidade || ''} ${v.resumoIA || ''} ${v.requisitos || ''} ${v.area || ''} ${v.tipoContrato || ''}`
+    return (vagasEstado?.vagas || []).filter((v) => {
+      const origemStr = String(v.origem || '').toLowerCase();
+      if (origemStr.includes('campinas') || origemStr.includes('monte_mor')) return false;
+      const cidadeTxt = `${v.bairroOuCidade || ''} ${v.fonteNome || ''}`
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase();
+      if (/\bcampinas\b|\bmonte mor\b/.test(cidadeTxt)) return false;
+      return `${v.titulo || ''} ${v.empresa || ''} ${v.bairroOuCidade || ''} ${v.resumoIA || ''} ${v.requisitos || ''} ${v.area || ''} ${v.tipoContrato || ''}`
         .toLowerCase()
-        .includes(termo)
-    );
+        .includes(termo);
+    });
   }, [vagasEstado?.vagas, buscaPortal]);
 
   const noticiasFiltradasBusca = useMemo(() => {
@@ -4833,7 +4847,11 @@ export default function App() {
 
           <button
             type="button"
-            onClick={() => abrirSecao('cadastro')}
+            onClick={() =>
+              tokenUsuario && comercioLogado && !monetizador
+                ? abrirSecao('cadastro')
+                : irParaCadastroMonetizador()
+            }
             className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-colors ${
               secaoAtiva === 'cadastro' || secaoAtiva === 'cadastro_escolha' || secaoAtiva === 'monetizar'
                 ? 'text-[#1E3A8A]'
