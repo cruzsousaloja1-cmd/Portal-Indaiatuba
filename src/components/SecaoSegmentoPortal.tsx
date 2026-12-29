@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Calendar,
   Check,
@@ -37,7 +37,9 @@ import {
 } from '../config/segmentosPortal';
 import {
   CATEGORIAS_SERVICO,
+  CATEGORIAS_TRANSPORTE,
   corrigirMarcaIndaiaNews,
+  ehCategoriaTransporte,
   ehComercioPagoConfirmado,
   ehContaPortalOuAdm,
   formatarWhatsappLink,
@@ -2514,9 +2516,15 @@ export const SecaoSegmentoEmpresa: React.FC<SecaoSegmentoEmpresaProps> = ({
   const seg = MAPA_SEGMENTOS_PORTAL[segmentoId];
   const Icone = seg.icone;
   const [busca, setBusca] = useState('');
+  const [subcatTransporte, setSubcatTransporte] = useState<string>('Todas');
   const categoriaSegmento = (seg.categoriaComercio || 'Restaurantes') as CategoriaComercio;
   const nomeSingular = seg.nomeSingularVenda || seg.rotulo.toLowerCase();
   const textoBotao = seg.textoBotaoCadastrar || `Cadastrar meu ${seg.rotulo}`;
+
+  useEffect(() => {
+    setSubcatTransporte('Todas');
+    setBusca('');
+  }, [segmentoId]);
 
   const empresasFiltradas = useMemo(() => {
     const q = normalizarBuscaSemAcento(busca.trim());
@@ -2527,7 +2535,18 @@ export const SecaoSegmentoEmpresa: React.FC<SecaoSegmentoEmpresaProps> = ({
 
       const catNormalizada = normalizarCategoriaComercioSegmento(c.categoria);
       let pertenceAoSegmento = false;
-      if (catNormalizada) {
+      if (segmentoId === 'transporte') {
+        const textoEmpresa = `${c.nome || ''} ${c.categoria || ''} ${c.descricao || ''} ${c.anuncioTitulo || ''}`;
+        pertenceAoSegmento =
+          ehCategoriaTransporte(c.categoria) ||
+          (regexExtra ? regexExtra.test(textoEmpresa) : false);
+        if (pertenceAoSegmento && subcatTransporte !== 'Todas') {
+          const alvoNorm = normalizarBuscaSemAcento(subcatTransporte);
+          const catBrutaNorm = normalizarBuscaSemAcento(c.categoria);
+          const catSegNorm = normalizarBuscaSemAcento(catNormalizada || '');
+          pertenceAoSegmento = catBrutaNorm === alvoNorm || catSegNorm === alvoNorm;
+        }
+      } else if (catNormalizada) {
         pertenceAoSegmento = catNormalizada === categoriaSegmento;
       } else if (regexExtra) {
         const textoEmpresa = `${c.nome || ''} ${c.categoria || ''} ${c.descricao || ''} ${c.anuncioTitulo || ''}`;
@@ -2537,7 +2556,7 @@ export const SecaoSegmentoEmpresa: React.FC<SecaoSegmentoEmpresaProps> = ({
       if (!pertenceAoSegmento) return false;
       if (!q) return true;
       return normalizarBuscaSemAcento(
-        `${c.nome || ''} ${c.bairro || ''} ${c.descricao || ''} ${c.endereco || ''}`
+        `${c.nome || ''} ${c.categoria || ''} ${c.bairro || ''} ${c.descricao || ''} ${c.endereco || ''}`
       ).includes(q);
     });
 
@@ -2547,7 +2566,7 @@ export const SecaoSegmentoEmpresa: React.FC<SecaoSegmentoEmpresaProps> = ({
       if (diff !== 0) return diff;
       return (a.nome || '').localeCompare(b.nome || '', 'pt-BR');
     });
-  }, [comercios, busca, categoriaSegmento, seg.regexEmpresaExtra]);
+  }, [comercios, busca, categoriaSegmento, seg.regexEmpresaExtra, segmentoId, subcatTransporte]);
 
   const noticiasRelacionadas = useMemo(() => {
     const palavras = (seg.palavrasChaveNoticias || []).map((p) => normalizarBuscaSemAcento(p));
@@ -2567,6 +2586,10 @@ export const SecaoSegmentoEmpresa: React.FC<SecaoSegmentoEmpresaProps> = ({
   }, [noticias, busca, seg.palavrasChaveNoticias]);
 
   const abrirCadastroTravado = () => {
+    if (segmentoId === 'transporte' && subcatTransporte !== 'Todas') {
+      onCadastrarEmpresa(subcatTransporte as CategoriaComercio);
+      return;
+    }
     onCadastrarEmpresa(categoriaSegmento);
   };
 
@@ -2595,6 +2618,28 @@ export const SecaoSegmentoEmpresa: React.FC<SecaoSegmentoEmpresaProps> = ({
             </button>
           )}
         </div>
+
+        {segmentoId === 'transporte' && (
+          <div className="flex flex-wrap items-center gap-2" aria-label="Categorias de Transporte e Mobilidade">
+            {(['Todas', ...CATEGORIAS_TRANSPORTE] as const).map((cat) => {
+              const ativa = subcatTransporte === cat;
+              return (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setSubcatTransporte(cat)}
+                  className={`min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold border transition-colors cursor-pointer ${
+                    ativa
+                      ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                      : 'bg-white text-slate-800 border-slate-200 hover:bg-blue-50'
+                  }`}
+                >
+                  {cat}
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         {empresasFiltradas.length === 0 ? (
           <div className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 text-center space-y-5 shadow-xs">

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Car,
   Crown,
   ExternalLink,
   Gem,
@@ -2344,15 +2345,52 @@ export default function App() {
     );
   }, [servicosAprovados, buscaPortal]);
 
-  const comerciosFiltradosBusca = useMemo(() => {
-    const termo = buscaPortal.trim().toLowerCase();
-    if (!termo) return [];
-    return (dados.comercios || []).filter((item) =>
-      `${item.nome || ''} ${item.categoria || ''} ${item.bairro || ''} ${item.endereco || ''} ${item.anuncioTitulo || ''} ${item.anuncioTexto || ''} ${item.descricao || ''} ${item.planoDestaque ? `plano ${item.planoDestaque}` : ''}`
+  const buscaPortalNorm = useMemo(
+    () =>
+      String(buscaPortal || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
         .toLowerCase()
-        .includes(termo)
-    );
-  }, [dados.comercios, buscaPortal]);
+        .trim(),
+    [buscaPortal]
+  );
+
+  const buscaCorrespondeTransporte = useMemo(
+    () =>
+      Boolean(buscaPortalNorm) &&
+      /transporte|mobilidade|corrida|motorista|motoboy|taxi|frete|mudanca|guincho|locacao|uber|\b99\b/.test(
+        buscaPortalNorm
+      ),
+    [buscaPortalNorm]
+  );
+
+  const comerciosFiltradosBusca = useMemo(() => {
+    const termo = buscaPortalNorm;
+    if (!termo) return [];
+    return (dados.comercios || []).filter((item) => {
+      const txtNorm = `${item.nome || ''} ${item.categoria || ''} ${item.bairro || ''} ${item.endereco || ''} ${item.anuncioTitulo || ''} ${item.anuncioTexto || ''} ${item.descricao || ''} ${item.planoDestaque ? `plano ${item.planoDestaque}` : ''}`
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase();
+      if (txtNorm.includes(termo)) return true;
+      if (buscaCorrespondeTransporte) {
+        const catNorm = String(item.categoria || '')
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .toLowerCase();
+        return (
+          catNorm.includes('motorista') ||
+          catNorm.includes('motoboy') ||
+          catNorm.includes('taxi') ||
+          catNorm.includes('transporte') ||
+          catNorm.includes('frete') ||
+          catNorm.includes('guincho') ||
+          catNorm.includes('locacao de veiculos')
+        );
+      }
+      return false;
+    });
+  }, [dados.comercios, buscaPortalNorm, buscaCorrespondeTransporte]);
 
   const vagasFiltradasBusca = useMemo(() => {
     const termo = buscaPortal.trim().toLowerCase();
@@ -2546,6 +2584,11 @@ export default function App() {
   const aoEnviarBuscaPortal = useCallback(
     (e: React.FormEvent) => {
       e.preventDefault();
+      if (buscaCorrespondeTransporte) {
+        setBuscaPortal('');
+        aoSelecionarCategoriaHome('transporte');
+        return;
+      }
       setSecaoAtiva('inicio');
       setCategoriaFaixaAtiva('inicio');
       setFiltroCategoriaNoticia(null);
@@ -2553,7 +2596,7 @@ export default function App() {
         rolarParaElemento('resultados-busca-portal');
       }
     },
-    [buscaPortal, rolarParaElemento]
+    [buscaPortal, buscaCorrespondeTransporte, aoSelecionarCategoriaHome, rolarParaElemento]
   );
 
   return (
@@ -2686,6 +2729,21 @@ export default function App() {
         onFechar={() => setMenuTresPontosAberto(false)}
         buscaInicial={buscaPortal}
         onBuscar={(termo) => {
+          const termoNorm = String(termo || '')
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .toLowerCase()
+            .trim();
+          if (
+            termoNorm &&
+            /transporte|mobilidade|corrida|motorista|motoboy|taxi|frete|mudanca|guincho|locacao|uber|\b99\b/.test(
+              termoNorm
+            )
+          ) {
+            setBuscaPortal('');
+            aoSelecionarCategoriaHome('transporte');
+            return;
+          }
           setBuscaPortal(termo);
           setFiltroCategoriaNoticia(null);
           setCategoriaFaixaAtiva('inicio');
@@ -2801,7 +2859,39 @@ export default function App() {
                     </button>
                   </div>
 
-                  {comerciosFiltradosBusca.length === 0 &&
+                  {buscaCorrespondeTransporte && (
+                    <div className="bg-blue-50 border-2 border-blue-300 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 shadow-xs">
+                      <div className="flex items-center gap-3">
+                        <div className="w-11 h-11 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0">
+                          <Car className="w-6 h-6" />
+                        </div>
+                        <div>
+                          <p className="text-[11px] font-black uppercase tracking-wider text-blue-700">
+                            Segmento do Portal
+                          </p>
+                          <p className="text-base font-black text-slate-950">
+                            Transporte e Mobilidade
+                          </p>
+                          <p className="text-xs font-medium text-slate-700">
+                            Motorista de Aplicativo, Motoboy Entregas, Táxi, Transporte Escolar, Frete, Guincho e Locação
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setBuscaPortal('');
+                          aoSelecionarCategoriaHome('transporte');
+                        }}
+                        className="min-h-[42px] px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-black cursor-pointer shrink-0"
+                      >
+                        Abrir Transporte
+                      </button>
+                    </div>
+                  )}
+
+                  {!buscaCorrespondeTransporte &&
+                    comerciosFiltradosBusca.length === 0 &&
                     servicosFiltradosBusca.length === 0 &&
                     vagasFiltradasBusca.length === 0 &&
                     noticiasFiltradasBusca.length === 0 && (

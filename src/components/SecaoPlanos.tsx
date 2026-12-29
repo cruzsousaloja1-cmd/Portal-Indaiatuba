@@ -37,8 +37,10 @@ import { SecaoVagasComercioModal } from './SecaoVagasComercio';
 import { PagamentoAsaasPanel } from './PagamentoAsaasPanel';
 import {
   CATEGORIAS_COMERCIO,
+  CATEGORIAS_TRANSPORTE,
   STATUS_VIDEO_PUBLICADO,
   STATUS_VIDEO_RASCUNHO,
+  ehCategoriaTransporte,
   montarLinkCatalogoPublico,
   normalizarStatusVideoPortal,
   type AnuncioPlanoGerado,
@@ -674,6 +676,11 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
       ? categoriaInicial
       : CATEGORIAS_COMERCIO[0]) as CategoriaComercio
   );
+  useEffect(() => {
+    if (categoriaInicial && CATEGORIAS_COMERCIO.includes(categoriaInicial as CategoriaComercio)) {
+      setCadCategoria(categoriaInicial as CategoriaComercio);
+    }
+  }, [categoriaInicial]);
   const [cadEndereco, setCadEndereco] = useState('');
   const [cadBairro, setCadBairro] = useState('');
   const [cadDescricao, setCadDescricao] = useState('');
@@ -2582,23 +2589,37 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
                 <label className="block text-sm font-bold text-slate-800 mb-1.5">
                   Categoria {categoriaTravada ? '(fixada pelo segmento)' : '*'}
                 </label>
-                <select
-                  value={cadCategoria}
-                  disabled={Boolean(categoriaTravada)}
-                  onChange={(e) => setCadCategoria(e.target.value as CategoriaComercio)}
-                  className="w-full min-h-[48px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950 bg-white disabled:bg-slate-100 disabled:opacity-80"
-                >
-                  {CATEGORIAS_COMERCIO.map((cat) => (
-                    <option key={cat} value={cat}>
-                      {cat}
-                    </option>
-                  ))}
-                </select>
-                {categoriaTravada && (
-                  <p className="text-xs text-emerald-800 font-bold mt-1">
-                    Categoria definida automaticamente pelo segmento escolhido.
-                  </p>
-                )}
+                {(() => {
+                  const travadoEmTransporte = Boolean(
+                    categoriaTravada && ehCategoriaTransporte(categoriaInicial || cadCategoria)
+                  );
+                  const listaOpcoes = travadoEmTransporte
+                    ? CATEGORIAS_TRANSPORTE
+                    : CATEGORIAS_COMERCIO;
+                  return (
+                    <>
+                      <select
+                        value={cadCategoria}
+                        disabled={Boolean(categoriaTravada) && !travadoEmTransporte}
+                        onChange={(e) => setCadCategoria(e.target.value as CategoriaComercio)}
+                        className="w-full min-h-[48px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950 bg-white disabled:bg-slate-100 disabled:opacity-80"
+                      >
+                        {listaOpcoes.map((cat) => (
+                          <option key={cat} value={cat}>
+                            {cat}
+                          </option>
+                        ))}
+                      </select>
+                      {categoriaTravada && (
+                        <p className="text-xs text-emerald-800 font-bold mt-1">
+                          {travadoEmTransporte
+                            ? 'Segmento Transporte e Mobilidade travado. Escolha a categoria de atendimento.'
+                            : 'Categoria definida automaticamente pelo segmento escolhido.'}
+                        </p>
+                      )}
+                    </>
+                  );
+                })()}
               </div>
             </div>
 

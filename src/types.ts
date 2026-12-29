@@ -21,9 +21,32 @@ export const CATEGORIAS_COMERCIO = [
   'Hotel e Pousada',
   'Adega e Bebidas',
   'Lanche e Delivery',
+  'Motorista de Aplicativo',
+  'Motoboy Entregas',
+  'Táxi',
+  'Transporte Escolar',
+  'Frete e Mudança',
+  'Guincho 24h',
+  'Locação de Veículos',
+] as const;
+
+export const CATEGORIAS_TRANSPORTE = [
+  'Motorista de Aplicativo',
+  'Motoboy Entregas',
+  'Táxi',
+  'Transporte Escolar',
+  'Frete e Mudança',
+  'Guincho 24h',
+  'Locação de Veículos',
 ] as const;
 
 export type CategoriaComercio = (typeof CATEGORIAS_COMERCIO)[number];
+
+export function ehCategoriaTransporte(categoria?: string | null): boolean {
+  const norm = normalizarTextoCategoria(categoria);
+  if (!norm) return false;
+  return CATEGORIAS_TRANSPORTE.some((cat) => normalizarTextoCategoria(cat) === norm);
+}
 
 export const CATEGORIAS_SERVICO = [
   'Pedreiro',
@@ -206,6 +229,32 @@ export function normalizarCategoriaComercioSegmento(
     'adega e bebidas': 'Adega e Bebidas',
     adega: 'Adega e Bebidas',
     bebidas: 'Adega e Bebidas',
+    transporte: 'Motorista de Aplicativo',
+    mobilidade: 'Motorista de Aplicativo',
+    corrida: 'Motorista de Aplicativo',
+    corridas: 'Motorista de Aplicativo',
+    'motorista de aplicativo': 'Motorista de Aplicativo',
+    motorista: 'Motorista de Aplicativo',
+    uber: 'Motorista de Aplicativo',
+    '99': 'Motorista de Aplicativo',
+    'motoboy entregas': 'Motoboy Entregas',
+    motoboy: 'Motoboy Entregas',
+    entrega: 'Motoboy Entregas',
+    entregas: 'Motoboy Entregas',
+    'táxi': 'Táxi',
+    taxi: 'Táxi',
+    'transporte escolar': 'Transporte Escolar',
+    perua: 'Transporte Escolar',
+    'frete e mudança': 'Frete e Mudança',
+    'frete e mudanca': 'Frete e Mudança',
+    frete: 'Frete e Mudança',
+    freteiro: 'Frete e Mudança',
+    mudanca: 'Frete e Mudança',
+    'guincho 24h': 'Guincho 24h',
+    guincho: 'Guincho 24h',
+    'locação de veículos': 'Locação de Veículos',
+    'locacao de veiculos': 'Locação de Veículos',
+    locacao: 'Locação de Veículos',
   };
 
   return mapaLegado[catNorm] || null;
@@ -497,6 +546,7 @@ export type SecaoAtiva =
   | 'hotel_pousada'
   | 'adega_bebidas'
   | 'lanche_delivery'
+  | 'transporte'
   | 'orcamentos'
   | 'servicos'
   | 'imoveis'

@@ -34,6 +34,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import {
+  CATEGORIAS_COMERCIO,
   formatarMoedaBRL,
   type AchadoIndaiatuba,
   type BonusComercioRegistro,
@@ -773,13 +774,17 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
         onTokenChange('');
         return;
       }
-      const payload = (await resp.json().catch(() => ({}))) as ResumoAdm & { erro?: string };
+      const payload = (await resp.json().catch(() => ({}))) as ResumoAdm & {
+        erro?: string;
+        resumo?: ResumoAdm;
+      };
       if (!resp.ok) {
         setErroAcao(payload.erro || 'Não foi possível concluir a operação.');
         return;
       }
-      setResumo(payload);
-      sincronizarCamposConfig(payload);
+      const proxResumo = payload.resumo && !Array.isArray(payload.comercios) ? payload.resumo : payload;
+      setResumo(proxResumo);
+      sincronizarCamposConfig(proxResumo);
       setMensagemAcao(sucessoMsg);
       if (atualizarPortal) {
         onPortalAtualizado();
@@ -1535,6 +1540,8 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
       representanteCodigo?: string;
       detalhesContato: string[];
       cidade: string;
+      comercioId?: string;
+      comercioCategoria?: string;
       aprovadoEm?: string;
       saldo: number | null;
       criadoEm: string;
@@ -1578,6 +1585,8 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
         if (!existente.ids.includes(c.id)) existente.ids.push(c.id);
         if (!existente.tipos.includes('Comércio')) existente.tipos.push('Comércio');
         existente.statuses.push(st);
+        if (!existente.comercioId) existente.comercioId = c.id;
+        if (!existente.comercioCategoria && c.categoria) existente.comercioCategoria = c.categoria;
         if (!existente.codigoIndicacao && c.codigoIndicacao) existente.codigoIndicacao = c.codigoIndicacao;
         if (!existente.indicadoPor && c.indicadoPor) existente.indicadoPor = c.indicadoPor;
         if (!existente.representanteCodigo && c.representanteCodigo) {
@@ -1595,6 +1604,8 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
           nome: c.nome,
           whatsapp: c.whatsapp || '',
           login: c.loginCriado?.trim() || undefined,
+          comercioId: c.id,
+          comercioCategoria: c.categoria,
           codigoIndicacao: c.codigoIndicacao,
           indicadoPor: c.indicadoPor,
           representanteCodigo: c.representanteCodigo,
@@ -1790,6 +1801,8 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
           contato: p.detalhesContato.join(' · ') || '—',
           cidade: p.cidade || 'Indaiatuba',
           status: statusFinal,
+          comercioId: p.comercioId,
+          comercioCategoria: p.comercioCategoria,
           aprovadoEm: p.aprovadoEm,
           saldo: p.saldo,
           criadoEm: p.criadoEm,
@@ -1875,6 +1888,7 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
         whatsapp: c.whatsapp || '',
         email: '',
         detalhe: `${c.categoria} · ${c.whatsapp} · ${c.bairro}`,
+        categoria: c.categoria,
         status: c.statusAprovacao || 'aprovado',
         codigo: undefined as string | undefined,
         codigoIndicacao: c.codigoIndicacao,
@@ -2622,6 +2636,40 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                                       </span>
                                     </div>
                                     <p className="text-xs sm:text-sm text-slate-700">{item.detalhe}</p>
+                                    {item.tipo === 'comercio' && (
+                                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                                        <label className="text-xs font-extrabold text-slate-700">
+                                          Categoria do comércio:
+                                        </label>
+                                        <select
+                                          value={item.categoria || CATEGORIAS_COMERCIO[0]}
+                                          disabled={Boolean(processandoStatusKey) || excluindoCadastro}
+                                          onChange={(e) => {
+                                            const novaCategoria = e.target.value;
+                                            if (!novaCategoria || novaCategoria === item.categoria) return;
+                                            void executarPostAdm(
+                                              `/api/adm/comercios/${encodeURIComponent(item.id)}/categoria`,
+                                              { categoria: novaCategoria },
+                                              `Categoria de ${pessoa.nome} alterada para ${novaCategoria}.`,
+                                              true
+                                            );
+                                          }}
+                                          className="min-h-[34px] px-2.5 rounded-lg border border-slate-300 bg-white text-xs font-bold text-slate-900"
+                                        >
+                                          {item.categoria &&
+                                            !CATEGORIAS_COMERCIO.includes(
+                                              item.categoria as (typeof CATEGORIAS_COMERCIO)[number]
+                                            ) && (
+                                              <option value={item.categoria}>{item.categoria}</option>
+                                            )}
+                                          {CATEGORIAS_COMERCIO.map((cat) => (
+                                            <option key={cat} value={cat}>
+                                              {cat}
+                                            </option>
+                                          ))}
+                                        </select>
+                                      </div>
+                                    )}
                                   </div>
 
                                   <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -2842,7 +2890,40 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                                 </span>
                               </td>
                               <td className="py-3 px-4 font-semibold text-slate-800">
-                                {u.tipoLabel}
+                                <div>{u.tipoLabel}</div>
+                                {u.comercioId && (
+                                  <div className="mt-1.5">
+                                    <select
+                                      aria-label={`Trocar categoria de ${u.nome}`}
+                                      value={u.comercioCategoria || CATEGORIAS_COMERCIO[0]}
+                                      onChange={(e) => {
+                                        const novaCategoria = e.target.value;
+                                        if (!novaCategoria || novaCategoria === u.comercioCategoria) return;
+                                        void executarPostAdm(
+                                          `/api/adm/comercios/${encodeURIComponent(u.comercioId!)}/categoria`,
+                                          { categoria: novaCategoria },
+                                          `Categoria de ${u.nome} alterada para ${novaCategoria}.`,
+                                          true
+                                        );
+                                      }}
+                                      className="max-w-[200px] min-h-[32px] px-2 rounded-lg border border-slate-300 bg-white text-xs font-bold text-slate-900"
+                                    >
+                                      {u.comercioCategoria &&
+                                        !CATEGORIAS_COMERCIO.includes(
+                                          u.comercioCategoria as (typeof CATEGORIAS_COMERCIO)[number]
+                                        ) && (
+                                          <option value={u.comercioCategoria}>
+                                            {u.comercioCategoria}
+                                          </option>
+                                        )}
+                                      {CATEGORIAS_COMERCIO.map((cat) => (
+                                        <option key={cat} value={cat}>
+                                          {cat}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  </div>
+                                )}
                               </td>
                               <td className="py-3 px-4 text-slate-700">{u.contato}</td>
                               <td className="py-3 px-4 text-slate-700">{u.cidade}</td>

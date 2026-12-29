@@ -288,6 +288,7 @@ import {
   type StatusCandidatura,
   type VagaEmpregoItem,
   corrigirMarcaIndaiaNews,
+  normalizarCategoriaComercioSegmento,
   sanitizarTextoPortuguesComAcento,
   type VagasEstadoPublico,
 } from './src/types.ts';
@@ -21557,6 +21558,46 @@ Regras obrigatórias:
     } catch (err) {
       return res.status(500).json({
         erro: err instanceof Error ? err.message : 'Erro ao criar acesso do comércio.',
+      });
+    }
+  });
+
+  app.post('/api/adm/comercios/:id/categoria', exigirAdmin, async (req, res) => {
+    try {
+      const id = String(req.params.id || '').trim();
+      const novaCategoriaBruta = String(req.body?.categoria || '').trim();
+      const novaCategoria = normalizarCategoriaComercioSegmento(novaCategoriaBruta);
+      if (!id || !novaCategoriaBruta) {
+        return res.status(400).json({ erro: 'ID e nova categoria são obrigatórios.' });
+      }
+      if (!novaCategoria) {
+        return res.status(400).json({ erro: 'Categoria inválida.' });
+      }
+      const comercioAlvo = dbCache.comercios.find((c) => c.id === id);
+      let atualizadoSupa = false;
+      if (supabaseAtivo()) {
+        const resSupa = await atualizarUsuarioSupabaseResultado(id, {
+          categoria: novaCategoria,
+        });
+        if (!resSupa.ok) {
+          return res.status(502).json({
+            erro: resSupa.erro || 'Não foi possível salvar a nova categoria no Supabase.',
+          });
+        }
+        atualizadoSupa = resSupa.linhas > 0;
+      }
+      if (!comercioAlvo && !atualizadoSupa) {
+        return res.status(404).json({ erro: 'Comércio não encontrado.' });
+      }
+      if (comercioAlvo) {
+        comercioAlvo.categoria = novaCategoria;
+        saveDb(dbCache);
+      }
+      const resumoAtual = await montarResumoAdm();
+      return res.json(resumoAtual);
+    } catch (err) {
+      return res.status(500).json({
+        erro: err instanceof Error ? err.message : 'Erro ao alterar categoria do comércio.',
       });
     }
   });

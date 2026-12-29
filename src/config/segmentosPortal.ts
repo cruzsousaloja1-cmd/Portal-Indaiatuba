@@ -58,7 +58,8 @@ export type SegmentoEmpresaId =
   | 'clinica_saude'
   | 'hotel_pousada'
   | 'adega_bebidas'
-  | 'lanche_delivery';
+  | 'lanche_delivery'
+  | 'transporte';
 
 export type SegmentoPortalId =
   | 'empresas'
@@ -127,6 +128,7 @@ export const IDS_SEGMENTOS_EMPRESA: readonly SegmentoEmpresaId[] = [
   'hotel_pousada',
   'adega_bebidas',
   'lanche_delivery',
+  'transporte',
 ] as const;
 
 export function ehSegmentoEmpresaId(id: string): id is SegmentoEmpresaId {
@@ -822,6 +824,27 @@ export const SEGMENTOS_PORTAL: ConfigSegmentoPortal[] = [
     textoBotaoCadastrar: 'Cadastrar meu Lanche e Delivery',
     palavrasChaveNoticias: ['delivery', 'gastronomia', 'hamburguer', 'lanches', 'culinaria'],
     regexEmpresaExtra: 'delivery|\\blanche\\b|\\blanches\\b|a[cç]a[ií]|esfiha|sushi|japon[eê]s',
+  },
+  {
+    id: 'transporte',
+    rotulo: 'Transporte',
+    frase: 'Transporte e mobilidade em Indaiatuba',
+    descricaoPagina:
+      'Motoristas de aplicativo, motoboy, táxi, transporte escolar, frete, guincho e locação de veículos com plano Ouro ou Rubi em Indaiatuba.',
+    icone: Car,
+    corHex: '#2563EB',
+    gradienteBotao: 'from-blue-500 via-indigo-600 to-slate-800',
+    gradienteSplash: 'from-blue-600 via-indigo-700 to-slate-900',
+    anelAtivo: 'ring-white',
+    badgeBg: 'bg-blue-50',
+    badgeTexto: 'text-blue-900',
+    iconeBg: 'bg-blue-600',
+    placeholderBusca: 'Buscar transporte, motorista, táxi ou bairro...',
+    categoriaComercio: 'Motorista de Aplicativo',
+    nomeSingularVenda: 'serviço de transporte ou mobilidade',
+    textoBotaoCadastrar: 'Cadastrar meu Transporte',
+    palavrasChaveNoticias: ['transporte', 'mobilidade', 'transito', 'motorista', 'taxi', 'frete', 'guincho'],
+    regexEmpresaExtra: 'transporte|mobilidade|motorista|motoboy|t[aá]xi|transporte escolar|frete|mudan[cç]a|guincho|loca[cç][aã]o de ve[ií]culos|uber|99',
   },
 ];
 
