@@ -40,7 +40,7 @@ function montarLinkWhatsapp(whatsapp?: string, texto?: string): string {
   if (dig.length < 10) return '';
   const num = dig.startsWith('55') ? dig : `55${dig}`;
   const msg = encodeURIComponent(
-    texto || 'Olá! Vi sua publicação em destaque no INDAIÁ NEWS.'
+    texto || 'Olá! Vi sua publicação em destaque no INDAIÁ VIEWS.'
   );
   return `https://wa.me/${num}?text=${msg}`;
 }
@@ -93,8 +93,8 @@ export const ModalDestaquePostagem: React.FC<ModalDestaquePostagemProps> = ({
   const linkZap = montarLinkWhatsapp(
     whatsappEmpresa,
     prodMorador
-      ? `Olá, ${nomeEmpresa}! Vi seu produto "${titulo}" (${prodMorador.preco}) no carrossel do INDAIÁ NEWS.`
-      : `Olá, ${nomeEmpresa}! Vi o destaque "${titulo}" no INDAIÁ NEWS.`
+      ? `Olá, ${nomeEmpresa}! Vi seu produto "${titulo}" (${prodMorador.preco}) no carrossel do INDAIÁ VIEWS.`
+      : `Olá, ${nomeEmpresa}! Vi o destaque "${titulo}" no INDAIÁ VIEWS.`
   );
 
   const ehRubi = item.plano === 'rubi';
@@ -147,24 +147,28 @@ export const ModalDestaquePostagem: React.FC<ModalDestaquePostagemProps> = ({
 
       {/* Conteúdo completo da postagem */}
       <div className="flex-1 w-full max-w-3xl mx-auto px-4 py-5 space-y-5">
-        {/* Mídia principal */}
-        <div className="w-full rounded-2xl overflow-hidden bg-black border border-white/15 shadow-2xl">
+        {/* Mídia principal preenchendo todo o card sem faixas laterais */}
+        <div className="w-full rounded-2xl overflow-hidden bg-slate-900 border border-white/15 shadow-2xl">
           {videoSrc ? (
-            <video
-              key={videoSrc}
-              src={videoSrc}
-              poster={item.posterUrl || undefined}
-              controls
-              autoPlay
-              playsInline
-              className="w-full max-h-[70vh] object-contain bg-black mx-auto block"
-            />
+            <div className="w-full max-h-[72vh] aspect-[9/16] sm:aspect-[16/9] overflow-hidden bg-slate-900">
+              <video
+                key={videoSrc}
+                src={videoSrc}
+                poster={item.posterUrl || undefined}
+                controls
+                autoPlay
+                playsInline
+                className="w-full h-full object-cover object-center block"
+              />
+            </div>
           ) : imagemSrc ? (
-            <img
-              src={imagemSrc}
-              alt={titulo}
-              className="w-full max-h-[70vh] object-contain bg-slate-950 mx-auto block"
-            />
+            <div className="w-full max-h-[70vh] aspect-[16/10] overflow-hidden bg-slate-900">
+              <img
+                src={imagemSrc}
+                alt={titulo}
+                className="w-full h-full object-cover object-center block"
+              />
+            </div>
           ) : (
             <div className="aspect-video w-full overflow-hidden">
               <EmpresaFotoOuIniciais

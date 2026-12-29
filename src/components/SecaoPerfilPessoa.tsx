@@ -627,7 +627,7 @@ export const SecaoPerfilPessoa: React.FC<SecaoPerfilPessoaProps> = ({
                 <a
                   href={formatarWhatsappLink(
                     perfil.whatsapp,
-                    `Olá ${perfil.nome}, vi seu perfil no INDAIÁ NEWS!`
+                    `Olá ${perfil.nome}, vi seu perfil no INDAIÁ VIEWS!`
                   )}
                   target="_blank"
                   rel="noopener noreferrer"

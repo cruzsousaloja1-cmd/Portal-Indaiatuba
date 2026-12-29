@@ -342,7 +342,7 @@ export const CupomDoDiaCard: React.FC<CupomDoDiaCardProps> = ({
             <a
               href={formatarWhatsappLink(
                 cupomDoDia.comercioWhatsapp || comercioAlvo.whatsapp || '',
-                `Olá! Peguei o Cupom do Dia *${cupomDoDia.codigo}* (${cupomDoDia.desconto}) de ${corrigirMarcaIndaiaNews(cupomDoDia.comercioNome)} no INDAIÁ NEWS!`
+                `Olá! Peguei o Cupom do Dia *${cupomDoDia.codigo}* (${cupomDoDia.desconto}) de ${corrigirMarcaIndaiaNews(cupomDoDia.comercioNome)} no INDAIÁ VIEWS!`
               )}
               target="_blank"
               rel="noopener noreferrer"

@@ -30,7 +30,7 @@ export const ModaisInstitucionaisFooter: React.FC<ModaisInstitucionaisFooterProp
   const enviarWhats = (e: React.FormEvent) => {
     e.preventDefault();
     const texto = [
-      'Olá, equipe INDAIÁ NEWS — Indaiatuba!',
+      'Olá, equipe INDAIÁ VIEWS — Indaiatuba!',
       nome.trim() ? `Nome: ${nome.trim()}` : '',
       `Assunto: ${assunto}`,
       mensagem.trim() ? `Mensagem: ${mensagem.trim()}` : '',
@@ -87,7 +87,7 @@ export const ModaisInstitucionaisFooter: React.FC<ModaisInstitucionaisFooterProp
             <form onSubmit={enviarWhats} className="space-y-3">
               <p className="font-medium text-slate-700">
                 Precisa de ajuda para cadastrar sua empresa, divulgar uma vaga ou falar com o
-                INDAIÁ NEWS? Preencha abaixo e envie direto no WhatsApp.
+                INDAIÁ VIEWS? Preencha abaixo e envie direto no WhatsApp.
               </p>
 
               <div className="space-y-1">
@@ -140,7 +140,7 @@ export const ModaisInstitucionaisFooter: React.FC<ModaisInstitucionaisFooterProp
           {tipo === 'termos' && (
             <div className="space-y-3">
               <p>
-                O <strong>INDAIÁ NEWS — Portal de Indaiatuba</strong> reúne notícias locais,
+                O <strong>INDAIÁ VIEWS — Portal de Indaiatuba</strong> reúne notícias locais,
                 guia comercial de empresas, serviços autônomos, vagas de emprego, eventos e
                 espaço comunitário.
               </p>
@@ -160,7 +160,7 @@ export const ModaisInstitucionaisFooter: React.FC<ModaisInstitucionaisFooterProp
           {tipo === 'privacidade' && (
             <div className="space-y-3">
               <p>
-                O <strong>INDAIÁ NEWS</strong> respeita a privacidade de moradores, candidatos e
+                O <strong>INDAIÁ VIEWS</strong> respeita a privacidade de moradores, candidatos e
                 anunciantes de Indaiatuba conforme a Lei Geral de Proteção de Dados (LGPD).
               </p>
               <p>

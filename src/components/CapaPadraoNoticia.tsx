@@ -90,7 +90,7 @@ interface CapaPadraoNoticiaProps {
 }
 
 /**
- * Capa visual padrão da categoria com a logo oficial INDAIÁ NEWS
+ * Capa visual padrão da categoria com a logo oficial INDAIÁ VIEWS
  * usada sempre que a matéria não tem foto válida ou quando a foto é anúncio/logo/falha ao carregar.
  */
 export const CapaPadraoNoticia: React.FC<CapaPadraoNoticiaProps> = ({

@@ -115,7 +115,7 @@ export const CapaInicioHero: React.FC<CapaInicioHeroProps> = ({
 
   return (
     <section
-      aria-label="Capa INDAIÁ NEWS — Portal de Indaiatuba"
+      aria-label="Capa INDAIÁ VIEWS — Portal de Indaiatuba"
       className="relative w-full min-h-[250px] sm:min-h-[285px] overflow-hidden bg-[#0B3D24] flex items-start"
     >
       {ehVideo ? (
@@ -130,7 +130,7 @@ export const CapaInicioHero: React.FC<CapaInicioHeroProps> = ({
       ) : (
         <img
           src={ativa.url}
-          alt={temTituloCustom ? ativa.titulo : 'INDAIÁ NEWS — Portal de Indaiatuba'}
+          alt={temTituloCustom ? ativa.titulo : 'INDAIÁ VIEWS — Portal de Indaiatuba'}
           referrerPolicy="no-referrer"
           className="absolute inset-0 w-full h-full object-cover object-center"
         />
@@ -185,7 +185,7 @@ export const CapaInicioHero: React.FC<CapaInicioHeroProps> = ({
           )}
 
           {!temTituloCustom && (
-            <h1 className="sr-only">INDAIÁ NEWS — Portal de Indaiatuba</h1>
+            <h1 className="sr-only">INDAIÁ VIEWS — Portal de Indaiatuba</h1>
           )}
 
           <p className="text-sm sm:text-base lg:text-lg font-semibold text-white/95 leading-snug drop-shadow-[0_2px_8px_rgba(0,0,0,0.55)] max-w-xl">

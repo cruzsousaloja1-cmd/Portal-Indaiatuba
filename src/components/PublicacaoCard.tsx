@@ -173,7 +173,7 @@ export const PublicacaoCard: React.FC<PublicacaoCardProps> = ({
     try {
       if (navigator.share) {
         await navigator.share({
-          title: `INDAIÁ NEWS — Portal de Indaiatuba · ${autorNomeLimpo}`,
+          title: `INDAIÁ VIEWS — Portal de Indaiatuba · ${autorNomeLimpo}`,
           text: texto,
         });
       } else if (navigator.clipboard) {
@@ -240,24 +240,13 @@ export const PublicacaoCard: React.FC<PublicacaoCardProps> = ({
           <div className="p-[2px] rounded-full bg-gradient-to-tr from-blue-600 via-rose-500 to-amber-500 shrink-0">
             <div className="relative w-11 h-11 rounded-full bg-[#0B3D24] border-2 border-white text-amber-400 font-bold text-base flex items-center justify-center overflow-hidden">
               {publicacao.autorFoto && !erroAvatar ? (
-                <>
-                  <img
-                    src={publicacao.autorFoto}
-                    alt=""
-                    aria-hidden="true"
-                    referrerPolicy="no-referrer"
-                    className="absolute inset-0 w-full h-full object-cover scale-110 blur-md opacity-35 pointer-events-none"
-                  />
-                  <div className="relative z-10 w-full h-full p-[14%] flex items-center justify-center">
-                    <img
-                      src={publicacao.autorFoto}
-                      alt={autorNomeLimpo}
-                      referrerPolicy="no-referrer"
-                      onError={() => setErroAvatar(true)}
-                      className="w-full h-full object-contain"
-                    />
-                  </div>
-                </>
+                <img
+                  src={publicacao.autorFoto}
+                  alt={autorNomeLimpo}
+                  referrerPolicy="no-referrer"
+                  onError={() => setErroAvatar(true)}
+                  className="w-full h-full object-cover object-center block"
+                />
               ) : (
                 autorNomeLimpo.charAt(0).toUpperCase()
               )}
@@ -471,7 +460,7 @@ export const PublicacaoCard: React.FC<PublicacaoCardProps> = ({
               <a
                 href={formatarWhatsappLink(
                   publicacao.whatsapp,
-                  `Olá! Vi sua publicação no INDAIÁ NEWS — Portal de Indaiatuba.`
+                  `Olá! Vi sua publicação no INDAIÁ VIEWS — Portal de Indaiatuba.`
                 )}
                 target="_blank"
                 rel="noopener noreferrer"
@@ -485,22 +474,15 @@ export const PublicacaoCard: React.FC<PublicacaoCardProps> = ({
         )}
       </div>
 
-      {/* Foto / Vídeo da publicação em tela cheia, de borda a borda, sem corte lateral, sem borda arredondada */}
+      {/* Foto / Vídeo da publicação preenchendo todo o card, centralizado, sem faixa lateral */}
       {publicacao.midiaTipo === 'foto' && publicacao.midiaUrl && !erroImagem && (
-        <div className="relative w-full bg-[#0B3D24] overflow-hidden rounded-none">
-          <img
-            src={publicacao.midiaUrl}
-            alt=""
-            aria-hidden="true"
-            referrerPolicy="no-referrer"
-            className="absolute inset-0 w-full h-full object-cover scale-110 blur-md opacity-40 pointer-events-none"
-          />
+        <div className="relative w-full aspect-[16/10] bg-slate-900 overflow-hidden rounded-none">
           <img
             src={publicacao.midiaUrl}
             alt={corrigirMarcaIndaiaNews(publicacao.titulo || autorNomeLimpo)}
             referrerPolicy="no-referrer"
             onError={() => setErroImagem(true)}
-            className="relative z-10 w-full max-h-[600px] object-contain mx-auto block rounded-none"
+            className="w-full h-full object-cover object-center block rounded-none"
           />
         </div>
       )}

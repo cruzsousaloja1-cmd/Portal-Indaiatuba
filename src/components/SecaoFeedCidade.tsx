@@ -8,6 +8,7 @@ import {
   Flag,
   Gift,
   Heart,
+  ImagePlus,
   Loader2,
   MapPin,
   MessageCircle,
@@ -19,14 +20,17 @@ import {
   Share2,
   Store,
   Trash2,
-  Upload,
   User,
   UserCheck,
   UserPlus,
   Video,
   X,
 } from 'lucide-react';
-import { CampoFotoFullBleed } from './AjustadorFotoModal';
+import {
+  AjustadorFotoModal,
+  CampoFotoFullBleed,
+  lerArquivoImagemDataUrl,
+} from './AjustadorFotoModal';
 import { ehFotoEmpresaValida } from './EmpresaFotoOuIniciais';
 import type { AlvoDenunciaSocial } from './ModalDenunciaSocial';
 import {
@@ -139,13 +143,25 @@ function iniciaisNome(nome: string): string {
   return `${partes[0][0]}${partes[partes.length - 1][0]}`.toUpperCase();
 }
 
+function ehUrlLogoPortalFeed(url?: string): boolean {
+  const u = (url || '').trim().toLowerCase();
+  if (!u) return false;
+  return (
+    u.includes('logo-indaia') ||
+    u.includes('og-inda-news') ||
+    u.includes('/icon.svg') ||
+    u.includes('pwa-192x192') ||
+    u.includes('pwa-512x512')
+  );
+}
+
 export const AvatarFullBleedAutor: React.FC<{
   nome: string;
   foto?: string;
   tamanho?: 'sm' | 'md';
 }> = ({ nome, foto, tamanho = 'md' }) => {
   const [erroFoto, setErroFoto] = useState(false);
-  const valida = ehFotoEmpresaValida(foto) && !erroFoto;
+  const valida = ehFotoEmpresaValida(foto) && !ehUrlLogoPortalFeed(foto) && !erroFoto;
   const classeTam = tamanho === 'sm' ? 'w-9 h-9 rounded-lg' : 'w-12 h-12 rounded-xl';
 
   return (
@@ -229,6 +245,7 @@ export const FeedPostCard: React.FC<FeedPostCardProps> = ({
   const [enviandoCom, setEnviandoCom] = useState(false);
   const [erroCom, setErroCom] = useState('');
   const [avisoAcao, setAvisoAcao] = useState('');
+  const [erroAcao, setErroAcao] = useState('');
   const [avisoAuthLogin, setAvisoAuthLogin] = useState(false);
   const [excluindo, setExcluindo] = useState(false);
   const [menuPontinhosAberto, setMenuPontinhosAberto] = useState(false);
@@ -261,7 +278,9 @@ export const FeedPostCard: React.FC<FeedPostCardProps> = ({
 
   const identificadorAutor = pub.usuarioId || pub.comercioId || pub.autorNome;
   const ehMeuPost = Boolean(
-    contaAtivaId && (pub.usuarioId === contaAtivaId || pub.comercioId === contaAtivaId)
+    usuarioLogado &&
+      contaAtivaId &&
+      (pub.usuarioId === contaAtivaId || pub.comercioId === contaAtivaId)
   );
   const temVideo =
     pub.midiaTipo === 'video' && Boolean(pub.videoUrl || pub.midiaUrl) && !pub.videoInvalido;
@@ -330,15 +349,23 @@ export const FeedPostCard: React.FC<FeedPostCardProps> = ({
 
   const handleExcluirConfirmado = async () => {
     setExcluindo(true);
+    setErroAcao('');
     try {
       if (ehMeuPost && onExcluirMinhaPublicacao) {
         await onExcluirMinhaPublicacao(pub.id);
       } else if (ehAdm && onExcluirAdmPublicacao) {
         await onExcluirAdmPublicacao(pub.id);
+      } else {
+        throw new Error('Você não tem permissão para excluir esta publicação.');
       }
       setConfirmarExclusaoAberto(false);
     } catch (err) {
-      setAvisoAcao(err instanceof Error ? err.message : 'Erro ao excluir publicação.');
+      setConfirmarExclusaoAberto(false);
+      setErroAcao(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Não foi possível excluir a publicação agora. Tente novamente.'
+      );
     } finally {
       setExcluindo(false);
     }
@@ -774,7 +801,7 @@ export const FeedPostCard: React.FC<FeedPostCardProps> = ({
             <a
               href={formatarWhatsappLink(
                 pub.whatsapp,
-                `Olá ${pub.autorNome}, vi sua publicação "${pub.titulo || pub.texto.slice(0, 40)}" no INDAIÁ NEWS!`
+                `Olá ${pub.autorNome}, vi sua publicação "${pub.titulo || pub.texto.slice(0, 40)}" no INDAIÁ VIEWS!`
               )}
               target="_blank"
               rel="noopener noreferrer"
@@ -834,6 +861,13 @@ export const FeedPostCard: React.FC<FeedPostCardProps> = ({
           <p className="text-xs font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2 flex items-center gap-1.5">
             <CheckCircle2 className="w-4 h-4 shrink-0" />
             <span>{avisoAcao}</span>
+          </p>
+        )}
+
+        {erroAcao && (
+          <p className="text-xs font-bold text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2 flex items-center gap-1.5">
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+            <span>{erroAcao}</span>
           </p>
         )}
 
@@ -993,19 +1027,24 @@ export const SecaoFeedCidade: React.FC<SecaoFeedCidadeProps> = ({
   onExcluirAdmPublicacao,
   abrirComposerNonce = 0,
 }) => {
-  const [composerAberto, setComposerAberto] = useState(false);
-  const [tipoPost, setTipoPost] = useState<TipoPostFeed>('foto_video');
+  const bairroContaInicial =
+    contaAtiva && 'bairro' in contaAtiva && typeof contaAtiva.bairro === 'string'
+      ? contaAtiva.bairro
+      : '';
+  const [opcoesComposerAbertas, setOpcoesComposerAbertas] = useState(false);
+  const [tipoPost, setTipoPost] = useState<TipoPostFeed>('texto');
+  const [tipoSelecionadoManual, setTipoSelecionadoManual] = useState(false);
   const [titulo, setTitulo] = useState('');
   const [texto, setTexto] = useState('');
-  const [bairro, setBairro] = useState('');
+  const [bairro, setBairro] = useState(bairroContaInicial);
   const [whatsapp, setWhatsapp] = useState(contaAtiva?.whatsapp || '');
   const [foto, setFoto] = useState('');
+  const [fotoParaAjustar, setFotoParaAjustar] = useState<string | null>(null);
   const [videoUrl, setVideoUrl] = useState('');
   const [enviandoPost, setEnviandoPost] = useState(false);
   const [erroPost, setErroPost] = useState('');
   const [sucessoPost, setSucessoPost] = useState('');
   const [filtroTipo, setFiltroTipo] = useState<'todos' | TipoPostFeed>('todos');
-  const [avisoVisitantePostar, setAvisoVisitantePostar] = useState(false);
   const [storyAberto, setStoryAberto] = useState<Publicacao | null>(null);
   const [seguindoMapa, setSeguindoMapa] = useState<Record<string, boolean>>({});
   const [seguindoCarregando, setSeguindoCarregando] = useState<Record<string, boolean>>({});
@@ -1022,13 +1061,16 @@ export const SecaoFeedCidade: React.FC<SecaoFeedCidadeProps> = ({
     }
   });
   const videoInputRef = useRef<HTMLInputElement | null>(null);
+  const fotoInputRef = useRef<HTMLInputElement | null>(null);
+  const textoComposerRef = useRef<HTMLTextAreaElement | null>(null);
+  const composerBoxRef = useRef<HTMLFormElement | null>(null);
 
   useEffect(() => {
     if (abrirComposerNonce > 0 && usuarioLogado) {
-      setAvisoVisitantePostar(false);
-      setComposerAberto(true);
       setSucessoPost('');
       setErroPost('');
+      composerBoxRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      window.setTimeout(() => textoComposerRef.current?.focus(), 200);
     }
   }, [abrirComposerNonce, usuarioLogado]);
 
@@ -1059,6 +1101,27 @@ export const SecaoFeedCidade: React.FC<SecaoFeedCidadeProps> = ({
     return lista.filter((p) => p.tipoPostFeed === filtroTipo);
   }, [publicacoes, filtroTipo]);
 
+  const aoSelecionarFotoComposer = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const arq = e.target.files?.[0];
+    e.target.value = '';
+    if (!arq) return;
+    if (!arq.type.startsWith('image/')) {
+      setErroPost('Selecione uma imagem válida (JPG, PNG ou WebP).');
+      return;
+    }
+    try {
+      const dataUrl = await lerArquivoImagemDataUrl(arq);
+      setErroPost('');
+      setFotoParaAjustar(dataUrl);
+    } catch (err) {
+      setErroPost(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Não foi possível ler a foto selecionada. Tente outra imagem.'
+      );
+    }
+  };
+
   const aoSelecionarVideo = (e: React.ChangeEvent<HTMLInputElement>) => {
     const arq = e.target.files?.[0];
     e.target.value = '';
@@ -1068,7 +1131,7 @@ export const SecaoFeedCidade: React.FC<SecaoFeedCidadeProps> = ({
       return;
     }
     if (arq.size > 18 * 1024 * 1024) {
-      setErroPost('O vídeo deve ter no máximo 18 MB.');
+      setErroPost('O vídeo está muito grande. Envie um vídeo de até 18 MB.');
       return;
     }
     const reader = new FileReader();
@@ -1076,21 +1139,25 @@ export const SecaoFeedCidade: React.FC<SecaoFeedCidadeProps> = ({
       if (typeof reader.result === 'string') {
         setVideoUrl(reader.result);
         setFoto('');
+        if (!tipoSelecionadoManual) setTipoPost('foto_video');
         setErroPost('');
       }
+    };
+    reader.onerror = () => {
+      setErroPost('Não foi possível ler o vídeo selecionado. Tente outro arquivo.');
     };
     reader.readAsDataURL(arq);
   };
 
-  const abrirComposer = () => {
+  const focarComposer = () => {
     if (!usuarioLogado) {
-      setAvisoVisitantePostar(true);
+      onIrCadastroMonetizador();
       return;
     }
-    setAvisoVisitantePostar(false);
-    setComposerAberto(true);
     setSucessoPost('');
     setErroPost('');
+    composerBoxRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    window.setTimeout(() => textoComposerRef.current?.focus(), 180);
   };
 
   const publicarNoFeed = async (e: React.FormEvent) => {
@@ -1099,6 +1166,20 @@ export const SecaoFeedCidade: React.FC<SecaoFeedCidadeProps> = ({
       onIrCadastroMonetizador();
       return;
     }
+
+    const textoLimpo = texto.trim();
+    const temMidia = Boolean(foto || videoUrl);
+    if (!textoLimpo && !temMidia) {
+      setErroPost('Escreva uma legenda ou adicione uma foto ou vídeo antes de publicar.');
+      textoComposerRef.current?.focus();
+      return;
+    }
+
+    const tipoFinal: TipoPostFeed = tipoSelecionadoManual
+      ? tipoPost
+      : temMidia
+        ? 'foto_video'
+        : 'texto';
 
     setEnviandoPost(true);
     setErroPost('');
@@ -1116,25 +1197,36 @@ export const SecaoFeedCidade: React.FC<SecaoFeedCidadeProps> = ({
         body: JSON.stringify({
           tipo: 'feed_social',
           modoPublicacao: 'publicacao',
-          tipoPostFeed: tipoPost,
+          tipoPostFeed: tipoFinal,
           titulo: titulo.trim() || undefined,
-          texto: texto.trim(),
-          bairro: bairro.trim() || contaAtiva?.cidade || 'Indaiatuba',
+          texto: textoLimpo || (videoUrl ? 'Vídeo compartilhado no Feed' : 'Foto compartilhada no Feed'),
+          bairro: bairro.trim() || bairroContaInicial || contaAtiva?.cidade || 'Indaiatuba',
           whatsapp: whatsapp.trim() || undefined,
           midiaTipo: videoUrl ? 'video' : foto ? 'foto' : 'nenhum',
           midiaUrl: foto || undefined,
           videoUrl: videoUrl || undefined,
         }),
       });
-      const data = (await resp.json().catch(() => ({}))) as {
+      const data = (await resp.json().catch(() => null)) as {
         erro?: string;
         publicacao?: Publicacao;
         pontosCreditados?: number;
         monetizador?: MonetizadorPerfil;
         contaSaldo?: ContaUsuarioSaldo;
-      };
-      if (!resp.ok || !data.publicacao) {
-        throw new Error(data.erro || 'Não foi possível publicar no Feed.');
+      } | null;
+
+      if (!resp.ok) {
+        throw new Error(
+          data?.erro ||
+            (resp.status === 401
+              ? 'Sua sessão expirou. Entre novamente na sua conta para publicar.'
+              : resp.status === 413
+                ? 'A foto ou o vídeo ficou grande demais. Tente um arquivo menor.'
+                : 'Não foi possível publicar no Feed agora. Tente novamente.')
+        );
+      }
+      if (!data?.publicacao) {
+        throw new Error('O servidor não confirmou a publicação. Tente novamente.');
       }
 
       onPublicacaoCriada({
@@ -1144,16 +1236,27 @@ export const SecaoFeedCidade: React.FC<SecaoFeedCidadeProps> = ({
       });
       setSucessoPost(
         data.pontosCreditados
-          ? `Publicado no Feed da Cidade! Você ganhou +${data.pontosCreditados} pontos.`
-          : 'Publicado no Feed da Cidade com sucesso!'
+          ? `Publicado no Feed por 24 horas! Você ganhou +${data.pontosCreditados} pontos.`
+          : 'Publicado no Feed com sucesso! Fica no ar por 24 horas.'
       );
       setTitulo('');
       setTexto('');
       setFoto('');
       setVideoUrl('');
-      setComposerAberto(false);
+      setTipoPost('texto');
+      setTipoSelecionadoManual(false);
+      setOpcoesComposerAbertas(false);
+      window.setTimeout(() => setSucessoPost(''), 6000);
     } catch (err) {
-      setErroPost(err instanceof Error ? err.message : 'Erro ao publicar.');
+      if (err instanceof TypeError) {
+        setErroPost('Sem conexão com o servidor. Confira sua internet e tente novamente.');
+      } else {
+        setErroPost(
+          err instanceof Error && err.message
+            ? err.message
+            : 'Não foi possível publicar no Feed. Tente novamente.'
+        );
+      }
     } finally {
       setEnviandoPost(false);
     }
@@ -1241,8 +1344,8 @@ export const SecaoFeedCidade: React.FC<SecaoFeedCidadeProps> = ({
           </p>
         </div>
 
-        {/* Somente 3 botões grandes no topo do Feed: Cadastro/Minha conta, Perfil, Postar */}
-        <div className="grid grid-cols-3 gap-2 sm:gap-3">
+        {/* Somente 2 botões grandes no topo do Feed: Cadastro/Minha conta e Perfil */}
+        <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
           <button
             type="button"
             onClick={() => {
@@ -1254,14 +1357,14 @@ export const SecaoFeedCidade: React.FC<SecaoFeedCidadeProps> = ({
                 onAbrirPerfilPessoa(contaAtiva.id);
               }
             }}
-            className="min-h-[62px] px-2 sm:px-3 py-2.5 rounded-2xl bg-[#123366] hover:bg-[#0B234A] text-white flex flex-col items-center justify-center gap-1 cursor-pointer shadow-xs transition-colors"
+            className="min-h-[58px] px-3 py-2.5 rounded-2xl bg-[#123366] hover:bg-[#0B234A] text-white flex items-center justify-center gap-2 cursor-pointer shadow-xs transition-colors"
           >
             {usuarioLogado ? (
               <UserCheck className="w-5 h-5 text-[#FACC15] shrink-0" />
             ) : (
               <UserPlus className="w-5 h-5 text-[#FACC15] shrink-0" />
             )}
-            <span className="text-xs sm:text-sm font-black leading-tight text-center">
+            <span className="text-sm sm:text-base font-black leading-tight text-center">
               {usuarioLogado ? 'Minha conta' : 'Cadastro'}
             </span>
           </button>
@@ -1275,46 +1378,223 @@ export const SecaoFeedCidade: React.FC<SecaoFeedCidadeProps> = ({
                 onAbrirPerfilPessoa(contaAtiva.id);
               }
             }}
-            className="min-h-[62px] px-2 sm:px-3 py-2.5 rounded-2xl bg-emerald-700 hover:bg-emerald-800 text-white flex flex-col items-center justify-center gap-1 cursor-pointer shadow-xs transition-colors"
+            className="min-h-[58px] px-3 py-2.5 rounded-2xl bg-emerald-700 hover:bg-emerald-800 text-white flex items-center justify-center gap-2 cursor-pointer shadow-xs transition-colors"
           >
             <User className="w-5 h-5 text-[#FACC15] shrink-0" />
-            <span className="text-xs sm:text-sm font-black leading-tight text-center">
+            <span className="text-sm sm:text-base font-black leading-tight text-center">
               Perfil
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              if (!usuarioLogado) {
-                onIrCadastroMonetizador();
-              } else {
-                abrirComposer();
-              }
-            }}
-            className="min-h-[62px] px-2 sm:px-3 py-2.5 rounded-2xl bg-[#0B3D24] hover:bg-[#092F1C] border-2 border-[#FACC15] text-white flex flex-col items-center justify-center gap-1 cursor-pointer shadow-xs transition-colors"
-          >
-            <Plus className="w-5 h-5 text-[#FACC15] stroke-[3] shrink-0" />
-            <span className="text-xs sm:text-sm font-black leading-tight text-center">
-              Postar
             </span>
           </button>
         </div>
 
-        {avisoVisitantePostar && !usuarioLogado && (
-          <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-300 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-            <p className="text-xs sm:text-sm font-bold text-amber-950">
-              Você pode ver todo o Feed grátis. Para postar, curtir, comentar, seguir e votar na enquete, faça seu cadastro grátis na rede.
-            </p>
+        {/* Caixa direta: No que você está pensando? (sem botão Postar duplicado) */}
+        <form
+          ref={composerBoxRef}
+          onSubmit={publicarNoFeed}
+          className="rounded-2xl border-2 border-emerald-700/35 bg-slate-50 p-3 sm:p-3.5 space-y-3"
+        >
+          <div className="flex items-start gap-2.5">
+            <AvatarFullBleedAutor
+              nome={contaAtiva?.nome || 'Você'}
+              foto={contaAtiva?.foto}
+              tamanho="sm"
+            />
+            {usuarioLogado ? (
+              <textarea
+                ref={textoComposerRef}
+                rows={2}
+                maxLength={1200}
+                value={texto}
+                onChange={(e) => {
+                  setTexto(e.target.value);
+                  if (erroPost) setErroPost('');
+                }}
+                placeholder="No que você está pensando?"
+                className="flex-1 min-h-[52px] px-3.5 py-2.5 rounded-xl bg-white border border-slate-300 focus:border-emerald-700 focus:outline-none text-sm sm:text-base text-slate-950 placeholder:text-slate-500 resize-none"
+              />
+            ) : (
+              <button
+                type="button"
+                onClick={onIrCadastroMonetizador}
+                className="flex-1 min-h-[52px] px-4 py-2.5 rounded-xl bg-white hover:bg-emerald-50 border border-slate-300 text-left text-sm sm:text-base font-semibold text-slate-500 cursor-pointer transition-colors"
+              >
+                No que você está pensando? Cadastre-se grátis para publicar...
+              </button>
+            )}
+          </div>
+
+          {/* Prévia da foto ou vídeo selecionado */}
+          {usuarioLogado && foto && (
+            <div className="relative w-full aspect-[16/10] rounded-xl overflow-hidden bg-slate-900 border border-slate-200">
+              <img
+                src={foto}
+                alt="Prévia da foto"
+                className="w-full h-full object-cover object-center block"
+              />
+              <button
+                type="button"
+                onClick={() => setFoto('')}
+                aria-label="Remover foto"
+                className="absolute top-2 right-2 w-8 h-8 rounded-full bg-black/75 hover:bg-black text-white flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+
+          {usuarioLogado && videoUrl && (
+            <div className="relative w-full aspect-[16/10] rounded-xl overflow-hidden bg-slate-900 border border-slate-200">
+              <video
+                src={videoUrl}
+                controls
+                playsInline
+                className="w-full h-full object-cover object-center block"
+              />
+              <button
+                type="button"
+                onClick={() => setVideoUrl('')}
+                aria-label="Remover vídeo"
+                className="absolute top-2 right-2 w-8 h-8 rounded-full bg-black/75 hover:bg-black text-white flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+
+          {/* Opções extras recolhíveis (categoria, título, bairro, WhatsApp) */}
+          {usuarioLogado && opcoesComposerAbertas && (
+            <div className="space-y-2.5 pt-1 border-t border-slate-200">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                {TIPOS_POST_FEED.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      setTipoPost(item.id);
+                      setTipoSelecionadoManual(true);
+                      setErroPost('');
+                    }}
+                    className={`min-h-[38px] px-2.5 py-1.5 rounded-xl border text-xs font-black inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                      tipoPost === item.id
+                        ? 'bg-[#0B3D24] text-white border-[#0B3D24]'
+                        : 'bg-white hover:bg-slate-100 text-slate-800 border-slate-200'
+                    }`}
+                  >
+                    {renderIconeTipo(item.id)}
+                    <span className="truncate">{item.rotulo}</span>
+                  </button>
+                ))}
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <input
+                  type="text"
+                  maxLength={120}
+                  value={titulo}
+                  onChange={(e) => setTitulo(e.target.value)}
+                  placeholder="Título (opcional)"
+                  className="w-full min-h-[42px] px-3 rounded-xl bg-white border border-slate-300 text-sm text-slate-950"
+                />
+                <input
+                  type="text"
+                  maxLength={80}
+                  value={bairro}
+                  onChange={(e) => setBairro(e.target.value)}
+                  placeholder="Bairro em Indaiatuba"
+                  className="w-full min-h-[42px] px-3 rounded-xl bg-white border border-slate-300 text-sm text-slate-950"
+                />
+              </div>
+              {(tipoPost === 'achado_perdido' || tipoPost === 'doacao') && (
+                <input
+                  type="tel"
+                  maxLength={30}
+                  value={whatsapp}
+                  onChange={(e) => setWhatsapp(e.target.value)}
+                  placeholder="WhatsApp para contato (opcional)"
+                  className="w-full min-h-[42px] px-3 rounded-xl bg-white border border-slate-300 text-sm text-slate-950"
+                />
+              )}
+            </div>
+          )}
+
+          {/* Inputs ocultos de foto e vídeo */}
+          <input
+            ref={fotoInputRef}
+            type="file"
+            accept="image/*"
+            onChange={(e) => void aoSelecionarFotoComposer(e)}
+            className="sr-only"
+          />
+          <input
+            ref={videoInputRef}
+            type="file"
+            accept="video/mp4,video/webm,video/*"
+            onChange={aoSelecionarVideo}
+            className="sr-only"
+          />
+
+          {/* Barra de ações: Foto, Vídeo, Mais opções e Publicar */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 sm:gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  usuarioLogado ? fotoInputRef.current?.click() : onIrCadastroMonetizador()
+                }
+                className="min-h-[42px] px-3 rounded-xl bg-white hover:bg-emerald-50 border border-slate-200 text-slate-900 text-xs sm:text-sm font-black inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <ImagePlus className="w-4 h-4 text-emerald-700 shrink-0" />
+                <span>Foto</span>
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  usuarioLogado ? videoInputRef.current?.click() : onIrCadastroMonetizador()
+                }
+                className="min-h-[42px] px-3 rounded-xl bg-white hover:bg-emerald-50 border border-slate-200 text-slate-900 text-xs sm:text-sm font-black inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Video className="w-4 h-4 text-rose-700 shrink-0" />
+                <span>Vídeo</span>
+              </button>
+              {usuarioLogado && (
+                <button
+                  type="button"
+                  onClick={() => setOpcoesComposerAbertas((v) => !v)}
+                  className="min-h-[42px] px-2.5 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
+                >
+                  {opcoesComposerAbertas ? 'Menos' : 'Opções'}
+                </button>
+              )}
+            </div>
+
             <button
-              type="button"
-              onClick={onIrCadastroMonetizador}
-              className="min-h-[42px] px-4 rounded-xl bg-[#0B3D24] text-white text-xs sm:text-sm font-black shrink-0 cursor-pointer"
+              type="submit"
+              disabled={enviandoPost}
+              className="min-h-[42px] px-4 sm:px-5 rounded-xl bg-[#0B3D24] hover:bg-[#092F1C] text-[#FACC15] text-xs sm:text-sm font-black inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 shadow-xs"
             >
-              Cadastrar grátis
+              {enviandoPost ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                  <span>Publicando...</span>
+                </>
+              ) : (
+                <>
+                  <Send className="w-4 h-4 shrink-0" />
+                  <span>Publicar</span>
+                </>
+              )}
             </button>
           </div>
-        )}
+
+          {erroPost && (
+            <p
+              role="alert"
+              className="text-xs sm:text-sm font-bold text-red-700 bg-red-50 border border-red-200 rounded-xl px-3.5 py-2.5 flex items-center gap-2"
+            >
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+              <span>{erroPost}</span>
+            </p>
+          )}
+        </form>
 
         {sucessoPost && (
           <p className="text-xs sm:text-sm font-bold text-emerald-900 bg-emerald-50 border border-emerald-200 rounded-xl px-3.5 py-2.5 flex items-center gap-2">
@@ -1331,7 +1611,7 @@ export const SecaoFeedCidade: React.FC<SecaoFeedCidadeProps> = ({
           <div className="flex items-start gap-3 overflow-x-auto pb-1">
             <button
               type="button"
-              onClick={() => (usuarioLogado ? abrirComposer() : onIrCadastroMonetizador())}
+              onClick={focarComposer}
               className="flex flex-col items-center gap-1 shrink-0 w-[68px] cursor-pointer"
             >
               <div className="w-14 h-14 rounded-2xl bg-[#0B3D24] border-2 border-[#FACC15] text-[#FACC15] flex items-center justify-center shadow-xs">
@@ -1468,7 +1748,7 @@ export const SecaoFeedCidade: React.FC<SecaoFeedCidadeProps> = ({
                 controls
                 autoPlay
                 playsInline
-                className="max-h-full w-full rounded-2xl object-contain bg-black"
+                className="max-h-full w-full rounded-2xl object-cover object-center bg-slate-900"
               />
             ) : ehFotoEmpresaValida(storyAberto.midiaUrl) ? (
               <img
@@ -1505,196 +1785,21 @@ export const SecaoFeedCidade: React.FC<SecaoFeedCidadeProps> = ({
         </div>
       )}
 
-      {/* Formulário expandido de publicação */}
-      {composerAberto && (
-        <form
-          onSubmit={publicarNoFeed}
-          className="bg-white border-2 border-emerald-700 rounded-2xl p-4 shadow-md space-y-4"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-base sm:text-lg font-black text-slate-950">
-              Nova publicação no Feed
-            </h2>
-            <button
-              type="button"
-              onClick={() => setComposerAberto(false)}
-              className="w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center cursor-pointer"
-            >
-              <X className="w-5 h-5" />
-            </button>
-          </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-            {TIPOS_POST_FEED.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => {
-                  setTipoPost(item.id);
-                  setErroPost('');
-                }}
-                className={`min-h-[44px] px-3 py-2 rounded-xl border text-left flex items-center gap-2 text-xs sm:text-sm font-black cursor-pointer transition-colors ${
-                  tipoPost === item.id
-                    ? 'bg-[#0B3D24] text-white border-[#0B3D24]'
-                    : 'bg-slate-50 hover:bg-slate-100 text-slate-800 border-slate-200'
-                }`}
-              >
-                {renderIconeTipo(item.id)}
-                <span className="truncate">{item.rotulo}</span>
-              </button>
-            ))}
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="text-xs font-extrabold uppercase tracking-wide text-slate-700 block mb-1">
-                Título (opcional)
-              </label>
-              <input
-                type="text"
-                maxLength={120}
-                value={titulo}
-                onChange={(e) => setTitulo(e.target.value)}
-                placeholder="Ex.: Novidade no Jardim Morada do Sol"
-                className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-300 text-sm text-slate-900"
-              />
-            </div>
-
-            <div>
-              <label className="text-xs font-extrabold uppercase tracking-wide text-slate-700 block mb-1">
-                Bairro em Indaiatuba *
-              </label>
-              <input
-                type="text"
-                maxLength={80}
-                required
-                value={bairro}
-                onChange={(e) => setBairro(e.target.value)}
-                placeholder="Ex.: Centro, Cidade Nova, Morada do Sol"
-                className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-300 text-sm text-slate-900"
-              />
-            </div>
-          </div>
-
-          {(tipoPost === 'achado_perdido' || tipoPost === 'doacao') && (
-            <div className="grid grid-cols-1 gap-3">
-              <div>
-                <label className="text-xs font-extrabold uppercase tracking-wide text-slate-700 block mb-1">
-                  WhatsApp para contato (opcional)
-                </label>
-                <input
-                  type="tel"
-                  maxLength={30}
-                  value={whatsapp}
-                  onChange={(e) => setWhatsapp(e.target.value)}
-                  placeholder="(19) 99999-9999"
-                  className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-300 text-sm text-slate-900"
-                />
-              </div>
-            </div>
-          )}
-
-          <div>
-            <label className="text-xs font-extrabold uppercase tracking-wide text-slate-700 block mb-1">
-              Descrição da publicação *
-            </label>
-            <textarea
-              rows={3}
-              required
-              maxLength={1200}
-              value={texto}
-              onChange={(e) => setTexto(e.target.value)}
-              placeholder="Escreva com respeito para os moradores de Indaiatuba..."
-              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm text-slate-900"
-            />
-          </div>
-
-          {/* Foto full-bleed (com AjustadorFotoModal) ou Vídeo */}
-          {tipoPost !== 'texto' && (
-            <div className="space-y-3">
-              {!videoUrl && (
-                <CampoFotoFullBleed
-                  label="Foto da publicação (preenche todo o card)"
-                  foto={foto}
-                  onChange={(novaFoto) => {
-                    setFoto(novaFoto);
-                    if (novaFoto) setVideoUrl('');
-                  }}
-                  textoBotaoVazio="Escolher foto do aparelho"
-                  onErro={(msg) => setErroPost(msg)}
-                />
-              )}
-
-              {tipoPost === 'foto_video' && !foto && (
-                <div className="space-y-2">
-                  <input
-                    ref={videoInputRef}
-                    type="file"
-                    accept="video/mp4,video/webm,video/*"
-                    onChange={aoSelecionarVideo}
-                    className="sr-only"
-                  />
-                  {videoUrl ? (
-                    <div className="space-y-2">
-                      <div className="w-full aspect-[16/10] rounded-2xl overflow-hidden bg-black">
-                        <video src={videoUrl} controls className="w-full h-full object-cover" />
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setVideoUrl('')}
-                        className="min-h-[40px] px-3.5 rounded-xl bg-red-50 text-red-700 text-xs font-black inline-flex items-center gap-1.5 cursor-pointer"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                        <span>Remover vídeo</span>
-                      </button>
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => videoInputRef.current?.click()}
-                      className="w-full min-h-[44px] px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs sm:text-sm font-black inline-flex items-center justify-center gap-2 cursor-pointer"
-                    >
-                      <Video className="w-4 h-4 text-emerald-700" />
-                      <Upload className="w-4 h-4" />
-                      <span>Ou enviar um vídeo curto (até 18 MB)</span>
-                    </button>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
-
-          {erroPost && (
-            <p className="text-xs sm:text-sm font-bold text-red-700 bg-red-50 border border-red-200 rounded-xl px-3.5 py-2.5 flex items-center gap-2">
-              <AlertTriangle className="w-4 h-4 shrink-0" />
-              <span>{erroPost}</span>
-            </p>
-          )}
-
-          <div className="flex items-center justify-end gap-2">
-            <button
-              type="button"
-              onClick={() => setComposerAberto(false)}
-              className="min-h-[44px] px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-sm font-bold cursor-pointer"
-            >
-              Cancelar
-            </button>
-            <button
-              type="submit"
-              disabled={enviandoPost}
-              className="min-h-[44px] px-5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-black inline-flex items-center gap-2 cursor-pointer disabled:opacity-60"
-            >
-              {enviandoPost ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>Validando e postando...</span>
-                </>
-              ) : (
-                <span>Publicar no Feed</span>
-              )}
-            </button>
-          </div>
-        </form>
+      {/* Modal de ajuste de foto ao enviar pelo composer */}
+      {fotoParaAjustar && (
+        <AjustadorFotoModal
+          imagemUrl={fotoParaAjustar}
+          aspecto={16 / 10}
+          titulo="Ajustar foto da publicação"
+          onCancelar={() => setFotoParaAjustar(null)}
+          onConfirmar={(dataUrl) => {
+            setFoto(dataUrl);
+            setVideoUrl('');
+            setFotoParaAjustar(null);
+            if (!tipoSelecionadoManual) setTipoPost('foto_video');
+            setErroPost('');
+          }}
+        />
       )}
 
       {/* Card fixado de boas-vindas do INDAIÁ VIEWS */}
@@ -1817,7 +1922,7 @@ export const SecaoFeedCidade: React.FC<SecaoFeedCidadeProps> = ({
                         <a
                           href={formatarWhatsappLink(
                             patrocinado.whatsapp,
-                            `Olá ${patrocinado.nome}, vi sua empresa no Feed do INDAIÁ NEWS!`
+                            `Olá ${patrocinado.nome}, vi sua empresa no Feed do INDAIÁ VIEWS!`
                           )}
                           target="_blank"
                           rel="noopener noreferrer"

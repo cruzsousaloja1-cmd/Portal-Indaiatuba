@@ -65,7 +65,7 @@ function ehAutorPortalIndaiaNews(nome?: string): boolean {
     .toLowerCase();
   if (!n) return false;
   return (
-    n.includes('indaia news') ||
+    n.includes('indaia views') || n.includes('indaia news') ||
     n.includes('indanews') ||
     n.includes('indaneuws') ||
     n === 'adm' ||
@@ -377,10 +377,10 @@ const CardSlideDestaque: React.FC<CardSlideDestaqueProps> = ({
     <article
       data-slide-destaque="true"
       onClick={() => onAbrir(item)}
-      className={`relative w-full shrink-0 overflow-hidden bg-[#0B3D24] cursor-pointer select-none ${
+      className={`relative w-full shrink-0 overflow-hidden bg-slate-900 cursor-pointer select-none ${
         temVideo
-          ? 'h-[76svh] min-h-[460px] max-h-[700px] sm:h-[580px]'
-          : 'h-[280px] sm:h-[360px]'
+          ? 'h-[70svh] min-h-[420px] max-h-[660px] sm:h-[520px] lg:h-[560px]'
+          : 'h-[300px] sm:h-[420px] lg:h-[480px]'
       }`}
     >
       {temVideo ? (
@@ -440,7 +440,7 @@ const CardSlideDestaque: React.FC<CardSlideDestaqueProps> = ({
           onError={() => {
             setErroVideo(true);
           }}
-          className="absolute inset-0 w-full h-full object-cover pointer-events-none"
+          className="absolute inset-0 w-full h-full object-cover object-center pointer-events-none block"
         />
       ) : imgExibir ? (
         <div className="absolute inset-0 w-full h-full bg-slate-900 overflow-hidden">
@@ -746,7 +746,7 @@ export const CarrosselDestaquesHome: React.FC<CarrosselDestaquesHomeProps> = ({
         chave: `pub-${pub.id}`,
         plano: planoItem,
         tipo: tipoItem,
-        nomeEmpresa: corrigirMarcaIndaiaNews(comercio?.nome || pub.autorNome || 'INDAIÁ NEWS'),
+        nomeEmpresa: corrigirMarcaIndaiaNews(comercio?.nome || pub.autorNome || 'INDAIÁ VIEWS'),
         titulo: corrigirMarcaIndaiaNews(pub.titulo || pub.texto?.slice(0, 80) || pub.autorNome),
         texto: corrigirMarcaIndaiaNews(pub.texto || ''),
         videoUrl: temVideoPub ? urlVid : undefined,
@@ -1074,11 +1074,12 @@ export const CarrosselDestaquesHome: React.FC<CarrosselDestaquesHomeProps> = ({
         )}
       </div>
 
+      <div className="w-full max-w-6xl mx-auto sm:px-4">
       <div
-        className={`relative w-full overflow-hidden touch-pan-y transition-[height] duration-300 ${
+        className={`relative w-full overflow-hidden sm:rounded-2xl shadow-md touch-pan-y transition-[height] duration-300 ${
           ehSlideComVideo
-            ? 'h-[76svh] min-h-[460px] max-h-[700px] sm:h-[580px]'
-            : 'h-[280px] sm:h-[360px]'
+            ? 'h-[70svh] min-h-[420px] max-h-[660px] sm:h-[520px] lg:h-[560px]'
+            : 'h-[300px] sm:h-[420px] lg:h-[480px]'
         }`}
         onTouchStart={(e) => {
           const x = e.touches[0]?.clientX;
@@ -1166,6 +1167,7 @@ export const CarrosselDestaquesHome: React.FC<CarrosselDestaquesHomeProps> = ({
             </button>
           </>
         )}
+      </div>
       </div>
     </section>
   );

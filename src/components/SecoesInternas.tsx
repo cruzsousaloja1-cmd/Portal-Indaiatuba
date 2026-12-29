@@ -587,7 +587,7 @@ export const SecaoComercios: React.FC<{
                       <a
                         href={formatarWhatsappLink(
                           comercio.whatsapp,
-                          `Olá! Vi ${corrigirMarcaIndaiaNews(comercio.nome)} no INDAIÁ NEWS — Portal de Indaiatuba.`
+                          `Olá! Vi ${corrigirMarcaIndaiaNews(comercio.nome)} no INDAIÁ VIEWS — Portal de Indaiatuba.`
                         )}
                         target="_blank"
                         rel="noopener noreferrer"
@@ -1544,14 +1544,14 @@ export const TelaCadastro: React.FC<{
           comercioLogado
             ? 'Gerencie seus dados, seu saldo e suas publicações no Portal'
             : tipoContaAba === 'especialista'
-              ? 'Plano Especialista no INDAIÁ NEWS — Portal de Indaiatuba'
+              ? 'Plano Especialista no INDAIÁ VIEWS — Portal de Indaiatuba'
               : tipoContaAba === 'monetizador'
-                ? 'Cadastro gratuito no INDAIÁ NEWS — Portal de Indaiatuba'
+                ? 'Cadastro gratuito no INDAIÁ VIEWS — Portal de Indaiatuba'
                 : tipoContaAba === 'servicos'
                   ? 'Cadastre seu trabalho e receba contatos pelo WhatsApp'
                   : tipoContaAba === 'representante'
-                    ? 'Seja representante comercial do INDAIÁ NEWS em Indaiatuba'
-                    : 'Escolha seu plano para anunciar no INDAIÁ NEWS — Portal de Indaiatuba'
+                    ? 'Seja representante comercial do INDAIÁ VIEWS em Indaiatuba'
+                    : 'Escolha seu plano para anunciar no INDAIÁ VIEWS — Portal de Indaiatuba'
         }
         onVoltar={onVoltar}
       />
@@ -1668,8 +1668,8 @@ export const TelaCadastro: React.FC<{
                       try {
                         if (navigator.share) {
                           await navigator.share({
-                            title: 'INDAIÁ NEWS — Portal de Indaiatuba',
-                            text: `Entre no INDAIÁ NEWS — Portal de Indaiatuba com meu código ${comercioLogado.codigoIndicacao}:`,
+                            title: 'INDAIÁ VIEWS — Portal de Indaiatuba',
+                            text: `Entre no INDAIÁ VIEWS — Portal de Indaiatuba com meu código ${comercioLogado.codigoIndicacao}:`,
                             url,
                           });
                           return;
@@ -2483,7 +2483,7 @@ export const TelaCadastro: React.FC<{
           ) : !planoSelecionado ? (
             <div className="space-y-4">
               <p className="text-xs sm:text-sm font-bold text-slate-800 leading-relaxed bg-slate-50 border border-slate-200 rounded-xl p-3">
-                Escolha seu plano para anunciar no INDAIÁ NEWS. O acesso às ferramentas é liberado após o pagamento confirmado pelo ADM.
+                Escolha seu plano para anunciar no INDAIÁ VIEWS. O acesso às ferramentas é liberado após o pagamento confirmado pelo ADM.
               </p>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-stretch">
@@ -2511,7 +2511,7 @@ export const TelaCadastro: React.FC<{
                         </li>
                         <li className="flex items-start gap-2">
                           <CheckCircle2 className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-                          <span>Visibilidade nas buscas do INDAIÁ NEWS e página da empresa</span>
+                          <span>Visibilidade nas buscas do INDAIÁ VIEWS e página da empresa</span>
                         </li>
                         <li className="flex items-start gap-2">
                           <CheckCircle2 className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
@@ -2559,7 +2559,7 @@ export const TelaCadastro: React.FC<{
                         </li>
                         <li className="flex items-start gap-2">
                           <CheckCircle2 className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
-                          <span>Prioridade máxima nos Destaques e recomendações do INDAIÁ NEWS</span>
+                          <span>Prioridade máxima nos Destaques e recomendações do INDAIÁ VIEWS</span>
                         </li>
                         <li className="flex items-start gap-2">
                           <CheckCircle2 className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
@@ -4086,7 +4086,7 @@ export const ModalAnuncio: React.FC<{
             <a
               href={formatarWhatsappLink(
                 comercio.whatsapp,
-                `Olá! Vi o anúncio de ${corrigirMarcaIndaiaNews(comercio.nome)} no INDAIÁ NEWS — Portal de Indaiatuba.`
+                `Olá! Vi o anúncio de ${corrigirMarcaIndaiaNews(comercio.nome)} no INDAIÁ VIEWS — Portal de Indaiatuba.`
               )}
               target="_blank"
               rel="noopener noreferrer"

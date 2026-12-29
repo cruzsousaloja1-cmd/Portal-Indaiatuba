@@ -1208,12 +1208,12 @@ export default function App() {
         : typeof window !== 'undefined'
         ? window.location.origin
         : 'https://portal-indaiatuba.onrender.com';
-      const textoShare = `${pub.autorNome} no INDAIÁ NEWS — Portal de Indaiatuba: ${(pub.titulo || pub.texto).slice(0, 90)}${codigoInd ? ` · Meu código ${codigoInd}` : ''}\n${linkCompartilhar}`;
+      const textoShare = `${pub.autorNome} no INDAIÁ VIEWS — Portal de Indaiatuba: ${(pub.titulo || pub.texto).slice(0, 90)}${codigoInd ? ` · Meu código ${codigoInd}` : ''}\n${linkCompartilhar}`;
 
       try {
         if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
           await navigator.share({
-            title: pub.titulo || `${pub.autorNome} · INDAIÁ NEWS`,
+            title: pub.titulo || `${pub.autorNome} · INDAIÁ VIEWS`,
             text: textoShare,
             url: linkCompartilhar,
           });
@@ -3099,15 +3099,6 @@ export default function App() {
 
       {/* CONTEÚDO PRINCIPAL */}
       <main className="flex-1 w-full bg-slate-100 overflow-visible pb-24">
-        {/* Frase em destaque logo abaixo da logo na primeira página */}
-        {secaoAtiva === 'inicio' && (
-          <div className="w-full bg-[#0B3D24] border-b-2 border-[#FACC15] px-3 sm:px-6 py-2.5 sm:py-3 text-center shadow-sm">
-            <p className="max-w-6xl mx-auto text-base sm:text-2xl lg:text-3xl font-black uppercase tracking-tight text-[#FACC15] leading-tight">
-              INDAIÁ VIEWS, SUA REDE SOCIAL 24HS
-            </p>
-          </div>
-        )}
-
         {/* Carrossel horizontal de botões redondos grandes dos 9 segmentos em TODAS as páginas */}
         <FaixaCategoriasHome
           ativa={categoriaFaixaExibida}
@@ -3274,7 +3265,7 @@ export default function App() {
                                   Ver no Carrossel
                                 </button>
                                 <a
-                                  href={`https://wa.me/55${String(prod.whatsapp || '').replace(/\D/g, '')}?text=${encodeURIComponent(`Olá! Vi seu anúncio "${prod.titulo}" (${prod.preco}) no Carrossel do INDAIÁ NEWS.`)}`}
+                                  href={`https://wa.me/55${String(prod.whatsapp || '').replace(/\D/g, '')}?text=${encodeURIComponent(`Olá! Vi seu anúncio "${prod.titulo}" (${prod.preco}) no Carrossel do INDAIÁ VIEWS.`)}`}
                                   target="_blank"
                                   rel="noopener noreferrer"
                                   className="min-h-[40px] px-3 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-black inline-flex items-center justify-center gap-1"

@@ -486,7 +486,7 @@ export const SecaoAdmCapaInicio: React.FC<SecaoAdmCapaInicioProps> = ({
 }) => {
   const [tipo, setTipo] = useState<'foto' | 'video'>('foto');
   const [url, setUrl] = useState('/capa-indaiatuba.jpg');
-  const [titulo, setTitulo] = useState('INDAIÁ NEWS');
+  const [titulo, setTitulo] = useState('INDAIÁ VIEWS');
   const [subtitulo, setSubtitulo] = useState(
     'Notícias, comércio, serviços e empregos da nossa cidade.'
   );
@@ -505,7 +505,7 @@ export const SecaoAdmCapaInicio: React.FC<SecaoAdmCapaInicioProps> = ({
         setTitulo(
           d.capa.titulo && d.capa.titulo !== 'Portal Comercial de Indaiatuba'
             ? d.capa.titulo
-            : 'INDAIÁ NEWS'
+            : 'INDAIÁ VIEWS'
         );
         setSubtitulo(d.capa.subtitulo || 'Notícias, comércio, serviços e empregos da nossa cidade.');
       })

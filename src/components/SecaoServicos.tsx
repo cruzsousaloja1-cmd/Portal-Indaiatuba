@@ -37,7 +37,7 @@ import {
 } from './ServicoMidiaEditor';
 
 export const MENSAGEM_WHATSAPP_SERVICO =
-  'Olá, vi seu serviço no INDAIÁ NEWS — Portal de Indaiatuba';
+  'Olá, vi seu serviço no INDAIÁ VIEWS — Portal de Indaiatuba';
 
 function abrirWhatsappServico(servico: ServicoAutonomo) {
   // Conta cada clique no Supabase sem cobrar nada e sem bloquear o botão
@@ -1438,8 +1438,8 @@ export const SecaoOferecerServico: React.FC<SecaoOferecerServicoProps> = ({
                           try {
                             if (navigator.share) {
                               await navigator.share({
-                                title: 'INDAIÁ NEWS — Portal de Indaiatuba',
-                                text: `Entre no INDAIÁ NEWS — Portal de Indaiatuba com meu código ${s.codigoIndicacao}:`,
+                                title: 'INDAIÁ VIEWS — Portal de Indaiatuba',
+                                text: `Entre no INDAIÁ VIEWS — Portal de Indaiatuba com meu código ${s.codigoIndicacao}:`,
                                 url,
                               });
                               return;

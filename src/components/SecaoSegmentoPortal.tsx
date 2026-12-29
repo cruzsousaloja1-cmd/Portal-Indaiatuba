@@ -591,7 +591,7 @@ export const SecaoSegmentoEventos: React.FC<SecaoSegmentoEventosProps> = ({
             {!usuarioLogado ? (
               <div className="space-y-3 text-center py-2">
                 <p className="text-sm font-medium text-slate-700">
-                  Entre ou faça seu cadastro no INDAIÁ NEWS para divulgar um evento com data, horário e local.
+                  Entre ou faça seu cadastro no INDAIÁ VIEWS para divulgar um evento com data, horário e local.
                 </p>
                 <button
                   type="button"
@@ -912,7 +912,7 @@ export const SecaoSegmentoCupons: React.FC<SecaoSegmentoCuponsProps> = ({
               Nenhum cupom ativo no momento.
             </p>
             <p className="text-sm text-slate-600 max-w-md mx-auto">
-              Aqui aparecem somente cupons reais com desconto, código e validade criados por empresas cadastradas no INDAIÁ NEWS.
+              Aqui aparecem somente cupons reais com desconto, código e validade criados por empresas cadastradas no INDAIÁ VIEWS.
             </p>
             <button
               type="button"
@@ -1013,7 +1013,7 @@ export const SecaoSegmentoCupons: React.FC<SecaoSegmentoCuponsProps> = ({
                     <a
                       href={formatarWhatsappLink(
                         cp.comercioWhatsapp || empresa?.whatsapp || '',
-                        `Olá! Quero usar o cupom *${cp.codigo}* (${cp.desconto}) que vi no INDAIÁ NEWS!`
+                        `Olá! Quero usar o cupom *${cp.codigo}* (${cp.desconto}) que vi no INDAIÁ VIEWS!`
                       )}
                       target="_blank"
                       rel="noopener noreferrer"
@@ -1394,7 +1394,7 @@ export const SecaoSegmentoEspecialistas: React.FC<SecaoSegmentoEspecialistasProp
                   <a
                     href={formatarWhatsappLink(
                       it.whatsapp,
-                      `Olá ${it.nome}! Vi seu perfil em Especialistas no INDAIÁ NEWS — Portal de Indaiatuba.`
+                      `Olá ${it.nome}! Vi seu perfil em Especialistas no INDAIÁ VIEWS — Portal de Indaiatuba.`
                     )}
                     target="_blank"
                     rel="noopener noreferrer"
@@ -2106,7 +2106,7 @@ export const SecaoSegmentoTurismo: React.FC<SecaoSegmentoTurismoProps> = ({
               Tem um bar ou restaurante em Indaiatuba?
             </h3>
             <p className="text-xs sm:text-sm text-teal-100 max-w-xl">
-              Divulgue seu estabelecimento no INDAIÁ NEWS, poste pratos, cardápio e receba clientes diretamente no seu WhatsApp.
+              Divulgue seu estabelecimento no INDAIÁ VIEWS, poste pratos, cardápio e receba clientes diretamente no seu WhatsApp.
             </p>
           </div>
           <button
@@ -2257,7 +2257,7 @@ export const SecaoSegmentoOrcamentos: React.FC<SecaoSegmentoOrcamentosProps> = (
     setAvisoEnvio('');
     const catMsg = categoriaEscolhida !== 'Todas' ? categoriaEscolhida : item.especialidade;
     const mensagem = [
-      `Olá ${item.nome}! Encontrei seu contato em Orçamentos no INDAIÁ NEWS — Indaiatuba.`,
+      `Olá ${item.nome}! Encontrei seu contato em Orçamentos no INDAIÁ VIEWS — Indaiatuba.`,
       `Categoria: ${catMsg}`,
       `Bairro: ${bairro}`,
       `Preciso de orçamento para: ${descricao}`,
@@ -2779,7 +2779,7 @@ export const SecaoSegmentoEmpresa: React.FC<SecaoSegmentoEmpresaProps> = ({
                         <a
                           href={formatarWhatsappLink(
                             c.whatsapp,
-                            `Olá ${c.nome}! Vi sua empresa em ${seg.rotulo} no INDAIÁ NEWS — Portal de Indaiatuba.`
+                            `Olá ${c.nome}! Vi sua empresa em ${seg.rotulo} no INDAIÁ VIEWS — Portal de Indaiatuba.`
                           )}
                           target="_blank"
                           rel="noopener noreferrer"

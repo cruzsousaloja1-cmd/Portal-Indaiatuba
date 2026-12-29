@@ -84,7 +84,11 @@ export const VideoReelPlayer: React.FC<VideoReelPlayerProps> = ({
 
   if (ehVideoReal && midiaUrl) {
     return (
-      <div className="relative w-full bg-slate-950 overflow-hidden flex items-center justify-center">
+      <div
+        className={`relative w-full ${
+          compacto ? 'aspect-[16/10] max-h-[460px]' : 'aspect-[16/10] max-h-[540px]'
+        } bg-slate-900 overflow-hidden`}
+      >
         <video
           key={midiaUrl}
           src={midiaUrl}
@@ -92,7 +96,7 @@ export const VideoReelPlayer: React.FC<VideoReelPlayerProps> = ({
           playsInline
           preload="metadata"
           onError={() => setErroVideo(true)}
-          className={`w-full ${compacto ? 'max-h-[460px]' : 'max-h-[540px]'} object-contain bg-slate-950`}
+          className="w-full h-full object-cover object-center block"
         />
       </div>
     );

@@ -328,7 +328,7 @@ export const ModalBuscaLupa: React.FC<ModalBuscaLupaProps> = ({
                             <a
                               href={formatarWhatsappLink(
                                 prod.whatsapp,
-                                `Olá! Vi seu anúncio "${prod.titulo}" (${prod.preco}) no INDAIÁ NEWS.`
+                                `Olá! Vi seu anúncio "${prod.titulo}" (${prod.preco}) no INDAIÁ VIEWS.`
                               )}
                               target="_blank"
                               rel="noopener noreferrer"
@@ -402,7 +402,7 @@ export const ModalBuscaLupa: React.FC<ModalBuscaLupaProps> = ({
                             <a
                               href={formatarWhatsappLink(
                                 comercio.whatsapp,
-                                `Olá ${comercio.nome}! Encontrei sua empresa pela busca do INDAIÁ NEWS.`
+                                `Olá ${comercio.nome}! Encontrei sua empresa pela busca do INDAIÁ VIEWS.`
                               )}
                               target="_blank"
                               rel="noopener noreferrer"
@@ -547,7 +547,7 @@ export const ModalBuscaLupa: React.FC<ModalBuscaLupaProps> = ({
                             <a
                               href={formatarWhatsappLink(
                                 comercio.whatsapp,
-                                `Olá ${comercio.nome}! Encontrei sua empresa pela busca do INDAIÁ NEWS.`
+                                `Olá ${comercio.nome}! Encontrei sua empresa pela busca do INDAIÁ VIEWS.`
                               )}
                               target="_blank"
                               rel="noopener noreferrer"
@@ -609,7 +609,7 @@ export const ModalBuscaLupa: React.FC<ModalBuscaLupaProps> = ({
                             <a
                               href={formatarWhatsappLink(
                                 prod.whatsapp,
-                                `Olá! Vi seu anúncio "${prod.titulo}" (${prod.preco}) no INDAIÁ NEWS.`
+                                `Olá! Vi seu anúncio "${prod.titulo}" (${prod.preco}) no INDAIÁ VIEWS.`
                               )}
                               target="_blank"
                               rel="noopener noreferrer"
@@ -678,7 +678,7 @@ export const ModalBuscaLupa: React.FC<ModalBuscaLupaProps> = ({
                                 <a
                                   href={formatarWhatsappLink(
                                     comp.whatsapp,
-                                    `Olá ${comp.nome}! Vi o achado "${achado.titulo}" (${formatarMoedaBRL(achado.precoNovo)}) no INDAIÁ NEWS.`
+                                    `Olá ${comp.nome}! Vi o achado "${achado.titulo}" (${formatarMoedaBRL(achado.precoNovo)}) no INDAIÁ VIEWS.`
                                   )}
                                   target="_blank"
                                   rel="noopener noreferrer"
@@ -730,7 +730,7 @@ export const ModalBuscaLupa: React.FC<ModalBuscaLupaProps> = ({
                           <a
                             href={formatarWhatsappLink(
                               s.whatsapp,
-                              `Olá ${s.nome}! Encontrei seu serviço de ${s.profissao} na busca do INDAIÁ NEWS.`
+                              `Olá ${s.nome}! Encontrei seu serviço de ${s.profissao} na busca do INDAIÁ VIEWS.`
                             )}
                             target="_blank"
                             rel="noopener noreferrer"

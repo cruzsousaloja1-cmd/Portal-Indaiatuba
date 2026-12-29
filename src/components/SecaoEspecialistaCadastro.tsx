@@ -1091,7 +1091,7 @@ export const SecaoEspecialistaCadastro: React.FC<SecaoEspecialistaCadastroProps>
 
             {mostrarEsqueciSenha && (
               <p className="text-xs sm:text-sm text-slate-700 bg-purple-50 border border-purple-200 rounded-xl p-3">
-                Para redefinir sua senha, fale com o suporte do INDAIÁ NEWS no WhatsApp informando seu e-mail cadastrado.
+                Para redefinir sua senha, fale com o suporte do INDAIÁ VIEWS no WhatsApp informando seu e-mail cadastrado.
               </p>
             )}
 

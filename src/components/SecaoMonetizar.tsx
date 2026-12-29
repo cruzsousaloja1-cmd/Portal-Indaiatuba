@@ -378,7 +378,7 @@ export const SecaoMonetizar: React.FC<SecaoMonetizarProps> = ({
     try {
       if (navigator.share) {
         await navigator.share({
-          title: 'INDAIÁ NEWS — Portal de Indaiatuba',
+          title: 'INDAIÁ VIEWS — Portal de Indaiatuba',
           text: mensagemIndicacao,
           url: linkIndicacao,
         });
