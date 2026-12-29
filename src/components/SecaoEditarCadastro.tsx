@@ -15,6 +15,8 @@ import {
 } from 'lucide-react';
 import {
   CATEGORIAS_COMERCIO,
+  formatarCep,
+  formatarWhatsappInput,
   type Comercio,
   type ContaUsuarioSaldo,
 } from '../types';
@@ -30,6 +32,9 @@ export interface DadosEditarPerfilForm {
   foto?: string;
   novaSenha?: string;
   cidade?: string;
+  rua?: string;
+  numero?: string;
+  cep?: string;
   categoria?: string;
   bairro?: string;
   endereco?: string;
@@ -70,8 +75,12 @@ export const SecaoEditarCadastro: React.FC<SecaoEditarCadastroProps> = ({
     comercio?.horarioFuncionamento || usuario.horarioFuncionamento || ''
   );
 
-  // Campo de Monetizador
+  // Campos de endereço completo do morador/Monetizador
   const [cidade, setCidade] = useState(usuario.cidade || 'Indaiatuba');
+  const [rua, setRua] = useState(usuario.rua || '');
+  const [numero, setNumero] = useState(usuario.numero || '');
+  const [bairroMorador, setBairroMorador] = useState(usuario.bairro || '');
+  const [cep, setCep] = useState(usuario.cep ? formatarCep(usuario.cep) : '');
 
   const [novaSenha, setNovaSenha] = useState('');
   const [salvando, setSalvando] = useState(false);
@@ -123,6 +132,7 @@ export const SecaoEditarCadastro: React.FC<SecaoEditarCadastroProps> = ({
     setSalvando(true);
     setErro('');
     try {
+      const cepDig = cep.replace(/\D/g, '');
       await onSalvar({
         nome: nomeLimpo,
         whatsapp: whatsappLimpo,
@@ -130,7 +140,20 @@ export const SecaoEditarCadastro: React.FC<SecaoEditarCadastroProps> = ({
         ...(fotoAlterada ? { foto } : {}),
         ...(novaSenha ? { novaSenha } : {}),
         ...(ehMonetizador
-          ? { cidade: cidade.trim() || 'Indaiatuba' }
+          ? {
+              cidade: cidade.trim() || 'Indaiatuba',
+              rua: rua.trim(),
+              numero: numero.trim(),
+              bairro: bairroMorador.trim(),
+              cep: cepDig.length === 8 ? formatarCep(cepDig) : '',
+              endereco: [
+                [rua.trim(), numero.trim()].filter(Boolean).join(', '),
+                bairroMorador.trim(),
+                cepDig.length === 8 ? `CEP ${formatarCep(cepDig)}` : '',
+              ]
+                .filter(Boolean)
+                .join(' - '),
+            }
           : {
               categoria: categoria.trim() || CATEGORIAS_COMERCIO[0],
               bairro: bairro.trim() || 'Centro',
@@ -225,9 +248,10 @@ export const SecaoEditarCadastro: React.FC<SecaoEditarCadastroProps> = ({
                 <input
                   id="editar-whatsapp"
                   type="tel"
+                  inputMode="tel"
                   value={whatsapp}
-                  onChange={(e) => setWhatsapp(e.target.value)}
-                  placeholder="Ex: 19991234567"
+                  onChange={(e) => setWhatsapp(formatarWhatsappInput(e.target.value))}
+                  placeholder="(19) 99123-4567"
                   className="w-full min-h-[48px] pl-10 pr-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
                 />
               </div>
@@ -373,24 +397,95 @@ export const SecaoEditarCadastro: React.FC<SecaoEditarCadastroProps> = ({
               </div>
             </>
           ) : (
-            /* Cidade do Monetizador */
-            <div>
-              <label
-                htmlFor="editar-cidade"
-                className="block text-sm font-extrabold text-slate-900 mb-1.5"
-              >
-                Cidade
-              </label>
-              <div className="relative">
-                <MapPin className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  id="editar-cidade"
-                  type="text"
-                  value={cidade}
-                  onChange={(e) => setCidade(e.target.value)}
-                  placeholder="Ex: Indaiatuba"
-                  className="w-full min-h-[48px] pl-10 pr-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
-                />
+            /* Endereço completo do morador/Monetizador */
+            <div className="pt-2 border-t border-slate-200 space-y-3">
+              <p className="text-xs font-black uppercase tracking-wide text-emerald-900">
+                Endereço completo
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="sm:col-span-2">
+                  <label
+                    htmlFor="editar-rua"
+                    className="block text-sm font-extrabold text-slate-900 mb-1"
+                  >
+                    Rua
+                  </label>
+                  <input
+                    id="editar-rua"
+                    type="text"
+                    value={rua}
+                    onChange={(e) => setRua(e.target.value)}
+                    placeholder="Ex: Rua Cerqueira César"
+                    className="w-full min-h-[48px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="editar-numero"
+                    className="block text-sm font-extrabold text-slate-900 mb-1"
+                  >
+                    Número
+                  </label>
+                  <input
+                    id="editar-numero"
+                    type="text"
+                    value={numero}
+                    onChange={(e) => setNumero(e.target.value)}
+                    placeholder="Ex: 120"
+                    className="w-full min-h-[48px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label
+                    htmlFor="editar-bairro-morador"
+                    className="block text-sm font-extrabold text-slate-900 mb-1"
+                  >
+                    Bairro
+                  </label>
+                  <input
+                    id="editar-bairro-morador"
+                    type="text"
+                    value={bairroMorador}
+                    onChange={(e) => setBairroMorador(e.target.value)}
+                    placeholder="Ex: Centro"
+                    className="w-full min-h-[48px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="editar-cep"
+                    className="block text-sm font-extrabold text-slate-900 mb-1"
+                  >
+                    CEP
+                  </label>
+                  <input
+                    id="editar-cep"
+                    type="text"
+                    inputMode="numeric"
+                    value={cep}
+                    onChange={(e) => setCep(formatarCep(e.target.value))}
+                    placeholder="13330-000"
+                    className="w-full min-h-[48px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="editar-cidade"
+                    className="block text-sm font-extrabold text-slate-900 mb-1"
+                  >
+                    Cidade
+                  </label>
+                  <input
+                    id="editar-cidade"
+                    type="text"
+                    value={cidade}
+                    onChange={(e) => setCidade(e.target.value)}
+                    placeholder="Indaiatuba"
+                    className="w-full min-h-[48px] px-3.5 rounded-xl border border-slate-300 text-base text-slate-950"
+                  />
+                </div>
               </div>
             </div>
           )}

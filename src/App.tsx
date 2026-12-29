@@ -467,6 +467,7 @@ export default function App() {
   const [avisoFeed, setAvisoFeed] = useState<string>('');
   const [avisoEmpresas, setAvisoEmpresas] = useState<string>('');
   const [perfilPessoaAlvo, setPerfilPessoaAlvo] = useState<string>('');
+  const [origemEditarPerfil, setOrigemEditarPerfil] = useState<SecaoAtiva | null>(null);
   const [denunciaAlvo, setDenunciaAlvo] = useState<AlvoDenunciaSocial | null>(null);
   const [publicacaoEditando, setPublicacaoEditando] = useState<
     PortalData['publicacoes'][number] | null
@@ -2078,11 +2079,17 @@ export default function App() {
 
       setChavePublicacoes((n) => n + 1);
       setMensagemSucessoConta(payload.mensagem || 'Perfil atualizado com sucesso');
-      setSecaoAtiva(payload.monetizador ? 'monetizar' : 'cadastro');
+      if (origemEditarPerfil === 'perfil_pessoa' && (payload.monetizador?.id || payload.usuario?.id || contaAtiva.id)) {
+        setPerfilPessoaAlvo(payload.monetizador?.id || payload.usuario?.id || contaAtiva.id);
+        setOrigemEditarPerfil(null);
+        setSecaoAtiva('perfil_pessoa');
+      } else {
+        setSecaoAtiva(payload.monetizador ? 'monetizar' : 'cadastro');
+      }
       window.scrollTo({ top: 0, behavior: 'smooth' });
       void carregarDadosPortal();
     },
-    [tokenUsuario, contaAtiva, carregarDadosPortal]
+    [tokenUsuario, contaAtiva, carregarDadosPortal, origemEditarPerfil]
   );
 
   const atualizarMonetizadorEmMemoria = useCallback(async () => {
@@ -2258,6 +2265,16 @@ export default function App() {
     () => (usuarioLogado ? Math.max(0, Number(contaAtiva?.saldoEstimadoMes || 0)) : 0),
     [usuarioLogado, contaAtiva?.saldoEstimadoMes]
   );
+
+  const minhaEmpresaOuroOuRubi = useMemo(() => {
+    if (!usuarioLogado) return false;
+    if (meuPlano?.planoAtivo === 'ouro' || meuPlano?.planoAtivo === 'rubi') return true;
+    if (comercioLogado?.id) {
+      const comp = dados.comercios.find((c) => c.id === comercioLogado.id);
+      if (comp && ehComercioPagoConfirmado(comp)) return true;
+    }
+    return false;
+  }, [usuarioLogado, meuPlano?.planoAtivo, comercioLogado?.id, dados.comercios]);
 
   const publicacoesFiltradasHome = useMemo(() => {
     const termo = buscaPortal.trim().toLowerCase();
@@ -4553,7 +4570,15 @@ export default function App() {
           <SecaoEditarCadastro
             usuario={contaAtiva}
             comercio={dados.comercios.find((c) => c.id === contaAtiva.id) || null}
-            onVoltar={() => abrirSecao(monetizador ? 'monetizar' : 'cadastro')}
+            onVoltar={() => {
+              if (origemEditarPerfil === 'perfil_pessoa') {
+                setPerfilPessoaAlvo(contaAtiva.id);
+                setOrigemEditarPerfil(null);
+                abrirSecao('perfil_pessoa');
+              } else {
+                abrirSecao(monetizador ? 'monetizar' : 'cadastro');
+              }
+            }}
             onSalvar={editarCadastroUsuario}
           />
         )}
@@ -4713,6 +4738,18 @@ export default function App() {
             onRegistrarVisualizacao={registrarVisualizacao}
             onAbrirDenuncia={(alvo) => setDenunciaAlvo(alvo)}
             onExcluirMinhaPublicacao={excluirPublicacao}
+            temComercioOuroOuRubi={minhaEmpresaOuroOuRubi}
+            onEditarPerfil={() => {
+              setOrigemEditarPerfil('perfil_pessoa');
+              abrirSecao('editar_cadastro');
+            }}
+            onAbrirMinhaEmpresa={() => {
+              setAbaInicialCadastro('comercio');
+              setAbaCadastroNonce(Date.now());
+              abrirSecao('cadastro');
+            }}
+            onAbrirMeuSaldo={() => abrirSecao('meu_saldo')}
+            onSairConta={sairConta}
           />
         )}
       </main>
@@ -4799,7 +4836,7 @@ export default function App() {
         </div>
       </footer>
 
-      {/* RODAPÉ FIXO: Início, Feed, Cadastro, Empresas */}
+      {/* RODAPÉ FIXO: Início, Feed, Cadastro, Perfil */}
       <nav
         aria-label="Navegação principal do rodapé"
         className="fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-[0_-4px_16px_rgba(15,23,42,0.08)] pb-safe"
@@ -4828,7 +4865,7 @@ export default function App() {
             type="button"
             onClick={() => abrirSecao('feed')}
             className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-colors ${
-              secaoAtiva === 'feed' || secaoAtiva === 'perfil_pessoa'
+              secaoAtiva === 'feed' || (secaoAtiva === 'perfil_pessoa' && perfilPessoaAlvo !== contaAtiva?.id)
                 ? 'text-[#059669]'
                 : 'text-slate-600 hover:text-slate-950'
             }`}
@@ -4836,7 +4873,7 @@ export default function App() {
             <Flame className="w-5 h-5 shrink-0" />
             <span
               className={`text-[11px] leading-tight whitespace-nowrap ${
-                secaoAtiva === 'feed' || secaoAtiva === 'perfil_pessoa'
+                secaoAtiva === 'feed' || (secaoAtiva === 'perfil_pessoa' && perfilPessoaAlvo !== contaAtiva?.id)
                   ? 'font-black underline underline-offset-4'
                   : 'font-semibold'
               }`}
@@ -4872,20 +4909,30 @@ export default function App() {
 
           <button
             type="button"
-            onClick={() => aoSelecionarCategoriaHome('empresas')}
+            onClick={() => {
+              if (!usuarioLogado || !contaAtiva) {
+                irParaCadastroMonetizador();
+                return;
+              }
+              abrirPerfilPessoa(contaAtiva.id);
+            }}
             className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-colors ${
-              secaoAtiva === 'comercios'
+              (secaoAtiva === 'perfil_pessoa' && perfilPessoaAlvo === contaAtiva?.id) ||
+              secaoAtiva === 'editar_cadastro'
                 ? 'text-[#059669]'
                 : 'text-slate-600 hover:text-slate-950'
             }`}
           >
-            <Store className="w-5 h-5 shrink-0" />
+            <User className="w-5 h-5 shrink-0" />
             <span
               className={`text-[11px] leading-tight whitespace-nowrap ${
-                secaoAtiva === 'comercios' ? 'font-black underline underline-offset-4' : 'font-semibold'
+                (secaoAtiva === 'perfil_pessoa' && perfilPessoaAlvo === contaAtiva?.id) ||
+                secaoAtiva === 'editar_cadastro'
+                  ? 'font-black underline underline-offset-4'
+                  : 'font-semibold'
               }`}
             >
-              Empresas
+              Perfil
             </span>
           </button>
         </div>

@@ -9639,7 +9639,7 @@ async function startServer() {
       : 'Comercio';
     let nome = monLocal?.nome || comLocal?.nome || '';
     let foto = monLocal?.foto || comAuthLocal?.foto || comLocal?.foto || undefined;
-    let bairro = comLocal?.bairro || monLocal?.cidade || undefined;
+    let bairro = monLocal?.bairro || comLocal?.bairro || monLocal?.cidade || undefined;
     let cidade = monLocal?.cidade || 'Indaiatuba';
     let codigoIndicacao = monLocal?.codigoIndicacao || comLocal?.codigoIndicacao || comAuthLocal?.codigoIndicacao || undefined;
     let categoria: string | undefined = comLocal?.categoria || undefined;
@@ -16568,6 +16568,9 @@ Regras obrigatórias:
       foto,
       novaSenha,
       cidade,
+      rua,
+      numero,
+      cep,
       categoria,
       bairro,
       endereco,
@@ -16579,6 +16582,11 @@ Regras obrigatórias:
     const emailInformado = typeof email === 'string' ? email.trim().toLowerCase().slice(0, 120) : '';
     const senhaStr = typeof novaSenha === 'string' ? novaSenha : '';
     const cidadeLimpa = typeof cidade === 'string' ? cidade.trim().slice(0, 80) : undefined;
+    const ruaLimpa = typeof rua === 'string' ? rua.trim().slice(0, 140) : undefined;
+    const numeroLimpo = typeof numero === 'string' ? numero.trim().slice(0, 30) : undefined;
+    const cepLimpoRaw = typeof cep === 'string' ? cep.replace(/\D/g, '').slice(0, 8) : undefined;
+    const cepLimpo =
+      cepLimpoRaw && cepLimpoRaw.length === 8 ? formatarCep(cepLimpoRaw) : cepLimpoRaw !== undefined ? '' : undefined;
     const categoriaLimpa = typeof categoria === 'string' ? categoria.trim().slice(0, 60) : undefined;
     const bairroLimpo = typeof bairro === 'string' ? bairro.trim().slice(0, 80) : undefined;
     const enderecoLimpo = typeof endereco === 'string' ? endereco.trim().slice(0, 180) : undefined;
@@ -16667,6 +16675,31 @@ Regras obrigatórias:
     }
     if (tipoEfetivoInicial === 'Monetizador') {
       if (cidadeLimpa) patchSupa.cidade = cidadeLimpa;
+      if (ruaLimpa !== undefined) patchSupa.rua = ruaLimpa;
+      if (numeroLimpo !== undefined) patchSupa.numero = numeroLimpo;
+      if (bairroLimpo !== undefined) patchSupa.bairro = bairroLimpo;
+      if (cepLimpo !== undefined) patchSupa.cep = cepLimpo;
+      if (
+        ruaLimpa !== undefined ||
+        numeroLimpo !== undefined ||
+        bairroLimpo !== undefined ||
+        cepLimpo !== undefined ||
+        enderecoLimpo !== undefined
+      ) {
+        const ruaFinalP = ruaLimpa !== undefined ? ruaLimpa : monLocal?.rua || '';
+        const numFinalP = numeroLimpo !== undefined ? numeroLimpo : monLocal?.numero || '';
+        const bairroFinalP = bairroLimpo !== undefined ? bairroLimpo : monLocal?.bairro || '';
+        const cepFinalP = cepLimpo !== undefined ? cepLimpo : monLocal?.cep || '';
+        const endComposto =
+          [
+            [ruaFinalP, numFinalP].filter(Boolean).join(', '),
+            bairroFinalP,
+            cepFinalP ? `CEP ${cepFinalP}` : '',
+          ]
+            .filter(Boolean)
+            .join(' - ') || enderecoLimpo || '';
+        if (endComposto) patchSupa.endereco = endComposto;
+      }
     } else {
       if (categoriaLimpa) patchSupa.categoria = categoriaLimpa;
       if (bairroLimpo !== undefined) patchSupa.bairro = bairroLimpo || 'Centro';
@@ -16706,6 +16739,22 @@ Regras obrigatórias:
         monAtualizado.whatsapp = whatsappLimpo;
         if (emailFinal) monAtualizado.email = emailFinal;
         if (cidadeLimpa) monAtualizado.cidade = cidadeLimpa;
+        if (ruaLimpa !== undefined) monAtualizado.rua = ruaLimpa || undefined;
+        if (numeroLimpo !== undefined) monAtualizado.numero = numeroLimpo || undefined;
+        if (bairroLimpo !== undefined) monAtualizado.bairro = bairroLimpo || undefined;
+        if (cepLimpo !== undefined) monAtualizado.cep = cepLimpo || undefined;
+        const endCompostoMon = [
+          [monAtualizado.rua, monAtualizado.numero].filter(Boolean).join(', '),
+          monAtualizado.bairro,
+          monAtualizado.cep ? `CEP ${monAtualizado.cep}` : '',
+        ]
+          .filter(Boolean)
+          .join(' - ');
+        if (endCompostoMon) {
+          monAtualizado.endereco = endCompostoMon;
+        } else if (enderecoLimpo !== undefined) {
+          monAtualizado.endereco = enderecoLimpo || undefined;
+        }
         if (validacaoFoto.valor !== undefined) {
           monAtualizado.foto = validacaoFoto.valor || undefined;
         }
@@ -16722,6 +16771,10 @@ Regras obrigatórias:
             whatsapp: whatsappLimpo,
             ...(emailFinal ? { email: emailFinal } : {}),
             ...(cidadeLimpa ? { cidade: cidadeLimpa } : {}),
+            ...(ruaLimpa !== undefined ? { rua: ruaLimpa } : {}),
+            ...(numeroLimpo !== undefined ? { numero: numeroLimpo } : {}),
+            ...(bairroLimpo !== undefined ? { bairro: bairroLimpo } : {}),
+            ...(cepLimpo !== undefined ? { cep: cepLimpo } : {}),
             ...(validacaoFoto.valor !== undefined ? { foto: validacaoFoto.valor } : {}),
             ...(senhaHashNova ? { senha: senhaHashNova } : {}),
           },
@@ -16733,12 +16786,16 @@ Regras obrigatórias:
         return res.status(404).json({ erro: 'Cadastro de monetizador não encontrado.' });
       }
 
-      // Se também existir vínculo em publicacoes/servicos, atualiza nome/foto lá também
+      // Se também existir vínculo em publicacoes/servicos, atualiza nome/foto/bairro lá também
       let alterouConteudo = false;
       for (const pub of dbCache.publicacoes) {
         if (pub.usuarioId === sessao.usuarioId) {
           pub.autorNome = nomeLimpo;
           pub.whatsapp = whatsappLimpo;
+          if (bairroLimpo !== undefined && bairroLimpo) {
+            pub.autorBairro = bairroLimpo;
+            pub.bairro = bairroLimpo;
+          }
           if (validacaoFoto.valor !== undefined) {
             pub.autorFoto = validacaoFoto.valor || undefined;
           }
@@ -16753,6 +16810,11 @@ Regras obrigatórias:
         whatsapp: rowSupaAtualizada?.whatsapp || monAtualizado.whatsapp,
         email: rowSupaAtualizada?.email || monAtualizado.email,
         cidade: rowSupaAtualizada?.cidade || monAtualizado.cidade,
+        rua: ruaLimpa !== undefined ? ruaLimpa || undefined : monAtualizado.rua || rowSupaAtualizada?.rua || undefined,
+        numero: numeroLimpo !== undefined ? numeroLimpo || undefined : monAtualizado.numero || rowSupaAtualizada?.numero || undefined,
+        bairro: bairroLimpo !== undefined ? bairroLimpo || undefined : monAtualizado.bairro || rowSupaAtualizada?.bairro || undefined,
+        cep: cepLimpo !== undefined ? cepLimpo || undefined : monAtualizado.cep || rowSupaAtualizada?.cep || undefined,
+        endereco: monAtualizado.endereco || rowSupaAtualizada?.endereco || undefined,
         foto:
           validacaoFoto.valor !== undefined
             ? validacaoFoto.valor || undefined

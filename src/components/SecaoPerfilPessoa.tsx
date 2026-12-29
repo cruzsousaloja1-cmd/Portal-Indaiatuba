@@ -1,22 +1,32 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   Check,
+  Coins,
   Copy,
   Loader2,
+  LogOut,
   MapPin,
   MessageCircle,
+  Pencil,
+  Share2,
   ShoppingBag,
+  Store,
   UserCheck,
   UserPlus,
   Users,
+  Wallet,
 } from 'lucide-react';
 import { ehFotoEmpresaValida } from './EmpresaFotoOuIniciais';
 import { MeusAnunciosCarrosselLista } from './ModalAnuncioCarrossel';
 import { FeedPostCard } from './SecaoFeedCidade';
 import type { AlvoDenunciaSocial } from './ModalDenunciaSocial';
 import {
+  ehPublicacaoSistemaOuLixoCliente,
+  formatarMoedaBRL,
   formatarWhatsappLink,
+  montarLinkIndicacaoPublico,
+  montarMensagemIndicacao,
   type AnuncioProdutoMorador,
   type ContaUsuarioSaldo,
   type MonetizadorPerfil,
@@ -47,6 +57,11 @@ interface SecaoPerfilPessoaProps {
   onRegistrarVisualizacao: (publicacaoId: string) => void;
   onAbrirDenuncia: (alvo: AlvoDenunciaSocial) => void;
   onExcluirMinhaPublicacao?: (publicacaoId: string) => Promise<void>;
+  temComercioOuroOuRubi?: boolean;
+  onEditarPerfil?: () => void;
+  onAbrirMinhaEmpresa?: () => void;
+  onAbrirMeuSaldo?: () => void;
+  onSairConta?: () => void;
 }
 
 function iniciaisPerfil(nome: string): string {
@@ -79,6 +94,11 @@ export const SecaoPerfilPessoa: React.FC<SecaoPerfilPessoaProps> = ({
   onRegistrarVisualizacao,
   onAbrirDenuncia,
   onExcluirMinhaPublicacao,
+  temComercioOuroOuRubi = false,
+  onEditarPerfil,
+  onAbrirMinhaEmpresa,
+  onAbrirMeuSaldo,
+  onSairConta,
 }) => {
   const [perfil, setPerfil] = useState<PerfilSocialPublico | null>(null);
   const [carregando, setCarregando] = useState(true);
@@ -86,6 +106,7 @@ export const SecaoPerfilPessoa: React.FC<SecaoPerfilPessoaProps> = ({
   const [alterandoSeguir, setAlterandoSeguir] = useState(false);
   const [avisoSeguir, setAvisoSeguir] = useState('');
   const [codigoCopiado, setCodigoCopiado] = useState(false);
+  const [linkCompartilhado, setLinkCompartilhado] = useState(false);
   const [erroFoto, setErroFoto] = useState(false);
 
   useEffect(() => {
@@ -185,7 +206,68 @@ export const SecaoPerfilPessoa: React.FC<SecaoPerfilPessoaProps> = ({
     }
   };
 
+  const compartilharCodigoInd = async (codigo: string) => {
+    const link = montarLinkIndicacaoPublico(codigo);
+    const mensagem = montarMensagemIndicacao(codigo);
+    try {
+      if (navigator.share) {
+        await navigator.share({
+          title: 'INDAIÁ VIEWS — Indaiatuba',
+          text: mensagem,
+          url: link,
+        });
+        setLinkCompartilhado(true);
+        window.setTimeout(() => setLinkCompartilhado(false), 2500);
+        return;
+      }
+    } catch {
+      // segue para cópia
+    }
+    try {
+      await navigator.clipboard.writeText(`${mensagem}\n${link}`);
+      setLinkCompartilhado(true);
+      window.setTimeout(() => setLinkCompartilhado(false), 2500);
+    } catch {
+      // ignora
+    }
+  };
+
   const ehMeuPerfil = Boolean(contaAtiva?.id && perfil?.id === contaAtiva.id);
+
+  const bairroExibido =
+    (ehMeuPerfil ? contaAtiva?.bairro || perfil?.bairro : perfil?.bairro) ||
+    (ehMeuPerfil ? contaAtiva?.cidade : undefined) ||
+    perfil?.cidade ||
+    'Indaiatuba';
+
+  const fotoExibida = (ehMeuPerfil ? contaAtiva?.foto || perfil?.foto : perfil?.foto) || '';
+  const nomeExibido = (ehMeuPerfil ? contaAtiva?.nome || perfil?.nome : perfil?.nome) || '';
+  const codigoExibido =
+    (ehMeuPerfil ? contaAtiva?.codigoIndicacao || perfil?.codigoIndicacao : perfil?.codigoIndicacao) ||
+    '';
+
+  const pontosUsuario = Math.max(
+    0,
+    Math.floor(Number(contaAtiva?.pontosMes ?? contaAtiva?.pontosHoje ?? 0))
+  );
+  const saldoUsuario = Math.max(
+    0,
+    Number(contaAtiva?.saldo ?? contaAtiva?.saldoEstimadoMes ?? 0)
+  );
+
+  const publicacoesExibidas = useMemo(() => {
+    const lista = (perfil?.publicacoes || []).filter((p) => {
+      if (ehPublicacaoSistemaOuLixoCliente(p)) return false;
+      const tipoFeed = String(p.tipoPostFeed || '');
+      if (tipoFeed === 'servico' || tipoFeed === 'vender_produto') return false;
+      const criadoMs = Date.parse(p.criadoEm || '');
+      if (Number.isFinite(criadoMs) && Date.now() - criadoMs > 24 * 60 * 60 * 1000) return false;
+      return true;
+    });
+    return lista.sort(
+      (a, b) => (Date.parse(b.criadoEm || '') || 0) - (Date.parse(a.criadoEm || '') || 0)
+    );
+  }, [perfil?.publicacoes]);
 
   return (
     <div className="space-y-4 pb-6 max-w-2xl mx-auto">
@@ -221,17 +303,17 @@ export const SecaoPerfilPessoa: React.FC<SecaoPerfilPessoaProps> = ({
           {/* Card grande do perfil com foto preenchendo todo o espaço */}
           <section className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
             <div className="w-full aspect-[16/10] max-h-72 bg-[#0B3D24] overflow-hidden flex items-center justify-center">
-              {ehFotoEmpresaValida(perfil.foto) && !erroFoto ? (
+              {ehFotoEmpresaValida(fotoExibida) && !erroFoto ? (
                 <img
-                  src={perfil.foto}
-                  alt={perfil.nome}
+                  src={fotoExibida}
+                  alt={nomeExibido}
                   onError={() => setErroFoto(true)}
                   className="w-full h-full object-cover object-center block"
                 />
               ) : (
                 <div className="text-center text-white space-y-1">
                   <span className="text-5xl font-black tracking-tight block">
-                    {iniciaisPerfil(perfil.nome)}
+                    {iniciaisPerfil(nomeExibido)}
                   </span>
                   <span className="text-xs font-bold uppercase tracking-widest text-emerald-200">
                     Indaiatuba · {perfil.tipo}
@@ -244,26 +326,45 @@ export const SecaoPerfilPessoa: React.FC<SecaoPerfilPessoaProps> = ({
               <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
                 <div className="space-y-1 min-w-0">
                   <h1 className="text-xl sm:text-2xl font-black text-slate-950 leading-tight">
-                    {perfil.nome}
+                    {nomeExibido}
                   </h1>
                   <p className="text-sm font-semibold text-slate-600 flex flex-wrap items-center gap-1.5">
                     <MapPin className="w-4 h-4 text-emerald-700 shrink-0" />
-                    <span>{perfil.bairro || perfil.cidade || 'Indaiatuba'}</span>
+                    <span>{bairroExibido}</span>
                     {perfil.categoria ? <span>· {perfil.categoria}</span> : null}
                   </p>
-                  {perfil.codigoIndicacao && (
-                    <button
-                      type="button"
-                      onClick={() => void copiarCodigoInd()}
-                      className="mt-1 inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-xs font-black text-emerald-900 cursor-pointer"
-                    >
-                      <span>Código: {perfil.codigoIndicacao}</span>
-                      {codigoCopiado ? (
-                        <Check className="w-3.5 h-3.5 text-emerald-700" />
-                      ) : (
-                        <Copy className="w-3.5 h-3.5 text-emerald-700" />
-                      )}
-                    </button>
+                  {codigoExibido && (
+                    <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => void copiarCodigoInd()}
+                        className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-black text-emerald-900 cursor-pointer"
+                      >
+                        <span>Código: {codigoExibido}</span>
+                        {codigoCopiado ? (
+                          <Check className="w-3.5 h-3.5 text-emerald-700" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5 text-emerald-700" />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void compartilharCodigoInd(codigoExibido)}
+                        className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#0B3D24] hover:bg-[#092F1C] text-white text-xs font-black cursor-pointer transition-colors"
+                      >
+                        {linkCompartilhado ? (
+                          <>
+                            <Check className="w-3.5 h-3.5 text-[#FACC15]" />
+                            <span>Compartilhado!</span>
+                          </>
+                        ) : (
+                          <>
+                            <Share2 className="w-3.5 h-3.5 text-[#FACC15]" />
+                            <span>Compartilhar</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
                   )}
                 </div>
 
@@ -327,21 +428,78 @@ export const SecaoPerfilPessoa: React.FC<SecaoPerfilPessoaProps> = ({
                 </div>
                 <div className="p-2.5 rounded-xl bg-slate-50">
                   <p className="text-lg sm:text-xl font-black text-slate-950 tabular-nums">
-                    {perfil.publicacoes.length}
+                    {publicacoesExibidas.length}
                   </p>
-                  <p className="text-xs font-bold text-slate-600">Publicações</p>
+                  <p className="text-xs font-bold text-slate-600">Posts 24h</p>
                 </div>
               </div>
 
-              {ehMeuPerfil && onAbrirAnunciarCarrossel && (
-                <button
-                  type="button"
-                  onClick={onAbrirAnunciarCarrossel}
-                  className="w-full min-h-[46px] px-4 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 text-sm font-black inline-flex items-center justify-center gap-2 cursor-pointer shadow-xs"
-                >
-                  <ShoppingBag className="w-4 h-4 shrink-0" />
-                  <span>Anunciar produto no carrossel</span>
-                </button>
+              {/* Pontos e Saldo do Monetizador (somente no próprio perfil) */}
+              {ehMeuPerfil && (
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div className="p-3 rounded-xl bg-amber-50 border border-amber-200">
+                    <p className="text-[11px] font-extrabold uppercase tracking-wide text-amber-900 flex items-center gap-1">
+                      <Coins className="w-3.5 h-3.5 shrink-0" />
+                      <span>Pontos</span>
+                    </p>
+                    <p className="text-xl font-black text-slate-950 tabular-nums mt-0.5">
+                      {pontosUsuario} pts
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onAbrirMeuSaldo?.()}
+                    className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-left cursor-pointer hover:bg-emerald-100 transition-colors"
+                  >
+                    <p className="text-[11px] font-extrabold uppercase tracking-wide text-emerald-900 flex items-center gap-1">
+                      <Wallet className="w-3.5 h-3.5 shrink-0" />
+                      <span>Saldo</span>
+                    </p>
+                    <p className="text-xl font-black text-emerald-800 tabular-nums mt-0.5">
+                      {formatarMoedaBRL(saldoUsuario)}
+                    </p>
+                  </button>
+                </div>
+              )}
+
+              {/* Ações do próprio perfil */}
+              {ehMeuPerfil && (
+                <div className="space-y-2.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {onEditarPerfil && (
+                      <button
+                        type="button"
+                        onClick={onEditarPerfil}
+                        className="w-full min-h-[46px] px-4 rounded-xl bg-[#123366] hover:bg-[#0B234A] text-white text-sm font-black inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                      >
+                        <Pencil className="w-4 h-4 shrink-0" />
+                        <span>Editar perfil</span>
+                      </button>
+                    )}
+
+                    {temComercioOuroOuRubi && onAbrirMinhaEmpresa && (
+                      <button
+                        type="button"
+                        onClick={onAbrirMinhaEmpresa}
+                        className="w-full min-h-[46px] px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-black inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                      >
+                        <Store className="w-4 h-4 shrink-0" />
+                        <span>Minha empresa</span>
+                      </button>
+                    )}
+                  </div>
+
+                  {onAbrirAnunciarCarrossel && (
+                    <button
+                      type="button"
+                      onClick={onAbrirAnunciarCarrossel}
+                      className="w-full min-h-[46px] px-4 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 text-sm font-black inline-flex items-center justify-center gap-2 cursor-pointer shadow-xs"
+                    >
+                      <ShoppingBag className="w-4 h-4 shrink-0" />
+                      <span>Anunciar produto no carrossel</span>
+                    </button>
+                  )}
+                </div>
               )}
 
               {perfil.whatsapp && perfil.tipo === 'Comercio' && (
@@ -420,17 +578,19 @@ export const SecaoPerfilPessoa: React.FC<SecaoPerfilPessoaProps> = ({
             </section>
           )}
 
-          {/* Publicações da pessoa */}
+          {/* Publicações da pessoa (ativas nas últimas 24h) */}
           <section className="space-y-3">
             <h2 className="text-base font-black text-slate-950 px-1">
-              Publicações de {perfil.nome}
+              {ehMeuPerfil ? 'Minhas publicações no Feed (24h)' : `Publicações de ${nomeExibido}`}
             </h2>
-            {perfil.publicacoes.length === 0 ? (
+            {publicacoesExibidas.length === 0 ? (
               <div className="bg-white border border-slate-200 rounded-2xl p-6 text-center text-sm font-semibold text-slate-600">
-                Nenhuma publicação postada ainda.
+                {ehMeuPerfil
+                  ? 'Você ainda não tem publicações ativas nas últimas 24 horas.'
+                  : 'Nenhuma publicação ativa nas últimas 24 horas.'}
               </div>
             ) : (
-              perfil.publicacoes.map((pub) => (
+              publicacoesExibidas.map((pub) => (
                 <FeedPostCard
                   key={pub.id}
                   pub={pub}
@@ -450,6 +610,19 @@ export const SecaoPerfilPessoa: React.FC<SecaoPerfilPessoaProps> = ({
               ))
             )}
           </section>
+
+          {ehMeuPerfil && onSairConta && (
+            <div className="pt-2">
+              <button
+                type="button"
+                onClick={onSairConta}
+                className="w-full min-h-[48px] px-4 rounded-2xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-800 text-sm font-black inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
+              >
+                <LogOut className="w-4 h-4 shrink-0" />
+                <span>Sair da conta</span>
+              </button>
+            </div>
+          )}
         </>
       )}
     </div>
