@@ -9907,6 +9907,8 @@ async function startServer() {
       return res.status(400).json({ erro: 'Perfil não informado.' });
     }
     const sessao = extrairSessaoUsuario(req);
+    const admTokenHeader = String(req.headers['x-adm-token'] || '').trim();
+    const ehAdm = ehRequisicaoAdm(req) || Boolean(admTokenHeader && verificarTokenAdm(admTokenHeader));
 
     const monLocal = obterListaMonetizadores().find(
       (m) => m.id === identificador || m.nome.trim().toLowerCase() === identificador.toLowerCase()
@@ -9926,43 +9928,61 @@ async function startServer() {
       : 'Comercio';
     let nome = monLocal?.nome || comLocal?.nome || '';
     let foto = monLocal?.foto || comAuthLocal?.foto || comLocal?.foto || undefined;
-    let bairro = monLocal?.bairro || comLocal?.bairro || monLocal?.cidade || undefined;
+    let bairro = monLocal?.bairro || comLocal?.bairro || undefined;
     let cidade = monLocal?.cidade || 'Indaiatuba';
     let codigoIndicacao = monLocal?.codigoIndicacao || comLocal?.codigoIndicacao || comAuthLocal?.codigoIndicacao || undefined;
     let categoria: string | undefined = comLocal?.categoria || undefined;
-    let whatsapp = comLocal?.whatsapp || undefined;
+    let whatsapp = monLocal?.whatsapp || comLocal?.whatsapp || undefined;
+    let email = monLocal?.email || comAuthLocal?.email || undefined;
+    let cpf = monLocal?.cpf || undefined;
+    let rua = monLocal?.rua || undefined;
+    let numero = monLocal?.numero || undefined;
+    let cep = monLocal?.cep || undefined;
+    let endereco = monLocal?.endereco || comLocal?.endereco || undefined;
     let planoDestaque = comLocal?.planoDestaque || undefined;
+    let rowSupaPerfil: Awaited<ReturnType<typeof buscarUsuarioPorIdSupabase>> = null;
 
-    if (!usuarioIdAlvo && supabaseAtivo()) {
-      const rowDireto =
-        (await buscarUsuarioPorIdSupabase(identificador).catch(() => null)) ||
-        null;
-      if (rowDireto) {
-        usuarioIdAlvo = rowDireto.id;
+    if (supabaseAtivo() && (usuarioIdAlvo || !nome)) {
+      const idBusca = usuarioIdAlvo || identificador;
+      rowSupaPerfil = (await buscarUsuarioPorIdSupabase(idBusca).catch(() => null)) || null;
+      if (rowSupaPerfil) {
+        usuarioIdAlvo = rowSupaPerfil.id;
         tipoConta =
-          rowDireto.tipo === 'Monetizador'
+          rowSupaPerfil.tipo === 'Monetizador'
             ? 'Monetizador'
-            : rowDireto.tipo === 'Colunista'
+            : rowSupaPerfil.tipo === 'Colunista'
             ? 'Colunista'
             : 'Comercio';
-        nome = rowDireto.nome || nome;
-        foto = rowDireto.foto || foto;
-        bairro = rowDireto.bairro || rowDireto.cidade || bairro;
-        cidade = rowDireto.cidade || cidade;
-        codigoIndicacao = rowDireto.codigo_indicacao || codigoIndicacao;
-        categoria = rowDireto.categoria || categoria;
-        whatsapp = rowDireto.whatsapp || whatsapp;
+        nome = rowSupaPerfil.nome || nome;
+        foto = rowSupaPerfil.foto || foto;
+        bairro = rowSupaPerfil.bairro || bairro;
+        cidade = rowSupaPerfil.cidade || cidade;
+        codigoIndicacao = rowSupaPerfil.codigo_indicacao || codigoIndicacao;
+        categoria = rowSupaPerfil.categoria || categoria;
+        whatsapp = rowSupaPerfil.whatsapp || whatsapp;
+        email = rowSupaPerfil.email || email;
+        endereco = rowSupaPerfil.endereco || endereco;
       }
     }
 
     const alvoFinalId = usuarioIdAlvo || identificador;
-    const pubsBase = dbCache.publicacoes.filter(
-      (p) =>
-        !ehPublicacaoSistemaOuLixoCliente(p) &&
-        ((p.usuarioId && p.usuarioId === alvoFinalId) ||
-          (p.comercioId && p.comercioId === alvoFinalId) ||
-          (!usuarioIdAlvo && p.autorNome.trim().toLowerCase() === identificador.toLowerCase()))
-    );
+    const ehDono = Boolean(sessao?.usuarioId && usuarioIdAlvo && sessao.usuarioId === usuarioIdAlvo);
+    const podeVerPrivado = ehDono || ehAdm;
+
+    const agoraMs = Date.now();
+    const janela24hMs = 24 * 60 * 60 * 1000;
+    const pubsBase = dbCache.publicacoes.filter((p) => {
+      if (ehPublicacaoSistemaOuLixoCliente(p)) return false;
+      const tipoFeed = String(p.tipoPostFeed || '');
+      if (tipoFeed === 'servico' || tipoFeed === 'vender_produto') return false;
+      const criadoMs = Date.parse(p.criadoEm || '');
+      if (Number.isFinite(criadoMs) && agoraMs - criadoMs > janela24hMs) return false;
+      return (
+        (p.usuarioId && p.usuarioId === alvoFinalId) ||
+        (p.comercioId && p.comercioId === alvoFinalId) ||
+        (!usuarioIdAlvo && p.autorNome.trim().toLowerCase() === identificador.toLowerCase())
+      );
+    });
 
     if (!nome && pubsBase[0]?.autorNome) {
       nome = pubsBase[0].autorNome;
@@ -9977,6 +9997,11 @@ async function startServer() {
 
     const pubsEnriquecidas = (await enriquecerPublicacoesComAutorFoto(pubsBase))
       .map(sanitizarPublicacaoParaPortal)
+      .map((p) => {
+        if (podeVerPrivado) return p;
+        const { whatsapp: _wOmit, autorCodigoInd: _cOmit, ...pubPublica } = p;
+        return pubPublica;
+      })
       .sort((a, b) => (Date.parse(b.criadoEm) || 0) - (Date.parse(a.criadoEm) || 0));
 
     const segs = obterSeguidoresSociaisLocal();
@@ -9987,9 +10012,115 @@ async function startServer() {
         segs.some((s) => s.seguidorId === sessao.usuarioId && s.seguidoId === alvoFinalId)
     );
 
-    const produtosVender = obterProdutosVenderAtivosPublico().filter(
+    if (!podeVerPrivado) {
+      const perfilPublico: PerfilSocialPublico = {
+        id: alvoFinalId,
+        tipo: tipoConta,
+        nome: corrigirMarcaIndaiaNews(nome),
+        ...(foto ? { foto } : {}),
+        ...(bairro ? { bairro } : {}),
+        seguidoresCount,
+        seguindoCount,
+        euSigo,
+        ehDonoOuAdm: false,
+        publicacoes: pubsEnriquecidas,
+        produtosVender: [],
+      };
+      return res.json({ perfil: perfilPublico });
+    }
+
+    const todosAnunciosUsuario = obterProdutosVenderLocal()
+      .filter((v) => v.usuarioId === alvoFinalId)
+      .sort((a, b) => (Date.parse(b.criadoEm) || 0) - (Date.parse(a.criadoEm) || 0));
+
+    const produtosVenderAtivos = obterProdutosVenderAtivosPublico().filter(
       (v) => v.usuarioId === alvoFinalId
     );
+
+    const monSanit = monLocal ? sanitizarMonetizador(monLocal) : null;
+    const saldoPrivado = monSanit
+      ? Number(monSanit.saldo || 0)
+      : Number(comAuthLocal?.saldo || rowSupaPerfil?.saldo || 0);
+    const pontosHojePrivado = monSanit
+      ? Number(monSanit.pontosHoje || 0)
+      : Number(comAuthLocal?.pontosHoje || 0);
+    const pontosMesPrivado = monSanit
+      ? Number(monSanit.pontosMes || 0)
+      : Number(comAuthLocal?.pontosMes || 0);
+    const saldoEstPrivado = monSanit
+      ? Number(monSanit.saldoEstimadoMes || 0)
+      : undefined;
+
+    const notificacoesPrivadas: Array<{ id: string; texto: string; criadoEm?: string }> = [];
+    for (const pub of pubsEnriquecidas) {
+      const qtdCom = pub.comentarios?.length || 0;
+      const qtdCurt = pub.curtidas || 0;
+      if (qtdCom > 0) {
+        const ultimo = pub.comentarios?.[pub.comentarios.length - 1];
+        notificacoesPrivadas.push({
+          id: `com-${pub.id}`,
+          texto: `${ultimo?.autor || 'Morador'} comentou na publicação "${pub.titulo || pub.texto.slice(0, 32)}" (${qtdCom} ${qtdCom === 1 ? 'comentário' : 'comentários'}).`,
+          criadoEm: ultimo?.criadoEm || pub.criadoEm,
+        });
+      }
+      if (qtdCurt > 0) {
+        notificacoesPrivadas.push({
+          id: `curt-${pub.id}`,
+          texto: `Publicação "${pub.titulo || pub.texto.slice(0, 32)}" recebeu ${qtdCurt} ${qtdCurt === 1 ? 'curtida' : 'curtidas'}.`,
+          criadoEm: pub.criadoEm,
+        });
+      }
+    }
+
+    const pagamentosPlanos = obterListaPedidosPlanos()
+      .filter((ped) => ped.usuarioId === alvoFinalId || ped.comercioId === alvoFinalId)
+      .map((ped) => ({
+        id: ped.id,
+        origem: 'plano' as const,
+        descricao: `Plano ${ped.plano || ped.planoTipo || ''}`.trim(),
+        valor: ped.valor || '',
+        status: ped.pago ? 'Pago' : String(ped.status || 'Pendente'),
+        criadoEm: ped.criadoEm,
+      }));
+
+    const pagamentosAnuncios = todosAnunciosUsuario.map((an) => ({
+      id: an.id,
+      origem: 'anuncio_carrossel' as const,
+      descricao: `Anúncio no carrossel: ${an.titulo}`,
+      valor: `R$ ${Number(an.valorNumerico || 0).toFixed(2).replace('.', ',')}`,
+      status: an.pago ? 'Pago' : String(an.statusAprovacao || 'Pendente'),
+      criadoEm: an.pagoEm || an.criadoEm,
+    }));
+
+    const dadosPrivados: PerfilSocialPublico['dadosPrivados'] = {
+      pontosHoje: pontosHojePrivado,
+      pontosMes: pontosMesPrivado,
+      saldo: saldoPrivado,
+      ...(saldoEstPrivado !== undefined ? { saldoEstimadoMes: saldoEstPrivado } : {}),
+      ...(cpf ? { cpf } : {}),
+      ...(whatsapp ? { whatsapp } : {}),
+      ...(email ? { email } : {}),
+      ...(codigoIndicacao ? { codigoIndicacao: codigoIndicacao.toUpperCase() } : {}),
+      ...(endereco ? { endereco } : {}),
+      ...(rua ? { rua } : {}),
+      ...(numero ? { numero } : {}),
+      ...(bairro ? { bairro } : {}),
+      ...(cep ? { cep } : {}),
+      extrato: (monSanit?.extrato || []).slice(0, 30).map((ex) => ({
+        id: ex.id,
+        tipo: String(ex.unidade || ex.origem || 'movimento'),
+        descricao: ex.descricao,
+        ...(typeof ex.pontos === 'number' ? { pontos: ex.pontos } : {}),
+        ...(typeof ex.valor === 'number' ? { valor: ex.valor } : {}),
+        data: ex.data,
+      })),
+      atividades: monSanit?.missoesConcluidasHoje || [],
+      notificacoes: notificacoesPrivadas.slice(0, 12),
+      pagamentos: [...pagamentosPlanos, ...pagamentosAnuncios].sort(
+        (a, b) => (Date.parse(b.criadoEm) || 0) - (Date.parse(a.criadoEm) || 0)
+      ),
+      anuncios: todosAnunciosUsuario,
+    };
 
     const perfil: PerfilSocialPublico = {
       id: alvoFinalId,
@@ -10005,8 +10136,10 @@ async function startServer() {
       seguidoresCount,
       seguindoCount,
       euSigo,
+      ehDonoOuAdm: true,
+      dadosPrivados,
       publicacoes: pubsEnriquecidas,
-      produtosVender,
+      produtosVender: produtosVenderAtivos,
     };
 
     return res.json({ perfil });
@@ -11450,7 +11583,12 @@ Regras obrigatórias:
       .toLowerCase()
       .replace(/\s+/g, ' ')
       .trim();
-    return norm.includes('indaia news') || norm.includes('inda news');
+    return (
+      norm.includes('indaia views') ||
+      norm.includes('inda views') ||
+      norm.includes('indaia news') ||
+      norm.includes('inda news')
+    );
   };
 
   const converterRowParaPedidoPlano = (row: PedidoPlanoSupabaseRow): PedidoPlano => {

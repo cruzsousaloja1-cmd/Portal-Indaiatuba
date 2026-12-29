@@ -108,10 +108,10 @@ const CHAVE_PREF_MUDO_DESTAQUES = 'portal_indaiatuba_destaques_mudo_v1';
 
 function lerPreferenciaMudo(): boolean {
   try {
-    if (typeof window === 'undefined' || !window.localStorage) return false;
-    return window.localStorage.getItem(CHAVE_PREF_MUDO_DESTAQUES) === 'mudo';
+    if (typeof window === 'undefined' || !window.localStorage) return true;
+    return window.localStorage.getItem(CHAVE_PREF_MUDO_DESTAQUES) !== 'som';
   } catch {
-    return false;
+    return true;
   }
 }
 
@@ -160,9 +160,7 @@ const CardSlideDestaque: React.FC<CardSlideDestaqueProps> = ({
   const ultimoProgressoEmMsRef = useRef<number>(Date.now());
   const ultimoTempoVideoRef = useRef<number>(0);
 
-  const [mudoVisual, setMudoVisual] = useState<boolean>(
-    () => preferenciaMudo || !audioDesbloqueado
-  );
+  const [mudoVisual, setMudoVisual] = useState<boolean>(() => preferenciaMudo);
   const [erroVideo, setErroVideo] = useState(false);
   const [erroImagem, setErroImagem] = useState(false);
 
@@ -230,7 +228,7 @@ const CardSlideDestaque: React.FC<CardSlideDestaqueProps> = ({
       return;
     }
 
-    const aplicarComSom = !preferenciaMudo;
+    const aplicarComSom = !preferenciaMudo && audioDesbloqueado;
     if (aplicarComSom) {
       el.muted = false;
       el.defaultMuted = false;
@@ -389,6 +387,7 @@ const CardSlideDestaque: React.FC<CardSlideDestaqueProps> = ({
           data-destaque-video={ativo && !ehClone ? 'true' : 'false'}
           src={item.videoUrl}
           poster={item.posterUrl || undefined}
+          autoPlay
           muted={mudoVisual}
           loop={ehUnico}
           playsInline
@@ -498,7 +497,7 @@ const CardSlideDestaque: React.FC<CardSlideDestaqueProps> = ({
           ) : (
             <>
               <Volume2 className="w-4 h-4 text-emerald-300 shrink-0" />
-              <span>Som ligado</span>
+              <span>Som</span>
             </>
           )}
         </button>

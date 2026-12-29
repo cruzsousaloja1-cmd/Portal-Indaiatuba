@@ -41,6 +41,7 @@ interface SecaoPerfilPessoaProps {
   identificador: string;
   usuarioLogado: boolean;
   tokenUsuario?: string;
+  tokenAdm?: string;
   contaAtiva: MonetizadorPerfil | ContaUsuarioSaldo | null;
   curtidasUsuarioIds: string[];
   onVoltar: () => void;
@@ -116,6 +117,7 @@ export const SecaoPerfilPessoa: React.FC<SecaoPerfilPessoaProps> = ({
   identificador,
   usuarioLogado,
   tokenUsuario,
+  tokenAdm,
   contaAtiva,
   curtidasUsuarioIds,
   onVoltar,
@@ -169,6 +171,12 @@ export const SecaoPerfilPessoa: React.FC<SecaoPerfilPessoaProps> = ({
         if (tokenUsuario) {
           headers.Authorization = `Bearer ${tokenUsuario}`;
           headers['X-Requested-With'] = 'XMLHttpRequest';
+        } else if (tokenAdm) {
+          headers.Authorization = `Bearer ${tokenAdm}`;
+          headers['X-Requested-With'] = 'XMLHttpRequest';
+        }
+        if (tokenAdm) {
+          headers['X-Adm-Token'] = tokenAdm;
         }
         const resp = await fetch(`/api/perfil-social/${encodeURIComponent(identificador)}`, {
           credentials: 'include',
@@ -196,7 +204,7 @@ export const SecaoPerfilPessoa: React.FC<SecaoPerfilPessoaProps> = ({
     return () => {
       ativo = false;
     };
-  }, [identificador, tokenUsuario]);
+  }, [identificador, tokenUsuario, tokenAdm]);
 
   const toggleSeguir = async () => {
     if (!perfil) return;
@@ -281,20 +289,21 @@ export const SecaoPerfilPessoa: React.FC<SecaoPerfilPessoaProps> = ({
   };
 
   const ehMeuPerfil = Boolean(contaAtiva?.id && perfil?.id === contaAtiva.id);
+  const podeVerPrivado = Boolean(ehMeuPerfil || (ehAdm && perfil?.ehDonoOuAdm));
+  const dadosPrivados = podeVerPrivado ? perfil?.dadosPrivados : undefined;
 
   const bairroExibido =
-    (ehMeuPerfil ? contaAtiva?.bairro || perfil?.bairro : perfil?.bairro) ||
-    (ehMeuPerfil ? contaAtiva?.cidade : undefined) ||
-    perfil?.cidade ||
-    'Indaiatuba';
+    (ehMeuPerfil ? contaAtiva?.bairro || perfil?.bairro : perfil?.bairro) || 'Indaiatuba';
 
   const fotoBruta = (ehMeuPerfil ? contaAtiva?.foto || perfil?.foto : perfil?.foto) || '';
   const fotoExibida = ehUrlLogoPortal(fotoBruta) ? '' : fotoBruta;
   const temFotoReal = ehFotoEmpresaValida(fotoExibida) && !erroFoto;
   const nomeExibido = (ehMeuPerfil ? contaAtiva?.nome || perfil?.nome : perfil?.nome) || '';
-  const codigoExibido =
-    (ehMeuPerfil ? contaAtiva?.codigoIndicacao || perfil?.codigoIndicacao : perfil?.codigoIndicacao) ||
-    '';
+  const codigoExibido = podeVerPrivado
+    ? (ehMeuPerfil
+        ? contaAtiva?.codigoIndicacao || dadosPrivados?.codigoIndicacao || perfil?.codigoIndicacao
+        : dadosPrivados?.codigoIndicacao || perfil?.codigoIndicacao) || ''
+    : '';
 
   const abrirSeletorFoto = () => {
     setErroUploadFoto('');
@@ -336,11 +345,21 @@ export const SecaoPerfilPessoa: React.FC<SecaoPerfilPessoaProps> = ({
 
   const pontosUsuario = Math.max(
     0,
-    Math.floor(Number(contaAtiva?.pontosMes ?? contaAtiva?.pontosHoje ?? 0))
+    Math.floor(
+      Number(
+        ehMeuPerfil
+          ? contaAtiva?.pontosMes ?? dadosPrivados?.pontosMes ?? contaAtiva?.pontosHoje ?? 0
+          : dadosPrivados?.pontosMes ?? dadosPrivados?.pontosHoje ?? 0
+      )
+    )
   );
   const saldoUsuario = Math.max(
     0,
-    Number(contaAtiva?.saldo ?? contaAtiva?.saldoEstimadoMes ?? 0)
+    Number(
+      ehMeuPerfil
+        ? contaAtiva?.saldo ?? dadosPrivados?.saldo ?? contaAtiva?.saldoEstimadoMes ?? 0
+        : dadosPrivados?.saldo ?? dadosPrivados?.saldoEstimadoMes ?? 0
+    )
   );
 
   const publicacoesExibidas = useMemo(() => {
@@ -466,7 +485,7 @@ export const SecaoPerfilPessoa: React.FC<SecaoPerfilPessoaProps> = ({
                     <span>{bairroExibido}</span>
                     {perfil.categoria ? <span>· {perfil.categoria}</span> : null}
                   </p>
-                  {codigoExibido && (
+                  {podeVerPrivado && codigoExibido && (
                     <div className="mt-1.5 flex flex-wrap items-center gap-2">
                       <button
                         type="button"
@@ -567,8 +586,8 @@ export const SecaoPerfilPessoa: React.FC<SecaoPerfilPessoaProps> = ({
                 </div>
               </div>
 
-              {/* Pontos e Saldo do Monetizador (somente no próprio perfil) */}
-              {ehMeuPerfil && (
+              {/* Pontos e Saldo (somente dono logado e ADM) */}
+              {podeVerPrivado && (
                 <div className="grid grid-cols-2 gap-2.5">
                   <div className="p-3 rounded-xl bg-amber-50 border border-amber-200">
                     <p className="text-[11px] font-extrabold uppercase tracking-wide text-amber-900 flex items-center gap-1">
@@ -579,21 +598,64 @@ export const SecaoPerfilPessoa: React.FC<SecaoPerfilPessoaProps> = ({
                       {pontosUsuario} pts
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => onAbrirMeuSaldo?.()}
-                    className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-left cursor-pointer hover:bg-emerald-100 transition-colors"
-                  >
-                    <p className="text-[11px] font-extrabold uppercase tracking-wide text-emerald-900 flex items-center gap-1">
-                      <Wallet className="w-3.5 h-3.5 shrink-0" />
-                      <span>Saldo</span>
-                    </p>
-                    <p className="text-xl font-black text-emerald-800 tabular-nums mt-0.5">
-                      {formatarMoedaBRL(saldoUsuario)}
-                    </p>
-                  </button>
+                  {ehMeuPerfil ? (
+                    <button
+                      type="button"
+                      onClick={() => onAbrirMeuSaldo?.()}
+                      className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-left cursor-pointer hover:bg-emerald-100 transition-colors"
+                    >
+                      <p className="text-[11px] font-extrabold uppercase tracking-wide text-emerald-900 flex items-center gap-1">
+                        <Wallet className="w-3.5 h-3.5 shrink-0" />
+                        <span>Saldo</span>
+                      </p>
+                      <p className="text-xl font-black text-emerald-800 tabular-nums mt-0.5">
+                        {formatarMoedaBRL(saldoUsuario)}
+                      </p>
+                    </button>
+                  ) : (
+                    <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-left">
+                      <p className="text-[11px] font-extrabold uppercase tracking-wide text-emerald-900 flex items-center gap-1">
+                        <Wallet className="w-3.5 h-3.5 shrink-0" />
+                        <span>Saldo</span>
+                      </p>
+                      <p className="text-xl font-black text-emerald-800 tabular-nums mt-0.5">
+                        {formatarMoedaBRL(saldoUsuario)}
+                      </p>
+                    </div>
+                  )}
                 </div>
               )}
+
+              {/* Dados privados (WhatsApp, CPF, endereço completo): somente dono logado e ADM */}
+              {podeVerPrivado &&
+                (dadosPrivados?.whatsapp ||
+                  dadosPrivados?.cpf ||
+                  dadosPrivados?.endereco ||
+                  dadosPrivados?.rua ||
+                  dadosPrivados?.cep) && (
+                  <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1 text-xs sm:text-sm text-slate-800">
+                    <p className="text-[11px] font-black uppercase tracking-wide text-slate-600">
+                      Dados privados (visível só para você e ADM)
+                    </p>
+                    {dadosPrivados?.whatsapp && (
+                      <p>
+                        <span className="font-bold">WhatsApp:</span> {dadosPrivados.whatsapp}
+                      </p>
+                    )}
+                    {dadosPrivados?.cpf && (
+                      <p>
+                        <span className="font-bold">CPF:</span> {dadosPrivados.cpf}
+                      </p>
+                    )}
+                    {(dadosPrivados?.endereco || dadosPrivados?.rua) && (
+                      <p>
+                        <span className="font-bold">Endereço:</span>{' '}
+                        {dadosPrivados.endereco ||
+                          `${dadosPrivados.rua || ''}${dadosPrivados.numero ? `, ${dadosPrivados.numero}` : ''}${dadosPrivados.bairro ? ` — ${dadosPrivados.bairro}` : ''}${dadosPrivados.cep ? ` · CEP ${dadosPrivados.cep}` : ''}`}
+                      </p>
+                    )}
+                  </div>
+                )}
 
               {/* Ações do próprio perfil */}
               {ehMeuPerfil && (
@@ -635,10 +697,10 @@ export const SecaoPerfilPessoa: React.FC<SecaoPerfilPessoaProps> = ({
                 </div>
               )}
 
-              {perfil.whatsapp && perfil.tipo === 'Comercio' && (
+              {podeVerPrivado && (dadosPrivados?.whatsapp || perfil.whatsapp) && (
                 <a
                   href={formatarWhatsappLink(
-                    perfil.whatsapp,
+                    dadosPrivados?.whatsapp || perfil.whatsapp || '',
                     `Olá ${perfil.nome}, vi seu perfil no INDAIÁ VIEWS!`
                   )}
                   target="_blank"
@@ -652,54 +714,115 @@ export const SecaoPerfilPessoa: React.FC<SecaoPerfilPessoaProps> = ({
             </div>
           </section>
 
-          {ehMeuPerfil && (() => {
-            const notificacoes: Array<{ id: string; texto: string }> = [];
-            for (const pub of publicacoesExibidas) {
-              const qtdCom = pub.comentarios?.length || 0;
-              const qtdCurt = pub.curtidas || 0;
-              if (qtdCom > 0) {
-                const ultimo = pub.comentarios?.[pub.comentarios.length - 1];
-                notificacoes.push({
-                  id: `com-${pub.id}`,
-                  texto: `${ultimo?.autor || 'Morador'} comentou na sua publicação "${pub.titulo || pub.texto.slice(0, 32)}" (${qtdCom} ${qtdCom === 1 ? 'comentário' : 'comentários'}).`,
-                });
-              }
-              if (qtdCurt > 0) {
-                notificacoes.push({
-                  id: `curt-${pub.id}`,
-                  texto: `Sua publicação "${pub.titulo || pub.texto.slice(0, 32)}" recebeu ${qtdCurt} ${qtdCurt === 1 ? 'curtida' : 'curtidas'}.`,
-                });
+          {podeVerPrivado && (() => {
+            const notificacoes: Array<{ id: string; texto: string }> =
+              dadosPrivados?.notificacoes && dadosPrivados.notificacoes.length > 0
+                ? dadosPrivados.notificacoes
+                : [];
+            if (notificacoes.length === 0) {
+              for (const pub of publicacoesExibidas) {
+                const qtdCom = pub.comentarios?.length || 0;
+                const qtdCurt = pub.curtidas || 0;
+                if (qtdCom > 0) {
+                  const ultimo = pub.comentarios?.[pub.comentarios.length - 1];
+                  notificacoes.push({
+                    id: `com-${pub.id}`,
+                    texto: `${ultimo?.autor || 'Morador'} comentou na publicação "${pub.titulo || pub.texto.slice(0, 32)}" (${qtdCom} ${qtdCom === 1 ? 'comentário' : 'comentários'}).`,
+                  });
+                }
+                if (qtdCurt > 0) {
+                  notificacoes.push({
+                    id: `curt-${pub.id}`,
+                    texto: `Publicação "${pub.titulo || pub.texto.slice(0, 32)}" recebeu ${qtdCurt} ${qtdCurt === 1 ? 'curtida' : 'curtidas'}.`,
+                  });
+                }
               }
             }
-            if (contaAtiva && 'missoesConcluidasHoje' in contaAtiva && contaAtiva.missoesConcluidasHoje?.length) {
+            const atividadesHoje =
+              (ehMeuPerfil &&
+                contaAtiva &&
+                'missoesConcluidasHoje' in contaAtiva &&
+                contaAtiva.missoesConcluidasHoje?.length
+                ? contaAtiva.missoesConcluidasHoje
+                : dadosPrivados?.atividades) || [];
+            if (atividadesHoje.length > 0) {
               notificacoes.push({
                 id: 'missoes-hoje',
-                texto: `Atividades concluídas hoje: ${contaAtiva.missoesConcluidasHoje.join(', ')}.`,
+                texto: `Atividades concluídas hoje: ${atividadesHoje.join(', ')}.`,
               });
             }
+            const pagamentosPrivados = dadosPrivados?.pagamentos || [];
+            const extratoPrivado = dadosPrivados?.extrato || [];
             return (
-              <section className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs space-y-2.5">
-                <h2 className="text-base font-black text-slate-950 inline-flex items-center gap-2">
-                  <Bell className="w-4 h-4 text-emerald-700 shrink-0" />
-                  <span>Atividades e notificações</span>
-                </h2>
-                {notificacoes.length === 0 ? (
-                  <p className="text-xs sm:text-sm font-semibold text-slate-600">
-                    Nenhuma notificação nova por enquanto.
-                  </p>
-                ) : (
-                  <ul className="space-y-2">
-                    {notificacoes.slice(0, 6).map((item) => (
-                      <li
-                        key={item.id}
-                        className="text-xs sm:text-sm font-medium text-slate-800 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5"
-                      >
-                        {item.texto}
-                      </li>
-                    ))}
-                  </ul>
+              <>
+                <section className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs space-y-2.5">
+                  <h2 className="text-base font-black text-slate-950 inline-flex items-center gap-2">
+                    <Bell className="w-4 h-4 text-emerald-700 shrink-0" />
+                    <span>Atividades e notificações</span>
+                  </h2>
+                  {notificacoes.length === 0 ? (
+                    <p className="text-xs sm:text-sm font-semibold text-slate-600">
+                      Nenhuma notificação nova por enquanto.
+                    </p>
+                  ) : (
+                    <ul className="space-y-2">
+                      {notificacoes.slice(0, 6).map((item) => (
+                        <li
+                          key={item.id}
+                          className="text-xs sm:text-sm font-medium text-slate-800 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5"
+                        >
+                          {item.texto}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
+
+                {extratoPrivado.length > 0 && (
+                  <section className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs space-y-2.5">
+                    <h2 className="text-base font-black text-slate-950">Extrato de pontos e saldo</h2>
+                    <ul className="space-y-2">
+                      {extratoPrivado.slice(0, 10).map((ex) => (
+                        <li
+                          key={ex.id}
+                          className="text-xs sm:text-sm text-slate-800 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 flex items-center justify-between gap-2"
+                        >
+                          <span className="font-medium truncate">{ex.descricao}</span>
+                          <span className="font-black text-emerald-700 shrink-0 tabular-nums">
+                            {typeof ex.pontos === 'number'
+                              ? `${ex.pontos > 0 ? '+' : ''}${ex.pontos} pts`
+                              : typeof ex.valor === 'number'
+                                ? formatarMoedaBRL(ex.valor)
+                                : ''}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
                 )}
-              </section>
+
+                {pagamentosPrivados.length > 0 && (
+                  <section className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs space-y-2.5">
+                    <h2 className="text-base font-black text-slate-950">Pagamentos</h2>
+                    <ul className="space-y-2">
+                      {pagamentosPrivados.slice(0, 10).map((pg) => (
+                        <li
+                          key={`${pg.origem}-${pg.id}`}
+                          className="text-xs sm:text-sm text-slate-800 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 flex items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0">
+                            <p className="font-bold truncate">{pg.descricao}</p>
+                            <p className="text-[11px] font-semibold text-slate-500">{pg.status}</p>
+                          </div>
+                          <span className="font-black text-slate-950 shrink-0 tabular-nums">
+                            {pg.valor}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                )}
+              </>
             );
           })()}
 
@@ -718,11 +841,11 @@ export const SecaoPerfilPessoa: React.FC<SecaoPerfilPessoaProps> = ({
               />
             )}
 
-          {/* Produtos ativos no carrossel deste morador */}
-          {perfil.produtosVender.length > 0 && (
+          {/* Anúncios no carrossel (somente dono logado e ADM) */}
+          {podeVerPrivado && perfil.produtosVender.length > 0 && (
             <section className="space-y-2.5">
               <h2 className="text-base font-black text-slate-950 px-1">
-                Produtos no carrossel do topo
+                Anúncios no carrossel do topo
               </h2>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {perfil.produtosVender.map((prod) => (

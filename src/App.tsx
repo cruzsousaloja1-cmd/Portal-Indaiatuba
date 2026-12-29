@@ -2532,6 +2532,36 @@ export default function App() {
       (dados.publicacoes || []).filter((pub) => {
         if (ehPublicacaoSistemaOuLixoCliente(pub)) return false;
         if (pub.tipo === 'feed_social') return false;
+        const ehVideoPub =
+          pub.tipo === 'video' || pub.midiaTipo === 'video' || Boolean(pub.videoUrl);
+        if (ehVideoPub && (pub.statusVideo === 'rascunho' || pub.videoInvalido)) {
+          return false;
+        }
+        const donoId = pub.comercioId || pub.usuarioId || '';
+        const comercioDono = donoId
+          ? (dados.comercios || []).find((c) => c.id === donoId)
+          : undefined;
+        if (comercioDono && ehVideoPub) {
+          const vencMs = comercioDono.planoVencimentoEm
+            ? Date.parse(comercioDono.planoVencimentoEm)
+            : NaN;
+          const planoVencido = Number.isFinite(vencMs) && vencMs <= Date.now();
+          const cicloBloqueado =
+            comercioDono.statusCicloComercio === 'vencido' ||
+            comercioDono.statusCicloComercio === 'aguardando_pagamento' ||
+            comercioDono.statusCicloComercio === 'pendente_aprovacao';
+          if (
+            comercioDono.statusAprovacao !== 'aprovado' ||
+            comercioDono.planoPagoConfirmado !== true ||
+            cicloBloqueado ||
+            planoVencido
+          ) {
+            return false;
+          }
+          if (comercioDono.planoDestaque === 'rubi' || comercioDono.planoDestaque === 'ouro') {
+            return true;
+          }
+        }
         if (
           pub.usuarioId === 'adm-portal' ||
           pub.comercioId === 'adm-portal' ||
@@ -2545,7 +2575,7 @@ export default function App() {
             (pub.usuarioId && idsComerciosPagos.has(pub.usuarioId))
         );
       }),
-    [dados.publicacoes, idsComerciosPagos]
+    [dados.publicacoes, dados.comercios, idsComerciosPagos]
   );
 
   const noticiasAdmHome = useMemo<NoticiasEstadoPublico | null>(() => {
@@ -4800,6 +4830,7 @@ export default function App() {
             identificador={perfilPessoaAlvo}
             usuarioLogado={usuarioLogado}
             tokenUsuario={tokenUsuario}
+            tokenAdm={tokenAdm}
             contaAtiva={contaAtiva}
             curtidasUsuarioIds={reacoes.curtidas}
             onVoltar={() => abrirSecao('feed')}

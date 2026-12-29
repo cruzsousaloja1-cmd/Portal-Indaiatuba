@@ -858,6 +858,45 @@ export interface DenunciaSocial {
   analisadoEm?: string;
 }
 
+export interface PerfilSocialPrivado {
+  pontosHoje?: number;
+  pontosMes?: number;
+  saldo?: number;
+  saldoEstimadoMes?: number;
+  cpf?: string;
+  whatsapp?: string;
+  email?: string;
+  codigoIndicacao?: string;
+  endereco?: string;
+  rua?: string;
+  numero?: string;
+  bairro?: string;
+  cep?: string;
+  extrato?: Array<{
+    id: string;
+    tipo: string;
+    descricao: string;
+    pontos?: number;
+    valor?: number;
+    data: string;
+  }>;
+  atividades?: string[];
+  notificacoes?: Array<{
+    id: string;
+    texto: string;
+    criadoEm?: string;
+  }>;
+  pagamentos?: Array<{
+    id: string;
+    origem: 'plano' | 'anuncio_carrossel';
+    descricao: string;
+    valor: string;
+    status: string;
+    criadoEm: string;
+  }>;
+  anuncios?: AnuncioProdutoMorador[];
+}
+
 export interface PerfilSocialPublico {
   id: string;
   tipo: 'Monetizador' | 'Comercio' | 'Colunista';
@@ -872,6 +911,8 @@ export interface PerfilSocialPublico {
   seguidoresCount: number;
   seguindoCount: number;
   euSigo: boolean;
+  ehDonoOuAdm?: boolean;
+  dadosPrivados?: PerfilSocialPrivado;
   publicacoes: Publicacao[];
   produtosVender: AnuncioProdutoMorador[];
 }
