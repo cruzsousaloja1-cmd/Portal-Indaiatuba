@@ -428,3 +428,83 @@ Responda exclusivamente em JSON válido conforme o schema solicitado, com motivo
     throw erro;
   }
 }
+
+export async function moderarPublicacaoSocialComIA(
+  aiClient: GoogleGenAI | null,
+  params: { titulo?: string; texto: string; tipoPost?: string }
+): Promise<ResultadoModeracao> {
+  const combinado = `${params.titulo || ''} ${params.texto || ''}`.trim();
+  const resultadoLocal = verificarXingamentoOuOfensaTexto(combinado);
+  if (!resultadoLocal.permitido) {
+    return resultadoLocal;
+  }
+
+  if (!aiClient) {
+    return { permitido: true, categoria: 'ok', motivo: '', origem: 'regra' };
+  }
+
+  const systemInstruction = `Você é o moderador automático da rede social do INDAIÁ NEWS — Portal de Indaiatuba (português do Brasil).
+Analise a publicação enviada por um morador ou comércio local e decida se deve ser PERMITIDA ou BLOQUEADA.
+
+BLOQUEIE (permitido = false) se houver QUALQUER sinal de:
+- insulto, xingamento, palavrão ou agressão verbal (mesmo disfarçado com símbolos, espaços ou letras trocadas)
+- racismo, injúria racial, preconceito, discriminação, xenofobia, homofobia ou intolerância
+- humilhação, bullying, exposição vexatória, perseguição pessoal ou difamação
+- ameaça física, incentivo à violência ou crime
+- conteúdo sexual explícito, golpe financeiro óbvio ou venda ilegal (drogas, armas, documentos falsos)
+
+PERMITA (permitido = true):
+- publicações saudáveis sobre Indaiatuba, bairros, fotos, vídeos, opiniões respeitosas
+- venda de produtos usados/novos de moradores (celular, móvel, roupa, bicicleta, eletrodoméstico, com preço e WhatsApp)
+- oferta ou pedido de serviços locais, achados e perdidos, doações, eventos e comércios locais.
+
+Responda exclusivamente em JSON válido conforme o schema solicitado, com motivo curto em português.`;
+
+  try {
+    const interaction = await aiClient.interactions.create({
+      model: 'gemini-helium',
+      input: `Tipo: ${params.tipoPost || 'publicacao'}\nTítulo: ${(params.titulo || '').slice(0, 120)}\nTexto: """${params.texto.trim().slice(0, 1000)}"""`,
+      system_instruction: systemInstruction,
+      store: false,
+      generation_config: { thinking_level: 'minimal' },
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: {
+          type: 'object',
+          properties: {
+            permitido: { type: 'boolean' },
+            categoria: { type: 'string' },
+            motivo: { type: 'string' },
+          },
+          required: ['permitido', 'categoria', 'motivo'],
+        },
+      },
+    });
+
+    const bruto = interaction.output_text?.trim() || '';
+    if (!bruto) {
+      return { permitido: true, categoria: 'ok', motivo: '', origem: 'ia' };
+    }
+    const parsed = JSON.parse(bruto) as {
+      permitido?: boolean;
+      categoria?: string;
+      motivo?: string;
+    };
+    if (parsed.permitido === false) {
+      return {
+        permitido: false,
+        categoria: String(parsed.categoria || 'bloqueado').slice(0, 40),
+        motivo: String(
+          parsed.motivo || 'Publicação bloqueada pela moderação: não são permitidos insultos, racismo ou humilhações.'
+        ).slice(0, 220),
+        origem: 'ia',
+      };
+    }
+    return { permitido: true, categoria: 'ok', motivo: '', origem: 'ia' };
+  } catch (err) {
+    console.warn('[moderacao-social] Falha pontual da IA, mantendo filtro local:', err);
+    return { permitido: true, categoria: 'ok', motivo: '', origem: 'regra' };
+  }
+}
+

@@ -215,10 +215,12 @@ import {
 } from './server/empregos.ts';
 import {
   moderarComentarioComIA,
+  moderarPublicacaoSocialComIA,
   verificarXingamentoOuOfensaTexto,
 } from './server/moderacaoComentarios.ts';
 import {
   BONUS_COMERCIO_VALORES,
+  CATEGORIAS_PRODUTO_MORADOR,
   CATEGORIAS_SERVICO,
   CATEGORIAS_TEMPO_REAL_IA,
   SAQUE_MINIMO_PIX,
@@ -287,6 +289,12 @@ import {
   type CurriculoSalvo,
   type StatusCandidatura,
   type VagaEmpregoItem,
+  TIPOS_POST_FEED,
+  type AnuncioProdutoMorador,
+  type CategoriaProdutoMorador,
+  type DenunciaSocial,
+  type PerfilSocialPublico,
+  type TipoPostFeed,
   corrigirMarcaIndaiaNews,
   normalizarCategoriaComercioSegmento,
   sanitizarTextoPortuguesComAcento,
@@ -1603,6 +1611,82 @@ async function startServer() {
     return reg.autoresVisitantesPorPub;
   };
 
+  type SeguidorSocialRegistro = {
+    seguidorId: string;
+    seguidoId: string;
+    criadoEm: string;
+  };
+
+  type SocialPontoEventoLocal = {
+    chaveUnica: string;
+    usuarioId: string;
+    origem: OrigemExtrato;
+    descricao: string;
+    pontos: number;
+    data: string;
+  };
+
+  const obterProdutosVenderLocal = (): AnuncioProdutoMorador[] => {
+    const reg = dbCache as unknown as { produtosVender?: AnuncioProdutoMorador[] };
+    if (!Array.isArray(reg.produtosVender)) {
+      reg.produtosVender = [];
+    }
+    return reg.produtosVender;
+  };
+
+  const obterProdutosVenderAtivosPublico = (): AnuncioProdutoMorador[] => {
+    const agora = Date.now();
+    return obterProdutosVenderLocal()
+      .filter((item) => {
+        if (item.statusAprovacao !== 'aprovado') return false;
+        if (item.vendido) return false;
+        const expMs = Date.parse(item.expiraEm);
+        if (Number.isFinite(expMs) && expMs <= agora) return false;
+        return true;
+      })
+      .sort((a, b) => (Date.parse(b.criadoEm) || 0) - (Date.parse(a.criadoEm) || 0));
+  };
+
+  const obterDenunciasSociaisLocal = (): DenunciaSocial[] => {
+    const reg = dbCache as unknown as { denunciasSociais?: DenunciaSocial[] };
+    if (!Array.isArray(reg.denunciasSociais)) {
+      reg.denunciasSociais = [];
+    }
+    return reg.denunciasSociais;
+  };
+
+  const obterSeguidoresSociaisLocal = (): SeguidorSocialRegistro[] => {
+    const reg = dbCache as unknown as { seguidoresSociais?: SeguidorSocialRegistro[] };
+    if (!Array.isArray(reg.seguidoresSociais)) {
+      reg.seguidoresSociais = [];
+    }
+    return reg.seguidoresSociais;
+  };
+
+  const obterSocialPontosEventosLocal = (): SocialPontoEventoLocal[] => {
+    const reg = dbCache as unknown as { socialPontosEventos?: SocialPontoEventoLocal[] };
+    if (!Array.isArray(reg.socialPontosEventos)) {
+      reg.socialPontosEventos = [];
+    }
+    return reg.socialPontosEventos;
+  };
+
+  const obterMapaReacoesUsuariosPorPub = (): Record<
+    string,
+    Record<string, { curtir?: boolean; amei?: boolean; apoiar?: boolean }>
+  > => {
+    const reg = dbCache as unknown as {
+      reacoesUsuariosPorPub?: Record<
+        string,
+        Record<string, { curtir?: boolean; amei?: boolean; apoiar?: boolean }>
+      >;
+    };
+    if (!reg.reacoesUsuariosPorPub || typeof reg.reacoesUsuariosPorPub !== 'object') {
+      reg.reacoesUsuariosPorPub = {};
+    }
+    return reg.reacoesUsuariosPorPub;
+  };
+
   const hashIdentidadeVisualizador = (chave: string): string =>
     crypto.createHash('sha256').update(chave).digest('hex').slice(0, 16);
 
@@ -2379,6 +2463,18 @@ async function startServer() {
         pontos: 200,
         data: indItem.dataCadastro || new Date().toISOString(),
       });
+    }
+
+    // 4. Pontos sociais anti-fraude persistidos (post aprovado, curtida recebida, comentário recebido, compartilhamento)
+    for (const evSocial of obterSocialPontosEventosLocal()) {
+      if (evSocial.usuarioId === alvo.id) {
+        garantirMov(evSocial.chaveUnica, {
+          origem: evSocial.origem,
+          descricao: evSocial.descricao,
+          pontos: evSocial.pontos,
+          data: evSocial.data,
+        });
+      }
     }
 
     const extratoFinal = [...Array.from(porChave.values()), ...semChave]
@@ -5904,6 +6000,7 @@ async function startServer() {
       noticiasReais: await obterEstadoNoticiasRapido(),
       capaInicio: await obterCapaInicioAtual(),
       destaquesAdmIds,
+      produtosVender: obterProdutosVenderAtivosPublico(),
       supabaseStatus: obterStatusSupabase(),
     });
   });
@@ -7813,7 +7910,14 @@ async function startServer() {
     const body = req.body ?? {};
     const modoPublicacao = body.modoPublicacao === 'publicacao' ? 'publicacao' : 'comercio';
     const tipo = body.tipo;
-    const tiposPermitidos = ['comercio', 'anuncio', 'video', 'colunista', 'voz_do_povo'];
+    const tiposPermitidos = [
+      'comercio',
+      'anuncio',
+      'video',
+      'colunista',
+      'voz_do_povo',
+      'feed_social',
+    ];
     if (!tiposPermitidos.includes(tipo)) {
       return res.status(400).json({ erro: 'Tipo de publicação inválido.' });
     }
@@ -7821,24 +7925,40 @@ async function startServer() {
     const perfilAutor = resolverPerfilAutorLocal(sessaoPub.usuarioId);
     let nomeAutorResolvido = perfilAutor.nome || '';
     let fotoAutorResolvida = perfilAutor.foto || '';
-    if ((!nomeAutorResolvido || !fotoAutorResolvida) && supabaseAtivo()) {
+    let bairroAutorResolvido = '';
+    let codigoIndResolvido = '';
+
+    const monLocal = obterListaMonetizadores().find((m) => m.id === sessaoPub.usuarioId);
+    const comLocal = dbCache.comercios.find((c) => c.id === sessaoPub.usuarioId);
+    const comAuthLocal = obterListaComerciosAuth().find((c) => c.id === sessaoPub.usuarioId);
+    if (monLocal) {
+      bairroAutorResolvido = monLocal.cidade || '';
+      codigoIndResolvido = monLocal.codigoIndicacao || '';
+    } else if (comLocal || comAuthLocal) {
+      bairroAutorResolvido = comLocal?.bairro || '';
+      codigoIndResolvido = comLocal?.codigoIndicacao || comAuthLocal?.codigoIndicacao || '';
+    }
+
+    if ((!nomeAutorResolvido || !fotoAutorResolvida || !codigoIndResolvido) && supabaseAtivo()) {
       const rowAutor = await buscarUsuarioPorIdSupabase(sessaoPub.usuarioId);
       if (rowAutor) {
         nomeAutorResolvido = nomeAutorResolvido || rowAutor.nome || '';
         fotoAutorResolvida = fotoAutorResolvida || rowAutor.foto || '';
+        bairroAutorResolvido = bairroAutorResolvido || rowAutor.bairro || rowAutor.cidade || '';
+        codigoIndResolvido = codigoIndResolvido || rowAutor.codigo_indicacao || '';
       }
     }
 
     const autorNomeFinal =
-      modoPublicacao === 'publicacao'
+      tipo === 'feed_social' || modoPublicacao === 'publicacao'
         ? (nomeAutorResolvido || String(body.autorNome || '').trim() || 'Morador de Indaiatuba').slice(0, 100)
         : String(body.autorNome || '').trim().slice(0, 100);
 
     if (!autorNomeFinal || !body.texto || !String(body.texto).trim()) {
       return res.status(400).json({
         erro:
-          modoPublicacao === 'publicacao'
-            ? 'Preencha a descrição da sua publicação.'
+          tipo === 'feed_social' || modoPublicacao === 'publicacao'
+            ? 'Escreva o conteúdo da sua publicação.'
             : 'Informe o nome e a descrição do anúncio.',
       });
     }
@@ -7855,7 +7975,23 @@ async function startServer() {
       }
     }
 
-    if (modoPublicacao === 'publicacao' && !String(body.titulo || '').trim()) {
+    if (tipo === 'feed_social') {
+      const modSocial = await moderarPublicacaoSocialComIA(aiClient, {
+        titulo: typeof body.titulo === 'string' ? body.titulo : '',
+        texto: String(body.texto || ''),
+        tipoPost: typeof body.tipoPostFeed === 'string' ? body.tipoPostFeed : 'texto',
+      });
+      if (!modSocial.permitido) {
+        return res.status(400).json({
+          bloqueado: true,
+          erro:
+            modSocial.motivo ||
+            'Publicação bloqueada pela moderação: não são permitidos insultos, racismo ou humilhações.',
+        });
+      }
+    }
+
+    if (modoPublicacao === 'publicacao' && tipo !== 'feed_social' && !String(body.titulo || '').trim()) {
       return res.status(400).json({ erro: 'Preencha o título da sua publicação.' });
     }
 
@@ -7875,6 +8011,7 @@ async function startServer() {
     if (
       sessaoPub.tipo !== 'Monetizador' &&
       tipo !== 'voz_do_povo' &&
+      tipo !== 'feed_social' &&
       midiaTipoResolvido === 'video'
     ) {
       const planoAtual = await obterMeuPlanoUsuario({ usuarioId: sessaoPub.usuarioId });
@@ -7885,31 +8022,50 @@ async function startServer() {
       }
     }
 
+    const tipoPostFeedValido = TIPOS_POST_FEED.some((t) => t.id === body.tipoPostFeed)
+      ? (body.tipoPostFeed as TipoPostFeed)
+      : undefined;
+
+    const bairroResolvido = body.bairro
+      ? String(body.bairro).trim().slice(0, 80)
+      : bairroAutorResolvido
+      ? String(bairroAutorResolvido).trim().slice(0, 80)
+      : undefined;
+
     const nova: Publicacao = {
       id: `pub-${Date.now()}`,
       tipo:
-        modoPublicacao === 'publicacao'
+        tipo === 'feed_social'
+          ? 'feed_social'
+          : modoPublicacao === 'publicacao'
           ? midiaTipoResolvido === 'video'
             ? 'video'
             : 'anuncio'
           : tipo,
+      ...(tipoPostFeedValido ? { tipoPostFeed: tipoPostFeedValido } : {}),
       usuarioId: sessaoPub.usuarioId,
       comercioId:
-        modoPublicacao === 'publicacao'
+        modoPublicacao === 'publicacao' || tipo === 'feed_social'
           ? undefined
           : body.comercioId
           ? String(body.comercioId)
           : undefined,
       autorNome: autorNomeFinal,
+      ...(codigoIndResolvido ? { autorCodigoInd: codigoIndResolvido.toUpperCase() } : {}),
+      ...(bairroResolvido ? { autorBairro: bairroResolvido } : {}),
       categoria: body.categoria ? String(body.categoria).trim().slice(0, 60) : undefined,
       profissao: body.profissao ? String(body.profissao).trim().slice(0, 80) : undefined,
-      bairro: body.bairro ? String(body.bairro).trim().slice(0, 80) : undefined,
+      bairro: bairroResolvido,
       subtipoVoz:
         body.subtipoVoz === 'Reclamação' || body.subtipoVoz === 'Elogio'
           ? body.subtipoVoz
           : undefined,
       whatsapp:
-        modoPublicacao === 'publicacao'
+        tipo === 'feed_social'
+          ? body.whatsapp
+            ? String(body.whatsapp).trim().slice(0, 30)
+            : undefined
+          : modoPublicacao === 'publicacao'
           ? undefined
           : body.whatsapp
           ? String(body.whatsapp).trim().slice(0, 30)
@@ -7925,7 +8081,11 @@ async function startServer() {
         : undefined,
       texto: corrigirMarcaIndaiaNews(String(body.texto).trim()).slice(0, 1200),
       precoPromocao:
-        modoPublicacao === 'publicacao'
+        tipo === 'feed_social'
+          ? body.precoPromocao
+            ? String(body.precoPromocao).trim().slice(0, 60)
+            : undefined
+          : modoPublicacao === 'publicacao'
           ? undefined
           : body.precoPromocao
           ? String(body.precoPromocao).trim().slice(0, 60)
@@ -7939,6 +8099,7 @@ async function startServer() {
       amei: 0,
       apoiar: 0,
       visualizacoes: 0,
+      compartilhamentos: 0,
       blocos100ViewsCreditados: 0,
       comentarios: [],
       criadoEm: new Date().toISOString(),
@@ -7962,7 +8123,7 @@ async function startServer() {
     }
 
     let comerciosAtualizados: Comercio[] | undefined;
-    if (modoPublicacao !== 'publicacao') {
+    if (modoPublicacao !== 'publicacao' && tipo !== 'feed_social') {
       const targetId =
         typeof body.comercioId === 'string' && body.comercioId.trim()
           ? body.comercioId.trim()
@@ -8023,6 +8184,13 @@ async function startServer() {
           : `${nova.subtipoVoz || 'Manifestação'} em ${nova.bairro || 'Indaiatuba'}`,
         nova.texto.slice(0, 160)
       );
+    } else if (tipo === 'feed_social') {
+      addTempoReal(`${nova.autorNome} publicou no Feed da Cidade`);
+      addTempoRealIA(
+        'Voz do Povo',
+        nova.titulo || `Post de ${nova.autorNome} no Feed`,
+        nova.texto.slice(0, 160)
+      );
     } else if (tipo === 'colunista') {
       addTempoReal(`${nova.autorNome} publicou um novo artigo em Colunistas`);
       addTempoRealIA(
@@ -8053,12 +8221,50 @@ async function startServer() {
       );
     }
 
+    let pontosCreditadosPost = 0;
+    let retornoContaPost: {
+      monetizador?: MonetizadorPerfil;
+      contaSaldo?: ContaUsuarioSaldo;
+    } = {};
+
+    if (tipo === 'feed_social') {
+      const listaEventos = obterSocialPontosEventosLocal();
+      const chavePost = `social:post:${nova.id}`;
+      if (!listaEventos.some((e) => e.chaveUnica === chavePost)) {
+        const evento: SocialPontoEventoLocal = {
+          chaveUnica: chavePost,
+          usuarioId: sessaoPub.usuarioId,
+          origem: 'Views',
+          descricao: `Publicou no Feed: "${(nova.titulo || nova.texto).slice(0, 42)}"`,
+          pontos: 15,
+          data: nova.criadoEm,
+        };
+        listaEventos.unshift(evento);
+        pontosCreditadosPost = 15;
+      }
+      const monAlvo = obterListaMonetizadores().find((m) => m.id === sessaoPub.usuarioId);
+      const comAlvoAuth = obterListaComerciosAuth().find((c) => c.id === sessaoPub.usuarioId);
+      const alvoConta = monAlvo || comAlvoAuth;
+      if (alvoConta) {
+        await reconciliarPontosUsuarioAsync(alvoConta);
+        if (monAlvo) {
+          retornoContaPost = { monetizador: sanitizarMonetizador(monAlvo) };
+        } else if (comAlvoAuth && comLocal) {
+          retornoContaPost = {
+            contaSaldo: montarContaSaldoComercio(comLocal, comAlvoAuth, null),
+          };
+        }
+      }
+    }
+
     saveDb(dbCache);
     return res.status(201).json({
       publicacao: novaParaResposta,
       ...(Array.isArray(comerciosAtualizados) ? { comercios: comerciosAtualizados } : {}),
       tempoReal: dbCache.tempoReal,
       tempoRealIA: dbCache.tempoRealIA,
+      ...(pontosCreditadosPost > 0 ? { pontosCreditados: pontosCreditadosPost } : {}),
+      ...retornoContaPost,
     });
   });
 
@@ -8419,21 +8625,71 @@ async function startServer() {
   });
 
   app.post('/api/publicacoes/:id/reacao', async (req, res) => {
+    const sessao = extrairSessaoUsuario(req);
     const { id } = req.params;
     const { tipo, delta } = req.body ?? {};
     const pub = dbCache.publicacoes.find((p) => p.id === id);
     if (!pub) {
       return res.status(404).json({ erro: 'Publicação não encontrada.' });
     }
+    if (tipo !== 'curtir' && tipo !== 'amei' && tipo !== 'apoiar') {
+      return res.status(400).json({ erro: 'Tipo de reação inválido.' });
+    }
+    const tipoReacao: 'curtir' | 'amei' | 'apoiar' = tipo;
+
     const step = delta === -1 ? -1 : 1;
-    if (tipo === 'curtir') pub.curtidas = Math.max(0, pub.curtidas + step);
-    else if (tipo === 'amei') pub.amei = Math.max(0, pub.amei + step);
-    else if (tipo === 'apoiar') pub.apoiar = Math.max(0, pub.apoiar + step);
-    else return res.status(400).json({ erro: 'Tipo de reação inválido.' });
+    let pontosCreditados = 0;
+
+    if (sessao?.usuarioId) {
+      const mapaReacoes = obterMapaReacoesUsuariosPorPub();
+      if (!mapaReacoes[id]) mapaReacoes[id] = {};
+      const regUser = mapaReacoes[id][sessao.usuarioId] || {};
+      const jaMarcado = Boolean(regUser[tipoReacao]);
+      if (step === 1 && !jaMarcado) {
+        regUser[tipoReacao] = true;
+        mapaReacoes[id][sessao.usuarioId] = regUser;
+        if (tipoReacao === 'curtir') pub.curtidas += 1;
+        else if (tipoReacao === 'amei') pub.amei += 1;
+        else pub.apoiar += 1;
+
+        const autorPubId = pub.usuarioId || pub.comercioId;
+        if (autorPubId && autorPubId !== sessao.usuarioId) {
+          const chaveCurtida = `social:curtida:${pub.id}:${sessao.usuarioId}`;
+          const listaEventos = obterSocialPontosEventosLocal();
+          if (!listaEventos.some((e) => e.chaveUnica === chaveCurtida)) {
+            listaEventos.unshift({
+              chaveUnica: chaveCurtida,
+              usuarioId: autorPubId,
+              origem: 'Views',
+              descricao: `Curtida recebida em "${(pub.titulo || pub.texto || 'Publicação').slice(0, 42)}"`,
+              pontos: 2,
+              data: new Date().toISOString(),
+            });
+            pontosCreditados = 2;
+            const monDono = obterListaMonetizadores().find((m) => m.id === autorPubId);
+            const comAuthDono = obterListaComerciosAuth().find((c) => c.id === autorPubId);
+            if (monDono || comAuthDono) {
+              invalidarCacheReconciliacaoPontos();
+              await reconciliarPontosUsuarioAsync((monDono || comAuthDono)!);
+            }
+          }
+        }
+      } else if (step === -1 && jaMarcado) {
+        delete regUser[tipoReacao];
+        mapaReacoes[id][sessao.usuarioId] = regUser;
+        if (tipoReacao === 'curtir') pub.curtidas = Math.max(0, pub.curtidas - 1);
+        else if (tipoReacao === 'amei') pub.amei = Math.max(0, pub.amei - 1);
+        else pub.apoiar = Math.max(0, pub.apoiar - 1);
+      }
+    } else {
+      if (tipoReacao === 'curtir') pub.curtidas = Math.max(0, pub.curtidas + step);
+      else if (tipoReacao === 'amei') pub.amei = Math.max(0, pub.amei + step);
+      else pub.apoiar = Math.max(0, pub.apoiar + step);
+    }
 
     saveDb(dbCache);
     await salvarPublicacaoSupabase(pub);
-    return res.json({ publicacao: pub });
+    return res.json({ publicacao: pub, pontosCreditados });
   });
 
   const concluirMissaoComentarHoje = async (usuarioId: string) => {
@@ -8693,6 +8949,29 @@ async function startServer() {
       });
     }
 
+    const autorPubId = pub.usuarioId || pub.comercioId;
+    if (autorPubId && autorPubId !== usuarioIdLogado) {
+      const chaveCom = `social:com_rec:${pub.id}:${usuarioIdLogado}`;
+      const listaEventos = obterSocialPontosEventosLocal();
+      if (!listaEventos.some((e) => e.chaveUnica === chaveCom)) {
+        listaEventos.unshift({
+          chaveUnica: chaveCom,
+          usuarioId: autorPubId,
+          origem: 'Views',
+          descricao: `Comentário recebido em "${(pub.titulo || pub.texto || 'Publicação').slice(0, 42)}"`,
+          pontos: 5,
+          data: new Date().toISOString(),
+        });
+        const monDono = obterListaMonetizadores().find((m) => m.id === autorPubId);
+        const comAuthDono = obterListaComerciosAuth().find((c) => c.id === autorPubId);
+        if (monDono || comAuthDono) {
+          invalidarCacheReconciliacaoPontos();
+          await reconciliarPontosUsuarioAsync((monDono || comAuthDono)!);
+        }
+        saveDb(dbCache);
+      }
+    }
+
     const resultadoMissao = await concluirMissaoComentarHoje(usuarioIdLogado);
 
     const comentarioResposta = {
@@ -8721,6 +9000,449 @@ async function startServer() {
       ...(Array.isArray(resultadoMissao.topGanhadores)
         ? { topGanhadores: resultadoMissao.topGanhadores }
         : {}),
+    });
+  });
+
+  app.post('/api/publicacoes/:id/compartilhar', async (req, res) => {
+    const sessao = extrairSessaoUsuario(req);
+    const { id } = req.params;
+    const pub = dbCache.publicacoes.find((p) => p.id === id);
+    if (!pub) {
+      return res.status(404).json({ erro: 'Publicação não encontrada.' });
+    }
+
+    pub.compartilhamentos = Math.max(0, Number(pub.compartilhamentos || 0)) + 1;
+    let pontosCreditados = 0;
+    let monetizadorResp: MonetizadorPerfil | undefined;
+    let contaSaldoResp: ContaUsuarioSaldo | undefined;
+
+    if (sessao?.usuarioId) {
+      const chaveShare = `social:share:${pub.id}:${sessao.usuarioId}`;
+      const listaEventos = obterSocialPontosEventosLocal();
+      if (!listaEventos.some((e) => e.chaveUnica === chaveShare)) {
+        listaEventos.unshift({
+          chaveUnica: chaveShare,
+          usuarioId: sessao.usuarioId,
+          origem: 'Views',
+          descricao: `Compartilhou "${(pub.titulo || pub.texto || 'Publicação').slice(0, 42)}"`,
+          pontos: 5,
+          data: new Date().toISOString(),
+        });
+        pontosCreditados = 5;
+        invalidarCacheReconciliacaoPontos();
+      }
+      const monLocal = obterListaMonetizadores().find((m) => m.id === sessao.usuarioId);
+      const comAuthLocal = obterListaComerciosAuth().find((c) => c.id === sessao.usuarioId);
+      const comLocal = dbCache.comercios.find((c) => c.id === sessao.usuarioId);
+      if (monLocal) {
+        await reconciliarPontosUsuarioAsync(monLocal);
+        monetizadorResp = sanitizarMonetizador(monLocal);
+      } else if (comAuthLocal && comLocal) {
+        await reconciliarPontosUsuarioAsync(comAuthLocal);
+        contaSaldoResp = montarContaSaldoComercio(comLocal, comAuthLocal, null);
+      }
+    }
+
+    saveDb(dbCache);
+    await salvarPublicacaoSupabase(pub);
+    return res.json({
+      publicacao: pub,
+      pontosCreditados,
+      ...(monetizadorResp ? { monetizador: monetizadorResp } : {}),
+      ...(contaSaldoResp ? { contaSaldo: contaSaldoResp } : {}),
+    });
+  });
+
+  // =========================================================================
+  // COMPRAR E VENDER ENTRE MORADORES (15 DIAS GRÁTIS · APROVAÇÃO ADM)
+  // =========================================================================
+  app.get('/api/vender', (_req, res) => {
+    return res.json({ produtos: obterProdutosVenderAtivosPublico() });
+  });
+
+  app.get('/api/vender/meus', (req, res) => {
+    const sessao = extrairSessaoUsuario(req);
+    if (!sessao?.usuarioId) {
+      return res.status(401).json({ erro: 'Faça login para ver seus anúncios.' });
+    }
+    const meus = obterProdutosVenderLocal()
+      .filter((p) => p.usuarioId === sessao.usuarioId)
+      .sort((a, b) => (Date.parse(b.criadoEm) || 0) - (Date.parse(a.criadoEm) || 0));
+    return res.json({ produtos: meus });
+  });
+
+  app.post('/api/vender', async (req, res) => {
+    const sessao = extrairSessaoUsuario(req);
+    if (!sessao?.usuarioId) {
+      return res.status(401).json({
+        erro: 'Faça login ou cadastre-se grátis como Monetizador para anunciar produtos.',
+      });
+    }
+
+    const body = req.body ?? {};
+    const titulo = String(body.titulo || '').trim().slice(0, 120);
+    const descricao = String(body.descricao || '').trim().slice(0, 800);
+    const preco = String(body.preco || '').trim().slice(0, 40);
+    const categoriaBruta = String(body.categoria || '').trim();
+    const categoria = CATEGORIAS_PRODUTO_MORADOR.find(
+      (c) => c.toLowerCase() === categoriaBruta.toLowerCase()
+    ) as CategoriaProdutoMorador | undefined;
+    const bairro = String(body.bairro || '').trim().slice(0, 80);
+    const whatsapp = String(body.whatsapp || '').trim().slice(0, 30);
+    const foto = String(body.foto || '').trim();
+
+    if (!titulo || !preco || !categoria || !bairro || !whatsapp) {
+      return res.status(400).json({
+        erro: 'Preencha título, preço, categoria, bairro e WhatsApp do produto.',
+      });
+    }
+    if (!foto) {
+      return res.status(400).json({ erro: 'Envie uma foto real do produto.' });
+    }
+
+    const mod = await moderarPublicacaoSocialComIA(aiClient, {
+      titulo,
+      texto: `${titulo} ${descricao} ${preco}`,
+      tipoPost: 'vender_produto',
+    });
+    if (!mod.permitido) {
+      return res.status(400).json({
+        bloqueado: true,
+        erro:
+          mod.motivo ||
+          'Anúncio bloqueado pela moderação de segurança. Revise o texto enviado.',
+      });
+    }
+
+    const perfilAutor = resolverPerfilAutorLocal(sessao.usuarioId);
+    const monLocal = obterListaMonetizadores().find((m) => m.id === sessao.usuarioId);
+    const comLocal = dbCache.comercios.find((c) => c.id === sessao.usuarioId);
+    const comAuthLocal = obterListaComerciosAuth().find((c) => c.id === sessao.usuarioId);
+
+    let autorNome = perfilAutor.nome || 'Morador de Indaiatuba';
+    let autorFoto = perfilAutor.foto;
+    let autorCodigoInd = monLocal?.codigoIndicacao || comLocal?.codigoIndicacao || comAuthLocal?.codigoIndicacao || '';
+    if ((!autorNome || !autorCodigoInd) && supabaseAtivo()) {
+      const row = await buscarUsuarioPorIdSupabase(sessao.usuarioId);
+      if (row) {
+        autorNome = autorNome || row.nome || 'Morador de Indaiatuba';
+        autorFoto = autorFoto || row.foto || undefined;
+        autorCodigoInd = autorCodigoInd || row.codigo_indicacao || '';
+      }
+    }
+
+    const agora = new Date();
+    const expira = new Date(agora.getTime() + 15 * 24 * 60 * 60 * 1000);
+    const novo: AnuncioProdutoMorador = {
+      id: `vender-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      usuarioId: sessao.usuarioId,
+      autorNome: autorNome.slice(0, 100),
+      ...(autorFoto ? { autorFoto } : {}),
+      autorBairro: bairro,
+      ...(autorCodigoInd ? { autorCodigoInd: autorCodigoInd.toUpperCase() } : {}),
+      titulo,
+      descricao: descricao || `${titulo} · ${bairro}`,
+      preco,
+      categoria,
+      bairro,
+      whatsapp,
+      foto,
+      statusAprovacao: 'pendente',
+      vendido: false,
+      criadoEm: agora.toISOString(),
+      expiraEm: expira.toISOString(),
+    };
+
+    const lista = obterProdutosVenderLocal();
+    lista.unshift(novo);
+    saveDb(dbCache);
+
+    return res.status(201).json({
+      produto: novo,
+      mensagem: 'Produto enviado! Após aprovação do ADM ele entra no ar por 15 dias grátis.',
+    });
+  });
+
+  app.post('/api/vender/:id/vendido', async (req, res) => {
+    const sessao = extrairSessaoUsuario(req);
+    if (!sessao?.usuarioId) {
+      return res.status(401).json({ erro: 'Faça login para atualizar seu anúncio.' });
+    }
+    const { id } = req.params;
+    const lista = obterProdutosVenderLocal();
+    const item = lista.find((p) => p.id === id);
+    if (!item) {
+      return res.status(404).json({ erro: 'Anúncio não encontrado.' });
+    }
+    if (item.usuarioId !== sessao.usuarioId) {
+      return res.status(403).json({ erro: 'Você só pode marcar seus próprios anúncios como vendidos.' });
+    }
+
+    item.vendido = true;
+    item.vendidoEm = new Date().toISOString();
+
+    if (item.publicacaoFeedId) {
+      dbCache.publicacoes = dbCache.publicacoes.filter((p) => p.id !== item.publicacaoFeedId);
+      if (supabaseAtivo()) {
+        await excluirPublicacaoSupabaseResultado(item.publicacaoFeedId).catch(() => {});
+      }
+    }
+
+    saveDb(dbCache);
+    return res.json({
+      ok: true,
+      produto: item,
+      produtosAtivos: obterProdutosVenderAtivosPublico(),
+    });
+  });
+
+  app.delete('/api/vender/:id', async (req, res) => {
+    const sessao = extrairSessaoUsuario(req);
+    if (!sessao?.usuarioId) {
+      return res.status(401).json({ erro: 'Faça login para excluir seu anúncio.' });
+    }
+    const { id } = req.params;
+    const lista = obterProdutosVenderLocal();
+    const item = lista.find((p) => p.id === id);
+    if (!item) {
+      return res.status(404).json({ erro: 'Anúncio não encontrado.' });
+    }
+    if (item.usuarioId !== sessao.usuarioId) {
+      return res.status(403).json({ erro: 'Você só pode excluir seus próprios anúncios.' });
+    }
+
+    if (item.publicacaoFeedId) {
+      dbCache.publicacoes = dbCache.publicacoes.filter((p) => p.id !== item.publicacaoFeedId);
+      if (supabaseAtivo()) {
+        await excluirPublicacaoSupabaseResultado(item.publicacaoFeedId).catch(() => {});
+      }
+    }
+    const reg = dbCache as unknown as { produtosVender?: AnuncioProdutoMorador[] };
+    reg.produtosVender = lista.filter((p) => p.id !== id);
+    saveDb(dbCache);
+    return res.json({
+      ok: true,
+      produtosAtivos: obterProdutosVenderAtivosPublico(),
+    });
+  });
+
+  // =========================================================================
+  // PERFIL SOCIAL DA PESSOA E BOTÃO SEGUIR
+  // =========================================================================
+  app.get('/api/perfil-social/:identificador', async (req, res) => {
+    const identificador = decodeURIComponent(String(req.params.identificador || '')).trim();
+    if (!identificador) {
+      return res.status(400).json({ erro: 'Perfil não informado.' });
+    }
+    const sessao = extrairSessaoUsuario(req);
+
+    const monLocal = obterListaMonetizadores().find(
+      (m) => m.id === identificador || m.nome.trim().toLowerCase() === identificador.toLowerCase()
+    );
+    const comLocal = dbCache.comercios.find(
+      (c) => c.id === identificador || c.nome.trim().toLowerCase() === identificador.toLowerCase()
+    );
+    const comAuthLocal = comLocal
+      ? obterListaComerciosAuth().find((a) => a.id === comLocal.id)
+      : obterListaComerciosAuth().find((a) => a.id === identificador);
+
+    let usuarioIdAlvo = monLocal?.id || comLocal?.id || comAuthLocal?.id || '';
+    let tipoConta: PerfilSocialPublico['tipo'] = monLocal
+      ? 'Monetizador'
+      : comAuthLocal?.tipo === 'Colunista'
+      ? 'Colunista'
+      : 'Comercio';
+    let nome = monLocal?.nome || comLocal?.nome || '';
+    let foto = monLocal?.foto || comAuthLocal?.foto || comLocal?.foto || undefined;
+    let bairro = comLocal?.bairro || monLocal?.cidade || undefined;
+    let cidade = monLocal?.cidade || 'Indaiatuba';
+    let codigoIndicacao = monLocal?.codigoIndicacao || comLocal?.codigoIndicacao || comAuthLocal?.codigoIndicacao || undefined;
+    let categoria: string | undefined = comLocal?.categoria || undefined;
+    let whatsapp = comLocal?.whatsapp || undefined;
+    let planoDestaque = comLocal?.planoDestaque || undefined;
+
+    if (!usuarioIdAlvo && supabaseAtivo()) {
+      const rowDireto =
+        (await buscarUsuarioPorIdSupabase(identificador).catch(() => null)) ||
+        null;
+      if (rowDireto) {
+        usuarioIdAlvo = rowDireto.id;
+        tipoConta =
+          rowDireto.tipo === 'Monetizador'
+            ? 'Monetizador'
+            : rowDireto.tipo === 'Colunista'
+            ? 'Colunista'
+            : 'Comercio';
+        nome = rowDireto.nome || nome;
+        foto = rowDireto.foto || foto;
+        bairro = rowDireto.bairro || rowDireto.cidade || bairro;
+        cidade = rowDireto.cidade || cidade;
+        codigoIndicacao = rowDireto.codigo_indicacao || codigoIndicacao;
+        categoria = rowDireto.categoria || categoria;
+        whatsapp = rowDireto.whatsapp || whatsapp;
+      }
+    }
+
+    const alvoFinalId = usuarioIdAlvo || identificador;
+    const pubsBase = dbCache.publicacoes.filter(
+      (p) =>
+        (p.usuarioId && p.usuarioId === alvoFinalId) ||
+        (p.comercioId && p.comercioId === alvoFinalId) ||
+        (!usuarioIdAlvo && p.autorNome.trim().toLowerCase() === identificador.toLowerCase())
+    );
+
+    if (!nome && pubsBase[0]?.autorNome) {
+      nome = pubsBase[0].autorNome;
+      foto = foto || pubsBase[0].autorFoto;
+      bairro = bairro || pubsBase[0].autorBairro || pubsBase[0].bairro;
+      codigoIndicacao = codigoIndicacao || pubsBase[0].autorCodigoInd;
+    }
+
+    if (!nome) {
+      return res.status(404).json({ erro: 'Perfil não encontrado.' });
+    }
+
+    const pubsEnriquecidas = (await enriquecerPublicacoesComAutorFoto(pubsBase))
+      .map(sanitizarPublicacaoParaPortal)
+      .sort((a, b) => (Date.parse(b.criadoEm) || 0) - (Date.parse(a.criadoEm) || 0));
+
+    const segs = obterSeguidoresSociaisLocal();
+    const seguidoresCount = segs.filter((s) => s.seguidoId === alvoFinalId).length;
+    const seguindoCount = segs.filter((s) => s.seguidorId === alvoFinalId).length;
+    const euSigo = Boolean(
+      sessao?.usuarioId &&
+        segs.some((s) => s.seguidorId === sessao.usuarioId && s.seguidoId === alvoFinalId)
+    );
+
+    const produtosVender = obterProdutosVenderAtivosPublico().filter(
+      (v) => v.usuarioId === alvoFinalId
+    );
+
+    const perfil: PerfilSocialPublico = {
+      id: alvoFinalId,
+      tipo: tipoConta,
+      nome: corrigirMarcaIndaiaNews(nome),
+      ...(foto ? { foto } : {}),
+      ...(bairro ? { bairro } : {}),
+      cidade,
+      ...(codigoIndicacao ? { codigoIndicacao: codigoIndicacao.toUpperCase() } : {}),
+      ...(categoria ? { categoria } : {}),
+      ...(whatsapp ? { whatsapp } : {}),
+      ...(planoDestaque ? { planoDestaque } : {}),
+      seguidoresCount,
+      seguindoCount,
+      euSigo,
+      publicacoes: pubsEnriquecidas,
+      produtosVender,
+    };
+
+    return res.json({ perfil });
+  });
+
+  app.post('/api/perfil-social/:alvoId/seguir', (req, res) => {
+    const sessao = extrairSessaoUsuario(req);
+    if (!sessao?.usuarioId) {
+      return res.status(401).json({
+        erro: 'Cadastre-se grátis como Monetizador ou entre na sua conta para seguir pessoas.',
+      });
+    }
+    const alvoId = decodeURIComponent(String(req.params.alvoId || '')).trim();
+    if (!alvoId) {
+      return res.status(400).json({ erro: 'Perfil inválido.' });
+    }
+    if (alvoId === sessao.usuarioId) {
+      return res.status(400).json({ erro: 'Você não pode seguir o seu próprio perfil.' });
+    }
+
+    const segs = obterSeguidoresSociaisLocal();
+    const idx = segs.findIndex(
+      (s) => s.seguidorId === sessao.usuarioId && s.seguidoId === alvoId
+    );
+    let euSigo = false;
+    if (idx >= 0) {
+      segs.splice(idx, 1);
+      euSigo = false;
+    } else {
+      segs.unshift({
+        seguidorId: sessao.usuarioId,
+        seguidoId: alvoId,
+        criadoEm: new Date().toISOString(),
+      });
+      euSigo = true;
+    }
+    saveDb(dbCache);
+
+    const seguidoresCount = segs.filter((s) => s.seguidoId === alvoId).length;
+    const seguindoCount = segs.filter((s) => s.seguidorId === alvoId).length;
+    return res.json({ euSigo, seguidoresCount, seguindoCount });
+  });
+
+  // =========================================================================
+  // DENÚNCIAS DE PUBLICAÇÕES, COMENTÁRIOS E ANÚNCIOS DE MORADORES
+  // =========================================================================
+  app.post('/api/denuncias', (req, res) => {
+    const sessao = extrairSessaoUsuario(req);
+    const body = req.body ?? {};
+    const tipoAlvo = body.tipoAlvo;
+    if (tipoAlvo !== 'publicacao' && tipoAlvo !== 'comentario' && tipoAlvo !== 'produto_vender') {
+      return res.status(400).json({ erro: 'Tipo de denúncia inválido.' });
+    }
+    const alvoId = String(body.alvoId || '').trim();
+    const comentarioId = body.comentarioId ? String(body.comentarioId).trim() : undefined;
+    const motivo = String(body.motivo || '').trim().slice(0, 300);
+    if (!alvoId || !motivo) {
+      return res.status(400).json({ erro: 'Informe o motivo da denúncia.' });
+    }
+
+    let autorAlvoId: string | undefined;
+    let autorAlvoNome: string | undefined;
+    let trechoConteudo = '';
+
+    if (tipoAlvo === 'publicacao') {
+      const pub = dbCache.publicacoes.find((p) => p.id === alvoId);
+      if (!pub) return res.status(404).json({ erro: 'Publicação não encontrada.' });
+      autorAlvoId = pub.usuarioId || pub.comercioId;
+      autorAlvoNome = pub.autorNome;
+      trechoConteudo = `${pub.titulo ? `${pub.titulo} — ` : ''}${pub.texto}`.slice(0, 220);
+    } else if (tipoAlvo === 'comentario') {
+      const pub = dbCache.publicacoes.find((p) => p.id === alvoId);
+      const com = pub?.comentarios?.find((c) => c.id === comentarioId);
+      if (!pub || !com) return res.status(404).json({ erro: 'Comentário não encontrado.' });
+      autorAlvoId = com.usuarioId;
+      autorAlvoNome = com.autor;
+      trechoConteudo = com.texto.slice(0, 220);
+    } else {
+      const prod = obterProdutosVenderLocal().find((p) => p.id === alvoId);
+      if (!prod) return res.status(404).json({ erro: 'Anúncio não encontrado.' });
+      autorAlvoId = prod.usuarioId;
+      autorAlvoNome = prod.autorNome;
+      trechoConteudo = `${prod.titulo} (${prod.preco}) — ${prod.descricao}`.slice(0, 220);
+    }
+
+    const perfilDen = sessao?.usuarioId ? resolverPerfilAutorLocal(sessao.usuarioId) : {};
+    const denuncia: DenunciaSocial = {
+      id: `den-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      tipoAlvo,
+      alvoId,
+      ...(comentarioId ? { comentarioId } : {}),
+      ...(autorAlvoId ? { autorAlvoId } : {}),
+      ...(autorAlvoNome ? { autorAlvoNome } : {}),
+      trechoConteudo,
+      motivo,
+      ...(sessao?.usuarioId ? { denuncianteId: sessao.usuarioId } : {}),
+      ...(perfilDen.nome ? { denuncianteNome: perfilDen.nome } : {}),
+      status: 'pendente',
+      criadoEm: new Date().toISOString(),
+    };
+
+    const lista = obterDenunciasSociaisLocal();
+    lista.unshift(denuncia);
+    if (lista.length > 300) lista.length = 300;
+    saveDb(dbCache);
+
+    return res.status(201).json({
+      ok: true,
+      mensagem: 'Denúncia enviada para análise do ADM. Obrigado por ajudar a manter a cidade segura.',
     });
   });
 
@@ -17188,6 +17910,18 @@ Regras obrigatórias:
       tarefasDivulgacao: await listarTodasTarefasSincronizadas(),
       enviosTarefas: await listarTodosEnviosTarefasSincronizados(),
       bonusComercio: await listarTodosBonusComercioSincronizados(),
+      produtosVender: [...obterProdutosVenderLocal()].sort((a, b) => {
+        const pa = a.statusAprovacao === 'pendente' ? 0 : 1;
+        const pb = b.statusAprovacao === 'pendente' ? 0 : 1;
+        if (pa !== pb) return pa - pb;
+        return (Date.parse(b.criadoEm) || 0) - (Date.parse(a.criadoEm) || 0);
+      }),
+      denunciasSociais: [...obterDenunciasSociaisLocal()].sort((a, b) => {
+        const pa = a.status === 'pendente' ? 0 : 1;
+        const pb = b.status === 'pendente' ? 0 : 1;
+        if (pa !== pb) return pa - pb;
+        return (Date.parse(b.criadoEm) || 0) - (Date.parse(a.criadoEm) || 0);
+      }),
       supabaseStatus: obterStatusSupabase(),
     };
   };
@@ -25381,6 +26115,166 @@ Regras obrigatórias:
     return res.json(await montarResumoAdm());
   });
 
+  app.post('/api/adm/vender/:id/status', exigirAdmin, async (req, res) => {
+    const id = String(req.params.id || '').trim();
+    const { status } = req.body ?? {};
+    if (status !== 'aprovado' && status !== 'rejeitado' && status !== 'pendente') {
+      return res.status(400).json({ erro: 'Status inválido.' });
+    }
+    const lista = obterProdutosVenderLocal();
+    const item = lista.find((p) => p.id === id);
+    if (!item) {
+      return res.status(404).json({ erro: 'Anúncio de produto não encontrado.' });
+    }
+
+    item.statusAprovacao = status;
+    if (status === 'aprovado') {
+      const agora = new Date();
+      item.aprovadoEm = agora.toISOString();
+      item.expiraEm = new Date(agora.getTime() + 15 * 24 * 60 * 60 * 1000).toISOString();
+
+      if (!item.publicacaoFeedId) {
+        const pubFeedId = `pub-vender-${item.id}`;
+        const novaPubFeed: Publicacao = {
+          id: pubFeedId,
+          tipo: 'feed_social',
+          tipoPostFeed: 'vender_produto',
+          usuarioId: item.usuarioId,
+          autorNome: item.autorNome,
+          ...(item.autorFoto ? { autorFoto: item.autorFoto } : {}),
+          ...(item.autorCodigoInd ? { autorCodigoInd: item.autorCodigoInd } : {}),
+          autorBairro: item.bairro,
+          categoria: item.categoria,
+          bairro: item.bairro,
+          whatsapp: item.whatsapp,
+          titulo: item.titulo,
+          texto: item.descricao || item.titulo,
+          precoPromocao: item.preco,
+          midiaTipo: 'foto',
+          midiaUrl: item.foto,
+          produtoVenderId: item.id,
+          curtidas: 0,
+          amei: 0,
+          apoiar: 0,
+          visualizacoes: 0,
+          compartilhamentos: 0,
+          comentarios: [],
+          criadoEm: agora.toISOString(),
+        };
+        item.publicacaoFeedId = pubFeedId;
+        dbCache.publicacoes = [novaPubFeed, ...dbCache.publicacoes];
+        if (supabaseAtivo()) {
+          await salvarPublicacaoSupabaseResultado(novaPubFeed, item.usuarioId).catch(() => {});
+        }
+      }
+
+      const chaveVender = `social:vender:${item.id}`;
+      const listaEventos = obterSocialPontosEventosLocal();
+      if (!listaEventos.some((e) => e.chaveUnica === chaveVender)) {
+        listaEventos.unshift({
+          chaveUnica: chaveVender,
+          usuarioId: item.usuarioId,
+          origem: 'Views',
+          descricao: `Produto aprovado no Vender: "${item.titulo.slice(0, 42)}"`,
+          pontos: 15,
+          data: agora.toISOString(),
+        });
+        invalidarCacheReconciliacaoPontos();
+      }
+    } else if (status === 'rejeitado' && item.publicacaoFeedId) {
+      dbCache.publicacoes = dbCache.publicacoes.filter((p) => p.id !== item.publicacaoFeedId);
+      if (supabaseAtivo()) {
+        await excluirPublicacaoSupabaseResultado(item.publicacaoFeedId).catch(() => {});
+      }
+      item.publicacaoFeedId = undefined;
+    }
+
+    saveDb(dbCache);
+    return res.json(await montarResumoAdm());
+  });
+
+  app.delete('/api/adm/vender/:id', exigirAdmin, async (req, res) => {
+    const id = String(req.params.id || '').trim();
+    const lista = obterProdutosVenderLocal();
+    const item = lista.find((p) => p.id === id);
+    if (!item) {
+      return res.status(404).json({ erro: 'Anúncio de produto não encontrado.' });
+    }
+    if (item.publicacaoFeedId) {
+      dbCache.publicacoes = dbCache.publicacoes.filter((p) => p.id !== item.publicacaoFeedId);
+      if (supabaseAtivo()) {
+        await excluirPublicacaoSupabaseResultado(item.publicacaoFeedId).catch(() => {});
+      }
+    }
+    const reg = dbCache as unknown as { produtosVender?: AnuncioProdutoMorador[] };
+    reg.produtosVender = lista.filter((p) => p.id !== id);
+    saveDb(dbCache);
+    return res.json(await montarResumoAdm());
+  });
+
+  app.delete('/api/adm/publicacoes/:id', exigirAdmin, async (req, res) => {
+    const id = String(req.params.id || '').trim();
+    dbCache.publicacoes = dbCache.publicacoes.filter((p) => p.id !== id);
+    if (supabaseAtivo()) {
+      await excluirPublicacaoSupabaseResultado(id).catch(() => {});
+    }
+    saveDb(dbCache);
+    return res.json(await montarResumoAdm());
+  });
+
+  app.delete('/api/adm/denuncias/:id/remover-conteudo', exigirAdmin, async (req, res) => {
+    const id = String(req.params.id || '').trim();
+    const listaDen = obterDenunciasSociaisLocal();
+    const denuncia = listaDen.find((d) => d.id === id);
+    if (!denuncia) {
+      return res.status(404).json({ erro: 'Denúncia não encontrada.' });
+    }
+
+    if (denuncia.tipoAlvo === 'publicacao') {
+      dbCache.publicacoes = dbCache.publicacoes.filter((p) => p.id !== denuncia.alvoId);
+      if (supabaseAtivo()) {
+        await excluirPublicacaoSupabaseResultado(denuncia.alvoId).catch(() => {});
+      }
+    } else if (denuncia.tipoAlvo === 'comentario') {
+      const pub = dbCache.publicacoes.find((p) => p.id === denuncia.alvoId);
+      if (pub && Array.isArray(pub.comentarios)) {
+        pub.comentarios = pub.comentarios.filter((c) => c.id !== denuncia.comentarioId);
+        if (supabaseAtivo()) {
+          await salvarPublicacaoSupabaseResultado(pub).catch(() => {});
+        }
+      }
+    } else if (denuncia.tipoAlvo === 'produto_vender') {
+      const listaProd = obterProdutosVenderLocal();
+      const prod = listaProd.find((p) => p.id === denuncia.alvoId);
+      if (prod?.publicacaoFeedId) {
+        dbCache.publicacoes = dbCache.publicacoes.filter((p) => p.id !== prod.publicacaoFeedId);
+        if (supabaseAtivo()) {
+          await excluirPublicacaoSupabaseResultado(prod.publicacaoFeedId).catch(() => {});
+        }
+      }
+      const reg = dbCache as unknown as { produtosVender?: AnuncioProdutoMorador[] };
+      reg.produtosVender = listaProd.filter((p) => p.id !== denuncia.alvoId);
+    }
+
+    denuncia.status = 'removida';
+    denuncia.analisadoEm = new Date().toISOString();
+    saveDb(dbCache);
+    return res.json(await montarResumoAdm());
+  });
+
+  app.post('/api/adm/denuncias/:id/ignorar', exigirAdmin, async (req, res) => {
+    const id = String(req.params.id || '').trim();
+    const listaDen = obterDenunciasSociaisLocal();
+    const denuncia = listaDen.find((d) => d.id === id);
+    if (!denuncia) {
+      return res.status(404).json({ erro: 'Denúncia não encontrada.' });
+    }
+    denuncia.status = 'ignorada';
+    denuncia.analisadoEm = new Date().toISOString();
+    saveDb(dbCache);
+    return res.json(await montarResumoAdm());
+  });
+
   app.post('/api/adm/zerar-cadastros', exigirAdmin, async (req, res) => {
     try {
       const confirmacao = String(req.body?.confirmacao || '').trim();
@@ -25508,6 +26402,11 @@ Regras obrigatórias:
       reg.enviosTarefas = [];
       reg.bonusComercio = [];
       reg.comentariosBloqueados = [];
+      (reg as unknown as { produtosVender?: AnuncioProdutoMorador[] }).produtosVender = [];
+      (reg as unknown as { denunciasSociais?: DenunciaSocial[] }).denunciasSociais = [];
+      (reg as unknown as { seguidoresSociais?: SeguidorSocialRegistro[] }).seguidoresSociais = [];
+      (reg as unknown as { socialPontosEventos?: SocialPontoEventoLocal[] }).socialPontosEventos = [];
+      (reg as unknown as { reacoesUsuariosPorPub?: Record<string, unknown> }).reacoesUsuariosPorPub = {};
       (reg as unknown as { historicoBannersMes?: unknown[] }).historicoBannersMes = [];
       reg.visualizadoresPorPub = {};
       reg.autoresVisitantesPorPub = {};

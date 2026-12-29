@@ -551,6 +551,9 @@ export type SecaoAtiva =
   | 'servicos'
   | 'imoveis'
   | 'voz_do_povo'
+  | 'feed'
+  | 'vender'
+  | 'perfil_pessoa'
   | 'adm';
 
 export type StatusRepresentante = 'pendente' | 'aprovado' | 'rejeitado';
@@ -761,7 +764,87 @@ export type TipoPublicacao =
   | 'anuncio'
   | 'video'
   | 'colunista'
-  | 'voz_do_povo';
+  | 'voz_do_povo'
+  | 'feed_social';
+
+export const TIPOS_POST_FEED = [
+  { id: 'foto_video', rotulo: 'Foto ou Vídeo', descricao: 'Compartilhe fotos ou vídeos da cidade' },
+  { id: 'texto', rotulo: 'Texto', descricao: 'Conte novidades, avisos ou ideias para o bairro' },
+  { id: 'vender_produto', rotulo: 'Vender Produto', descricao: 'Anúncio grátis por 15 dias (aprovação ADM)' },
+  { id: 'servico', rotulo: 'Serviço', descricao: 'Divulgue um serviço que você faz em Indaiatuba' },
+  { id: 'achado_perdido', rotulo: 'Achado e Perdido', descricao: 'Ajude a encontrar documentos, objetos ou pets' },
+  { id: 'doacao', rotulo: 'Doação', descricao: 'Doe móveis, roupas, alimentos ou itens úteis' },
+] as const;
+
+export type TipoPostFeed = (typeof TIPOS_POST_FEED)[number]['id'];
+
+export const CATEGORIAS_PRODUTO_MORADOR = [
+  'Celular',
+  'Móvel',
+  'Roupa',
+  'Bicicleta',
+  'Eletrodoméstico',
+  'Outros',
+] as const;
+
+export type CategoriaProdutoMorador = (typeof CATEGORIAS_PRODUTO_MORADOR)[number];
+
+export interface AnuncioProdutoMorador {
+  id: string;
+  usuarioId: string;
+  autorNome: string;
+  autorFoto?: string;
+  autorBairro?: string;
+  autorCodigoInd?: string;
+  titulo: string;
+  descricao: string;
+  preco: string;
+  categoria: CategoriaProdutoMorador;
+  bairro: string;
+  whatsapp: string;
+  foto: string;
+  statusAprovacao: 'pendente' | 'aprovado' | 'rejeitado';
+  vendido: boolean;
+  vendidoEm?: string;
+  criadoEm: string;
+  aprovadoEm?: string;
+  expiraEm: string;
+  publicacaoFeedId?: string;
+}
+
+export interface DenunciaSocial {
+  id: string;
+  tipoAlvo: 'publicacao' | 'comentario' | 'produto_vender';
+  alvoId: string;
+  comentarioId?: string;
+  autorAlvoId?: string;
+  autorAlvoNome?: string;
+  trechoConteudo: string;
+  motivo: string;
+  denuncianteId?: string;
+  denuncianteNome?: string;
+  status: 'pendente' | 'removida' | 'ignorada';
+  criadoEm: string;
+  analisadoEm?: string;
+}
+
+export interface PerfilSocialPublico {
+  id: string;
+  tipo: 'Monetizador' | 'Comercio' | 'Colunista';
+  nome: string;
+  foto?: string;
+  bairro?: string;
+  cidade?: string;
+  codigoIndicacao?: string;
+  categoria?: string;
+  whatsapp?: string;
+  planoDestaque?: 'ouro' | 'rubi';
+  seguidoresCount: number;
+  seguindoCount: number;
+  euSigo: boolean;
+  publicacoes: Publicacao[];
+  produtosVender: AnuncioProdutoMorador[];
+}
 
 export interface Comercio {
   id: string;
@@ -860,6 +943,11 @@ export interface Publicacao {
   amei: number;
   apoiar: number;
   visualizacoes: number;
+  compartilhamentos?: number;
+  tipoPostFeed?: TipoPostFeed;
+  autorCodigoInd?: string;
+  autorBairro?: string;
+  produtoVenderId?: string;
   blocos100ViewsCreditados?: number;
   destaqueAdm?: boolean;
   comentarios: Comentario[];
@@ -1341,6 +1429,7 @@ export interface PortalData {
   noticiasReais?: NoticiasEstadoPublico;
   capaInicio?: CapaInicioConfig;
   destaquesAdmIds?: string[];
+  produtosVender?: AnuncioProdutoMorador[];
 }
 
 export const AREAS_ESPECIALISTA = CATEGORIAS_SERVICO;

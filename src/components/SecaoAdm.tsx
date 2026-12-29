@@ -8,6 +8,7 @@ import {
   Crown,
   Eye,
   Film,
+  Flag,
   Gift,
   Handshake,
   KeyRound,
@@ -19,6 +20,7 @@ import {
   RotateCcw,
   Search,
   ShieldAlert,
+  ShoppingBag,
   Sparkles,
   Tag,
   Ticket,
@@ -37,6 +39,7 @@ import {
   CATEGORIAS_COMERCIO,
   formatarMoedaBRL,
   type AchadoIndaiatuba,
+  type AnuncioProdutoMorador,
   type BonusComercioRegistro,
   type ComentarioBloqueadoAdm,
   type Comercio,
@@ -46,6 +49,7 @@ import {
   type CupomDoDiaDestaque,
   type CupomEmpresa,
   type CupomResgate,
+  type DenunciaSocial,
   type EnvioTarefaUsuario,
   type EspecialistaPerfil,
   type EstatisticasVisitas,
@@ -135,6 +139,8 @@ interface ResumoAdm {
   tarefasDivulgacao?: TarefaDivulgacao[];
   enviosTarefas?: EnvioTarefaUsuario[];
   bonusComercio?: BonusComercioRegistro[];
+  produtosVender?: AnuncioProdutoMorador[];
+  denunciasSociais?: DenunciaSocial[];
 }
 
 type AbaAdm =
@@ -143,6 +149,8 @@ type AbaAdm =
   | 'capa_inicio'
   | 'destaques'
   | 'aprovar'
+  | 'vender'
+  | 'denuncias'
   | 'servicos'
   | 'especialistas'
   | 'representantes'
@@ -791,6 +799,45 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
       }
     } catch {
       setErroAcao('Falha de conexão ao salvar alteração.');
+    }
+  };
+
+  const executarDeleteAdm = async (
+    url: string,
+    sucessoMsg: string,
+    atualizarPortal = false
+  ) => {
+    if (!tokenAdm) return;
+    setMensagemAcao('');
+    setErroAcao('');
+    try {
+      const resp = await fetch(url, {
+        method: 'DELETE',
+        headers: {
+          Authorization: `Bearer ${tokenAdm}`,
+        },
+      });
+      if (resp.status === 401) {
+        onTokenChange('');
+        return;
+      }
+      const payload = (await resp.json().catch(() => ({}))) as ResumoAdm & {
+        erro?: string;
+        resumo?: ResumoAdm;
+      };
+      if (!resp.ok) {
+        setErroAcao(payload.erro || 'Não foi possível concluir a exclusão.');
+        return;
+      }
+      const proxResumo = payload.resumo && !Array.isArray(payload.comercios) ? payload.resumo : payload;
+      setResumo(proxResumo);
+      sincronizarCamposConfig(proxResumo);
+      setMensagemAcao(sucessoMsg);
+      if (atualizarPortal) {
+        onPortalAtualizado();
+      }
+    } catch {
+      setErroAcao('Falha de conexão ao excluir item.');
     }
   };
 
@@ -2292,6 +2339,22 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
       rotulo: `Bloqueados${
         (resumo?.comentariosBloqueados?.length || 0) > 0
           ? ` (${resumo?.comentariosBloqueados?.length})`
+          : ''
+      }`,
+    },
+    {
+      id: 'vender',
+      rotulo: `Vender${
+        (resumo?.produtosVender || []).filter((p) => p.statusAprovacao === 'pendente').length > 0
+          ? ` (${(resumo?.produtosVender || []).filter((p) => p.statusAprovacao === 'pendente').length})`
+          : ''
+      }`,
+    },
+    {
+      id: 'denuncias',
+      rotulo: `Denúncias${
+        (resumo?.denunciasSociais || []).filter((d) => d.status === 'pendente').length > 0
+          ? ` (${(resumo?.denunciasSociais || []).filter((d) => d.status === 'pendente').length})`
           : ''
       }`,
     },
@@ -4234,6 +4297,247 @@ export const SecaoAdm: React.FC<SecaoAdmProps> = ({
                 )}
               </div>
             )}
+
+            {abaAtiva === 'vender' && (
+              <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <ShoppingBag className="w-6 h-6 text-emerald-700 shrink-0" />
+                    <div>
+                      <h2 className="text-lg sm:text-xl font-black text-slate-950">
+                        Produtos de Moradores (Comprar e Vender)
+                      </h2>
+                      <p className="text-sm text-slate-600">
+                        Anúncios grátis por 15 dias. Aprove antes de aparecer no Vender e no Feed, ou exclua.
+                      </p>
+                    </div>
+                  </div>
+                  <span className="text-sm font-black text-emerald-900 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-1.5 tabular-nums">
+                    {resumo.produtosVender?.length || 0} anúncio(s)
+                  </span>
+                </div>
+
+                {!resumo.produtosVender || resumo.produtosVender.length === 0 ? (
+                  <div className="p-6 rounded-xl bg-slate-50 border border-slate-200 text-center text-sm sm:text-base font-semibold text-slate-600">
+                    Nenhum produto enviado por moradores até agora.
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {resumo.produtosVender.map((prod) => (
+                      <div
+                        key={prod.id}
+                        className="rounded-2xl border border-slate-200 overflow-hidden bg-slate-50/70 flex flex-col justify-between"
+                      >
+                        <div>
+                          <div className="w-full aspect-[16/10] bg-slate-900 overflow-hidden">
+                            <img
+                              src={prod.foto}
+                              alt={prod.titulo}
+                              className="w-full h-full object-cover object-center block"
+                            />
+                          </div>
+                          <div className="p-4 space-y-1.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span
+                                className={`px-2.5 py-0.5 rounded-lg text-xs font-black ${
+                                  prod.vendido
+                                    ? 'bg-slate-200 text-slate-800'
+                                    : prod.statusAprovacao === 'aprovado'
+                                    ? 'bg-emerald-100 text-emerald-900'
+                                    : prod.statusAprovacao === 'rejeitado'
+                                    ? 'bg-red-100 text-red-900'
+                                    : 'bg-amber-100 text-amber-950'
+                                }`}
+                              >
+                                {prod.vendido
+                                  ? 'Vendido'
+                                  : prod.statusAprovacao === 'aprovado'
+                                  ? 'Aprovado'
+                                  : prod.statusAprovacao === 'rejeitado'
+                                  ? 'Recusado'
+                                  : 'Pendente'}
+                              </span>
+                              <span className="text-xs font-bold text-slate-600">
+                                {prod.categoria} · {prod.bairro}
+                              </span>
+                            </div>
+                            <h3 className="text-base font-black text-slate-950">{prod.titulo}</h3>
+                            <p className="text-base font-black text-emerald-700">{prod.preco}</p>
+                            <p className="text-xs text-slate-700 line-clamp-2">{prod.descricao}</p>
+                            <p className="text-xs font-semibold text-slate-600">
+                              Morador: {prod.autorNome} · WhatsApp: {prod.whatsapp}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="px-4 pb-4 flex flex-wrap items-center gap-2">
+                          {prod.statusAprovacao !== 'aprovado' && !prod.vendido && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void executarPostAdm(
+                                  `/api/adm/vender/${encodeURIComponent(prod.id)}/status`,
+                                  { status: 'aprovado' },
+                                  `Produto "${prod.titulo}" aprovado no Vender e no Feed!`,
+                                  true
+                                )
+                              }
+                              className="flex-1 min-h-[40px] px-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-black cursor-pointer"
+                            >
+                              Aprovar
+                            </button>
+                          )}
+                          {prod.statusAprovacao !== 'rejeitado' && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void executarPostAdm(
+                                  `/api/adm/vender/${encodeURIComponent(prod.id)}/status`,
+                                  { status: 'rejeitado' },
+                                  `Produto "${prod.titulo}" recusado.`,
+                                  true
+                                )
+                              }
+                              className="min-h-[40px] px-3 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-950 text-xs font-black cursor-pointer"
+                            >
+                              Recusar
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void executarDeleteAdm(
+                                `/api/adm/vender/${encodeURIComponent(prod.id)}`,
+                                `Produto "${prod.titulo}" excluído.`,
+                                true
+                              )
+                            }
+                            className="min-h-[40px] px-3 rounded-xl bg-red-100 hover:bg-red-200 text-red-800 text-xs font-black inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>Excluir</span>
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {abaAtiva === 'denuncias' && (
+              <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <Flag className="w-6 h-6 text-red-600 shrink-0" />
+                    <div>
+                      <h2 className="text-lg sm:text-xl font-black text-slate-950">
+                        Denúncias da Rede Social
+                      </h2>
+                      <p className="text-sm text-slate-600">
+                        Veja denúncias de publicações, comentários e anúncios Vender. Exclua o conteúdo com 1 toque.
+                      </p>
+                    </div>
+                  </div>
+                  <span className="text-sm font-black text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-1.5 tabular-nums">
+                    {resumo.denunciasSociais?.length || 0} denúncia(s)
+                  </span>
+                </div>
+
+                {!resumo.denunciasSociais || resumo.denunciasSociais.length === 0 ? (
+                  <div className="p-6 rounded-xl bg-slate-50 border border-slate-200 text-center text-sm sm:text-base font-semibold text-slate-600">
+                    Nenhuma denúncia recebida até agora.
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {resumo.denunciasSociais.map((den) => (
+                      <div
+                        key={den.id}
+                        className={`p-4 rounded-xl border space-y-2.5 ${
+                          den.status === 'pendente'
+                            ? 'bg-red-50/70 border-red-300'
+                            : 'bg-slate-50 border-slate-200'
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span
+                              className={`px-2.5 py-0.5 rounded-lg text-xs font-black ${
+                                den.status === 'pendente'
+                                  ? 'bg-red-600 text-white'
+                                  : den.status === 'removida'
+                                  ? 'bg-slate-800 text-white'
+                                  : 'bg-slate-200 text-slate-700'
+                              }`}
+                            >
+                              {den.status === 'pendente'
+                                ? 'Pendente'
+                                : den.status === 'removida'
+                                ? 'Conteúdo excluído'
+                                : 'Ignorada'}
+                            </span>
+                            <span className="text-xs font-black uppercase text-slate-700">
+                              {den.tipoAlvo === 'publicacao'
+                                ? 'Publicação'
+                                : den.tipoAlvo === 'comentario'
+                                ? 'Comentário'
+                                : 'Produto Vender'}
+                            </span>
+                            {den.autorAlvoNome && (
+                              <span className="text-xs font-bold text-slate-900">
+                                Autor: {den.autorAlvoNome}
+                              </span>
+                            )}
+                          </div>
+                          <span className="text-xs font-semibold text-slate-600">
+                            {formatarDataStatusAdm(den.criadoEm)}
+                          </span>
+                        </div>
+
+                        <p className="text-sm font-bold text-red-900">Motivo: {den.motivo}</p>
+
+                        <p className="text-sm text-slate-900 bg-white border border-slate-200 rounded-lg px-3 py-2 break-words">
+                          {den.trechoConteudo}
+                        </p>
+
+                        {den.status === 'pendente' && (
+                          <div className="flex flex-wrap items-center gap-2 pt-1">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void executarDeleteAdm(
+                                  `/api/adm/denuncias/${encodeURIComponent(den.id)}/remover-conteudo`,
+                                  'Conteúdo denunciado excluído com sucesso.',
+                                  true
+                                )
+                              }
+                              className="min-h-[40px] px-4 rounded-xl bg-red-700 hover:bg-red-800 text-white text-xs font-black inline-flex items-center gap-1.5 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              <span>Excluir conteúdo</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void executarPostAdm(
+                                  `/api/adm/denuncias/${encodeURIComponent(den.id)}/ignorar`,
+                                  {},
+                                  'Denúncia marcada como resolvida/ignorada.'
+                                )
+                              }
+                              className="min-h-[40px] px-4 rounded-xl bg-white border border-slate-300 text-slate-800 text-xs font-bold cursor-pointer"
+                            >
+                              Ignorar
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
             {abaAtiva === 'servicos' && (
               <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">

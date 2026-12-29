@@ -3,6 +3,7 @@ import {
   Car,
   Crown,
   ExternalLink,
+  Flame,
   Gem,
   Home,
   Instagram,
@@ -12,6 +13,7 @@ import {
   Newspaper,
   Search,
   Share2,
+  ShoppingBag,
   Store,
   User,
   UserPlus,
@@ -107,6 +109,13 @@ import {
 } from './components/SecaoSegmentoPortal';
 import { TelaTransicaoSegmento } from './components/TelaTransicaoSegmento';
 import {
+  ModalDenunciaSocial,
+  type AlvoDenunciaSocial,
+} from './components/ModalDenunciaSocial';
+import { SecaoFeedCidade } from './components/SecaoFeedCidade';
+import { SecaoPerfilPessoa } from './components/SecaoPerfilPessoa';
+import { SecaoVender } from './components/SecaoVender';
+import {
   ehSegmentoEmpresaId,
   MAPA_SEGMENTOS_PORTAL,
   type SegmentoPortalId,
@@ -116,6 +125,8 @@ import {
   corrigirMarcaIndaiaNews,
   ehComercioPagoConfirmado,
   formatarMoedaBRL,
+  montarLinkIndicacaoPublico,
+  type AnuncioProdutoMorador,
   type AtualizacaoTempoRealIA,
   type CapaInicioConfig,
   type CatalogoItem,
@@ -132,6 +143,7 @@ import {
   type OrigemVisualizacaoComercio,
   type PedidoPlano,
   type PortalData,
+  type Publicacao,
   type SecaoAtiva,
   type VagasEstadoPublico,
   type SorteioRelampagoEstado,
@@ -453,6 +465,8 @@ export default function App() {
   const [mensagemSucessoConta, setMensagemSucessoConta] = useState<string>('');
   const [avisoFeed, setAvisoFeed] = useState<string>('');
   const [avisoEmpresas, setAvisoEmpresas] = useState<string>('');
+  const [perfilPessoaAlvo, setPerfilPessoaAlvo] = useState<string>('');
+  const [denunciaAlvo, setDenunciaAlvo] = useState<AlvoDenunciaSocial | null>(null);
   const [publicacaoEditando, setPublicacaoEditando] = useState<
     PortalData['publicacoes'][number] | null
   >(null);
@@ -502,6 +516,7 @@ export default function App() {
           servicos: Array.isArray(remoto.servicos) ? remoto.servicos : [],
           cupons: Array.isArray(remoto.cupons) ? remoto.cupons : [],
           eventos: Array.isArray(remoto.eventos) ? remoto.eventos : [],
+          produtosVender: Array.isArray(remoto.produtosVender) ? remoto.produtosVender : [],
         };
         setDados(normalizado);
         try {
@@ -1144,16 +1159,100 @@ export default function App() {
       });
 
       try {
-        await fetch(`/api/publicacoes/${id}/reacao`, {
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (tokenUsuario) {
+          headers.Authorization = `Bearer ${tokenUsuario}`;
+          headers['X-Requested-With'] = 'XMLHttpRequest';
+        }
+        const resp = await fetch(`/api/publicacoes/${id}/reacao`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          headers,
           body: JSON.stringify({ tipo, delta }),
         });
+        if (resp.ok) {
+          const payload = (await resp.json().catch(() => ({}))) as {
+            publicacao?: Publicacao;
+          };
+          if (payload.publicacao) {
+            setDados((prev) => ({
+              ...prev,
+              publicacoes: prev.publicacoes.map((p) => (p.id === id ? payload.publicacao! : p)),
+            }));
+          }
+        }
       } catch {
         // mantém atualização local
       }
     },
-    [reacoes, persistirReacoes]
+    [reacoes, persistirReacoes, tokenUsuario]
+  );
+
+  const compartilharPublicacaoComPontos = useCallback(
+    async (pub: Publicacao): Promise<{ pontosCreditados?: number }> => {
+      const codigoInd = contaAtiva?.codigoIndicacao;
+      const linkCompartilhar = codigoInd
+        ? montarLinkIndicacaoPublico(codigoInd)
+        : typeof window !== 'undefined'
+        ? window.location.origin
+        : 'https://portal-indaiatuba.onrender.com';
+      const textoShare = `${pub.autorNome} no INDAIÁ NEWS — Portal de Indaiatuba: ${(pub.titulo || pub.texto).slice(0, 90)}${codigoInd ? ` · Meu código ${codigoInd}` : ''}\n${linkCompartilhar}`;
+
+      try {
+        if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+          await navigator.share({
+            title: pub.titulo || `${pub.autorNome} · INDAIÁ NEWS`,
+            text: textoShare,
+            url: linkCompartilhar,
+          });
+        } else if (typeof navigator !== 'undefined' && navigator.clipboard) {
+          await navigator.clipboard.writeText(textoShare);
+        }
+      } catch {
+        // usuário pode fechar diálogo de share ou copiar fallback
+      }
+
+      try {
+        const headers: Record<string, string> = {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+        };
+        if (tokenUsuario) {
+          headers.Authorization = `Bearer ${tokenUsuario}`;
+        }
+        const resp = await fetch(`/api/publicacoes/${encodeURIComponent(pub.id)}/compartilhar`, {
+          method: 'POST',
+          credentials: 'include',
+          headers,
+        });
+        if (resp.ok) {
+          const payload = (await resp.json().catch(() => ({}))) as {
+            publicacao?: Publicacao;
+            pontosCreditados?: number;
+            monetizador?: MonetizadorPerfil;
+            contaSaldo?: ContaUsuarioSaldo;
+          };
+          if (payload.publicacao) {
+            setDados((prev) => ({
+              ...prev,
+              publicacoes: prev.publicacoes.map((p) =>
+                p.id === pub.id ? { ...p, compartilhamentos: payload.publicacao!.compartilhamentos } : p
+              ),
+            }));
+          }
+          if (payload.monetizador) {
+            setMonetizador(payload.monetizador);
+          } else if (payload.contaSaldo) {
+            setComercioLogado(payload.contaSaldo);
+          }
+          return { pontosCreditados: Number(payload.pontosCreditados || 0) };
+        }
+      } catch {
+        // ignora erro de rede
+      }
+      return { pontosCreditados: 0 };
+    },
+    [contaAtiva?.codigoIndicacao, tokenUsuario]
   );
 
   const enviarComentario = useCallback(
@@ -1700,8 +1799,10 @@ export default function App() {
         ? 'monetizar'
         : secao;
     setSecaoAtiva(secaoDestino);
-    if (secao === 'inicio') {
+    if (secao === 'inicio' || secao === 'feed' || secao === 'vender') {
       void carregarDadosPortal();
+    }
+    if (secao === 'inicio') {
       void buscarNoticiasReais();
     }
     if (secao === 'acontecendo_agora') {
@@ -1714,6 +1815,19 @@ export default function App() {
       void carregarMeuPlano();
     }
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const abrirPerfilPessoa = (identificador: string) => {
+    const idLimpo = (identificador || '').trim();
+    if (!idLimpo) return;
+    setPerfilPessoaAlvo(idLimpo);
+    abrirSecao('perfil_pessoa');
+  };
+
+  const irParaCadastroMonetizador = () => {
+    setAbaInicialCadastro('monetizador');
+    setAbaCadastroNonce((n) => n + 1);
+    abrirSecao('monetizar');
   };
 
   const cadastrarMonetizador = useCallback(
@@ -4303,6 +4417,78 @@ export default function App() {
               onEscolherProfissional={() => abrirSecao('painel_profissional')}
             />
           ))}
+
+        {secaoAtiva === 'feed' && (
+          <SecaoFeedCidade
+            publicacoes={dados.publicacoes}
+            comercios={dados.comercios}
+            curtidasUsuarioIds={reacoes.curtidas}
+            usuarioLogado={usuarioLogado}
+            tokenUsuario={tokenUsuario}
+            contaAtiva={contaAtiva}
+            onIrCadastroMonetizador={irParaCadastroMonetizador}
+            onAbrirPerfilPessoa={abrirPerfilPessoa}
+            onVerEmpresa={(comercio) => setComercioModal(comercio)}
+            onAlternarCurtida={(pubId) => {
+              void alternarReacao(pubId, 'curtir');
+            }}
+            onEnviarComentario={enviarComentario}
+            onCompartilharPublicacao={compartilharPublicacaoComPontos}
+            onRegistrarVisualizacao={registrarVisualizacao}
+            onAbrirDenuncia={(alvo) => setDenunciaAlvo(alvo)}
+            onPublicacaoCriada={(payload) => {
+              if (payload.publicacao) {
+                persistirDadosLocal({
+                  ...dados,
+                  publicacoes: [
+                    payload.publicacao,
+                    ...dados.publicacoes.filter((p) => p.id !== payload.publicacao!.id),
+                  ],
+                });
+              }
+              if (payload.monetizador) setMonetizador(payload.monetizador);
+              else if (payload.contaSaldo) setComercioLogado(payload.contaSaldo);
+            }}
+            onExcluirMinhaPublicacao={excluirPublicacao}
+          />
+        )}
+
+        {secaoAtiva === 'vender' && (
+          <SecaoVender
+            produtosAtivos={dados.produtosVender || []}
+            usuarioLogado={usuarioLogado}
+            tokenUsuario={tokenUsuario}
+            contaAtiva={contaAtiva}
+            onIrCadastroMonetizador={irParaCadastroMonetizador}
+            onAbrirPerfilPessoa={abrirPerfilPessoa}
+            onAbrirDenuncia={(alvo) => setDenunciaAlvo(alvo)}
+            onProdutosAtualizados={(lista) => {
+              persistirDadosLocal({ ...dados, produtosVender: lista });
+              void carregarDadosPortal();
+            }}
+          />
+        )}
+
+        {secaoAtiva === 'perfil_pessoa' && (
+          <SecaoPerfilPessoa
+            identificador={perfilPessoaAlvo}
+            usuarioLogado={usuarioLogado}
+            tokenUsuario={tokenUsuario}
+            contaAtiva={contaAtiva}
+            curtidasUsuarioIds={reacoes.curtidas}
+            onVoltar={() => abrirSecao('feed')}
+            onIrCadastroMonetizador={irParaCadastroMonetizador}
+            onAbrirPerfilPessoa={abrirPerfilPessoa}
+            onAlternarCurtida={(pubId) => {
+              void alternarReacao(pubId, 'curtir');
+            }}
+            onEnviarComentario={enviarComentario}
+            onCompartilharPublicacao={compartilharPublicacaoComPontos}
+            onRegistrarVisualizacao={registrarVisualizacao}
+            onAbrirDenuncia={(alvo) => setDenunciaAlvo(alvo)}
+            onExcluirMinhaPublicacao={excluirPublicacao}
+          />
+        )}
       </main>
 
       {/* RODAPÉ DA PÁGINA */}
@@ -4387,12 +4573,12 @@ export default function App() {
         </div>
       </footer>
 
-      {/* RODAPÉ FIXO: Início, Cadastro, Empresas */}
+      {/* RODAPÉ FIXO: Início, Feed, Vender, Cadastro, Empresas */}
       <nav
         aria-label="Navegação principal do rodapé"
         className="fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-[0_-4px_16px_rgba(15,23,42,0.08)] pb-safe"
       >
-        <div className="max-w-6xl mx-auto grid grid-cols-3 items-center h-16 px-1">
+        <div className="max-w-6xl mx-auto grid grid-cols-5 items-center h-16 px-1">
           <button
             type="button"
             onClick={() => aoSelecionarCategoriaHome('inicio')}
@@ -4414,9 +4600,49 @@ export default function App() {
 
           <button
             type="button"
+            onClick={() => abrirSecao('feed')}
+            className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-colors ${
+              secaoAtiva === 'feed' || secaoAtiva === 'perfil_pessoa'
+                ? 'text-[#059669]'
+                : 'text-slate-600 hover:text-slate-950'
+            }`}
+          >
+            <Flame className="w-5 h-5 shrink-0" />
+            <span
+              className={`text-[11px] leading-tight whitespace-nowrap ${
+                secaoAtiva === 'feed' || secaoAtiva === 'perfil_pessoa'
+                  ? 'font-black underline underline-offset-4'
+                  : 'font-semibold'
+              }`}
+            >
+              Feed
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => abrirSecao('vender')}
+            className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-colors ${
+              secaoAtiva === 'vender'
+                ? 'text-[#B45309]'
+                : 'text-slate-600 hover:text-slate-950'
+            }`}
+          >
+            <ShoppingBag className="w-5 h-5 shrink-0" />
+            <span
+              className={`text-[11px] leading-tight whitespace-nowrap ${
+                secaoAtiva === 'vender' ? 'font-black underline underline-offset-4' : 'font-semibold'
+              }`}
+            >
+              Vender
+            </span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => abrirSecao('cadastro')}
             className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-colors ${
-              secaoAtiva === 'cadastro' || secaoAtiva === 'cadastro_escolha'
+              secaoAtiva === 'cadastro' || secaoAtiva === 'cadastro_escolha' || secaoAtiva === 'monetizar'
                 ? 'text-[#1E3A8A]'
                 : 'text-slate-600 hover:text-slate-950'
             }`}
@@ -4424,7 +4650,7 @@ export default function App() {
             <UserPlus className="w-5 h-5 shrink-0" />
             <span
               className={`text-[11px] leading-tight whitespace-nowrap ${
-                secaoAtiva === 'cadastro' || secaoAtiva === 'cadastro_escolha'
+                secaoAtiva === 'cadastro' || secaoAtiva === 'cadastro_escolha' || secaoAtiva === 'monetizar'
                   ? 'font-black underline underline-offset-4'
                   : 'font-semibold'
               }`}
@@ -4579,6 +4805,13 @@ export default function App() {
       <ModaisInstitucionaisFooter
         tipo={modalFooter}
         onFechar={() => setModalFooter(null)}
+      />
+
+      {/* Modal Denunciar publicação, comentário ou produto Vender */}
+      <ModalDenunciaSocial
+        alvo={denunciaAlvo}
+        tokenUsuario={tokenUsuario}
+        onFechar={() => setDenunciaAlvo(null)}
       />
 
       {/* Tela cheia colorida de transição (1 segundo) ao trocar de segmento */}
