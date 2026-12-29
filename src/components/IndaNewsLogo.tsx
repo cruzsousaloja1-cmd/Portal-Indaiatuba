@@ -1,8 +1,8 @@
 import React from 'react';
 
-export const MARCA_NOME = 'INDAIÁ NEWS';
+export const MARCA_NOME = 'INDAIÁ VIEWS';
 export const MARCA_SUBTITULO = 'Portal de Indaiatuba';
-export const MARCA_SLOGAN = 'Notícias, comércio, serviços e empregos da nossa cidade.';
+export const MARCA_SLOGAN = 'Sua rede social 24hs, notícias, comércio, serviços e empregos da nossa cidade.';
 
 interface IndaNewsLogoProps {
   /** topo: barra superior responsiva única; xs/sm/md/lg/hero: demais contextos */
@@ -114,7 +114,7 @@ export const IndaNewsLogo: React.FC<IndaNewsLogoProps> = ({
           className={`inline-flex items-center justify-center bg-[#DC2626] leading-none shadow-xs ${s.newsBox}`}
         >
           <span className={`font-display font-black text-[#FACC15] leading-none ${s.news}`}>
-            NEWS
+            VIEWS
           </span>
         </span>
       </span>

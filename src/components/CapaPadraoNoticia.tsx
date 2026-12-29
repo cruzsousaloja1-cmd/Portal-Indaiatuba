@@ -132,8 +132,8 @@ export const CapaPadraoNoticia: React.FC<CapaPadraoNoticiaProps> = ({
         </span>
 
         <img
-          src="/logo-indaia-news.svg"
-          alt={`INDAIÁ NEWS — ${categoria}`}
+          src="/logo-indaia-views.svg"
+          alt={`INDAIÁ VIEWS — ${categoria}`}
           className={`w-auto object-contain drop-shadow-[0_4px_14px_rgba(0,0,0,0.45)] ${
             compacta ? 'h-8 sm:h-10' : 'h-12 sm:h-14'
           }`}

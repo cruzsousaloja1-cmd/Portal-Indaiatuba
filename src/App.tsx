@@ -1652,6 +1652,122 @@ export default function App() {
     [dados, tokenUsuario, contaAtiva?.id, persistirDadosLocal]
   );
 
+  const salvarEdicaoFeedInline = useCallback(
+    async (
+      pub: PortalData['publicacoes'][number],
+      editado: {
+        titulo: string;
+        texto: string;
+        midiaTipo: 'foto' | 'video' | 'nenhum';
+        midiaUrl: string;
+        videoUrl?: string;
+      }
+    ) => {
+      if (!tokenUsuario || !contaAtiva?.id) {
+        throw new Error('Faça login para editar sua publicação.');
+      }
+      const resp = await fetch(`/api/publicacoes/${pub.id}`, {
+        method: 'PUT',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${tokenUsuario}`,
+          'X-Requested-With': 'XMLHttpRequest',
+        },
+        body: JSON.stringify(editado),
+      });
+      const payload = (await resp.json().catch(() => ({}))) as {
+        publicacao?: PortalData['publicacoes'][number];
+        comercios?: PortalData['comercios'];
+        erro?: string;
+      };
+      if (!resp.ok || !payload.publicacao) {
+        throw new Error(payload.erro || 'Não foi possível salvar a edição.');
+      }
+      const atualizada: PortalData['publicacoes'][number] = {
+        ...payload.publicacao,
+        criadoEm: pub.criadoEm,
+      };
+      persistirDadosLocal({
+        ...dados,
+        publicacoes: dados.publicacoes.map((p) => (p.id === pub.id ? atualizada : p)),
+        ...(Array.isArray(payload.comercios) ? { comercios: payload.comercios } : {}),
+      });
+      setChavePublicacoes((n) => n + 1);
+    },
+    [dados, tokenUsuario, contaAtiva?.id, persistirDadosLocal]
+  );
+
+  const excluirPublicacaoAdm = useCallback(
+    async (id: string) => {
+      if (!tokenAdm) {
+        throw new Error('Sessão ADM necessária.');
+      }
+      const resp = await fetch(`/api/adm/publicacoes/${id}`, {
+        method: 'DELETE',
+        credentials: 'include',
+        headers: {
+          Authorization: `Bearer ${tokenAdm}`,
+          'X-Requested-With': 'XMLHttpRequest',
+        },
+      });
+      if (!resp.ok) {
+        const err = (await resp.json().catch(() => ({}))) as { erro?: string };
+        throw new Error(err.erro || 'Não foi possível excluir a publicação.');
+      }
+      persistirDadosLocal({
+        ...dados,
+        publicacoes: dados.publicacoes.filter((p) => p.id !== id),
+      });
+      setChavePublicacoes((n) => n + 1);
+    },
+    [dados, tokenAdm, persistirDadosLocal]
+  );
+
+  const atualizarFotoPerfilRapido = useCallback(
+    async (novaFotoDataUrl: string) => {
+      if (!tokenUsuario || !contaAtiva) {
+        throw new Error('Faça login para adicionar sua foto.');
+      }
+      const resp = await fetch('/api/usuarios/perfil', {
+        method: 'PUT',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${tokenUsuario}`,
+          'X-Requested-With': 'XMLHttpRequest',
+        },
+        body: JSON.stringify({
+          nome: contaAtiva.nome,
+          whatsapp: contaAtiva.whatsapp,
+          email: contaAtiva.email || '',
+          cidade: contaAtiva.cidade || 'Indaiatuba',
+          bairro: contaAtiva.bairro || '',
+          rua: 'rua' in contaAtiva ? contaAtiva.rua || '' : '',
+          numero: 'numero' in contaAtiva ? contaAtiva.numero || '' : '',
+          cep: 'cep' in contaAtiva ? contaAtiva.cep || '' : '',
+          foto: novaFotoDataUrl,
+        }),
+      });
+      const payload = (await resp.json().catch(() => ({}))) as {
+        monetizador?: MonetizadorPerfil;
+        usuario?: ContaUsuarioSaldo;
+        publicacoes?: PortalData['publicacoes'];
+        erro?: string;
+      };
+      if (!resp.ok) {
+        throw new Error(payload.erro || 'Não foi possível salvar sua foto.');
+      }
+      if (payload.monetizador) setMonetizador(payload.monetizador);
+      if (payload.usuario) setComercioLogado(payload.usuario);
+      if (Array.isArray(payload.publicacoes)) {
+        persistirDadosLocal({ ...dados, publicacoes: payload.publicacoes });
+      }
+      setMensagemSucessoConta('Foto do perfil atualizada!');
+    },
+    [dados, tokenUsuario, contaAtiva, persistirDadosLocal]
+  );
+
   const publicarColunista = useCallback(
     async (col: {
       autorNome: string;
@@ -2855,17 +2971,17 @@ export default function App() {
       {/* TOPO VERDE ESCURO: Logo oficial grande à esquerda, Buscar no Portal, Clima/Hora, Conta e Menu 3 riscos à direita */}
       <header className="sticky top-0 z-40 w-full bg-[#0B3D24] border-b border-yellow-400/30 shadow-md">
         <div className="w-full max-w-6xl mx-auto px-2 sm:px-6 h-16 sm:h-[72px] flex items-center justify-between gap-1 sm:gap-3">
-          {/* Esquerda: Logo oficial grande INDAIÁ NEWS sem quadrado em volta */}
+          {/* Esquerda: Logo oficial grande INDAIÁ VIEWS sem quadrado em volta */}
           <button
             type="button"
             onClick={() => aoSelecionarCategoriaHome('inicio')}
-            aria-label="INDAIÁ NEWS — Portal de Indaiatuba - Início"
+            aria-label="INDAIÁ VIEWS — Portal de Indaiatuba - Início"
             className="flex items-center min-w-0 shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15] rounded-xl py-0.5"
           >
             <img
-              src="/logo-indaia-news.svg"
-              alt="INDAIÁ NEWS"
-              className="h-11 sm:h-[56px] w-auto max-w-[158px] sm:max-w-[235px] object-contain shrink-0 block select-none"
+              src="/logo-indaia-views.svg"
+              alt="INDAIÁ VIEWS"
+              className="h-11 sm:h-[56px] w-auto max-w-[172px] sm:max-w-[245px] object-contain shrink-0 block select-none"
             />
           </button>
 
@@ -4578,6 +4694,9 @@ export default function App() {
               else if (payload.contaSaldo) setComercioLogado(payload.contaSaldo);
             }}
             onExcluirMinhaPublicacao={excluirPublicacao}
+            ehAdm={Boolean(tokenAdm)}
+            onEditarMinhaPublicacao={salvarEdicaoFeedInline}
+            onExcluirAdmPublicacao={excluirPublicacaoAdm}
             abrirComposerNonce={abrirComposerFeedNonce}
           />
         )}
@@ -4617,6 +4736,10 @@ export default function App() {
             onRegistrarVisualizacao={registrarVisualizacao}
             onAbrirDenuncia={(alvo) => setDenunciaAlvo(alvo)}
             onExcluirMinhaPublicacao={excluirPublicacao}
+            ehAdm={Boolean(tokenAdm)}
+            onEditarMinhaPublicacao={salvarEdicaoFeedInline}
+            onExcluirAdmPublicacao={excluirPublicacaoAdm}
+            onAtualizarFotoPerfil={atualizarFotoPerfilRapido}
             temComercioOuroOuRubi={minhaEmpresaOuroOuRubi}
             onEditarPerfil={() => {
               setOrigemEditarPerfil('perfil_pessoa');
@@ -4651,16 +4774,16 @@ export default function App() {
               href="https://www.instagram.com/portal.indaianews"
               target="_blank"
               rel="noopener noreferrer"
-              aria-label="Instagram do INDAIÁ NEWS"
+              aria-label="Instagram do INDAIÁ VIEWS"
               className="w-10 h-10 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white flex items-center justify-center transition-colors"
             >
               <Instagram className="w-5 h-5" />
             </a>
             <a
-              href={`https://wa.me/?text=${encodeURIComponent('Olá! Estou no INDAIÁ NEWS — Portal de Indaiatuba.')}`}
+              href={`https://wa.me/?text=${encodeURIComponent('Olá! Estou no INDAIÁ VIEWS — Portal de Indaiatuba.')}`}
               target="_blank"
               rel="noopener noreferrer"
-              aria-label="WhatsApp do INDAIÁ NEWS"
+              aria-label="WhatsApp do INDAIÁ VIEWS"
               className="w-10 h-10 rounded-xl bg-emerald-600 hover:bg-emerald-500 border border-emerald-400/50 text-white flex items-center justify-center transition-colors"
             >
               <MessageCircle className="w-5 h-5" />
@@ -4669,7 +4792,7 @@ export default function App() {
               href="https://www.facebook.com/indaianews/"
               target="_blank"
               rel="noopener noreferrer"
-              aria-label="Facebook do INDAIÁ NEWS"
+              aria-label="Facebook do INDAIÁ VIEWS"
               className="w-10 h-10 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white flex items-center justify-center transition-colors"
             >
               <Share2 className="w-5 h-5" />
@@ -4686,7 +4809,7 @@ export default function App() {
 
           <div className="pt-3 border-t border-white/15 w-full max-w-2xl flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-emerald-100/90">
             <p className="font-semibold">
-              © 2026 INDAIÁ NEWS — Portal de Indaiatuba. Todos os direitos reservados.
+              © 2026 INDAIÁ VIEWS — Portal de Indaiatuba. Todos os direitos reservados.
             </p>
             <div className="flex flex-wrap items-center justify-center gap-3 font-bold">
               <button

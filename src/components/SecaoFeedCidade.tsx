@@ -11,6 +11,8 @@ import {
   Loader2,
   MapPin,
   MessageCircle,
+  MoreVertical,
+  Pencil,
   PenSquare,
   Plus,
   Send,
@@ -66,6 +68,18 @@ export interface SecaoFeedCidadeProps {
     contaSaldo?: ContaUsuarioSaldo;
   }) => void;
   onExcluirMinhaPublicacao?: (publicacaoId: string) => Promise<void>;
+  ehAdm?: boolean;
+  onEditarMinhaPublicacao?: (
+    pub: Publicacao,
+    editado: {
+      titulo: string;
+      texto: string;
+      midiaTipo: 'foto' | 'video' | 'nenhum';
+      midiaUrl: string;
+      videoUrl?: string;
+    }
+  ) => Promise<void>;
+  onExcluirAdmPublicacao?: (publicacaoId: string) => Promise<void>;
   abrirComposerNonce?: number;
 }
 
@@ -169,6 +183,18 @@ interface FeedPostCardProps {
   onRegistrarVisualizacao: (publicacaoId: string) => void;
   onAbrirDenuncia: (alvo: AlvoDenunciaSocial) => void;
   onExcluirMinhaPublicacao?: (publicacaoId: string) => Promise<void>;
+  ehAdm?: boolean;
+  onEditarMinhaPublicacao?: (
+    pub: Publicacao,
+    editado: {
+      titulo: string;
+      texto: string;
+      midiaTipo: 'foto' | 'video' | 'nenhum';
+      midiaUrl: string;
+      videoUrl?: string;
+    }
+  ) => Promise<void>;
+  onExcluirAdmPublicacao?: (publicacaoId: string) => Promise<void>;
   euSigoAutor?: boolean;
   alterandoSeguirAutor?: boolean;
   onAlternarSeguirAutor?: (identificadorAutor: string) => void;
@@ -188,12 +214,16 @@ export const FeedPostCard: React.FC<FeedPostCardProps> = ({
   onRegistrarVisualizacao,
   onAbrirDenuncia,
   onExcluirMinhaPublicacao,
+  ehAdm = false,
+  onEditarMinhaPublicacao,
+  onExcluirAdmPublicacao,
   euSigoAutor = false,
   alterandoSeguirAutor = false,
   onAlternarSeguirAutor,
 }) => {
   const cardRef = useRef<HTMLElement | null>(null);
   const vistaRef = useRef(false);
+  const editVideoRef = useRef<HTMLInputElement | null>(null);
   const [comentariosAbertos, setComentariosAbertos] = useState(false);
   const [textoComentario, setTextoComentario] = useState('');
   const [enviandoCom, setEnviandoCom] = useState(false);
@@ -201,6 +231,17 @@ export const FeedPostCard: React.FC<FeedPostCardProps> = ({
   const [avisoAcao, setAvisoAcao] = useState('');
   const [avisoAuthLogin, setAvisoAuthLogin] = useState(false);
   const [excluindo, setExcluindo] = useState(false);
+  const [menuPontinhosAberto, setMenuPontinhosAberto] = useState(false);
+  const [confirmarExclusaoAberto, setConfirmarExclusaoAberto] = useState(false);
+  const [editorAberto, setEditorAberto] = useState(false);
+  const [editTitulo, setEditTitulo] = useState(pub.titulo || '');
+  const [editTexto, setEditTexto] = useState(pub.texto || '');
+  const [editFoto, setEditFoto] = useState(pub.midiaTipo === 'foto' ? pub.midiaUrl || '' : '');
+  const [editVideoUrl, setEditVideoUrl] = useState(
+    pub.midiaTipo === 'video' ? pub.videoUrl || pub.midiaUrl || '' : ''
+  );
+  const [salvandoEdicao, setSalvandoEdicao] = useState(false);
+  const [erroEdicao, setErroEdicao] = useState('');
 
   useEffect(() => {
     const el = cardRef.current;
@@ -287,15 +328,100 @@ export const FeedPostCard: React.FC<FeedPostCardProps> = ({
     }
   };
 
-  const handleExcluir = async () => {
-    if (!onExcluirMinhaPublicacao) return;
+  const handleExcluirConfirmado = async () => {
     setExcluindo(true);
     try {
-      await onExcluirMinhaPublicacao(pub.id);
+      if (ehMeuPost && onExcluirMinhaPublicacao) {
+        await onExcluirMinhaPublicacao(pub.id);
+      } else if (ehAdm && onExcluirAdmPublicacao) {
+        await onExcluirAdmPublicacao(pub.id);
+      }
+      setConfirmarExclusaoAberto(false);
+    } catch (err) {
+      setAvisoAcao(err instanceof Error ? err.message : 'Erro ao excluir publicação.');
     } finally {
       setExcluindo(false);
     }
   };
+
+  const abrirEditorInline = () => {
+    setMenuPontinhosAberto(false);
+    setEditTitulo(pub.titulo || '');
+    setEditTexto(pub.texto || '');
+    setEditFoto(pub.midiaTipo === 'foto' ? pub.midiaUrl || '' : '');
+    setEditVideoUrl(pub.midiaTipo === 'video' ? pub.videoUrl || pub.midiaUrl || '' : '');
+    setErroEdicao('');
+    setEditorAberto(true);
+  };
+
+  const aoSelecionarVideoEdicao = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const arq = e.target.files?.[0];
+    if (!arq) return;
+    if (!arq.type.startsWith('video/')) {
+      setErroEdicao('Envie um arquivo de vídeo válido (MP4 ou WebM).');
+      return;
+    }
+    if (arq.size > 18 * 1024 * 1024) {
+      setErroEdicao('O vídeo deve ter no máximo 18 MB.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setEditVideoUrl(reader.result);
+        setEditFoto('');
+        setErroEdicao('');
+      }
+    };
+    reader.onerror = () => setErroEdicao('Não foi possível ler o vídeo.');
+    reader.readAsDataURL(arq);
+    e.target.value = '';
+  };
+
+  const salvarEdicaoInline = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onEditarMinhaPublicacao) return;
+    const textoLimpo = editTexto.trim();
+    if (!textoLimpo) {
+      setErroEdicao('A descrição não pode ficar vazia.');
+      return;
+    }
+    setSalvandoEdicao(true);
+    setErroEdicao('');
+    try {
+      const midiaTipo: 'foto' | 'video' | 'nenhum' = editVideoUrl
+        ? 'video'
+        : editFoto
+          ? 'foto'
+          : 'nenhum';
+      await onEditarMinhaPublicacao(pub, {
+        titulo: editTitulo.trim(),
+        texto: textoLimpo,
+        midiaTipo,
+        midiaUrl: midiaTipo === 'video' ? editVideoUrl : editFoto,
+        ...(midiaTipo === 'video' ? { videoUrl: editVideoUrl } : {}),
+      });
+      setEditorAberto(false);
+      setAvisoAcao('Publicação atualizada! O prazo de 24h foi mantido.');
+      window.setTimeout(() => setAvisoAcao(''), 4000);
+    } catch (err) {
+      setErroEdicao(err instanceof Error ? err.message : 'Não foi possível salvar a edição.');
+    } finally {
+      setSalvandoEdicao(false);
+    }
+  };
+
+  const dentroDas24h = (() => {
+    const ms = Date.parse(pub.criadoEm || '');
+    if (!Number.isFinite(ms)) return true;
+    return Date.now() - ms <= 24 * 60 * 60 * 1000;
+  })();
+
+  const podeEditar = Boolean(ehMeuPost && dentroDas24h && onEditarMinhaPublicacao);
+  const podeExcluir = Boolean(
+    (ehMeuPost && onExcluirMinhaPublicacao) || (ehAdm && onExcluirAdmPublicacao)
+  );
+  const mostrarTresPontinhos = podeEditar || podeExcluir;
 
   return (
     <article
@@ -351,18 +477,6 @@ export const FeedPostCard: React.FC<FeedPostCardProps> = ({
               )}
             </button>
           )}
-          {ehMeuPost && onExcluirMinhaPublicacao && (
-            <button
-              type="button"
-              disabled={excluindo}
-              onClick={() => void handleExcluir()}
-              title="Excluir minha publicação"
-              className="min-h-[38px] px-2.5 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Excluir</span>
-            </button>
-          )}
           <button
             type="button"
             onClick={() =>
@@ -376,10 +490,240 @@ export const FeedPostCard: React.FC<FeedPostCardProps> = ({
             className="min-h-[38px] px-2.5 rounded-xl bg-slate-100 hover:bg-red-50 text-slate-600 hover:text-red-700 text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
           >
             <Flag className="w-3.5 h-3.5" />
-            <span>Denunciar</span>
+            <span className="hidden sm:inline">Denunciar</span>
           </button>
+
+          {/* Três pontinhos: SOMENTE para o dono logado na própria conta ou ADM */}
+          {mostrarTresPontinhos && (
+            <div className="relative">
+              <button
+                type="button"
+                aria-label="Opções da publicação"
+                aria-expanded={menuPontinhosAberto}
+                onClick={() => setMenuPontinhosAberto((v) => !v)}
+                className="w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 flex items-center justify-center cursor-pointer transition-colors"
+              >
+                <MoreVertical className="w-5 h-5" />
+              </button>
+              {menuPontinhosAberto && (
+                <>
+                  <button
+                    type="button"
+                    aria-label="Fechar opções"
+                    onClick={() => setMenuPontinhosAberto(false)}
+                    className="fixed inset-0 z-30 cursor-default"
+                  />
+                  <div className="absolute right-0 mt-1.5 z-40 w-44 rounded-xl bg-white border border-slate-200 shadow-lg py-1 overflow-hidden">
+                    {podeEditar && (
+                      <button
+                        type="button"
+                        onClick={abrirEditorInline}
+                        className="w-full min-h-[42px] px-3.5 text-left text-sm font-bold text-slate-900 hover:bg-emerald-50 hover:text-emerald-900 flex items-center gap-2 cursor-pointer"
+                      >
+                        <Pencil className="w-4 h-4 text-emerald-700 shrink-0" />
+                        <span>Editar</span>
+                      </button>
+                    )}
+                    {podeExcluir && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMenuPontinhosAberto(false);
+                          setConfirmarExclusaoAberto(true);
+                        }}
+                        className="w-full min-h-[42px] px-3.5 text-left text-sm font-bold text-red-700 hover:bg-red-50 flex items-center gap-2 cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4 shrink-0" />
+                        <span>Excluir</span>
+                      </button>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+          )}
         </div>
       </div>
+
+      {/* Modal de confirmação de exclusão */}
+      {confirmarExclusaoAberto && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Confirmar exclusão da publicação"
+          className="fixed inset-0 z-[100] bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div className="w-full max-w-sm rounded-2xl bg-white border border-slate-200 p-5 shadow-2xl space-y-4">
+            <div className="space-y-1">
+              <h3 className="text-lg font-black text-slate-950">Excluir publicação?</h3>
+              <p className="text-sm text-slate-700 leading-relaxed">
+                Esta ação apaga a publicação, foto e vídeo do sistema permanentemente.
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                disabled={excluindo}
+                onClick={() => setConfirmarExclusaoAberto(false)}
+                className="min-h-[44px] px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-900 text-sm font-bold cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={excluindo}
+                onClick={() => void handleExcluirConfirmado()}
+                className="min-h-[44px] px-3 rounded-xl bg-red-600 hover:bg-red-700 text-white text-sm font-black inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+              >
+                {excluindo ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Trash2 className="w-4 h-4" />
+                )}
+                <span>{excluindo ? 'Excluindo...' : 'Excluir'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal de edição inline (mantém criadoEm / prazo de 24h) */}
+      {editorAberto && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Editar publicação"
+          className="fixed inset-0 z-[100] bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
+        >
+          <form
+            onSubmit={salvarEdicaoInline}
+            className="w-full max-w-lg rounded-2xl bg-white border-2 border-[#0B3D24] p-4 sm:p-5 shadow-2xl space-y-3.5 my-auto"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h3 className="text-lg font-black text-slate-950">Editar publicação</h3>
+                <p className="text-xs font-semibold text-emerald-800">
+                  {formatarTempoRestante24h(pub.criadoEm)} · o horário de saída não muda
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditorAberto(false)}
+                className="w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div>
+              <label className="text-xs font-extrabold uppercase tracking-wide text-slate-700 block mb-1">
+                Título (opcional)
+              </label>
+              <input
+                type="text"
+                maxLength={120}
+                value={editTitulo}
+                onChange={(e) => setEditTitulo(e.target.value)}
+                className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-300 text-sm text-slate-950"
+              />
+            </div>
+
+            <div>
+              <label className="text-xs font-extrabold uppercase tracking-wide text-slate-700 block mb-1">
+                Texto *
+              </label>
+              <textarea
+                rows={3}
+                required
+                maxLength={1200}
+                value={editTexto}
+                onChange={(e) => setEditTexto(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm text-slate-950"
+              />
+            </div>
+
+            {!editVideoUrl && (
+              <CampoFotoFullBleed
+                label="Foto da publicação (opcional)"
+                foto={editFoto}
+                onChange={(nova) => {
+                  setEditFoto(nova);
+                  if (nova) setEditVideoUrl('');
+                }}
+                aspecto={16 / 10}
+                textoBotaoVazio="Adicionar ou trocar foto"
+                onErro={setErroEdicao}
+              />
+            )}
+
+            <div className="space-y-2">
+              <input
+                ref={editVideoRef}
+                type="file"
+                accept="video/mp4,video/webm,video/*"
+                onChange={aoSelecionarVideoEdicao}
+                className="sr-only"
+              />
+              {editVideoUrl ? (
+                <div className="space-y-2">
+                  <div className="w-full aspect-[16/10] rounded-xl overflow-hidden bg-slate-900">
+                    <video src={editVideoUrl} controls className="w-full h-full object-cover" />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setEditVideoUrl('')}
+                    className="min-h-[38px] px-3 rounded-xl bg-red-50 text-red-700 text-xs font-black inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                    <span>Remover vídeo</span>
+                  </button>
+                </div>
+              ) : (
+                !editFoto && (
+                  <button
+                    type="button"
+                    onClick={() => editVideoRef.current?.click()}
+                    className="w-full min-h-[42px] px-3.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-black inline-flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <Video className="w-4 h-4 text-emerald-700" />
+                    <span>Trocar por vídeo (até 18 MB)</span>
+                  </button>
+                )
+              )}
+            </div>
+
+            {erroEdicao && (
+              <p className="text-xs font-bold text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2 flex items-center gap-1.5">
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+                <span>{erroEdicao}</span>
+              </p>
+            )}
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={salvandoEdicao}
+                onClick={() => setEditorAberto(false)}
+                className="min-h-[44px] px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-900 text-sm font-bold cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={salvandoEdicao}
+                className="min-h-[44px] px-5 rounded-xl bg-[#0B3D24] hover:bg-[#092F1C] text-white text-sm font-black inline-flex items-center gap-2 cursor-pointer disabled:opacity-60"
+              >
+                {salvandoEdicao ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <CheckCircle2 className="w-4 h-4 text-[#FACC15]" />
+                )}
+                <span>{salvandoEdicao ? 'Salvando...' : 'Salvar edição'}</span>
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {/* Mídia full-bleed preenchendo 100% da largura sem sobras */}
       {temVideo ? (
@@ -644,6 +988,9 @@ export const SecaoFeedCidade: React.FC<SecaoFeedCidadeProps> = ({
   onAbrirDenuncia,
   onPublicacaoCriada,
   onExcluirMinhaPublicacao,
+  ehAdm = false,
+  onEditarMinhaPublicacao,
+  onExcluirAdmPublicacao,
   abrirComposerNonce = 0,
 }) => {
   const [composerAberto, setComposerAberto] = useState(false);
@@ -1409,6 +1756,9 @@ export const SecaoFeedCidade: React.FC<SecaoFeedCidadeProps> = ({
                   onRegistrarVisualizacao={onRegistrarVisualizacao}
                   onAbrirDenuncia={onAbrirDenuncia}
                   onExcluirMinhaPublicacao={onExcluirMinhaPublicacao}
+                  ehAdm={ehAdm}
+                  onEditarMinhaPublicacao={onEditarMinhaPublicacao}
+                  onExcluirAdmPublicacao={onExcluirAdmPublicacao}
                   euSigoAutor={Boolean(seguindoMapa[autorKey])}
                   alterandoSeguirAutor={Boolean(seguindoCarregando[autorKey])}
                   onAlternarSeguirAutor={(id) => void alternarSeguirAutor(id)}

@@ -1,7 +1,8 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Bell,
+  Camera,
   Check,
   Coins,
   Copy,
@@ -18,6 +19,7 @@ import {
   Users,
   Wallet,
 } from 'lucide-react';
+import { AjustadorFotoModal, lerArquivoImagemDataUrl } from './AjustadorFotoModal';
 import { ehFotoEmpresaValida } from './EmpresaFotoOuIniciais';
 import { MeusAnunciosCarrosselLista } from './ModalAnuncioCarrossel';
 import { FeedPostCard } from './SecaoFeedCidade';
@@ -58,11 +60,36 @@ interface SecaoPerfilPessoaProps {
   onRegistrarVisualizacao: (publicacaoId: string) => void;
   onAbrirDenuncia: (alvo: AlvoDenunciaSocial) => void;
   onExcluirMinhaPublicacao?: (publicacaoId: string) => Promise<void>;
+  ehAdm?: boolean;
+  onEditarMinhaPublicacao?: (
+    pub: Publicacao,
+    editado: {
+      titulo: string;
+      texto: string;
+      midiaTipo: 'foto' | 'video' | 'nenhum';
+      midiaUrl: string;
+      videoUrl?: string;
+    }
+  ) => Promise<void>;
+  onExcluirAdmPublicacao?: (publicacaoId: string) => Promise<void>;
+  onAtualizarFotoPerfil?: (novaFotoDataUrl: string) => Promise<void>;
   temComercioOuroOuRubi?: boolean;
   onEditarPerfil?: () => void;
   onAbrirMinhaEmpresa?: () => void;
   onAbrirMeuSaldo?: () => void;
   onSairConta?: () => void;
+}
+
+function ehUrlLogoPortal(url?: string): boolean {
+  const u = String(url || '').toLowerCase();
+  if (!u) return false;
+  return (
+    u.includes('logo-indaia') ||
+    u.includes('og-inda-news') ||
+    u.includes('/icon.svg') ||
+    u.includes('pwa-192x192') ||
+    u.includes('pwa-512x512')
+  );
 }
 
 function iniciaisPerfil(nome: string): string {
@@ -95,6 +122,10 @@ export const SecaoPerfilPessoa: React.FC<SecaoPerfilPessoaProps> = ({
   onRegistrarVisualizacao,
   onAbrirDenuncia,
   onExcluirMinhaPublicacao,
+  ehAdm = false,
+  onEditarMinhaPublicacao,
+  onExcluirAdmPublicacao,
+  onAtualizarFotoPerfil,
   temComercioOuroOuRubi = false,
   onEditarPerfil,
   onAbrirMinhaEmpresa,
@@ -109,6 +140,10 @@ export const SecaoPerfilPessoa: React.FC<SecaoPerfilPessoaProps> = ({
   const [codigoCopiado, setCodigoCopiado] = useState(false);
   const [linkCompartilhado, setLinkCompartilhado] = useState(false);
   const [erroFoto, setErroFoto] = useState(false);
+  const [fotoParaAjustar, setFotoParaAjustar] = useState<string | null>(null);
+  const [salvandoFoto, setSalvandoFoto] = useState(false);
+  const [erroUploadFoto, setErroUploadFoto] = useState('');
+  const inputFotoRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     let ativo = true;
@@ -241,11 +276,51 @@ export const SecaoPerfilPessoa: React.FC<SecaoPerfilPessoaProps> = ({
     perfil?.cidade ||
     'Indaiatuba';
 
-  const fotoExibida = (ehMeuPerfil ? contaAtiva?.foto || perfil?.foto : perfil?.foto) || '';
+  const fotoBruta = (ehMeuPerfil ? contaAtiva?.foto || perfil?.foto : perfil?.foto) || '';
+  const fotoExibida = ehUrlLogoPortal(fotoBruta) ? '' : fotoBruta;
+  const temFotoReal = ehFotoEmpresaValida(fotoExibida) && !erroFoto;
   const nomeExibido = (ehMeuPerfil ? contaAtiva?.nome || perfil?.nome : perfil?.nome) || '';
   const codigoExibido =
     (ehMeuPerfil ? contaAtiva?.codigoIndicacao || perfil?.codigoIndicacao : perfil?.codigoIndicacao) ||
     '';
+
+  const abrirSeletorFoto = () => {
+    setErroUploadFoto('');
+    inputFotoRef.current?.click();
+  };
+
+  const aoEscolherArquivoFoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const arq = e.target.files?.[0];
+    e.target.value = '';
+    if (!arq) return;
+    try {
+      const dataUrl = await lerArquivoImagemDataUrl(arq);
+      setFotoParaAjustar(dataUrl);
+      setErroUploadFoto('');
+    } catch (err) {
+      setErroUploadFoto(err instanceof Error ? err.message : 'Erro ao abrir imagem.');
+    }
+  };
+
+  const confirmarFotoAjustada = async (dataUrlRecortada: string) => {
+    if (!onAtualizarFotoPerfil) {
+      setFotoParaAjustar(null);
+      onEditarPerfil?.();
+      return;
+    }
+    setSalvandoFoto(true);
+    setErroUploadFoto('');
+    try {
+      await onAtualizarFotoPerfil(dataUrlRecortada);
+      setErroFoto(false);
+      setPerfil((prev) => (prev ? { ...prev, foto: dataUrlRecortada } : prev));
+      setFotoParaAjustar(null);
+    } catch (err) {
+      setErroUploadFoto(err instanceof Error ? err.message : 'Erro ao salvar foto.');
+    } finally {
+      setSalvandoFoto(false);
+    }
+  };
 
   const pontosUsuario = Math.max(
     0,
@@ -301,27 +376,72 @@ export const SecaoPerfilPessoa: React.FC<SecaoPerfilPessoaProps> = ({
         </div>
       ) : (
         <>
-          {/* Card grande do perfil com foto preenchendo todo o espaço */}
+          {/* Card grande do perfil com foto da pessoa preenchendo todo o espaço, sem faixas pretas e sem logo */}
           <section className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
-            <div className="w-full aspect-[16/10] max-h-72 bg-[#0B3D24] overflow-hidden flex items-center justify-center">
-              {ehFotoEmpresaValida(fotoExibida) && !erroFoto ? (
-                <img
-                  src={fotoExibida}
-                  alt={nomeExibido}
-                  onError={() => setErroFoto(true)}
-                  className="w-full h-full object-cover object-center block"
-                />
+            <input
+              ref={inputFotoRef}
+              type="file"
+              accept="image/*"
+              onChange={(e) => void aoEscolherArquivoFoto(e)}
+              className="sr-only"
+            />
+            <div className="relative w-full aspect-[16/10] bg-gradient-to-br from-emerald-50 via-slate-100 to-emerald-100 overflow-hidden flex items-center justify-center">
+              {temFotoReal ? (
+                <>
+                  <img
+                    src={fotoExibida}
+                    alt={nomeExibido}
+                    onError={() => setErroFoto(true)}
+                    className="w-full h-full object-cover object-center block"
+                  />
+                  {ehMeuPerfil && (
+                    <button
+                      type="button"
+                      disabled={salvandoFoto}
+                      onClick={abrirSeletorFoto}
+                      className="absolute bottom-3 right-3 min-h-[42px] px-3.5 rounded-xl bg-white/95 hover:bg-white text-slate-950 border border-slate-300 text-xs sm:text-sm font-black inline-flex items-center gap-1.5 shadow-md cursor-pointer"
+                    >
+                      {salvandoFoto ? (
+                        <Loader2 className="w-4 h-4 animate-spin text-emerald-700" />
+                      ) : (
+                        <Camera className="w-4 h-4 text-emerald-700" />
+                      )}
+                      <span>Trocar foto</span>
+                    </button>
+                  )}
+                </>
               ) : (
-                <div className="text-center text-white space-y-1">
-                  <span className="text-5xl font-black tracking-tight block">
+                <div className="text-center px-4 space-y-3 flex flex-col items-center">
+                  <div className="w-20 h-20 rounded-full bg-[#0B3D24] text-[#FACC15] flex items-center justify-center text-3xl font-black tracking-tight shadow-sm">
                     {iniciaisPerfil(nomeExibido)}
-                  </span>
-                  <span className="text-xs font-bold uppercase tracking-widest text-emerald-200">
+                  </div>
+                  <p className="text-xs font-bold uppercase tracking-widest text-slate-700">
                     Indaiatuba · {perfil.tipo}
-                  </span>
+                  </p>
+                  {ehMeuPerfil && (
+                    <button
+                      type="button"
+                      disabled={salvandoFoto}
+                      onClick={abrirSeletorFoto}
+                      className="min-h-[48px] px-5 rounded-xl bg-[#0B3D24] hover:bg-[#092F1C] text-white text-sm sm:text-base font-black inline-flex items-center justify-center gap-2 shadow-md cursor-pointer transition-colors"
+                    >
+                      {salvandoFoto ? (
+                        <Loader2 className="w-5 h-5 animate-spin text-[#FACC15]" />
+                      ) : (
+                        <Camera className="w-5 h-5 text-[#FACC15]" />
+                      )}
+                      <span>Adicionar sua foto</span>
+                    </button>
+                  )}
                 </div>
               )}
             </div>
+
+            {erroUploadFoto && (
+              <p className="mx-4 mt-3 text-xs font-bold text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2">
+                {erroUploadFoto}
+              </p>
+            )}
 
             <div className="p-4 sm:p-5 space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
@@ -658,6 +778,9 @@ export const SecaoPerfilPessoa: React.FC<SecaoPerfilPessoaProps> = ({
                   onRegistrarVisualizacao={onRegistrarVisualizacao}
                   onAbrirDenuncia={onAbrirDenuncia}
                   onExcluirMinhaPublicacao={onExcluirMinhaPublicacao}
+                  ehAdm={ehAdm}
+                  onEditarMinhaPublicacao={onEditarMinhaPublicacao}
+                  onExcluirAdmPublicacao={onExcluirAdmPublicacao}
                 />
               ))
             )}
@@ -676,6 +799,17 @@ export const SecaoPerfilPessoa: React.FC<SecaoPerfilPessoaProps> = ({
             </div>
           )}
         </>
+      )}
+
+      {fotoParaAjustar && (
+        <AjustadorFotoModal
+          imagemUrl={fotoParaAjustar}
+          titulo="Ajustar foto do perfil"
+          aspecto={16 / 10}
+          larguraSaida={1080}
+          onCancelar={() => setFotoParaAjustar(null)}
+          onConfirmar={(recortada) => void confirmarFotoAjustada(recortada)}
+        />
       )}
     </div>
   );

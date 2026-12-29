@@ -8511,6 +8511,15 @@ async function startServer() {
       return res.status(403).json({ erro: 'Você só pode editar suas próprias publicações.' });
     }
 
+    if (pub.tipo === 'feed_social') {
+      const criadoMs = Date.parse(pub.criadoEm || '');
+      if (Number.isFinite(criadoMs) && Date.now() - criadoMs > 24 * 60 * 60 * 1000) {
+        return res.status(403).json({
+          erro: 'Esta publicação já passou de 24 horas e não pode mais ser editada.',
+        });
+      }
+    }
+
     const body = req.body ?? {};
     const tituloLimpo =
       typeof body.titulo === 'string'
@@ -8565,9 +8574,26 @@ async function startServer() {
       }
     }
 
-    // Preserva integralmente usuarioId, curtidas, amei, apoiar, visualizacoes, blocos100ViewsCreditados e comentarios
+    // Limpa arquivo local substituído se houver
+    const removerMidiaLocalSeAntiga = (urlAntiga?: string, urlNova?: string) => {
+      if (!urlAntiga || urlAntiga === urlNova || !urlAntiga.startsWith('/uploads/')) return;
+      try {
+        const baseUploads = path.resolve(process.cwd(), 'public', 'uploads');
+        const alvo = path.resolve(process.cwd(), 'public', urlAntiga.replace(/^\/+/, ''));
+        if (alvo.startsWith(baseUploads + path.sep) && fs.existsSync(alvo)) {
+          fs.unlinkSync(alvo);
+        }
+      } catch {
+        // ignora falha de limpeza
+      }
+    };
+    removerMidiaLocalSeAntiga(pub.midiaUrl, midiaUrlAtualizada);
+    removerMidiaLocalSeAntiga(pub.videoUrl, videoUrlAtualizada);
+
+    // Preserva integralmente criadoEm (prazo de 24h), usuarioId, curtidas, amei, apoiar, visualizacoes, blocos100ViewsCreditados e comentarios
     const atualizada: Publicacao = {
       ...pub,
+      criadoEm: pub.criadoEm,
       autorNome: corrigirMarcaIndaiaNews(pub.autorNome || ''),
       titulo: tituloLimpo || undefined,
       texto: textoLimpo,
@@ -8617,8 +8643,9 @@ async function startServer() {
   });
 
   app.delete('/api/publicacoes/:id', async (req, res) => {
+    const ehAdm = ehRequisicaoAdm(req);
     const sessao = extrairSessaoUsuario(req);
-    if (!sessao?.usuarioId) {
+    if (!ehAdm && !sessao?.usuarioId) {
       return res.status(401).json({ erro: 'Faça login para excluir sua publicação.' });
     }
 
@@ -8632,11 +8659,11 @@ async function startServer() {
     }
 
     const donoId = pub.usuarioId || pub.comercioId;
-    let autorizado = Boolean(donoId && donoId === sessao.usuarioId);
+    let autorizado = ehAdm || Boolean(sessao?.usuarioId && donoId && donoId === sessao.usuarioId);
     let todosPeds: PedidoPlano[] = [];
     if (supabaseAtivo()) {
       todosPeds = await listarTodosPedidosPlanosSincronizados();
-      if (!autorizado && donoId) {
+      if (!autorizado && sessao?.usuarioId && donoId) {
         autorizado = todosPeds.some(
           (p) =>
             (p.usuarioId === sessao.usuarioId || p.comercioId === sessao.usuarioId) &&
@@ -8646,6 +8673,21 @@ async function startServer() {
     }
     if (!autorizado) {
       return res.status(403).json({ erro: 'Você só pode excluir suas próprias publicações.' });
+    }
+
+    // Apaga foto/vídeo local se existir
+    for (const urlMidia of [pub.midiaUrl, pub.videoUrl]) {
+      if (urlMidia && urlMidia.startsWith('/uploads/')) {
+        try {
+          const baseUploads = path.resolve(process.cwd(), 'public', 'uploads');
+          const alvo = path.resolve(process.cwd(), 'public', urlMidia.replace(/^\/+/, ''));
+          if (alvo.startsWith(baseUploads + path.sep) && fs.existsSync(alvo)) {
+            fs.unlinkSync(alvo);
+          }
+        } catch {
+          // ignora
+        }
+      }
     }
 
     if (supabaseAtivo()) {
@@ -26832,7 +26874,37 @@ Regras obrigatórias:
 
   app.delete('/api/adm/publicacoes/:id', exigirAdmin, async (req, res) => {
     const id = String(req.params.id || '').trim();
+    const pubAlvo = dbCache.publicacoes.find((p) => p.id === id);
+    if (pubAlvo) {
+      for (const urlMidia of [pubAlvo.midiaUrl, pubAlvo.videoUrl]) {
+        if (urlMidia && urlMidia.startsWith('/uploads/')) {
+          try {
+            const baseUploads = path.resolve(process.cwd(), 'public', 'uploads');
+            const alvo = path.resolve(process.cwd(), 'public', urlMidia.replace(/^\/+/, ''));
+            if (alvo.startsWith(baseUploads + path.sep) && fs.existsSync(alvo)) {
+              fs.unlinkSync(alvo);
+            }
+          } catch {
+            // ignora
+          }
+        }
+      }
+    }
+    const videoUrlPub = pubAlvo?.videoUrl || (pubAlvo?.midiaTipo === 'video' ? pubAlvo.midiaUrl : '');
     dbCache.publicacoes = dbCache.publicacoes.filter((p) => p.id !== id);
+    dbCache.comercios = dbCache.comercios.map((c) => {
+      const vg = c.videoRubi;
+      if (!vg) return c;
+      const bate =
+        vg.publicacaoId === id ||
+        vg.id === id ||
+        (Boolean(videoUrlPub) && vg.videoUrl === videoUrlPub);
+      return bate ? { ...c, videoRubi: null } : c;
+    });
+    const mapaVistos = obterMapaVisualizadoresPorPub();
+    delete mapaVistos[id];
+    const mapaAutoresVis = obterMapaAutoresVisitantesPorPub();
+    delete mapaAutoresVis[id];
     if (supabaseAtivo()) {
       await excluirPublicacaoSupabaseResultado(id).catch(() => {});
     }
