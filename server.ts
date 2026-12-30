@@ -19561,7 +19561,7 @@ Regras obrigatórias:
         try {
           const resp = await fetch(url, {
             signal: ctrl.signal,
-            headers: { 'User-Agent': 'INDAIÁ-VIEWS-Portal/1.0' },
+            headers: { 'User-Agent': 'INDAIÁ-NEWS-Portal/1.0' },
           });
           if (!resp.ok) return;
           const xml = await resp.text();

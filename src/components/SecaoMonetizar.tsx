@@ -378,7 +378,7 @@ export const SecaoMonetizar: React.FC<SecaoMonetizarProps> = ({
     try {
       if (navigator.share) {
         await navigator.share({
-          title: 'INDAIÁ VIEWS',
+          title: 'INDAIÁ NEWS',
           text: mensagemIndicacao,
           url: linkIndicacao,
         });
@@ -399,8 +399,8 @@ export const SecaoMonetizar: React.FC<SecaoMonetizarProps> = ({
         titulo={monetizador ? 'Meu Perfil e Pontos' : 'Cadastro Grátis na Rede'}
         subtitulo={
           monetizador
-            ? 'Seu código IND, pontos, missões diárias e publicações no INDAIÁ VIEWS'
-            : 'Entre no INDAIÁ VIEWS e no Feed de Indaiatuba · grátis, com um código IND por CPF'
+            ? 'Seu código IND, pontos, missões diárias e publicações no INDAIÁ NEWS'
+            : 'Entre no INDAIÁ NEWS e no Feed de Indaiatuba · grátis, com um código IND por CPF'
         }
         onVoltar={onVoltar}
         acaoDireita={
@@ -426,8 +426,8 @@ export const SecaoMonetizar: React.FC<SecaoMonetizarProps> = ({
             <div className="bg-[#0B3D24] px-5 sm:px-6 py-4 border-b border-yellow-400/40 space-y-2.5">
               <div className="flex items-center justify-between gap-3">
                 <img
-                  src="/logo-indaia-views.svg"
-                  alt="INDAIÁ VIEWS"
+                  src="/logo-indaia-news.svg"
+                  alt="INDAIÁ NEWS"
                   className="h-10 sm:h-11 w-auto max-w-[180px] object-contain shrink-0 block select-none"
                 />
                 <span className="text-[11px] font-bold text-white/90 text-right leading-tight">
@@ -435,7 +435,7 @@ export const SecaoMonetizar: React.FC<SecaoMonetizarProps> = ({
                 </span>
               </div>
               <p className="text-center text-base sm:text-xl font-black uppercase tracking-tight text-[#FACC15] leading-tight border-t border-white/15 pt-2.5">
-                INDAIÁ VIEWS, SUA REDE SOCIAL 24HS
+                INDAIÁ NEWS, SUA REDE SOCIAL 24HS
               </p>
             </div>
             <div className="p-5 sm:p-6 space-y-4">
@@ -479,7 +479,7 @@ export const SecaoMonetizar: React.FC<SecaoMonetizarProps> = ({
               <p className="text-sm sm:text-base text-slate-700 font-medium">
                 {modo === 'login'
                   ? 'Entre com seu WhatsApp, e-mail ou login para postar no Feed e acompanhar seus pontos.'
-                  : 'Cadastre-se grátis para entrar no INDAIÁ VIEWS e no Feed de Indaiatuba já ganhando pontos. Um código IND por pessoa/CPF.'}
+                  : 'Cadastre-se grátis para entrar no INDAIÁ NEWS e no Feed de Indaiatuba já ganhando pontos. Um código IND por pessoa/CPF.'}
               </p>
             </div>
 

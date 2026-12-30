@@ -114,7 +114,7 @@ export const IndaNewsLogo: React.FC<IndaNewsLogoProps> = ({
           className={`inline-flex items-center justify-center bg-[#DC2626] leading-none shadow-xs ${s.newsBox}`}
         >
           <span className={`font-display font-black text-[#FACC15] leading-none ${s.news}`}>
-            VIEWS
+            NEWS
           </span>
         </span>
       </span>
