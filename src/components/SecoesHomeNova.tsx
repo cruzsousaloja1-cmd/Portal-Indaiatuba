@@ -141,7 +141,7 @@ export const FaixaCategoriasHome: React.FC<FaixaCategoriasHomeProps> = ({
   return (
     <section
       aria-label="Segmentos do INDAIÁ NEWS"
-      className="w-full bg-gradient-to-r from-[#082B19] via-[#0B3D24] to-[#082B19] border-b border-yellow-400/25 shadow-md"
+      className="w-full bg-white border-b border-slate-200 shadow-xs"
     >
       <div
         ref={scrollRef}
@@ -257,7 +257,7 @@ export const FaixaCategoriasHome: React.FC<FaixaCategoriasHomeProps> = ({
                   </span>
                   <span
                     className={`text-[11px] sm:text-xs leading-tight whitespace-nowrap ${
-                      selecionada ? 'font-black text-white' : 'font-semibold text-white/90'
+                      selecionada ? 'font-black text-slate-950' : 'font-semibold text-slate-800'
                     }`}
                   >
                     {item.rotulo}
@@ -265,7 +265,7 @@ export const FaixaCategoriasHome: React.FC<FaixaCategoriasHomeProps> = ({
                   <span
                     aria-hidden="true"
                     className={`h-1 rounded-full transition-all duration-200 ${
-                      selecionada ? 'w-7 bg-white' : 'w-0 bg-transparent'
+                      selecionada ? 'w-7 bg-slate-900' : 'w-0 bg-transparent'
                     }`}
                   />
                 </button>
