@@ -378,7 +378,7 @@ export const SecaoMonetizar: React.FC<SecaoMonetizarProps> = ({
     try {
       if (navigator.share) {
         await navigator.share({
-          title: 'INDAIÁ VIEWS — Portal de Indaiatuba',
+          title: 'INDAIÁ VIEWS',
           text: mensagemIndicacao,
           url: linkIndicacao,
         });
@@ -425,7 +425,11 @@ export const SecaoMonetizar: React.FC<SecaoMonetizarProps> = ({
           >
             <div className="bg-[#0B3D24] px-5 sm:px-6 py-4 border-b border-yellow-400/40 space-y-2.5">
               <div className="flex items-center justify-between gap-3">
-                <IndaNewsLogo tamanho="sm" comFundo={false} mostrarSubtitulo />
+                <img
+                  src="/logo-indaia-views.svg"
+                  alt="INDAIÁ VIEWS"
+                  className="h-10 sm:h-11 w-auto max-w-[180px] object-contain shrink-0 block select-none"
+                />
                 <span className="text-[11px] font-bold text-white/90 text-right leading-tight">
                   Rede Social Grátis
                 </span>

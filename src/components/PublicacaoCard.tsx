@@ -173,7 +173,7 @@ export const PublicacaoCard: React.FC<PublicacaoCardProps> = ({
     try {
       if (navigator.share) {
         await navigator.share({
-          title: `INDAIÁ VIEWS — Portal de Indaiatuba · ${autorNomeLimpo}`,
+          title: `INDAIÁ NEWS — Portal de Indaiatuba · ${autorNomeLimpo}`,
           text: texto,
         });
       } else if (navigator.clipboard) {
@@ -460,7 +460,7 @@ export const PublicacaoCard: React.FC<PublicacaoCardProps> = ({
               <a
                 href={formatarWhatsappLink(
                   publicacao.whatsapp,
-                  `Olá! Vi sua publicação no INDAIÁ VIEWS — Portal de Indaiatuba.`
+                  `Olá! Vi sua publicação no INDAIÁ NEWS — Portal de Indaiatuba.`
                 )}
                 target="_blank"
                 rel="noopener noreferrer"

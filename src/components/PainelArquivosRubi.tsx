@@ -777,7 +777,7 @@ export const PainelArquivosRubi: React.FC<PainelArquivosRubiProps> = ({
   };
 
   const compartilharCatalogo = () => {
-    const msg = `🛍️ Confira o catálogo oficial de *${nomeExibicao}* no INDAIÁ VIEWS — Portal de Indaiatuba:\n${linkCatalogo}`;
+    const msg = `🛍️ Confira o catálogo oficial de *${nomeExibicao}* no INDAIÁ NEWS — Portal de Indaiatuba:\n${linkCatalogo}`;
     window.location.assign(`https://wa.me/?text=${encodeURIComponent(msg)}`);
   };
 

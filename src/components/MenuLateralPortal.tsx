@@ -502,13 +502,13 @@ export const MenuLateralPortal: React.FC<MenuLateralPortalProps> = ({
   };
 
   const mensagemWhatsPortal =
-    'Olá! Estou visitando o INDAIÁ VIEWS — Portal de Indaiatuba e gostaria de falar com a equipe.';
+    'Olá! Estou visitando o INDAIÁ NEWS — Portal de Indaiatuba e gostaria de falar com a equipe.';
 
   const drawer = (
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Menu do Portal INDAIÁ VIEWS"
+      aria-label="Menu do Portal INDAIÁ NEWS"
       className="fixed inset-0 z-[95] flex"
     >
       {/* Fundo escuro atrás */}
@@ -521,7 +521,7 @@ export const MenuLateralPortal: React.FC<MenuLateralPortalProps> = ({
 
       {/* Gaveta lateral esquerda ocupando quase toda a largura no celular */}
       <aside className="relative z-10 w-[88vw] max-w-[380px] h-full bg-white text-slate-900 shadow-2xl flex flex-col overflow-hidden border-r border-emerald-900/15">
-        {/* Topo verde escuro com logo INDAIÁ VIEWS e X */}
+        {/* Topo verde escuro com logo INDAIÁ NEWS e X */}
         <div className="bg-[#0B3D24] px-4 py-3.5 border-b-2 border-[#FACC15]/70 flex items-center justify-between gap-2 shrink-0">
           <button
             type="button"
@@ -926,7 +926,7 @@ export const MenuLateralPortal: React.FC<MenuLateralPortalProps> = ({
               href={`https://wa.me/?text=${encodeURIComponent(mensagemWhatsPortal)}`}
               target="_blank"
               rel="noopener noreferrer"
-              aria-label="WhatsApp do INDAIÁ VIEWS"
+              aria-label="WhatsApp do INDAIÁ NEWS"
               className="w-9 h-9 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white flex items-center justify-center shadow-xs transition-colors"
             >
               <MessageCircle className="w-4 h-4" />
@@ -935,7 +935,7 @@ export const MenuLateralPortal: React.FC<MenuLateralPortalProps> = ({
               href="https://www.instagram.com/portal.indaianews"
               target="_blank"
               rel="noopener noreferrer"
-              aria-label="Instagram do INDAIÁ VIEWS"
+              aria-label="Instagram do INDAIÁ NEWS"
               className="w-9 h-9 rounded-xl bg-gradient-to-br from-pink-600 to-amber-500 hover:opacity-90 text-white flex items-center justify-center shadow-xs transition-opacity"
             >
               <Instagram className="w-4 h-4" />
@@ -944,7 +944,7 @@ export const MenuLateralPortal: React.FC<MenuLateralPortalProps> = ({
               href="https://www.facebook.com/indaianews/"
               target="_blank"
               rel="noopener noreferrer"
-              aria-label="Facebook do INDAIÁ VIEWS"
+              aria-label="Facebook do INDAIÁ NEWS"
               className="w-9 h-9 rounded-xl bg-blue-600 hover:bg-blue-500 text-white flex items-center justify-center shadow-xs transition-colors"
             >
               <Share2 className="w-4 h-4" />

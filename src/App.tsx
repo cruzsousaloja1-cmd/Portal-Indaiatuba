@@ -1208,12 +1208,16 @@ export default function App() {
         : typeof window !== 'undefined'
         ? window.location.origin
         : 'https://portal-indaiatuba.onrender.com';
-      const textoShare = `${pub.autorNome} no INDAIÁ VIEWS — Portal de Indaiatuba: ${(pub.titulo || pub.texto).slice(0, 90)}${codigoInd ? ` · Meu código ${codigoInd}` : ''}\n${linkCompartilhar}`;
+      const ehPostFeed = pub.tipo === 'feed_social';
+      const nomeShare = ehPostFeed
+        ? 'INDAIÁ VIEWS'
+        : 'INDAIÁ NEWS — Portal de Indaiatuba';
+      const textoShare = `${pub.autorNome} no ${nomeShare}: ${(pub.titulo || pub.texto).slice(0, 90)}${codigoInd ? ` · Meu código ${codigoInd}` : ''}\n${linkCompartilhar}`;
 
       try {
         if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
           await navigator.share({
-            title: pub.titulo || `${pub.autorNome} · INDAIÁ VIEWS`,
+            title: pub.titulo || `${pub.autorNome} · ${ehPostFeed ? 'INDAIÁ VIEWS' : 'INDAIÁ NEWS'}`,
             text: textoShare,
             url: linkCompartilhar,
           });
@@ -3102,16 +3106,16 @@ export default function App() {
       {/* TOPO VERDE ESCURO: Logo oficial grande à esquerda, Buscar no Portal, Clima/Hora, Conta e Menu 3 riscos à direita */}
       <header className="sticky top-0 z-40 w-full bg-[#0B3D24] border-b border-yellow-400/30 shadow-md">
         <div className="w-full max-w-6xl mx-auto px-2 sm:px-6 h-16 sm:h-[72px] flex items-center justify-between gap-1 sm:gap-3">
-          {/* Esquerda: Logo oficial grande INDAIÁ VIEWS sem quadrado em volta */}
+          {/* Esquerda: Logo oficial grande INDAIÁ NEWS sem quadrado em volta */}
           <button
             type="button"
             onClick={() => aoSelecionarCategoriaHome('inicio')}
-            aria-label="INDAIÁ VIEWS — Portal de Indaiatuba - Início"
+            aria-label="INDAIÁ NEWS — Portal de Indaiatuba - Início"
             className="flex items-center min-w-0 shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15] rounded-xl py-0.5"
           >
             <img
-              src="/logo-indaia-views.svg"
-              alt="INDAIÁ VIEWS"
+              src="/logo-indaia-news.svg"
+              alt="INDAIÁ NEWS"
               className="h-11 sm:h-[56px] w-auto max-w-[172px] sm:max-w-[245px] object-contain shrink-0 block select-none"
             />
           </button>
@@ -3396,7 +3400,7 @@ export default function App() {
                                   Ver no Carrossel
                                 </button>
                                 <a
-                                  href={`https://wa.me/55${String(prod.whatsapp || '').replace(/\D/g, '')}?text=${encodeURIComponent(`Olá! Vi seu anúncio "${prod.titulo}" (${prod.preco}) no Carrossel do INDAIÁ VIEWS.`)}`}
+                                  href={`https://wa.me/55${String(prod.whatsapp || '').replace(/\D/g, '')}?text=${encodeURIComponent(`Olá! Vi seu anúncio "${prod.titulo}" (${prod.preco}) no Carrossel do INDAIÁ NEWS.`)}`}
                                   target="_blank"
                                   rel="noopener noreferrer"
                                   className="min-h-[40px] px-3 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-black inline-flex items-center justify-center gap-1"
@@ -4901,16 +4905,16 @@ export default function App() {
               href="https://www.instagram.com/portal.indaianews"
               target="_blank"
               rel="noopener noreferrer"
-              aria-label="Instagram do INDAIÁ VIEWS"
+              aria-label="Instagram do INDAIÁ NEWS"
               className="w-10 h-10 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white flex items-center justify-center transition-colors"
             >
               <Instagram className="w-5 h-5" />
             </a>
             <a
-              href={`https://wa.me/?text=${encodeURIComponent('Olá! Estou no INDAIÁ VIEWS — Portal de Indaiatuba.')}`}
+              href={`https://wa.me/?text=${encodeURIComponent('Olá! Estou no INDAIÁ NEWS — Portal de Indaiatuba.')}`}
               target="_blank"
               rel="noopener noreferrer"
-              aria-label="WhatsApp do INDAIÁ VIEWS"
+              aria-label="WhatsApp do INDAIÁ NEWS"
               className="w-10 h-10 rounded-xl bg-emerald-600 hover:bg-emerald-500 border border-emerald-400/50 text-white flex items-center justify-center transition-colors"
             >
               <MessageCircle className="w-5 h-5" />
@@ -4919,7 +4923,7 @@ export default function App() {
               href="https://www.facebook.com/indaianews/"
               target="_blank"
               rel="noopener noreferrer"
-              aria-label="Facebook do INDAIÁ VIEWS"
+              aria-label="Facebook do INDAIÁ NEWS"
               className="w-10 h-10 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white flex items-center justify-center transition-colors"
             >
               <Share2 className="w-5 h-5" />
@@ -4936,7 +4940,7 @@ export default function App() {
 
           <div className="pt-3 border-t border-white/15 w-full max-w-2xl flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-emerald-100/90">
             <p className="font-semibold">
-              © 2026 INDAIÁ VIEWS — Portal de Indaiatuba. Todos os direitos reservados.
+              © 2026 INDAIÁ NEWS — Portal de Indaiatuba. Todos os direitos reservados.
             </p>
             <div className="flex flex-wrap items-center justify-center gap-3 font-bold">
               <button

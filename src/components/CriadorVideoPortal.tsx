@@ -105,7 +105,7 @@ export const CriadorVideoPortal: React.FC<CriadorVideoPortalProps> = ({
 }) => {
   const ehAdm = modo === 'adm';
   const [nomeEmpresa, setNomeEmpresa] = useState(
-    () => (nomeInicial || '').trim() || (ehAdm ? 'INDAIÁ VIEWS' : '')
+    () => (nomeInicial || '').trim() || (ehAdm ? 'INDAIÁ NEWS' : '')
   );
   const [logoFoto, setLogoFoto] = useState(() => (ehAdm ? '' : logoInicial || ''));
   const [titulo, setTitulo] = useState('');
@@ -229,7 +229,7 @@ export const CriadorVideoPortal: React.FC<CriadorVideoPortalProps> = ({
     e.preventDefault();
     if (gerando) return;
 
-    const nomeLimpo = nomeEmpresa.trim() || (ehAdm ? 'INDAIÁ VIEWS' : '');
+    const nomeLimpo = nomeEmpresa.trim() || (ehAdm ? 'INDAIÁ NEWS' : '');
     const tituloLimpo = titulo.trim();
     const textoLimpo = texto.trim();
 
@@ -600,7 +600,7 @@ export const CriadorVideoPortal: React.FC<CriadorVideoPortalProps> = ({
               type="text"
               value={nomeEmpresa}
               onChange={(e) => setNomeEmpresa(e.target.value)}
-              placeholder={ehAdm ? 'Ex: INDAIÁ VIEWS' : 'Ex: Nome da sua empresa'}
+              placeholder={ehAdm ? 'Ex: INDAIÁ NEWS' : 'Ex: Nome da sua empresa'}
               className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-300 text-sm sm:text-base text-slate-950 bg-white"
             />
           </div>

@@ -961,7 +961,7 @@ export const SecaoEmpregos: React.FC<SecaoEmpregosProps> = ({
                 Ainda não há vagas em Indaiatuba e região.
               </p>
               <p className="text-xs sm:text-sm font-medium text-slate-700 max-w-md mx-auto">
-                Empresa, publique sua vaga no INDAIÁ VIEWS.
+                Empresa, publique sua vaga no INDAIÁ NEWS.
               </p>
               <div className="pt-2 flex flex-wrap items-center justify-center gap-2">
                 <button
@@ -992,7 +992,7 @@ export const SecaoEmpregos: React.FC<SecaoEmpregosProps> = ({
                   const cidade = identificarCidadeVaga(vaga);
                   const tipoContrato = identificarTipoContrato(vaga);
                   const whatsNum = (vaga.whatsappEmpresa || '').replace(/\D/g, '') || '19999999999';
-                  const textoWhats = `Olá, vi a vaga de ${vaga.titulo} no INDAIÁ VIEWS e tenho interesse.`;
+                  const textoWhats = `Olá, vi a vaga de ${vaga.titulo} no INDAIÁ NEWS e tenho interesse.`;
                   const linkWhats = formatarWhatsappLink(whatsNum, textoWhats);
 
                   return (
@@ -1873,7 +1873,7 @@ export const SecaoEmpregos: React.FC<SecaoEmpregosProps> = ({
             <div className="space-y-2 pt-1">
               {(() => {
                 const whatsNum = (vagaModal.whatsappEmpresa || '').replace(/\D/g, '') || '19999999999';
-                const textoWhats = `Olá, vi a vaga de ${vagaModal.titulo} no INDAIÁ VIEWS e tenho interesse.`;
+                const textoWhats = `Olá, vi a vaga de ${vagaModal.titulo} no INDAIÁ NEWS e tenho interesse.`;
                 const linkWhats = formatarWhatsappLink(whatsNum, textoWhats);
                 return (
                   <a

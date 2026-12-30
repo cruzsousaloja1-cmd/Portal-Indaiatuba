@@ -1602,12 +1602,14 @@ export function corrigirMarcaIndaiaNews(valor: string): string {
   if (!valor) return valor;
   const base = sanitizarTextoPortuguesComAcento(valor);
   return base
-    .replace(/INDAI[AÁ]\s*[-_]?\s*N+E+U+W+S+/gi, 'INDAIÁ VIEWS')
-    .replace(/INDAIA\s*[-_]?\s*NEWS/gi, 'INDAIÁ VIEWS')
-    .replace(/IND[AÁ]IA\s*[-_]?\s*NEUWS/gi, 'INDAIÁ VIEWS')
-    .replace(/INDA\s*[-_]?\s*(?:NEUWS|NEWS)/gi, 'INDAIÁ VIEWS')
-    .replace(/NEUWS/gi, 'VIEWS')
-    .replace(/INDAIÁ\s+NEWS/gi, 'INDAIÁ VIEWS');
+    .replace(/INDAI[AÁ]\s*[-_]?\s*N+E+U+W+S+/gi, 'INDAIÁ NEWS')
+    .replace(/INDAIA\s*[-_]?\s*NEWS/gi, 'INDAIÁ NEWS')
+    .replace(/IND[AÁ]IA\s*[-_]?\s*NEUWS/gi, 'INDAIÁ NEWS')
+    .replace(/INDA\s*[-_]?\s*(?:NEUWS|NEWS)/gi, 'INDAIÁ NEWS')
+    .replace(/INDAI[AÁ]\s*[-_]?\s*VIEWS/gi, 'INDAIÁ NEWS')
+    .replace(/INDA\s*[-_]?\s*VIEWS/gi, 'INDAIÁ NEWS')
+    .replace(/NEUWS/gi, 'NEWS')
+    .replace(/INDAIÁ\s+NEWS/gi, 'INDAIÁ NEWS');
 }
 
 export function formatarMoedaBRL(valor: number): string {
@@ -1752,7 +1754,7 @@ export function montarLinkCatalogoPublico(comercioIdOuSlug?: string): string {
 export function montarMensagemIndicacao(codigoIndicacao: string): string {
   const codigoLimpo = codigoIndicacao.trim().toUpperCase();
   const link = montarLinkIndicacaoPublico(codigoLimpo);
-  return `Oi! Entre no INDAIÁ VIEWS — Portal de Indaiatuba com meu código ${codigoLimpo} para ganhar dinheiro postando e participando de sorteios:\n${link}`;
+  return `Oi! Entre no INDAIÁ NEWS — Portal de Indaiatuba com meu código ${codigoLimpo} para ganhar dinheiro postando e participando de sorteios:\n${link}`;
 }
 
 export const AREAS_VAGA_EMPREGO = [

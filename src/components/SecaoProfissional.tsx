@@ -98,8 +98,8 @@ export const SecaoPainelProfissional: React.FC<SecaoPainelProfissionalProps> = (
     try {
       if (navigator.share) {
         await navigator.share({
-          title: 'INDAIÁ VIEWS — Portal de Indaiatuba',
-          text: `Entre no INDAIÁ VIEWS — Portal de Indaiatuba com meu código ${codigo}:`,
+          title: 'INDAIÁ NEWS — Portal de Indaiatuba',
+          text: `Entre no INDAIÁ NEWS — Portal de Indaiatuba com meu código ${codigo}:`,
           url: link,
         });
         return;

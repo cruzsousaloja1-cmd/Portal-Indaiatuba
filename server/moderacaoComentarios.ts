@@ -428,7 +428,7 @@ export async function moderarComentarioComIA(
     throw erro;
   }
 
-  const systemInstruction = `Você é o moderador automático rigoroso do INDAIÁ VIEWS — Portal de Indaiatuba (portal comunitário local em português do Brasil).
+  const systemInstruction = `Você é o moderador automático rigoroso do INDAIÁ NEWS — Portal de Indaiatuba (portal comunitário local em português do Brasil).
 Analise o comentário enviado pelo usuário e decida se ele deve ser PERMITIDO ou BLOQUEADO.
 
 BLOQUEIE (permitido = false) se houver QUALQUER sinal de:
@@ -539,7 +539,7 @@ export async function moderarPublicacaoSocialComIA(
     return { permitido: true, categoria: 'ok', motivo: '', origem: 'regra' };
   }
 
-  const systemInstruction = `Você é o moderador automático da rede social do INDAIÁ VIEWS — Portal de Indaiatuba (português do Brasil).
+  const systemInstruction = `Você é o moderador automático da rede social do INDAIÁ NEWS — Portal de Indaiatuba (português do Brasil).
 Analise a publicação enviada por um morador ou comércio local e decida se deve ser PERMITIDA ou BLOQUEADA.
 
 BLOQUEIE (permitido = false) se houver QUALQUER sinal de:

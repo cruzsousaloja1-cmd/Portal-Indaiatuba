@@ -268,7 +268,7 @@ export const SecaoPerfilPessoa: React.FC<SecaoPerfilPessoaProps> = ({
     try {
       if (navigator.share) {
         await navigator.share({
-          title: 'INDAIÁ VIEWS — Indaiatuba',
+          title: 'INDAIÁ NEWS — Indaiatuba',
           text: mensagem,
           url: link,
         });
@@ -701,7 +701,7 @@ export const SecaoPerfilPessoa: React.FC<SecaoPerfilPessoaProps> = ({
                 <a
                   href={formatarWhatsappLink(
                     dadosPrivados?.whatsapp || perfil.whatsapp || '',
-                    `Olá ${perfil.nome}, vi seu perfil no INDAIÁ VIEWS!`
+                    `Olá ${perfil.nome}, vi seu perfil no INDAIÁ NEWS!`
                   )}
                   target="_blank"
                   rel="noopener noreferrer"

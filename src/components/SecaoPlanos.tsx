@@ -118,10 +118,10 @@ const PLANOS: PlanoInfo[] = [
     parcelado: '6x R$49,90',
     valorPix: 'R$299,40',
     beneficios: [
-      'Cadastro completo na vitrine oficial do INDAIÁ VIEWS — Portal de Indaiatuba',
+      'Cadastro completo na vitrine oficial do INDAIÁ NEWS — Portal de Indaiatuba',
       'Criação de banner e imagem com IA para seus anúncios',
       'Destaque no carrossel de Histórias e nos Achados de Indaiatuba',
-      'Participação no Cupom do Dia e visibilidade nas buscas do INDAIÁ VIEWS',
+      'Participação no Cupom do Dia e visibilidade nas buscas do INDAIÁ NEWS',
       'Botão direto para o seu WhatsApp em todos os anúncios e publicações',
       'Monetização por alcance: acumule 20 pontos a cada 100 visualizações válidas no fechamento do mês',
     ],
@@ -135,7 +135,7 @@ const PLANOS: PlanoInfo[] = [
     beneficios: [
       'Todos os benefícios do Plano Ouro garantidos durante 1 ano inteiro',
       'Banner e imagem com IA, vídeos com IA e catálogo completo',
-      'Prioridade máxima no Cupom do Dia, Sorteio Relâmpago e recomendações do INDAIÁ VIEWS',
+      'Prioridade máxima no Cupom do Dia, Sorteio Relâmpago e recomendações do INDAIÁ NEWS',
       'Publicações de anúncios, promoções e até 30 vídeos curtos por mês em tela cheia',
       'Selo de Comércio Verificado em Indaiatuba para atrair mais clientes',
       'Monetização acelerada por visualizações e suporte prioritário no Portal',
@@ -1368,7 +1368,7 @@ export const SecaoPlanos: React.FC<SecaoPlanosProps> = ({
       '',
       `📲 ${iaResultado.chamadaWhatsapp}`,
       iaResultado.whatsapp ? `WhatsApp: ${iaResultado.whatsapp}` : '',
-      urlPortal ? `Veja no INDAIÁ VIEWS — Portal de Indaiatuba: ${urlPortal}` : '',
+      urlPortal ? `Veja no INDAIÁ NEWS — Portal de Indaiatuba: ${urlPortal}` : '',
     ]
       .filter(Boolean)
       .join('\n');

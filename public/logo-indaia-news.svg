@@ -26,7 +26,7 @@
     font-size="47"
     letter-spacing="-1.5"
   >INDAIÁ</text>
-  <!-- Faixa vermelha com VIEWS amarelo -->
+  <!-- Faixa vermelha com NEWS amarelo -->
   <rect x="256" y="23" width="134" height="56" rx="12" fill="#DC2626"/>
   <text
     x="323"
@@ -34,8 +34,8 @@
     fill="#FACC15"
     font-family="'Plus Jakarta Sans', 'Arial Black', 'Segoe UI', Roboto, Arial, sans-serif"
     font-weight="900"
-    font-size="33"
+    font-size="35"
     text-anchor="middle"
-    letter-spacing="0.4"
-  >VIEWS</text>
+    letter-spacing="0.8"
+  >NEWS</text>
 </svg>

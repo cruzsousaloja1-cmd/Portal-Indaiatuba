@@ -745,7 +745,7 @@ export const CarrosselDestaquesHome: React.FC<CarrosselDestaquesHomeProps> = ({
         chave: `pub-${pub.id}`,
         plano: planoItem,
         tipo: tipoItem,
-        nomeEmpresa: corrigirMarcaIndaiaNews(comercio?.nome || pub.autorNome || 'INDAIÁ VIEWS'),
+        nomeEmpresa: corrigirMarcaIndaiaNews(comercio?.nome || pub.autorNome || 'INDAIÁ NEWS'),
         titulo: corrigirMarcaIndaiaNews(pub.titulo || pub.texto?.slice(0, 80) || pub.autorNome),
         texto: corrigirMarcaIndaiaNews(pub.texto || ''),
         videoUrl: temVideoPub ? urlVid : undefined,

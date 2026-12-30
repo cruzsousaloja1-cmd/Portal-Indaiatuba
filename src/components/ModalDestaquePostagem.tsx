@@ -40,7 +40,7 @@ function montarLinkWhatsapp(whatsapp?: string, texto?: string): string {
   if (dig.length < 10) return '';
   const num = dig.startsWith('55') ? dig : `55${dig}`;
   const msg = encodeURIComponent(
-    texto || 'Olá! Vi sua publicação em destaque no INDAIÁ VIEWS.'
+    texto || 'Olá! Vi sua publicação em destaque no INDAIÁ NEWS.'
   );
   return `https://wa.me/${num}?text=${msg}`;
 }
@@ -93,8 +93,8 @@ export const ModalDestaquePostagem: React.FC<ModalDestaquePostagemProps> = ({
   const linkZap = montarLinkWhatsapp(
     whatsappEmpresa,
     prodMorador
-      ? `Olá, ${nomeEmpresa}! Vi seu produto "${titulo}" (${prodMorador.preco}) no carrossel do INDAIÁ VIEWS.`
-      : `Olá, ${nomeEmpresa}! Vi o destaque "${titulo}" no INDAIÁ VIEWS.`
+      ? `Olá, ${nomeEmpresa}! Vi seu produto "${titulo}" (${prodMorador.preco}) no carrossel do INDAIÁ NEWS.`
+      : `Olá, ${nomeEmpresa}! Vi o destaque "${titulo}" no INDAIÁ NEWS.`
   );
 
   const ehRubi = item.plano === 'rubi';

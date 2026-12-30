@@ -140,7 +140,7 @@ export const FaixaCategoriasHome: React.FC<FaixaCategoriasHomeProps> = ({
 
   return (
     <section
-      aria-label="Segmentos do INDAIÁ VIEWS"
+      aria-label="Segmentos do INDAIÁ NEWS"
       className="w-full bg-gradient-to-r from-[#082B19] via-[#0B3D24] to-[#082B19] border-b border-yellow-400/25 shadow-md"
     >
       <div
@@ -1721,7 +1721,7 @@ export const SecaoEmpresasListagemHome: React.FC<SecaoEmpresasListagemHomeProps>
         <div className="bg-white border border-dashed border-emerald-400 rounded-2xl p-6 text-center space-y-2.5 shadow-xs">
           <Store className="w-9 h-9 text-emerald-700 mx-auto" />
           <h3 className="text-base font-black text-slate-950">
-            Sua empresa em destaque no INDAIÁ VIEWS
+            Sua empresa em destaque no INDAIÁ NEWS
           </h3>
           <p className="text-xs sm:text-sm text-slate-600 max-w-md mx-auto">
             Cadastre seu comércio de Indaiatuba para aparecer nesta listagem com atendimento direto no WhatsApp.
@@ -1784,7 +1784,7 @@ export const SecaoEmpresasListagemHome: React.FC<SecaoEmpresasListagemHomeProps>
                       <a
                         href={formatarWhatsappLink(
                           c.whatsapp,
-                          `Olá! Vi ${corrigirMarcaIndaiaNews(c.nome)} no INDAIÁ VIEWS — Portal de Indaiatuba.`
+                          `Olá! Vi ${corrigirMarcaIndaiaNews(c.nome)} no INDAIÁ NEWS — Portal de Indaiatuba.`
                         )}
                         target="_blank"
                         rel="noopener noreferrer"

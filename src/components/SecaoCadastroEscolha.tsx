@@ -19,7 +19,7 @@ export const SecaoCadastroEscolha: React.FC<SecaoCadastroEscolhaProps> = ({
   return (
     <div className="space-y-6 pb-24">
       <BarraVoltar
-        titulo="Conta · INDAIÁ VIEWS"
+        titulo="Conta · INDAIÁ NEWS"
         subtitulo="Portal de Indaiatuba · Escolha a melhor opção para começar"
         onVoltar={onVoltar}
       />

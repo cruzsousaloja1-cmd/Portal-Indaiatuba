@@ -90,7 +90,7 @@ interface CapaPadraoNoticiaProps {
 }
 
 /**
- * Capa visual padrão da categoria com a logo oficial INDAIÁ VIEWS
+ * Capa visual padrão da categoria com a logo oficial INDAIÁ NEWS
  * usada sempre que a matéria não tem foto válida ou quando a foto é anúncio/logo/falha ao carregar.
  */
 export const CapaPadraoNoticia: React.FC<CapaPadraoNoticiaProps> = ({
@@ -132,8 +132,8 @@ export const CapaPadraoNoticia: React.FC<CapaPadraoNoticiaProps> = ({
         </span>
 
         <img
-          src="/logo-indaia-views.svg"
-          alt={`INDAIÁ VIEWS — ${categoria}`}
+          src="/logo-indaia-news.svg"
+          alt={`INDAIÁ NEWS — ${categoria}`}
           className={`w-auto object-contain drop-shadow-[0_4px_14px_rgba(0,0,0,0.45)] ${
             compacta ? 'h-8 sm:h-10' : 'h-12 sm:h-14'
           }`}

@@ -4269,7 +4269,7 @@ async function startServer() {
           descricao:
             textoFinal ||
             usuarioMatch?.descricao ||
-            `${nomeFinal} — Anunciante ${planoFinal === 'rubi' ? 'Plano Rubi' : 'Plano Ouro'} no INDAIÁ VIEWS — Portal de Indaiatuba.`,
+            `${nomeFinal} — Anunciante ${planoFinal === 'rubi' ? 'Plano Rubi' : 'Plano Ouro'} no INDAIÁ NEWS — Portal de Indaiatuba.`,
           foto: fotoFinal,
           lat: typeof usuarioMatch?.lat === 'number' ? usuarioMatch.lat : -23.0905,
           lng: typeof usuarioMatch?.lng === 'number' ? usuarioMatch.lng : -47.213,
@@ -5911,7 +5911,7 @@ async function startServer() {
       const roteiro = [
         `Olá, Indaiatuba! Eu sou ${esp.nome}, especialista em ${esp.area}.`,
         esp.descricao.slice(0, 220),
-        `Quer conversar direto comigo e agendar atendimento? Clique no botão do WhatsApp no meu perfil no INDAIÁ VIEWS!`,
+        `Quer conversar direto comigo e agendar atendimento? Clique no botão do WhatsApp no meu perfil no INDAIÁ NEWS!`,
       ];
 
       const atualizado: EspecialistaSupabaseRecord = {
@@ -6567,7 +6567,7 @@ async function startServer() {
       ...(imagem && (imagem.startsWith('http') || imagem.startsWith('data:image/') || imagem.startsWith('/'))
         ? { imagem }
         : {}),
-      fonteNome: perfil.nome || 'INDAIÁ VIEWS',
+      fonteNome: perfil.nome || 'INDAIÁ NEWS',
       usuarioId: sessao?.usuarioId,
       criadoEm: new Date().toISOString(),
     };
@@ -9583,7 +9583,7 @@ async function startServer() {
       const cobranca = await criarCobrancaPixAsaas({
         customerId: cliente.customerId,
         valor: planoEscolha.preco,
-        descricao: `CARROSSEL MORADOR (${planoEscolha.rotulo}) — ${item.titulo} (INDAIÁ VIEWS)`,
+        descricao: `CARROSSEL MORADOR (${planoEscolha.rotulo}) — ${item.titulo} (INDAIÁ NEWS)`,
         externalReference: `vender:${item.id}`,
         diasVencimento: 1,
       });
@@ -9686,7 +9686,7 @@ async function startServer() {
         valorTotal: planoEscolha.preco,
         parcelas: 1,
         valorParcela: planoEscolha.preco,
-        descricao: `CARROSSEL MORADOR (${planoEscolha.rotulo}) — ${item.titulo} (INDAIÁ VIEWS)`,
+        descricao: `CARROSSEL MORADOR (${planoEscolha.rotulo}) — ${item.titulo} (INDAIÁ NEWS)`,
         externalReference: `vender:${item.id}`,
         cartao: {
           holderName: String(cartaoBody.holderName || item.autorNome),
@@ -10645,7 +10645,7 @@ async function startServer() {
           model: 'gemini-helium',
           input: prompt,
           system_instruction:
-            'Você é o Dinho do INDAIÁ VIEWS — Portal de Indaiatuba. Responda sempre em português simples, curto e objetivo, sem palavras em inglês. Nunca peça senha, CPF ou dados de pagamento. Nunca invente preço, endereço, empresa, promoção ou notícia fora dos dados fornecidos. Se não houver informação real, diga que não encontrou. Planos: Ouro (6 meses) 6x R$49,90 ou R$299,40 Pix (até 10 banners/mês); Rubi (12 meses) 12x R$49,90 ou R$598,80 Pix (catálogo e até 30 vídeos/mês). Representante: 40% 1ª venda e 40% renovação (Ouro R$119,76 / Rubi R$239,52 após pagamento confirmado pelo ADM). Saque mínimo Monetizador: R$20,00 no fechamento do mês.',
+            'Você é o Dinho do INDAIÁ NEWS — Portal de Indaiatuba. Responda sempre em português simples, curto e objetivo, sem palavras em inglês. Nunca peça senha, CPF ou dados de pagamento. Nunca invente preço, endereço, empresa, promoção ou notícia fora dos dados fornecidos. Se não houver informação real, diga que não encontrou. Planos: Ouro (6 meses) 6x R$49,90 ou R$299,40 Pix (até 10 banners/mês); Rubi (12 meses) 12x R$49,90 ou R$598,80 Pix (catálogo e até 30 vídeos/mês). Representante: 40% 1ª venda e 40% renovação (Ouro R$119,76 / Rubi R$239,52 após pagamento confirmado pelo ADM). Saque mínimo Monetizador: R$20,00 no fechamento do mês.',
           store: false,
           generation_config: { thinking_level: 'minimal' },
           response_format: {
@@ -10809,7 +10809,7 @@ async function startServer() {
         model: 'gemini-4-hydrogen',
         input: prompt,
         system_instruction:
-          'Você é a redação de IA em tempo real do INDAIÁ VIEWS — Portal de Indaiatuba. Escreva exclusivamente em português do Brasil, sem nenhuma palavra em inglês. Crie notas curtas, diretas, confiáveis e úteis para moradores e comerciantes de Indaiatuba. O título deve ser claro e curto (até 75 caracteres) e o texto deve ter 1 a 2 frases objetivas (até 190 caracteres).',
+          'Você é a redação de IA em tempo real do INDAIÁ NEWS — Portal de Indaiatuba. Escreva exclusivamente em português do Brasil, sem nenhuma palavra em inglês. Crie notas curtas, diretas, confiáveis e úteis para moradores e comerciantes de Indaiatuba. O título deve ser claro e curto (até 75 caracteres) e o texto deve ter 1 a 2 frases objetivas (até 190 caracteres).',
         store: false,
         generation_config: { thinking_level: 'low' },
         response_format: {
@@ -12253,7 +12253,7 @@ Regras obrigatórias:
       }
 
       // Regra Asaas: aprovação pelo ADM NÃO ativa plano pago automaticamente.
-      // Somente webhook Asaas ou confirmação manual do ADM liberam o plano (exceto conta interna INDAIÁ VIEWS).
+      // Somente webhook Asaas ou confirmação manual do ADM liberam o plano (exceto conta interna INDAIÁ NEWS).
       if (statusAprovacaoConta === 'aprovado' && ehNomeIndaNews(nomeUsuario)) {
         await ativarPlanosParaComercioAprovado({
           comercioId: sessao.usuarioId,
@@ -13783,7 +13783,7 @@ Regras obrigatórias:
         destaque_adm: false,
         origemAdm: true,
         comercioId: 'adm-portal',
-        comercioNome: comercioNome || 'INDAIÁ VIEWS',
+        comercioNome: comercioNome || 'INDAIÁ NEWS',
         whatsapp: whatsapp || '',
         preco: preco || '',
         tipoVideo,
@@ -13800,7 +13800,7 @@ Regras obrigatórias:
         tipo: 'video',
         usuarioId: undefined,
         comercioId: 'adm-portal',
-        autorNome: comercioNome || 'INDAIÁ VIEWS',
+        autorNome: comercioNome || 'INDAIÁ NEWS',
         autorFoto:
           (ehImagemValidaCard(logoFoto) ? logoFoto : undefined) ||
           (ehImagemValidaCard(render.posterDataUrl) ? render.posterDataUrl : undefined),
@@ -13808,8 +13808,8 @@ Regras obrigatórias:
         bairro: 'Centro',
         whatsapp: whatsapp || undefined,
         endereco: 'Indaiatuba - SP',
-        titulo: titulo || 'Vídeo INDAIÁ VIEWS',
-        texto: texto || titulo || comercioNome || 'Vídeo INDAIÁ VIEWS',
+        titulo: titulo || 'Vídeo INDAIÁ NEWS',
+        texto: texto || titulo || comercioNome || 'Vídeo INDAIÁ NEWS',
         precoPromocao: preco || undefined,
         midiaTipo: 'video',
         midiaUrl: urlAdmPersistente,
@@ -13844,9 +13844,9 @@ Regras obrigatórias:
       const videoAdm: VideoRubiGerado = {
         id: novoVideoId,
         publicacaoId: novoVideoId,
-        comercioNome: comercioNome || 'INDAIÁ VIEWS',
+        comercioNome: comercioNome || 'INDAIÁ NEWS',
         whatsapp: whatsapp || '',
-        titulo: titulo || 'Vídeo INDAIÁ VIEWS',
+        titulo: titulo || 'Vídeo INDAIÁ NEWS',
         preco,
         texto,
         logoFoto,
@@ -15781,7 +15781,7 @@ Regras obrigatórias:
             {
               titulo: 'Fale com a gente!',
               texto: chamadaCriativoLimpa,
-              destaque: 'INDAIÁ VIEWS · Portal de Indaiatuba',
+              destaque: 'INDAIÁ NEWS · Portal de Indaiatuba',
             },
           ],
         };
@@ -16001,7 +16001,7 @@ Regras: NÃO repita o nome do comércio "${nome}" no título, no subtítulo ou n
       const tituloFinal = String(titulo || 'Oferta Especial em Indaiatuba')
         .trim()
         .slice(0, 100);
-      const descFinal = String(descricao || 'Aproveite hoje mesmo no INDAIÁ VIEWS — Portal de Indaiatuba.')
+      const descFinal = String(descricao || 'Aproveite hoje mesmo no INDAIÁ NEWS — Portal de Indaiatuba.')
         .trim()
         .slice(0, 300);
       const precoFinal = String(preco || '').trim().slice(0, 40);
@@ -17924,12 +17924,12 @@ Regras obrigatórias:
       chaveUnica: `social:boas_vindas:${novo.id}`,
       usuarioId: novo.id,
       origem: 'Tarefa',
-      descricao: 'Boas-vindas na rede INDAIÁ VIEWS',
+      descricao: 'Boas-vindas na rede INDAIÁ NEWS',
       pontos: 25,
       data: novo.criadoEm,
     });
     await reconciliarPontosUsuarioAsync(novo);
-    addTempoReal(`${novo.nome} entrou na rede social INDAIÁ VIEWS`);
+    addTempoReal(`${novo.nome} entrou na rede social INDAIÁ NEWS`);
     saveDb(dbCache);
 
     if (indicadorIdFinal && codigoIndicadorFinal) {
@@ -18891,7 +18891,7 @@ Regras obrigatórias:
   const CAPA_INICIO_PADRAO: CapaInicioConfig = {
     tipo: 'foto',
     url: '/capa-indaiatuba.jpg',
-    titulo: 'INDAIÁ VIEWS',
+    titulo: 'INDAIÁ NEWS',
     subtitulo: 'Notícias, comércio, serviços e empregos da nossa cidade.',
   };
 
@@ -19750,7 +19750,7 @@ Regras obrigatórias:
     const tituloFinal =
       typeof req.body?.titulo === 'string' && req.body.titulo.trim()
         ? req.body.titulo.trim().slice(0, 90)
-        : 'INDAIÁ VIEWS';
+        : 'INDAIÁ NEWS';
     const subtituloFinal =
       typeof req.body?.subtitulo === 'string'
         ? req.body.subtitulo.trim().slice(0, 180)
@@ -22010,7 +22010,7 @@ Regras obrigatórias:
         return res.status(cliente.status).json({ ok: false, erro: cliente.erro });
       }
 
-      const descricao = `${planoConfig.nome} — ${nomeFinal} (INDAIÁ VIEWS)`;
+      const descricao = `${planoConfig.nome} — ${nomeFinal} (INDAIÁ NEWS)`;
       const comissaoPrevista = Number((planoConfig.valorTotal * 0.4).toFixed(2));
 
       if (formaPagamento === 'pix') {
@@ -23567,8 +23567,8 @@ Regras obrigatórias:
       }
       const body = req.body ?? {};
       const comercioNome =
-        sanitizarTextoPortuguesComAcento(String(body.comercioNome || 'INDAIÁ VIEWS')).trim().slice(0, 100) ||
-        'INDAIÁ VIEWS';
+        sanitizarTextoPortuguesComAcento(String(body.comercioNome || 'INDAIÁ NEWS')).trim().slice(0, 100) ||
+        'INDAIÁ NEWS';
       const whatsapp = String(body.whatsapp || '').trim().slice(0, 30);
       const mostrarWhatsapp = Boolean(body.mostrarWhatsapp);
       const titulo = sanitizarTextoPortuguesComAcento(String(body.titulo || '')).trim().slice(0, 120);
@@ -23724,11 +23724,11 @@ Regras obrigatórias:
               body.comercioNome ||
               vidAdmExistente?.comercioNome ||
               pubExistente?.autorNome ||
-              'INDAIÁ VIEWS'
+              'INDAIÁ NEWS'
           )
         )
           .trim()
-          .slice(0, 100) || 'INDAIÁ VIEWS';
+          .slice(0, 100) || 'INDAIÁ NEWS';
       const whatsapp = String(
         videoIn.whatsapp || body.whatsapp || vidAdmExistente?.whatsapp || pubExistente?.whatsapp || ''
       )
@@ -24486,9 +24486,9 @@ Regras obrigatórias:
           videoId: vidAdm.id,
           publicacaoId: pubMatch?.id || vidAdm.publicacaoId,
           comercioId: 'adm-portal',
-          comercioNome: sanitizarTextoPortuguesComAcento(vidAdm.comercioNome || 'INDAIÁ VIEWS'),
+          comercioNome: sanitizarTextoPortuguesComAcento(vidAdm.comercioNome || 'INDAIÁ NEWS'),
           whatsapp: vidAdm.whatsapp || '',
-          titulo: sanitizarTextoPortuguesComAcento(vidAdm.titulo || pubMatch?.titulo || 'Vídeo Portal INDAIÁ VIEWS'),
+          titulo: sanitizarTextoPortuguesComAcento(vidAdm.titulo || pubMatch?.titulo || 'Vídeo Portal INDAIÁ NEWS'),
           texto: sanitizarTextoPortuguesComAcento(vidAdm.texto || ''),
           logoFoto: vidAdm.logoFoto,
           posterUrl: vidAdm.posterUrl,
@@ -28658,7 +28658,7 @@ Regras obrigatórias:
 
   const port = Number(process.env.PORT) || 3000;
   httpServer.listen(port, '0.0.0.0', () => {
-    console.log(`INDAIÁ VIEWS — Portal de Indaiatuba ativo na porta ${port}`);
+    console.log(`INDAIÁ NEWS — Portal de Indaiatuba ativo na porta ${port}`);
     void reconciliarPlanosComerciosAprovados().catch(() => {});
     void garantirCodigosIndicacaoExistentes(true).catch(() => {});
     if (supabaseAtivo()) {
@@ -28669,7 +28669,7 @@ Regras obrigatórias:
       void corrigirMarcaIndaiaNeuwsSupabase()
         .then((r) => {
           if (r.publicacoesAtualizadas || r.pedidosAtualizados || r.usuariosAtualizados) {
-            console.log('[marca] INDAIÁ VIEWS -> INDAIÁ VIEWS corrigido:', r);
+            console.log('[marca] INDAIÁ NEWS -> INDAIÁ NEWS corrigido:', r);
           }
         })
         .catch(() => {});

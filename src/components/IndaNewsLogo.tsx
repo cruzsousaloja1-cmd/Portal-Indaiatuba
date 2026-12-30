@@ -1,6 +1,6 @@
 import React from 'react';
 
-export const MARCA_NOME = 'INDAIÁ VIEWS';
+export const MARCA_NOME = 'INDAIÁ NEWS';
 export const MARCA_SUBTITULO = 'Portal de Indaiatuba';
 export const MARCA_SLOGAN = 'Sua rede social 24hs, notícias, comércio, serviços e empregos da nossa cidade.';
 
