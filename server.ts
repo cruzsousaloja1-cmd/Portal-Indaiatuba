@@ -302,6 +302,7 @@ import {
   type PerfilSocialPublico,
   type TipoPostFeed,
   corrigirMarcaIndaiaNews,
+  ehComercioElegivelDestaques,
   ehPublicacaoSistemaOuLixoCliente,
   formatarCep,
   normalizarCategoriaComercioSegmento,
@@ -3591,13 +3592,18 @@ async function startServer() {
         (a, b) => new Date(b.criadoEm).getTime() - new Date(a.criadoEm).getTime()
       );
 
+    const locaisValidas = () =>
+      ordenarMaisNovas(
+        (dbCache.publicacoes || []).filter((p) => !ehPublicacaoSistemaOuLixoCliente(p))
+      );
+
     if (!supabaseAtivo()) {
-      return [];
+      return locaisValidas();
     }
 
     const remotas = await listarPublicacoesSupabase();
     if (!remotas) {
-      return [];
+      return locaisValidas();
     }
 
     const idsSeedFicticios = new Set([
@@ -3783,13 +3789,15 @@ async function startServer() {
   };
 
   const listarComerciosAprovadosSupabase = async (): Promise<Comercio[]> => {
-    if (!supabaseAtivo()) return [];
+    const locaisAprovados = () =>
+      (dbCache.comercios || []).filter((c) => c.statusAprovacao === 'aprovado');
+    if (!supabaseAtivo()) return locaisAprovados();
     const [usuariosSupa, pedidosRows, publicacoesRows] = await Promise.all([
       listarUsuariosSupabase(),
       listarPedidosPlanosSupabase(),
       listarPublicacoesSupabase(),
     ]);
-    if (!Array.isArray(usuariosSupa)) return [];
+    if (!Array.isArray(usuariosSupa)) return locaisAprovados();
 
     const usuariosPorId = new Map<string, UsuarioSupabaseRow>();
     const usuariosPorWhats = new Map<string, UsuarioSupabaseRow>();
@@ -6007,11 +6015,29 @@ async function startServer() {
       if (v?.publicacaoId) videosAdmIds.add(v.publicacaoId);
       if (v?.id) videosAdmIds.add(v.id);
     }
+    const agoraPortalMs = Date.now();
     const idsContaPortal = new Set<string>();
+    const idsPedidosAtivos = new Set<string>();
     for (const c of comerciosAprovados) {
       if (c?.id && ehNomeIndaNews(c.nome)) {
         idsContaPortal.add(c.id);
       }
+    }
+    for (const ped of pedidosTodosPlanos) {
+      const ativoOuPago = ped.status === 'ativo' || ped.pago === true;
+      if (!ativoOuPago) continue;
+      const vencMs = ped.vencimentoEm ? Date.parse(ped.vencimentoEm) : NaN;
+      if (Number.isFinite(vencMs) && vencMs <= agoraPortalMs) continue;
+      if (ped.comercioId) idsPedidosAtivos.add(ped.comercioId);
+      if (ped.usuarioId) idsPedidosAtivos.add(ped.usuarioId);
+      if (ehNomeIndaNews(ped.nomeComercio)) {
+        if (ped.comercioId) idsContaPortal.add(ped.comercioId);
+        if (ped.usuarioId) idsContaPortal.add(ped.usuarioId);
+      }
+    }
+    const comerciosPorIdPortal = new Map<string, Comercio>();
+    for (const c of comerciosPortal) {
+      if (c?.id) comerciosPorIdPortal.set(c.id, c);
     }
     const publicacoesPortal = publicacoesEnriquecidas
       .filter((p) => {
@@ -6023,14 +6049,27 @@ async function startServer() {
       .map((p) => {
         const san = sanitizarPublicacaoParaPortal(p);
         const ehVideo = san.tipo === 'video' || san.midiaTipo === 'video' || Boolean(san.videoUrl);
-        const ehVideoAdmOuPortal =
+        const videoValidoPublicado =
           ehVideo &&
+          san.statusVideo !== STATUS_VIDEO_RASCUNHO &&
+          !san.videoInvalido;
+        const donoCom =
+          (san.comercioId && comerciosPorIdPortal.get(san.comercioId)) ||
+          (san.usuarioId && comerciosPorIdPortal.get(san.usuarioId)) ||
+          undefined;
+        const donoVencidoOuPendente =
+          Boolean(donoCom) && !ehComercioElegivelDestaques(donoCom!);
+        const ehVideoAdmOuPortal =
+          videoValidoPublicado &&
+          !donoVencidoOuPendente &&
           (videosAdmIds.has(san.id) ||
             san.comercioId === 'adm-portal' ||
             san.usuarioId === 'adm-portal' ||
             san.id.startsWith('pub-adm-') ||
-            (san.comercioId ? idsContaPortal.has(san.comercioId) : false) ||
-            (san.usuarioId ? idsContaPortal.has(san.usuarioId) : false) ||
+            san.id.startsWith('vid-rubi-') ||
+            san.id.startsWith('pub-vid-') ||
+            (san.comercioId ? idsContaPortal.has(san.comercioId) || idsPedidosAtivos.has(san.comercioId) : false) ||
+            (san.usuarioId ? idsContaPortal.has(san.usuarioId) || idsPedidosAtivos.has(san.usuarioId) : false) ||
             ehNomeIndaNews(san.autorNome));
         return destaquesSet.has(san.id) || ehVideoAdmOuPortal
           ? { ...san, destaqueAdm: true }
@@ -19833,12 +19872,116 @@ Regras obrigatórias:
   app.get('/api/adm/destaques', exigirAdmin, async (_req, res) => {
     const ids = await obterDestaquesAdmIdsAtual();
     const setIds = new Set(ids);
-    const publicacoes = (dbCache.publicacoes || [])
-      .filter((p) => p && !['noticia_real', 'config_noticias', 'config_capa', 'config_destaques_adm'].includes(String(p.tipo)))
+    const agoraMs = Date.now();
+    const [comerciosAprovados, pedidosTodosPlanos] = await Promise.all([
+      listarComerciosAprovadosSupabase(),
+      listarTodosPedidosPlanosSincronizados(),
+    ]);
+    const planosConfirmados = obterMapaPlanosConfirmadosComercios(
+      comerciosAprovados,
+      pedidosTodosPlanos
+    );
+    const comerciosPorId = new Map<string, Comercio>();
+    const comerciosElegiveis = comerciosAprovados
+      .map((c) => {
+        const pedidosEmpresa = pedidosTodosPlanos.filter(
+          (p) => p.comercioId === c.id || p.usuarioId === c.id
+        );
+        const ciclo = calcularStatusCicloComercio({
+          statusAprovacao: c.statusAprovacao,
+          pedidosDaEmpresa: pedidosEmpresa,
+        });
+        const comNorm: Comercio = {
+          ...c,
+          planoPagoConfirmado: planosConfirmados.has(c.id),
+          statusCicloComercio: ehNomeIndaNews(c.nome) ? 'pago_ativo' : ciclo.statusCiclo,
+          ...(ciclo.dataInicio ? { planoInicioEm: ciclo.dataInicio } : {}),
+          ...(ciclo.dataVencimento ? { planoVencimentoEm: ciclo.dataVencimento } : {}),
+        };
+        comerciosPorId.set(c.id, comNorm);
+        return comNorm;
+      })
+      .filter((c) => ehComercioElegivelDestaques(c));
+
+    const idsPedidosAtivos = new Set<string>();
+    for (const ped of pedidosTodosPlanos) {
+      if (!(ped.status === 'ativo' || ped.pago === true)) continue;
+      const vencMs = ped.vencimentoEm ? Date.parse(ped.vencimentoEm) : NaN;
+      if (Number.isFinite(vencMs) && vencMs <= agoraMs) continue;
+      if (ped.comercioId) idsPedidosAtivos.add(ped.comercioId);
+      if (ped.usuarioId) idsPedidosAtivos.add(ped.usuarioId);
+    }
+
+    const videosAdmReg = (dbCache as unknown as { videosAdm?: VideoRubiGerado[] }).videosAdm || [];
+    const videosAdmIds = new Set<string>();
+    for (const v of videosAdmReg) {
+      if (v?.publicacaoId) videosAdmIds.add(v.publicacaoId);
+      if (v?.id) videosAdmIds.add(v.id);
+    }
+
+    const pubsFiltradas = (dbCache.publicacoes || [])
+      .filter((p) => p && !ehPublicacaoSistemaOuLixoCliente(p) && p.tipo !== 'feed_social')
       .slice()
-      .sort((a, b) => (Date.parse(b.criadoEm || '') || 0) - (Date.parse(a.criadoEm || '') || 0))
-      .slice(0, 80)
-      .map((p) => ({
+      .sort((a, b) => (Date.parse(b.criadoEm || '') || 0) - (Date.parse(a.criadoEm || '') || 0));
+
+    let videosAtivos = 0;
+    let outrosDestaquesManuais = 0;
+    const idsEmpresasComPubAtiva = new Set<string>();
+
+    const publicacoes = pubsFiltradas.slice(0, 80).map((p) => {
+      const ehVideo = p.tipo === 'video' || p.midiaTipo === 'video' || Boolean(p.videoUrl);
+      const ehRascunho = ehVideo && p.statusVideo === STATUS_VIDEO_RASCUNHO;
+      const ehInvalido = Boolean(p.videoInvalido);
+      const dono =
+        (p.comercioId && comerciosPorId.get(p.comercioId)) ||
+        (p.usuarioId && comerciosPorId.get(p.usuarioId)) ||
+        undefined;
+      const donoElegivel = dono ? ehComercioElegivelDestaques(dono) : false;
+      const donoPendenteOuVencido = Boolean(dono) && !donoElegivel;
+      const ehPortalOuPedidoAtivo =
+        videosAdmIds.has(p.id) ||
+        p.comercioId === 'adm-portal' ||
+        p.usuarioId === 'adm-portal' ||
+        p.id.startsWith('pub-adm-') ||
+        p.id.startsWith('vid-rubi-') ||
+        p.id.startsWith('pub-vid-') ||
+        (p.comercioId ? idsPedidosAtivos.has(p.comercioId) : false) ||
+        (p.usuarioId ? idsPedidosAtivos.has(p.usuarioId) : false) ||
+        ehNomeIndaNews(p.autorNome);
+      const marcadoAdm = setIds.has(p.id);
+
+      let statusDestaque: 'ativo' | 'rascunho' | 'invalido' | 'inativo' = 'inativo';
+      let motivoStatus = 'Fora dos destaques';
+
+      if (ehRascunho) {
+        statusDestaque = 'rascunho';
+        motivoStatus = 'Rascunho (não aparece)';
+      } else if (ehInvalido) {
+        statusDestaque = 'invalido';
+        motivoStatus = 'Vídeo inválido';
+      } else if (donoPendenteOuVencido) {
+        statusDestaque = 'inativo';
+        motivoStatus = 'Empresa pendente ou vencida';
+      } else if (marcadoAdm || donoElegivel || (ehVideo && ehPortalOuPedidoAtivo)) {
+        statusDestaque = 'ativo';
+        motivoStatus = marcadoAdm
+          ? 'Ativo (manual ADM)'
+          : ehVideo
+            ? 'Ativo (vídeo)'
+            : 'Ativo (Ouro/Rubi)';
+      }
+
+      if (statusDestaque === 'ativo') {
+        if (ehVideo) {
+          videosAtivos += 1;
+        } else {
+          outrosDestaquesManuais += 1;
+        }
+        if (p.comercioId) idsEmpresasComPubAtiva.add(p.comercioId);
+        if (p.usuarioId) idsEmpresasComPubAtiva.add(p.usuarioId);
+      }
+
+      return {
         id: p.id,
         tipo: p.tipo,
         autorNome: p.autorNome,
@@ -19848,9 +19991,41 @@ Regras obrigatórias:
         midiaUrl: p.midiaUrl,
         videoUrl: p.videoUrl,
         criadoEm: p.criadoEm,
-        destaqueAdm: setIds.has(p.id),
-      }));
-    return res.json({ ok: true, ids, publicacoes });
+        destaqueAdm: marcadoAdm,
+        ehVideo,
+        statusVideo: p.statusVideo,
+        videoInvalido: ehInvalido,
+        statusDestaque,
+        motivoStatus,
+      };
+    });
+
+    const anunciosMoradorAtivos = obterProdutosVenderAtivosPublico().length;
+    const empresasAprovadasAtivas = comerciosElegiveis.length;
+    const empresasSemPubAtiva = comerciosElegiveis.filter(
+      (c) => !idsEmpresasComPubAtiva.has(c.id)
+    ).length;
+    const statusSupa = obterStatusSupabase();
+    const avisoRaw = String(statusSupa.aviso || '').trim();
+    const avisoBanco = avisoRaw
+      ? /exceed_.*egress_quota|restricted/i.test(avisoRaw)
+        ? 'O servidor de arquivos/banco (Supabase) atingiu o limite de tráfego e bloqueou temporariamente a leitura remota e o streaming dos vídeos. Exibindo dados salvos localmente até o dono do projeto liberar o plano ou remover o limite no painel do Supabase.'
+        : avisoRaw
+      : '';
+
+    return res.json({
+      ok: true,
+      ids,
+      publicacoes,
+      resumo: {
+        totalAtivos: videosAtivos + outrosDestaquesManuais + empresasSemPubAtiva + anunciosMoradorAtivos,
+        videosAtivos,
+        empresasAprovadasAtivas,
+        anunciosMoradorAtivos,
+        destaquesManuaisAtivos: setIds.size,
+        avisoBanco,
+      },
+    });
   });
 
   app.put('/api/adm/destaques/:id', exigirAdmin, async (req, res) => {

@@ -124,6 +124,7 @@ import {
 import { DADOS_INICIAIS } from './data/seedData';
 import {
   corrigirMarcaIndaiaNews,
+  ehComercioElegivelDestaques,
   ehComercioPagoConfirmado,
   ehPublicacaoSistemaOuLixoCliente,
   formatarMoedaBRL,
@@ -2545,24 +2546,19 @@ export default function App() {
         const comercioDono = donoId
           ? (dados.comercios || []).find((c) => c.id === donoId)
           : undefined;
-        if (comercioDono && ehVideoPub) {
+        if (comercioDono) {
           const vencMs = comercioDono.planoVencimentoEm
             ? Date.parse(comercioDono.planoVencimentoEm)
             : NaN;
           const planoVencido = Number.isFinite(vencMs) && vencMs <= Date.now();
-          const cicloBloqueado =
-            comercioDono.statusCicloComercio === 'vencido' ||
-            comercioDono.statusCicloComercio === 'aguardando_pagamento' ||
-            comercioDono.statusCicloComercio === 'pendente_aprovacao';
           if (
             comercioDono.statusAprovacao !== 'aprovado' ||
-            comercioDono.planoPagoConfirmado !== true ||
-            cicloBloqueado ||
+            comercioDono.statusCicloComercio === 'vencido' ||
             planoVencido
           ) {
             return false;
           }
-          if (comercioDono.planoDestaque === 'rubi' || comercioDono.planoDestaque === 'ouro') {
+          if (ehComercioElegivelDestaques(comercioDono)) {
             return true;
           }
         }
@@ -2570,7 +2566,10 @@ export default function App() {
           pub.usuarioId === 'adm-portal' ||
           pub.comercioId === 'adm-portal' ||
           pub.id.startsWith('pub-adm-') ||
-          Boolean(pub.destaqueAdm)
+          Boolean(pub.destaqueAdm) ||
+          (ehVideoPub &&
+            (pub.id.startsWith('vid-rubi-') ||
+              pub.id.startsWith('pub-vid-')))
         ) {
           return true;
         }
@@ -2700,7 +2699,7 @@ export default function App() {
     const indice = new Map<string, string>();
 
     for (const c of todos) {
-      if (!c || !ehComercioPagoConfirmado(c)) continue;
+      if (!c || !ehComercioElegivelDestaques(c)) continue;
       const dig = normDig(c.whatsapp);
       const nomeL = (c.nome || '').trim().toLowerCase();
       const chaves = [
@@ -3672,6 +3671,9 @@ export default function App() {
               }}
               onAbrirPublicacao={() => {
                 abrirSecao('feed');
+              }}
+              onAnuncieAqui={() => {
+                abrirSecao('planos');
               }}
               onVisualizarEmpresa={registrarVisualizacaoEmpresa}
             />

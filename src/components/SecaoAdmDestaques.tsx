@@ -13,6 +13,20 @@ interface ItemPubAdm {
   videoUrl?: string;
   criadoEm: string;
   destaqueAdm: boolean;
+  ehVideo?: boolean;
+  statusVideo?: string;
+  videoInvalido?: boolean;
+  statusDestaque?: 'ativo' | 'rascunho' | 'invalido' | 'inativo';
+  motivoStatus?: string;
+}
+
+interface ResumoDestaquesAdm {
+  totalAtivos: number;
+  videosAtivos: number;
+  empresasAprovadasAtivas: number;
+  anunciosMoradorAtivos: number;
+  destaquesManuaisAtivos: number;
+  avisoBanco?: string;
 }
 
 interface SecaoAdmDestaquesProps {
@@ -25,6 +39,7 @@ export const SecaoAdmDestaques: React.FC<SecaoAdmDestaquesProps> = ({
   onAtualizarPortal,
 }) => {
   const [publicacoes, setPublicacoes] = useState<ItemPubAdm[]>([]);
+  const [resumo, setResumo] = useState<ResumoDestaquesAdm | null>(null);
   const [carregando, setCarregando] = useState(true);
   const [salvandoId, setSalvandoId] = useState('');
   const [erro, setErro] = useState('');
@@ -39,12 +54,14 @@ export const SecaoAdmDestaques: React.FC<SecaoAdmDestaquesProps> = ({
       });
       const data = (await resp.json().catch(() => ({}))) as {
         publicacoes?: ItemPubAdm[];
+        resumo?: ResumoDestaquesAdm;
         erro?: string;
       };
       if (!resp.ok) {
         setErro(data.erro || 'Não foi possível carregar as publicações.');
       } else {
         setPublicacoes(Array.isArray(data.publicacoes) ? data.publicacoes : []);
+        setResumo(data.resumo || null);
       }
     } catch {
       setErro('Erro de conexão ao buscar publicações.');
@@ -83,6 +100,7 @@ export const SecaoAdmDestaques: React.FC<SecaoAdmDestaquesProps> = ({
             ? 'Publicação marcada como Destaque no carrossel da página principal.'
             : 'Publicação removida dos Destaques manuais.'
         );
+        void carregar();
         onAtualizarPortal?.();
       }
     } catch {
@@ -101,7 +119,7 @@ export const SecaoAdmDestaques: React.FC<SecaoAdmDestaquesProps> = ({
             <span>Destaques do Carrossel</span>
           </h3>
           <p className="text-xs sm:text-sm text-slate-600">
-            Vídeos Rubi e banners/anúncios Ouro e Rubi já entram automaticamente. Marque aqui outras publicações para aparecerem nos Destaques.
+            Vídeos publicados, empresas Ouro e Rubi aprovadas pelo ADM (mesmo sem pagamento, para teste) e anúncios pagos de morador entram nos Destaques da página principal.
           </p>
         </div>
         <button
@@ -114,6 +132,33 @@ export const SecaoAdmDestaques: React.FC<SecaoAdmDestaquesProps> = ({
           <span>Atualizar</span>
         </button>
       </div>
+
+      {resumo && (
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5">
+            <p className="text-[11px] font-bold uppercase text-emerald-800">Destaques ativos</p>
+            <p className="text-2xl font-black text-emerald-950 tabular-nums">{resumo.totalAtivos}</p>
+          </div>
+          <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5">
+            <p className="text-[11px] font-bold uppercase text-slate-600">Vídeos ativos</p>
+            <p className="text-2xl font-black text-slate-950 tabular-nums">{resumo.videosAtivos}</p>
+          </div>
+          <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5">
+            <p className="text-[11px] font-bold uppercase text-amber-800">Empresas Ouro/Rubi</p>
+            <p className="text-2xl font-black text-amber-950 tabular-nums">{resumo.empresasAprovadasAtivas}</p>
+          </div>
+          <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5">
+            <p className="text-[11px] font-bold uppercase text-slate-600">Anúncios de morador</p>
+            <p className="text-2xl font-black text-slate-950 tabular-nums">{resumo.anunciosMoradorAtivos}</p>
+          </div>
+        </div>
+      )}
+
+      {resumo?.avisoBanco && (
+        <p className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-xs sm:text-sm font-bold text-amber-900">
+          {resumo.avisoBanco}
+        </p>
+      )}
 
       {erro && (
         <p className="p-3 rounded-xl bg-red-50 border border-red-200 text-sm font-bold text-red-700">
@@ -138,7 +183,15 @@ export const SecaoAdmDestaques: React.FC<SecaoAdmDestaquesProps> = ({
         <div className="space-y-2.5">
           {publicacoes.map((pub) => {
             const thumb = pub.midiaTipo === 'foto' ? pub.midiaUrl : '';
-            const ehVideo = pub.midiaTipo === 'video' || Boolean(pub.videoUrl);
+            const ehVideo = Boolean(pub.ehVideo) || pub.midiaTipo === 'video' || Boolean(pub.videoUrl);
+            const statusClass =
+              pub.statusDestaque === 'ativo'
+                ? 'text-emerald-700 bg-emerald-100'
+                : pub.statusDestaque === 'invalido'
+                  ? 'text-red-700 bg-red-100'
+                  : pub.statusDestaque === 'rascunho'
+                    ? 'text-amber-800 bg-amber-100'
+                    : 'text-slate-600 bg-slate-200';
             return (
               <div
                 key={pub.id}
@@ -159,9 +212,16 @@ export const SecaoAdmDestaques: React.FC<SecaoAdmDestaquesProps> = ({
                 </div>
 
                 <div className="flex-1 min-w-0">
-                  <p className="text-[11px] font-extrabold uppercase text-emerald-700 truncate">
-                    {corrigirMarcaIndaiaNews(pub.autorNome)} · {ehVideo ? 'Vídeo' : pub.tipo}
-                  </p>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <p className="text-[11px] font-extrabold uppercase text-emerald-700 truncate">
+                      {corrigirMarcaIndaiaNews(pub.autorNome)} · {ehVideo ? 'Vídeo' : pub.tipo}
+                    </p>
+                    {pub.motivoStatus && (
+                      <span className={`px-1.5 py-0.5 rounded text-[10px] font-extrabold ${statusClass}`}>
+                        {pub.motivoStatus}
+                      </span>
+                    )}
+                  </div>
                   <p className="text-sm font-black text-slate-950 truncate">
                     {corrigirMarcaIndaiaNews(pub.titulo || pub.texto || 'Publicação')}
                   </p>

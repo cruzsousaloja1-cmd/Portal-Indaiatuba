@@ -155,6 +155,17 @@ export function ehComercioPagoConfirmado(c: Comercio): boolean {
   return c.planoDestaque === 'rubi' || c.planoDestaque === 'ouro';
 }
 
+export function ehComercioElegivelDestaques(c: Comercio): boolean {
+  if (!c) return false;
+  if (c.statusAprovacao !== 'aprovado') return false;
+  if (c.statusCicloComercio === 'vencido') return false;
+  if (c.planoVencimentoEm) {
+    const vencMs = Date.parse(c.planoVencimentoEm);
+    if (Number.isFinite(vencMs) && vencMs <= Date.now()) return false;
+  }
+  return c.planoDestaque === 'rubi' || c.planoDestaque === 'ouro' || c.planoPagoConfirmado === true;
+}
+
 export function normalizarCategoriaComercioSegmento(
   categoriaBruta?: string | null
 ): CategoriaComercio | null {

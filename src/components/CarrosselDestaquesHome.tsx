@@ -49,6 +49,7 @@ interface CarrosselDestaquesHomeProps {
   onVerComercio: (comercio: Comercio) => void;
   onAbrirPublicacao?: (publicacao: Publicacao) => void;
   onAbrirDestaque?: (item: ItemDestaqueHome) => void;
+  onAnuncieAqui?: () => void;
   onVisualizarEmpresa?: (comercioId: string, origem: OrigemVisualizacaoComercio) => void;
 }
 
@@ -453,13 +454,19 @@ const CardSlideDestaque: React.FC<CardSlideDestaqueProps> = ({
           />
         </div>
       ) : (
-        <div className="absolute inset-0 w-full h-full">
-          <EmpresaFotoOuIniciais
-            foto=""
-            nome={corrigirMarcaIndaiaNews(item.titulo || item.nomeEmpresa)}
-            modo="hero"
-            mostrarNomeAbaixo
-          />
+        <div className="absolute inset-0 w-full h-full flex items-center justify-center bg-gradient-to-br from-[#0B3D24] via-[#104d2e] to-slate-950 p-6 text-center">
+          <div className="max-w-md space-y-2.5">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-400/20 border border-amber-300/40 text-amber-200 text-xs font-black uppercase tracking-wide">
+              <Sparkles className="w-3.5 h-3.5 shrink-0" />
+              <span>{temVideoDeclarado ? 'Vídeo em destaque' : item.tipo}</span>
+            </span>
+            <p className="text-xl sm:text-2xl font-black text-white leading-tight drop-shadow-sm">
+              {corrigirMarcaIndaiaNews(item.titulo || item.nomeEmpresa)}
+            </p>
+            <p className="text-xs sm:text-sm font-bold text-white/80">
+              {corrigirMarcaIndaiaNews(item.nomeEmpresa)}
+            </p>
+          </div>
         </div>
       )}
 
@@ -536,6 +543,7 @@ export const CarrosselDestaquesHome: React.FC<CarrosselDestaquesHomeProps> = ({
   onVerComercio,
   onAbrirPublicacao,
   onAbrirDestaque,
+  onAnuncieAqui,
   onVisualizarEmpresa,
 }) => {
   const moveuArrastoRef = useRef(false);
@@ -701,22 +709,37 @@ export const CarrosselDestaquesHome: React.FC<CarrosselDestaquesHomeProps> = ({
       const temVideoPub = !pub.videoInvalido && ehUrlVideoValida(urlVid);
       const urlFoto = pub.midiaTipo === 'foto' && ehUrlImagemValida(pub.midiaUrl) ? pub.midiaUrl! : '';
 
+      const comercioVencidoOuInvalido = Boolean(
+        comercio &&
+          (comercio.statusAprovacao !== 'aprovado' ||
+            comercio.statusCicloComercio === 'vencido' ||
+            (comercio.planoVencimentoEm &&
+              Number.isFinite(Date.parse(comercio.planoVencimentoEm)) &&
+              Date.parse(comercio.planoVencimentoEm) <= Date.now()))
+      );
+      if (comercioVencidoOuInvalido) {
+        continue;
+      }
+
       const ehVideoAdm =
         temVideoPub &&
         (destaqueAdm ||
           pub.comercioId === 'adm-portal' ||
           pub.usuarioId === 'adm-portal' ||
           pub.id.startsWith('pub-adm-') ||
+          pub.id.startsWith('vid-rubi-') ||
+          pub.id.startsWith('pub-vid-') ||
           ehAutorPortalIndaiaNews(pub.autorNome));
-      const ehVideoRubiPub =
-        temVideoPub && (planoComercio === 'rubi' || ehVideoAdm);
+      const ehVideoComercioAtivo =
+        temVideoPub &&
+        (planoComercio === 'rubi' || planoComercio === 'ouro' || ehVideoAdm);
       const ehBannerOuAnuncioPlano =
         (planoComercio === 'rubi' || planoComercio === 'ouro') &&
         (pub.tipo === 'anuncio' || pub.tipo === 'comercio') &&
         Boolean(urlFoto);
       const ehDestaqueAdmQualquer = destaqueAdm || ehVideoAdm;
 
-      if (!ehVideoRubiPub && !ehBannerOuAnuncioPlano && !ehDestaqueAdmQualquer) {
+      if (!ehVideoComercioAtivo && !ehBannerOuAnuncioPlano && !ehDestaqueAdmQualquer) {
         continue;
       }
 
@@ -1042,8 +1065,54 @@ export const CarrosselDestaquesHome: React.FC<CarrosselDestaquesHomeProps> = ({
     [onAbrirDestaque, onAbrirPublicacao, onVerComercio, onVisualizarEmpresa]
   );
 
-  // Sem destaques -> a seção some e as notícias sobem
-  if (total === 0) return null;
+  // Nunca esconde a seção inteira: se não houver destaque ativo, mostra aviso e botão Anuncie aqui
+  if (total === 0) {
+    return (
+      <section
+        id="secao-destaques-home"
+        aria-label="Destaques"
+        className="w-full pt-3 pb-1 space-y-2 overflow-hidden"
+      >
+        <div className="max-w-6xl mx-auto px-3.5 sm:px-6 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="w-7 h-7 rounded-xl bg-rose-700 text-amber-300 flex items-center justify-center shrink-0 shadow-xs">
+              <Gem className="w-4 h-4" />
+            </span>
+            <div className="min-w-0">
+              <p className="text-[10px] font-black uppercase tracking-widest text-rose-700 leading-none">
+                Divulgação em movimento
+              </p>
+              <h2 className="text-lg sm:text-xl font-black text-slate-950 tracking-tight truncate leading-tight">
+                Destaques
+              </h2>
+            </div>
+          </div>
+          <span className="text-xs font-extrabold text-slate-500 tabular-nums shrink-0">
+            0 de 0
+          </span>
+        </div>
+
+        <div className="w-full max-w-6xl mx-auto px-3.5 sm:px-4">
+          <div className="w-full rounded-2xl border-2 border-dashed border-slate-300 bg-white p-6 sm:p-8 text-center shadow-xs space-y-3">
+            <p className="text-base sm:text-lg font-black text-slate-900">
+              Nenhum destaque hoje
+            </p>
+            <p className="text-xs sm:text-sm font-medium text-slate-600 max-w-md mx-auto">
+              Coloque o vídeo ou anúncio da sua empresa em movimento no topo da página principal.
+            </p>
+            <button
+              type="button"
+              onClick={() => onAnuncieAqui?.()}
+              className="min-h-[44px] px-5 rounded-xl bg-[#0B3D24] hover:bg-[#092F1C] text-[#FACC15] text-sm font-black inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer transition-colors"
+            >
+              <Sparkles className="w-4 h-4 shrink-0" />
+              <span>Anuncie aqui</span>
+            </button>
+          </div>
+        </div>
+      </section>
+    );
+  }
 
   return (
     <section
@@ -1066,11 +1135,9 @@ export const CarrosselDestaquesHome: React.FC<CarrosselDestaquesHomeProps> = ({
             </h2>
           </div>
         </div>
-        {total > 1 && (
-          <span className="text-xs font-extrabold text-slate-600 tabular-nums shrink-0">
-            {indiceReal + 1} / {total}
-          </span>
-        )}
+        <span className="text-xs font-extrabold text-slate-600 tabular-nums shrink-0">
+          {indiceReal + 1} de {total}
+        </span>
       </div>
 
       <div className="w-full max-w-6xl mx-auto sm:px-4">

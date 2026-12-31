@@ -279,12 +279,10 @@
   "tempoRealIA": [],
   "visitas": {
     "onlineAgora": 0,
-    "visitasHoje": 1,
+    "visitasHoje": 0,
     "totalVisitas": 5,
-    "dataHoje": "2026-12-29",
-    "visitantesHojeIds": [
-      "vis-975dea3c-3081-4a88-9d80-2f278037f2d1"
-    ]
+    "dataHoje": "2026-12-31",
+    "visitantesHojeIds": []
   },
   "fundoMonetizacao": {
     "mesReferencia": "2026-12",
@@ -322,7 +320,7 @@
       "planoTipo": "rubi",
       "formaPagamento": "pix",
       "valor": "R$598,80",
-      "nomeComercio": "INDAIA NEUWS",
+      "nomeComercio": "INDAIÁ NEWS",
       "whatsapp": "19920032074",
       "comercioId": "com-1798114771955",
       "usuarioId": "com-1798114771955",
